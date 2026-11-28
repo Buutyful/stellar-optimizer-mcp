@@ -1300,7 +1300,9 @@ interface KqmRunArgs {
    * with the builds found, which are searched again while what it plays changes. Without it, or
    * when it gives nothing, the team's attacks are used as they are.
    */
-  replay?: (input: KqmReplayInput) => KqmPlayed | undefined
+  replay?: (
+    input: KqmReplayInput
+  ) => KqmPlayed | undefined | Promise<KqmPlayed | undefined>
   /**
    * States every attack of the played rotation gets in this run (not saved with the rotation): e.g.
    * Wolf's Gravestone's passive at its uptime against the team's enemy
@@ -1456,8 +1458,9 @@ async function runKqm({
   const states = attackStates ?? playedAttackStates(comparison?.result.played)
   const replay: KqmRunArgs['replay'] =
     replayRaw &&
-    ((input) => {
-      const played = replayRaw(input)
+    (async (input) => {
+      const played = await replayRaw(input)
+      if (isCancelled()) throw new TeamOptCancelled()
       return played && states?.length
         ? { ...played, attacks: withAttackStates(played.attacks, states) }
         : played
@@ -1837,7 +1840,7 @@ async function runKqm({
    * `state` (an energy weapon: Favonius particles, a weapon's energy in the ER calculator or in
    * KQM's weapon window)
    */
-  const affectedBy = (
+  const affectedBy = async (
     ck: CharacterKey,
     weapon: KqmWeapon,
     state: Partial<Record<CharacterKey, KqmBuild>>
@@ -1847,11 +1850,11 @@ async function runKqm({
     const candidate = { ...state, [ck]: { ...own, weapon } }
     const before = filtersFor(
       state,
-      candidateCalculator(sacrificialPlay(state))
+      candidateCalculator(await sacrificialPlay(state))
     )
     const after = filtersFor(
       candidate,
-      candidateCalculator(sacrificialPlay(candidate))
+      candidateCalculator(await sacrificialPlay(candidate))
     )
     return optimized
       .map((m) => m.characterKey)
@@ -1875,7 +1878,7 @@ async function runKqm({
   ): Promise<
     { team: Partial<Record<CharacterKey, KqmBuild>>; score: Score } | undefined
   > => {
-    const affected = affectedBy(ck, build.weapon, state)
+    const affected = await affectedBy(ck, build.weapon, state)
     if (!affected.length) return undefined
     const next = { ...state, [ck]: build }
     const team: Partial<Record<CharacterKey, KqmBuild>> = {}
@@ -1977,35 +1980,44 @@ async function runKqm({
       return kept
     }
     const withWeapon = { ...state, [ck]: { ...state[ck]!, weapon } }
-    const candidate = sacrificialPlay(withWeapon)
-    const settings = candidateCalculator(candidate)
-    const filters = filtersFor(withWeapon, settings)
-    const { arts, weapons } = gearOf(withWeapon)
-    delete arts[ck]
-    const problemSettings = {
-      dyn: ck,
-      arts,
-      attacks: kqmProblemAttacks(
-        candidate?.attacks ?? attacksNow(),
-        ck,
-        withWeapon,
-        setsOf(ck)?.sets
-      ),
-      statFilters: settings ? filters : { [ck]: filters[ck] ?? {} },
-      weapons,
-      extraConditionals,
-      conditionalOverrides,
-      ...kqmOwnSettings(kqm),
-      characters,
-      onField: teamOpt.onField,
-      bonusStats,
-    }
-    const built = inline
-      ? Promise.resolve(
-          buildKqmProblem(database, teamId, gender, problemSettings)
-        )
-      : builder.build(teamId, gender, problemSettings)
-    const problem = built.then((b) => b && compile(b, standardOf(ck)))
+    const baseAttacks = attacksNow()
+    const baseCalculator = calculator
+    const candidatePlay = sacrificialPlay(withWeapon)
+    const problem = (async () => {
+      const candidate = await candidatePlay
+      if (isCancelled()) throw new TeamOptCancelled()
+      const settings = candidate
+        ? candidateCalculator(candidate)
+        : baseCalculator
+      const filters = filtersFor(withWeapon, settings)
+      const { arts, weapons } = gearOf(withWeapon)
+      delete arts[ck]
+      const problemSettings = {
+        dyn: ck,
+        arts,
+        attacks: kqmProblemAttacks(
+          candidate?.attacks ?? baseAttacks,
+          ck,
+          withWeapon,
+          setsOf(ck)?.sets
+        ),
+        statFilters: settings ? filters : { [ck]: filters[ck] ?? {} },
+        weapons,
+        extraConditionals,
+        conditionalOverrides,
+        ...kqmOwnSettings(kqm),
+        characters,
+        onField: teamOpt.onField,
+        bonusStats,
+      }
+      const built = inline
+        ? Promise.resolve(
+            buildKqmProblem(database, teamId, gender, problemSettings)
+          )
+        : builder.build(teamId, gender, problemSettings)
+      const b = await built
+      return b && compile(b, standardOf(ck))
+    })()
     // (one that failed is built again when asked for again; a wait that was cancelled is no error)
     problem.catch(() => {
       if (problemCache.get(cacheKey) === problem) problemCache.delete(cacheKey)
@@ -3093,7 +3105,7 @@ async function runKqm({
 
   let replayedFor: string | undefined
   let lastReplayed: Partial<Record<CharacterKey, KqmBuild>> = {}
-  const sacrificialPlays = new Map<string, KqmPlayed | undefined>()
+  const sacrificialPlays = new Map<string, Promise<KqmPlayed | undefined>>()
   const sacKey = (state: Partial<Record<CharacterKey, KqmBuild>>) =>
     optimized
       .map(({ characterKey: ck }) => {
@@ -3122,7 +3134,7 @@ async function runKqm({
       )
         candidate[ck] = { ...(base ?? build), weapon: build.weapon }
     }
-    const simulation = playBuilds(candidate, true)
+    const simulation = Promise.resolve(playBuilds(candidate, true))
     sacrificialPlays.set(signature, simulation)
     if (sacrificialPlays.size > 32)
       sacrificialPlays.delete(sacrificialPlays.keys().next().value!)
@@ -3173,7 +3185,7 @@ async function runKqm({
    * differently from before, the run counts it from now on (its time, the ER calculator's targets
    * and the rule effects follow) and true is returned
    */
-  const replayFor = (
+  const replayFor = async (
     state: Partial<Record<CharacterKey, KqmBuild>>,
     withGear: boolean
   ) => {
@@ -3187,7 +3199,7 @@ async function runKqm({
     replayedFor = replaying
     if (withGear) lastReplayed = { ...state }
     sacrificialPlays.clear()
-    const next = playBuilds(state, withGear)
+    const next = await playBuilds(state, withGear)
     if (!next) return false
     const playedId = (p: KqmPlayed) =>
       JSON.stringify(
@@ -3234,10 +3246,10 @@ async function runKqm({
     const last = lastReplayed
     if (optimized.some(({ characterKey: ck }) => !last[ck])) return
     // (only a play that changes with them can flip the builds)
-    if (!replayFor(builds, true)) return
+    if (!(await replayFor(builds, true))) return
     const after = await ownPlayScore()
     Object.assign(builds, last)
-    replayFor(builds, true)
+    await replayFor(builds, true)
     const then = await ownPlayScore()
     const keepLast = !!then && (!after || better(then, after))
     const [kept, lost] = keepLast ? [last, now] : [now, last]
@@ -3247,7 +3259,7 @@ async function runKqm({
         lostOnOwnPlay.add(gearId(ck, lost[ck]!))
     if (!keepLast) {
       Object.assign(builds, now)
-      replayFor(builds, true)
+      await replayFor(builds, true)
       return
     }
     for (const { characterKey: ck } of optimized)
@@ -3331,7 +3343,7 @@ async function runKqm({
     // the rotation at the KQM constellations, with no weapon or set effects yet (unless starting
     // from known scenario-base or refitted builds, so their fixed gear effects apply right away)
     if (!comparison && !initialPlayed)
-      replayFor(builds, !!(from && (skipRankings || refitted)))
+      await replayFor(builds, !!(from && (skipRankings || refitted)))
     // When a constellation, alt rotation, or R1 swap shifts a non-raised teammate's ER target
     // (e.g. dropping Favonius for R1, or adding battery particles/C2/C4 energy), refit that
     // teammate's artifacts too (keeping their weapon & sets fixed) so team DPS prices it accurately.
@@ -3379,7 +3391,7 @@ async function runKqm({
       !refitted &&
       maxRounds > 0 &&
       r < maxReplays &&
-      replayFor(builds, true);
+      (await replayFor(builds, true));
       r++
     ) {
       for (const ck of Object.keys(settled) as CharacterKey[])
@@ -3410,7 +3422,7 @@ async function runKqm({
         throw new Error('This artifact set is not allowed by the run settings.')
       // the rotation played again with the picked weapon and sets on (their effects, and what
       // they change for the team: a set's debuff, a weapon's buff for the next member)
-      replayFor(
+      await replayFor(
         {
           ...builds,
           [characterKey]: { ...builds[characterKey]!, weapon, sets },
@@ -3446,7 +3458,10 @@ async function runKqm({
       // and the result count what the builds taken on do to it, not the play of the ones before)
       for (
         let r = 0;
-        !comparison && maxRounds > 0 && r < REPLAYS && replayFor(builds, true);
+        !comparison &&
+        maxRounds > 0 &&
+        r < REPLAYS &&
+        (await replayFor(builds, true));
         r++
       ) {
         for (const ck of Object.keys(settled) as CharacterKey[])

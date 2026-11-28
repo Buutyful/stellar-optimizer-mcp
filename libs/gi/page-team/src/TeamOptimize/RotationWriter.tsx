@@ -21,8 +21,6 @@ import { useDatabase, useDBMeta, useTeam } from '@genshin-optimizer/gi/db-ui'
 import { giCtaSx, giTokens } from '@genshin-optimizer/gi/theme'
 import type {
   KqmBuild,
-  KqmPlayed,
-  KqmReplayInput,
   RotationEnergy,
   RotationTemplate,
   TeamData,
@@ -704,16 +702,11 @@ type Database = ReturnType<typeof useDatabase>
  * `writtenKqmReplay`), with the KQM tab's saved opener, timing and frame data. Nothing written:
  * undefined (the attacks entered are used as they are).
  */
-export function kqmRotationReplay({
-  database,
-  teamId,
-  members,
-  gender,
-  names,
-  teamOpt,
-  text: given,
-  warnings,
-}: {
+export function kqmRotationReplay(args: KqmRotationReplayArgs) {
+  return writtenKqmReplay(kqmRotationReplayOptions(args))
+}
+
+type KqmRotationReplayArgs = {
   database: Database
   teamId: string
   members: TeamOptMember[]
@@ -724,14 +717,23 @@ export function kqmRotationReplay({
   text?: string
   /** Where each play adds its parser's and simulation's warnings */
   warnings?: string[]
-}):
-  | ((input: KqmReplayInput) => KqmPlayed & { energy?: RotationEnergy })
-  | undefined {
+}
+
+export function kqmRotationReplayOptions({
+  database,
+  teamId,
+  members,
+  gender,
+  names,
+  teamOpt,
+  text: given,
+  warnings,
+}: KqmRotationReplayArgs) {
   const kqmId = kqmRotationId(teamId)
   const useAttacks = readStored(database, manualAttacksKey(kqmId)) === '1'
   const text =
     given ?? (useAttacks ? '' : (readStored(database, storageKey(kqmId)) ?? ''))
-  return writtenKqmReplay({
+  return {
     database,
     teamId,
     members,
@@ -745,7 +747,7 @@ export function kqmRotationReplay({
     ),
     frameData: parseFrameData(readStored(database, frameDataKey)),
     warnings,
-  })
+  }
 }
 
 /**

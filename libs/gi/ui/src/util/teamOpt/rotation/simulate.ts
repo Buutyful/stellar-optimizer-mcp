@@ -419,6 +419,7 @@ export function simulateRotation({
   }
   const hits: SimHit[] = []
   const windows: SimBuffWindow[] = []
+  const windowsByRef = new Map<string, SimBuffWindow[]>()
   /**
    * The attack-speed windows among them: every context reads its attack speed from these, and a
    * context is made each frame for every Natlan member (the Nightsoul poll), so scanning all the
@@ -427,6 +428,10 @@ export function simulateRotation({
   const speedWindows: SimBuffWindow[] = []
   const addWindow = (w: SimBuffWindow) => {
     windows.push(w)
+    const key = refKey(w)
+    const own = windowsByRef.get(key)
+    if (own) own.push(w)
+    else windowsByRef.set(key, [w])
     if (
       w.path[1] === '_attackSpeed' ||
       w.path[1] === '_selfAttackSpeed' ||
@@ -1009,13 +1014,8 @@ export function simulateRotation({
       )
     },
     hasBuff: (owner, path) =>
-      windows.some(
-        (w) =>
-          w.owner === owner &&
-          w.path.join('.') === path.join('.') &&
-          w.value !== '' &&
-          w.start <= t &&
-          t < w.end
+      (windowsByRef.get(refKey({ owner, path })) ?? []).some(
+        (w) => w.value !== '' && w.start <= t && t < w.end
       ),
     constructs: constructs.filter((x) => x.end > t).length,
     constructsSpawned,

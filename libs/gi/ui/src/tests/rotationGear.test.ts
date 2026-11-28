@@ -49,6 +49,42 @@ function baizhu() {
   return { db, teamId, buildTcId }
 }
 
+it('finds a matching buff by owner and only within its active window', () => {
+  const path = ['test', 'buff']
+  const seen: boolean[][] = []
+  const kit: KitModel = {
+    characterKey: 'Razor',
+    element: 'electro',
+    source: 'test',
+    act(c) {
+      c.buff('Razor', path, 'on', 5, 15)
+      c.buff('team', path, '', 0, 25)
+      for (const t of [0, 5, 19, 20])
+        c.at(t, (now) => {
+          seen.push([now.hasBuff('Razor', path), now.hasBuff('team', path)])
+        })
+      return { frames: 25 }
+    },
+  }
+  simulateRotation({
+    rotation: parseRotation('Razor E', [
+      { characterKey: 'Razor', name: 'Razor' },
+    ]),
+    members: ['Razor'],
+    constellations: {},
+    elements: { Razor: 'electro' },
+    kits: { Razor: kit },
+    repeats: 1,
+    keep: 'all',
+  })
+  expect(seen).toEqual([
+    [false, false],
+    [true, false],
+    [true, false],
+    [false, false],
+  ])
+})
+
 it('gains Pale Flame only from eligible skill damage, shares the gain cooldown and expires refreshed stacks on the wearer clock', () => {
   const kit: KitModel = {
     characterKey: 'Razor',

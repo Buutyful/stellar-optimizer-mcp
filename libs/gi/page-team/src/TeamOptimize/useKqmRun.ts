@@ -14,6 +14,7 @@ import type {
   RunEnemy,
 } from '@genshin-optimizer/gi/ui'
 import {
+  backgroundKqmReplay,
   optimizeTeamKqm,
   runEnemyOf,
   TeamOptCancelled,
@@ -33,6 +34,7 @@ import { kqmSharedKey } from './kqmVersions'
 import {
   kqmRotationId,
   kqmRotationReplay,
+  kqmRotationReplayOptions,
   savedPlayedRotationKey,
 } from './RotationWriter'
 import { sameBuildRoster, teamRoster, teamRunKey } from './runScope'
@@ -163,6 +165,12 @@ export function useKqmProgress(teamId: string) {
 interface KqmJob {
   state: Extract<KqmRunState, { type: 'running' }>
   cancelled: boolean
+  closeReplay?: () => void
+}
+const cancelJob = (job: KqmJob | undefined) => {
+  if (!job) return
+  job.cancelled = true
+  job.closeReplay?.()
 }
 const jobs = new Map<string, KqmJob>()
 const runListeners = new Map<string, Set<() => void>>()
@@ -303,21 +311,52 @@ export function kqmReplayOf(
   text?: string
 ) {
   try {
-    const members = teamOptMembers(database, teamId)
-    return kqmRotationReplay({
-      text,
-      database,
-      teamId,
-      members,
-      gender,
-      names: members.map(({ characterKey }) => ({
-        characterKey,
-        name: i18n.t(
-          `charNames_gen:${charKeyToLocGenderedCharKey(characterKey, gender)}`
-        ),
-      })),
-      teamOpt,
-    })
+    return kqmRotationReplay(
+      kqmReplayArgs(database, gender, i18n, teamId, teamOpt, text)
+    )
+  } catch (e) {
+    console.error(e)
+    return undefined
+  }
+}
+
+function kqmReplayArgs(
+  database: ArtCharDatabase,
+  gender: GenderKey,
+  i18n: i18n,
+  teamId: string,
+  teamOpt: TeamOpt,
+  text?: string
+) {
+  const members = teamOptMembers(database, teamId)
+  return {
+    text,
+    database,
+    teamId,
+    members,
+    gender,
+    names: members.map(({ characterKey }) => ({
+      characterKey,
+      name: i18n.t(
+        `charNames_gen:${charKeyToLocGenderedCharKey(characterKey, gender)}`
+      ),
+    })),
+    teamOpt,
+  }
+}
+
+export function kqmBackgroundReplayOf(
+  database: ArtCharDatabase,
+  gender: GenderKey,
+  i18n: i18n,
+  teamId: string,
+  teamOpt: TeamOpt
+) {
+  try {
+    const options = kqmRotationReplayOptions(
+      kqmReplayArgs(database, gender, i18n, teamId, teamOpt)
+    )
+    return options.text.trim() ? backgroundKqmReplay(options) : undefined
   } catch (e) {
     console.error(e)
     return undefined
@@ -341,8 +380,7 @@ export async function startKqmRun(
     rotation: savedPlayedRotationKey(database, kqmRotationId(teamId)),
   }
   // (a run already going for the team is replaced)
-  const previous = jobs.get(key)
-  if (previous) previous.cancelled = true
+  cancelJob(jobs.get(key))
   const job: KqmJob = {
     state: { type: 'running', startTime: performance.now() },
     cancelled: false,
@@ -352,7 +390,7 @@ export async function startKqmRun(
   notifyRun(key)
   const isCancelled = () => job.cancelled
   const stopFollowing = database.teams.follow(teamId, () => {
-    if (teamRoster(database, teamId) !== roster) job.cancelled = true
+    if (teamRoster(database, teamId) !== roster) cancelJob(job)
   })
   const end = (s?: KqmRunState) => {
     stopFollowing()
@@ -388,15 +426,17 @@ export async function startKqmRun(
   }
   // (the running state paints before the first problem is built; a hidden page goes on at once)
   await nextPaint()
+  let player: ReturnType<typeof kqmBackgroundReplayOf>
   try {
     if (isCancelled()) return end()
-    const replay = kqmReplayOf(database, gender, i18n, teamId, teamOpt)
+    player = kqmBackgroundReplayOf(database, gender, i18n, teamId, teamOpt)
+    job.closeReplay = player?.close
     const result = await optimizeTeamKqm({
       database,
       teamId,
       gender,
       teamOpt,
-      replay,
+      replay: player?.replay,
       attackStates,
       isCancelled,
       onStep: (step) => {
@@ -419,6 +459,8 @@ export async function startKqmRun(
     if (e instanceof TeamOptCancelled) return end()
     console.error(e)
     end({ type: 'error', message: String((e as Error)?.message ?? e) })
+  } finally {
+    player?.close()
   }
 }
 
@@ -458,8 +500,7 @@ export function savedRunSummary(
 
 /** Stops a team's KQM run in progress, from any page */
 export function cancelKqmRun(database: ArtCharDatabase, teamId: string) {
-  const job = jobs.get(teamRunKey(database, teamId))
-  if (job) job.cancelled = true
+  cancelJob(jobs.get(teamRunKey(database, teamId)))
 }
 
 /** Whether a KQM run of the team is in progress (also while another page is shown) */
@@ -500,8 +541,7 @@ export function useKqmRun(teamId: string) {
     [database, gender, i18n, teamId]
   )
   const cancel = useCallback(() => {
-    const job = jobs.get(key)
-    if (job) job.cancelled = true
+    cancelJob(jobs.get(key))
   }, [key])
   const clear = useCallback(() => {
     delete lastRuns[key]

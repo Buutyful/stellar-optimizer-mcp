@@ -6,6 +6,7 @@ export * from './energyCalcHelp'
 export * from './investmentWorker'
 export * from './itemConditionals'
 export * from './kqm'
+export { backgroundKqmReplay } from './kqmReplayClient'
 export {
   kqmBuildThreads,
   kqmBuildThreadsAuto,
