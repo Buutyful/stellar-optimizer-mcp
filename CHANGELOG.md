@@ -4,6 +4,16 @@ Every release of [Stellar Optimizer](https://gi-beta73.github.io/). The app show
 (home page, and the version in the footer). Generated from
 `libs/gi/ui/src/changelog/changelog.json` by `tools/site/release.mjs`: edit that file, not this one.
 
+## [v1.51.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.51.0) (2026-11-29)
+
+### New
+
+- Recalculate Team DPS for the equipment shown using current talents, passives, buffs, and rotation.
+
+### Improved
+
+- Team Optimize results flag character bonus stats. Extra buffs opens automatically so you can edit or remove them.
+
 ## [v1.50.3](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.50.3) (2026-11-29)
 
 ### Fixed
