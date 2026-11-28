@@ -7,7 +7,11 @@ import {
   validateTeamOpt,
 } from '@genshin-optimizer/gi/db'
 import { describe, expect, it, vi } from 'vitest'
-import { evaluateTeamRotation, teamOptRotationForRun } from '../'
+import {
+  evaluateTeamRotation,
+  recalculateTeamOpt,
+  teamOptRotationForRun,
+} from '../'
 import { energyFromRotation } from '../util/teamOpt/energyCalc'
 import { rotationWeaponKey } from '../util/teamOpt/rotation/gearEffects'
 import { parseRotation } from '../util/teamOpt/rotation/parse'
@@ -442,18 +446,21 @@ describe('rotation gear activation', () => {
         key: 'IronSting',
         location: '',
       })
-      const replay = teamOptRotationForRun(database, {
+      const job = {
         teamId,
-        gender: 'F',
+        gender: 'F' as const,
         teamOpt: { ...initTeamOpt(), optimizeWeapons: true },
         rotation: {
-          names: [{ characterKey: 'Xingqiu', name: 'Xingqiu' }],
+          names: [{ characterKey: 'Xingqiu' as const, name: 'Xingqiu' }],
           text: 'Xingqiu E E?',
           opener: '',
           timing: { rotations: 1, edits: {} },
           frameData: {},
         },
-      })
+        maxWorkers: 1,
+        lowImpact: true,
+      }
+      const replay = teamOptRotationForRun(database, job)
       const withSac = replay?.forWeapons?.({
         Xingqiu: database.weapons.get(sac),
       })
@@ -473,6 +480,17 @@ describe('rotation gear activation', () => {
       expect(
         replay?.forWeapons?.({ Xingqiu: database.weapons.get(sting) })
       ).toBe(withFav)
+      const refreshed = recalculateTeamOpt(database, job, {
+        builds: {},
+        weapons: { Xingqiu: fav },
+        optimized: ['Xingqiu'],
+      })
+      expect(hits(refreshed)).toBe(hits(withFav))
+      expect(refreshed.rotationTime).toBe(withFav?.rotationTime)
+      expect(refreshed.beforeRotationTime).toBe(withSac?.rotationTime)
+      expect(refreshed.beforeRotationTime).toBeGreaterThan(
+        refreshed.rotationTime!
+      )
     })
 
     it('skips a missed extra Skill immediately and omits its hits and particles', () => {

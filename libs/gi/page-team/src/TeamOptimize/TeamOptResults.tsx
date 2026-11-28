@@ -185,8 +185,18 @@ export function TeamOptResults({
   onResetPicks,
   fresh,
   supplement,
+  refreshDps,
+  characterBonuses,
 }: {
   teamId: string
+  refreshDps?: {
+    applied: boolean
+    running: boolean
+    error?: string
+    onRefresh?: () => void
+    onReset: () => void
+  }
+  characterBonuses?: { count: number; onShow: () => void }
   /** Below the inspector: the top builds and how the team's damage splits */
   supplement?: ReactNode
   /** The member whose equipment is compared (`inspector`), and choosing one */
@@ -271,7 +281,10 @@ export function TeamOptResults({
     ]
   )
   const { gender } = useDBMeta()
-  const gain = before.total > 0 ? after.total / before.total - 1 : 0
+  const beforeTime = result.beforeRotationTime ?? rotationTime
+  const beforeRate = before.total / (beforeTime || 1)
+  const afterRate = after.total / (rotationTime || 1)
+  const gain = beforeRate > 0 ? afterRate / beforeRate - 1 : 0
   // recomputed with the database: an applied result has no changes left
   const changed = useMemo(
     () => changedMembers(database, teamId, result),
@@ -342,9 +355,10 @@ export function TeamOptResults({
           ),
         ]
       : []
-    const liveNeeds = stale
-      ? teamEnergyNeeds(baseFilters, resultWeapons, liveTeamOpt)
-      : undefined
+    const liveNeeds =
+      stale && !refreshDps?.applied
+        ? teamEnergyNeeds(baseFilters, resultWeapons, liveTeamOpt)
+        : undefined
     const out: Partial<Record<CharacterKey, MemberErMeta>> = {}
     for (const m of members) {
       const ck = m.characterKey
@@ -394,6 +408,7 @@ export function TeamOptResults({
     result.energy,
     runTeamOpt,
     stale,
+    refreshDps?.applied,
     liveTeamOpt,
   ])
   const excludedArts = useMemo(
@@ -425,7 +440,7 @@ export function TeamOptResults({
     applied
   )
   // a result below the current builds: says so (even when not comparing), and why
-  const belowNow = after.total < before.total * (1 - 1e-4)
+  const belowNow = afterRate < beforeRate * (1 - 1e-4)
   const startUnmet = result.optimized.filter((ck) => !!before.unmet[ck]?.length)
   const discardLabel = t('teamOpt.result.discard', 'Discard')
 
@@ -498,7 +513,7 @@ export function TeamOptResults({
                 tone={gain > 0.0005 ? 'success' : 'neutral'}
                 tip={t('teamOpt.result.from', {
                   defaultValue: 'from {{value}}',
-                  value: formatRate(before.total, rotationTime, true),
+                  value: formatRate(before.total, beforeTime, true),
                 })}
               >
                 {formatGain(gain)}
@@ -508,10 +523,17 @@ export function TeamOptResults({
               <HeadPill
                 tone="warning"
                 icon={<WarningAmberRoundedIcon />}
-                tip={t(
-                  'teamOpt.result.stale',
-                  'Found with an earlier rotation or settings: what changed since is not in it.'
-                )}
+                tip={
+                  refreshDps?.applied
+                    ? t(
+                        'teamOpt.result.earlierSearchTip',
+                        'The gear search used earlier settings.'
+                      )
+                    : t(
+                        'teamOpt.result.stale',
+                        'Found with an earlier rotation or settings: what changed since is not in it.'
+                      )
+                }
                 action={
                   onRunAgain && {
                     label: t('teamOpt.result.runAgain', 'Run again'),
@@ -519,8 +541,58 @@ export function TeamOptResults({
                   }
                 }
               >
-                {t('teamOpt.result.staleShort', 'Earlier settings')}
+                {refreshDps?.applied
+                  ? t('teamOpt.result.earlierSearch', 'Earlier optimization')
+                  : t('teamOpt.result.staleShort', 'Earlier settings')}
               </HeadPill>
+            )}
+            {refreshDps?.applied && (
+              <HeadPill
+                tone="neutral"
+                tip={t(
+                  'teamOpt.result.refreshedTip',
+                  'Damage uses current settings and the gear shown. Equipment rankings use the original run.'
+                )}
+                action={{
+                  label: t('teamOpt.result.originalDps', 'Show original DPS'),
+                  onClick: refreshDps.onReset,
+                }}
+              >
+                {t('teamOpt.result.refreshed', 'Current settings')}
+              </HeadPill>
+            )}
+            {refreshDps?.onRefresh && !refreshDps.applied && (
+              <Tooltip
+                title={t(
+                  'teamOpt.result.recalculateTip',
+                  'Calculate damage for the gear shown using current talents, passives, and buffs.'
+                )}
+              >
+                <span>
+                  <Button
+                    size="small"
+                    onClick={refreshDps.onRefresh}
+                    disabled={refreshDps.running}
+                  >
+                    {refreshDps.running
+                      ? t('teamOpt.result.recalculating', 'Recalculating…')
+                      : t('teamOpt.result.recalculate', 'Recalculate DPS')}
+                  </Button>
+                </span>
+              </Tooltip>
+            )}
+            {characterBonuses && (
+              <Button size="small" onClick={characterBonuses.onShow}>
+                {t('teamOpt.result.characterBonuses', {
+                  defaultValue: 'Character bonus stats ({{count}})',
+                  count: characterBonuses.count,
+                })}
+              </Button>
+            )}
+            {refreshDps?.error && (
+              <Typography role="alert" variant="caption" color="error.main">
+                {refreshDps.error}
+              </Typography>
             )}
             {belowNow && (
               <HeadPill
@@ -530,7 +602,7 @@ export function TeamOptResults({
                   <>
                     {t('teamOpt.result.belowNow', {
                       defaultValue: 'Below your current builds ({{value}})',
-                      value: formatRate(before.total, rotationTime, true),
+                      value: formatRate(before.total, beforeTime, true),
                     })}
                     {!!startUnmet.length && (
                       <>
@@ -578,7 +650,7 @@ export function TeamOptResults({
               >
                 {t('teamOpt.result.belowNowShort', {
                   defaultValue: 'Below current · {{value}}',
-                  value: formatRate(before.total, rotationTime, true),
+                  value: formatRate(before.total, beforeTime, true),
                 })}
               </HeadPill>
             )}
@@ -2266,7 +2338,9 @@ function MemberResult({
   const energy = result.energy?.[characterKey]
   /** Its part of the team's damage */
   const share = result.after.total > 0 ? after / result.after.total : 0
-  const ownChange = before > 0 ? after / before - 1 : 0
+  const beforeRate = before / (result.beforeRotationTime ?? (rotationTime || 1))
+  const afterRate = after / (rotationTime || 1)
+  const ownChange = beforeRate > 0 ? afterRate / beforeRate - 1 : 0
   const sharePct = share * 100
   const shareDisplay =
     sharePct >= 10 || sharePct === 0
@@ -2454,7 +2528,7 @@ function MemberResult({
                     ...numSx,
                     fontSize: 12,
                     fontWeight: 650,
-                    color: after > before ? 'success.main' : 'warning.main',
+                    color: ownChange > 0 ? 'success.main' : 'warning.main',
                   }}
                 >
                   {formatGain(ownChange)}
