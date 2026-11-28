@@ -1,5 +1,12 @@
 [
   {
+    "version": "1.50.3",
+    "date": "2026-11-29",
+    "fixed": [
+      "KQM Theorycrafting stays responsive while generating builds or comparing weapons for long rotations."
+    ]
+  },
+  {
     "version": "1.50.2",
     "date": "2026-11-28",
     "fixed": [
