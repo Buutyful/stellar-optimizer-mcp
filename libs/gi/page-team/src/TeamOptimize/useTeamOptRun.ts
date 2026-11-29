@@ -40,7 +40,7 @@ import {
 } from 'react'
 import { useTranslation } from 'react-i18next'
 import { readAutoRankEquipment } from './autoRankEquipment'
-import { playedRotationKey, teamRunRotation } from './RotationWriter'
+import { playedRotationKey, teamRunRotationForRun } from './RotationWriter'
 import { sameBuildRoster, teamRoster, teamRunKey } from './runScope'
 import { inventoryRequirementsKey } from './useTeamOpt'
 
@@ -362,7 +362,7 @@ export function useTeamOptRun(teamId: string) {
           teamId,
           gender,
           teamOpt,
-          rotation: teamRunRotation(database, gender, i18n, teamId),
+          rotation: teamRunRotationForRun(database, gender, i18n, teamId),
           ranking: autoRank,
           attackStates,
           rankingBonusStats,

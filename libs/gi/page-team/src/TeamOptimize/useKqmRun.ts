@@ -32,10 +32,9 @@ import { useTranslation } from 'react-i18next'
 import { kqmEnemyTeam } from '../Enemy/enemyScope'
 import { kqmSharedKey } from './kqmVersions'
 import {
-  kqmRotationId,
   kqmRotationReplay,
   kqmRotationReplayOptions,
-  savedPlayedRotationKey,
+  runPlayedRotationKey,
 } from './RotationWriter'
 import { sameBuildRoster, teamRoster, teamRunKey } from './runScope'
 import { kqmRotationView, kqmRunKey } from './useTeamOpt'
@@ -377,7 +376,7 @@ export async function startKqmRun(
   const roster = teamRoster(database, teamId)
   const start: KqmRunStart = {
     settings: kqmSharedKey(database, teamId),
-    rotation: savedPlayedRotationKey(database, kqmRotationId(teamId)),
+    rotation: runPlayedRotationKey(database, teamId),
   }
   // (a run already going for the team is replaced)
   cancelJob(jobs.get(key))
@@ -480,7 +479,7 @@ export function savedRunSummary(
   const now = kqmRotationView(
     stored.assumeMaxMain ? { ...stored, assumeMaxMain: false } : stored
   )
-  const rotation = savedPlayedRotationKey(database, kqmRotationId(teamId))
+  const rotation = runPlayedRotationKey(database, teamId)
   const members = memberKeys(database, teamId)
   if (
     kqmRunKey(run.teamOpt) !== kqmRunKey(now) ||

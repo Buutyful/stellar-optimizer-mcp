@@ -111,12 +111,14 @@ import { RotationTransfer } from './RotationTransfer'
 import {
   copyRotationFromKqm,
   copyRotationToKqm,
+  noteHandEdit,
   RotationConfigureButton,
   rotationIdOf,
   type SearchButton,
   setRotationDraft,
-  teamRunRotation,
+  teamRunRotationForRun,
   useAppliedRotation,
+  useEditedByHand,
   useMemberNames,
   useRotationWriter,
   useSameRotations,
@@ -338,6 +340,9 @@ export default function TeamBuildWorkspace({
   const writtenRotation = useAppliedRotation(
     rotationIdOf(teamId, mode === 'kqm')
   )
+  // (what a KQM run plays: none when its attacks were changed by hand since)
+  const kqmEditedByHand = useEditedByHand(teamId, true)
+  const kqmRunText = mode === 'kqm' && kqmEditedByHand ? '' : writtenRotation
   const { manual, chooseManual } = useManualStart(teamId, mode === 'kqm')
   // (each tab: its own rotation)
   const showStart = !attackCount && !writtenRotation && !manual
@@ -501,7 +506,7 @@ export default function TeamBuildWorkspace({
     kqmResult &&
     kqmRunKey(kqmResult.teamOpt) === kqmRunKey(teamOpt) &&
     !kqmResultStandardChanged(kqmResult.result, teamOpt.kqm) &&
-    (kqmResult.rotation === 'played') === !!writtenRotation.trim() &&
+    (kqmResult.rotation === 'played') === !!kqmRunText.trim() &&
     !enemyChanged(kqmResult.enemy)
       ? kqmResult
       : undefined
@@ -693,7 +698,7 @@ export default function TeamBuildWorkspace({
     !!kqmResult &&
     (kqmRunKey(kqmResult.teamOpt) !== kqmRunKey(teamOpt) ||
       kqmResultStandardChanged(kqmResult.result, teamOpt.kqm) ||
-      (kqmResult.rotation === 'played') !== !!writtenRotation.trim() ||
+      (kqmResult.rotation === 'played') !== !!kqmRunText.trim() ||
       enemyChanged(kqmResult.enemy))
   const teamBaseStale =
     !!result &&
@@ -905,7 +910,7 @@ export default function TeamBuildWorkspace({
       teamId,
       gender,
       teamOpt: { ...teamOpt, rotationTime },
-      rotation: teamRunRotation(database, gender, namesI18n, teamId),
+      rotation: teamRunRotationForRun(database, gender, namesI18n, teamId),
       attackStates: attackStatesNow.current,
       maxWorkers: 1,
       lowImpact: true,
@@ -949,6 +954,7 @@ export default function TeamBuildWorkspace({
     (characterKey: CharacterKey) =>
       (update: (attacks: TeamOptAttack[]) => TeamOptAttack[]) => {
         if (running) return
+        noteHandEdit(database, teamId, mode === 'kqm')
         const shownList = teamShown
           ? shownTeamOpt.attacks[characterKey]
           : undefined
@@ -958,7 +964,15 @@ export default function TeamBuildWorkspace({
           )
         })
       },
-    [setTeamOpt, running, teamShown, shownTeamOpt.attacks]
+    [
+      setTeamOpt,
+      running,
+      teamShown,
+      shownTeamOpt.attacks,
+      database,
+      teamId,
+      mode,
+    ]
   )
   // the shown builds' rotation timeline: the written rotation played with their weapons and sets,
   // an attack's figures read with their builds (as the run counted them)
@@ -1590,7 +1604,7 @@ export default function TeamBuildWorkspace({
             stale={
               kqmRunKey(kqmResult.teamOpt) !== kqmRunKey(teamOpt) ||
               kqmResultStandardChanged(kqmResult.result, teamOpt.kqm) ||
-              (kqmResult.rotation === 'played') !== !!writtenRotation.trim() ||
+              (kqmResult.rotation === 'played') !== !!kqmRunText.trim() ||
               enemyChanged(kqmResult.enemy)
             }
             now={teamOpt}

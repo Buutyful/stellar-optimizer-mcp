@@ -118,7 +118,6 @@ import {
   versionRotation,
   versionsOf,
 } from './kqmVersions'
-import { sortedJson } from './useTeamOpt'
 import { MemberAvatar, VersionPortrait } from './MemberAvatar'
 import { RotationReadout } from './RotationInline'
 import { templateText } from './RotationTemplates'
@@ -128,12 +127,13 @@ import {
   insertWord,
   kqmRotationId,
   memberNamesOf,
-  savedPlayedRotationKey,
+  runPlayedRotationKey,
   savedTimingOf,
   setWrittenRotation,
   WriterQuickRow,
   writtenRotationOf,
 } from './RotationWriter'
+import { sortedJson } from './useTeamOpt'
 import { VersionCombosDialog } from './VersionCombosDialog'
 
 const mono =
@@ -182,7 +182,7 @@ function rowOf(
   const fresh =
     !!summary &&
     summary.settings === kqmSharedKey(database, id) &&
-    summary.rotation === savedPlayedRotationKey(database, kqmRotationId(id)) &&
+    summary.rotation === runPlayedRotationKey(database, id) &&
     summary.members.length === members.length &&
     summary.members.every((m) => members.includes(m as CharacterKey))
   const prefix = `${rootName} · `

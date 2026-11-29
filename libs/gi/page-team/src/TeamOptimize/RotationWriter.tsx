@@ -251,6 +251,15 @@ export const playedRotationKey = (
 export function savedTimingOf(database: Database, rid: string) {
   return parseTiming(readStored(database, timingKey(rid)))
 }
+/**
+ * The rotation a KQM run plays, as `savedPlayedRotationKey`: none when the KQM tab's attacks were
+ * changed by hand since it was played (the run takes them as they are)
+ */
+export function runPlayedRotationKey(database: Database, teamId: string) {
+  return editedByHand(database, teamId, true)
+    ? ''
+    : savedPlayedRotationKey(database, kqmRotationId(teamId))
+}
 /** `playedRotationKey` of a tab's saved rotation */
 export function savedPlayedRotationKey(database: Database, rid: string) {
   const manual = readStored(database, manualAttacksKey(rid)) === '1'
@@ -404,12 +413,19 @@ const copiedKey = (teamId: string) => `teamOptRotationCopied_${teamId}`
 const timingKey = (teamId: string) => `teamOptRotationTiming_${teamId}`
 /** A fingerprint of the attacks the written rotation was last played into (hand edits change them) */
 const playedKey = (teamId: string) => `teamOptRotationPlayed_${teamId}`
+const prints = new WeakMap<object, string>()
 function attacksPrint(attacks: unknown) {
+  // (saved attacks are replaced, not changed, when edited: one print per list)
+  const cached =
+    attacks && typeof attacks === 'object' ? prints.get(attacks) : undefined
+  if (cached) return cached
   const text = JSON.stringify(attacks)
   let h = 2166136261
   for (let i = 0; i < text.length; i++)
     h = Math.imul(h ^ text.charCodeAt(i), 16777619)
-  return `${text.length}:${h >>> 0}`
+  const print = `${text.length}:${h >>> 0}`
+  if (attacks && typeof attacks === 'object') prints.set(attacks, print)
+  return print
 }
 /** A tab's attacks were changed by hand since its written rotation was played into them */
 function editedByHand(database: Database, teamId: string, kqm?: boolean) {
@@ -420,6 +436,25 @@ function editedByHand(database: Database, teamId: string, kqm?: boolean) {
   return (
     played !== null &&
     played !== attacksPrint(scopeAttacks(database, teamId, kqm))
+  )
+}
+/**
+ * Before a hand edit of a tab's attacks: a rotation played before its attacks were recorded (no
+ * print saved) takes the attacks as they are as played, so the edit counts as one
+ */
+export function noteHandEdit(
+  database: Database,
+  teamId: string,
+  kqm?: boolean
+) {
+  const rid = rotationIdOf(teamId, kqm)
+  if (!readStored(database, storageKey(rid))?.trim()) return
+  if (readStored(database, manualAttacksKey(rid)) === '1') return
+  if (readStored(database, playedKey(rid)) !== null) return
+  writeStored(
+    database,
+    playedKey(rid),
+    attacksPrint(scopeAttacks(database, teamId, kqm))
   )
 }
 /** Whether a tab's attacks were changed by hand since its written rotation was played */
@@ -730,7 +765,10 @@ export function kqmRotationReplayOptions({
   warnings,
 }: KqmRotationReplayArgs) {
   const kqmId = kqmRotationId(teamId)
-  const useAttacks = readStored(database, manualAttacksKey(kqmId)) === '1'
+  // (attacks changed by hand since the rotation was played: a run takes them as they are)
+  const useAttacks =
+    readStored(database, manualAttacksKey(kqmId)) === '1' ||
+    (given === undefined && editedByHand(database, teamId, true))
   const text =
     given ?? (useAttacks ? '' : (readStored(database, storageKey(kqmId)) ?? ''))
   return {
@@ -846,6 +884,21 @@ export function teamRunRotation(
     frameData: parseFrameData(readStored(database, frameDataKey)),
     names: memberNamesOf(teamOptMembers(database, teamId), i18n, gender),
   }
+}
+
+/**
+ * `teamRunRotation` for a Team optimize run and its recalculation: none when the attacks were
+ * changed by hand since the rotation was played (the run takes them as they are). What-ifs (timed
+ * set effects, investments) still play the written rotation.
+ */
+export function teamRunRotationForRun(
+  database: Database,
+  gender: GenderKey,
+  i18n: i18n,
+  teamId: string
+): TeamOptRunRotation | undefined {
+  if (editedByHand(database, teamId)) return undefined
+  return teamRunRotation(database, gender, i18n, teamId)
 }
 
 /** KQM tab's saved rotation metadata (for running replays inside parallel worker threads). */
