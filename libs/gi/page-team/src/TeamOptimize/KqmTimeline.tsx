@@ -480,12 +480,20 @@ export function KqmTimeline({
     ][]) {
       const exact = new Map<string, number>()
       const withoutGear = new Map<string, number>()
+      const byPath = new Map<string, { sum: number; hits: number }>()
       const listed = kqmAttacks?.[ck] ?? []
       for (const [i, attack] of listed.entries()) {
         const full = attackKey(attack, heldGear)
         const loose = attackKey(attack, heldGear, true)
         if (!exact.has(full)) exact.set(full, i)
         if (!withoutGear.has(loose)) withoutGear.set(loose, i)
+        const total = kqmDamage[ck]?.[i]
+        if (total === undefined) continue
+        const path = JSON.stringify(attack.path)
+        const sums = byPath.get(path) ?? { sum: 0, hits: 0 }
+        sums.sum += total
+        sums.hits += attack.hits || 1
+        byPath.set(path, sums)
       }
       damage.set(
         ck,
@@ -493,7 +501,12 @@ export function KqmTimeline({
           const i =
             exact.get(attackKey(attack, heldGear)) ??
             withoutGear.get(attackKey(attack, heldGear, true))
-          if (i === undefined) return undefined
+          if (i === undefined) {
+            // (a state the run sampled apart from this play, e.g. Furina's Fanfare: the run's
+            // average hit of that attack)
+            const sums = byPath.get(JSON.stringify(attack.path))
+            return sums?.hits ? sums.sum / sums.hits : undefined
+          }
           const total = kqmDamage[ck]?.[i]
           return total === undefined ? undefined : total / (listed[i].hits || 1)
         })
