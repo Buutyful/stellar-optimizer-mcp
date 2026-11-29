@@ -28,6 +28,8 @@ import type { CharacterKey } from '@genshin-optimizer/gi/consts'
  *   E? / Q?  only when ready (left out, not waited for, when it is not: "Sucrose N1 E? D")
  *   [Q EEE]?/[N3 N3 N3]  a group played only when its first Skill or Burst is ready, the
  *                alternative instead of all of it ("[Q EEE]?" alone: left out)
+ *   [Q? EEE : N3 N3 N3]  the same group as a ternary (the "?" on its first Skill or Burst; no
+ *                ": …": left out when not ready)
  *   D? / D?/CA  a dash only when the kit allows it (Wanderer: Descent up), else left out or the
  *                alternative
  *   entry / swap  swap in and straight out again (a name alone mid-rotation is the same): her
@@ -385,6 +387,33 @@ function optionalBurstAlt(word: string): string | undefined {
   return undefined
 }
 
+/** The index of the first `sep` outside brackets and parentheses (-1: none) */
+function topLevelIndex(text: string, sep: string) {
+  let depth = 0
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]
+    if (c === '[' || c === '(') depth++
+    else if (c === ']' || c === ')') depth--
+    else if (c === sep && depth === 0) return i
+  }
+  return -1
+}
+/**
+ * A ternary group, "[Q? EEE : N3 N3 N3]" or "[Q? EEE]": the group "[Q EEE]?/[N3 N3 N3]" it
+ * stands for (undefined: not one, its first word is not a Skill or Burst with "?")
+ */
+function ternaryGroup(inner: string) {
+  const colon = topLevelIndex(inner, ':')
+  const then = colon < 0 ? inner : inner.slice(0, colon)
+  const m = /^\s*([^\s[\]()/?]+)\?(?=\s|$)/.exec(then)
+  if (!m || !/^[ht]?e$|^q$/i.test(m[1])) return undefined
+  const alt = colon < 0 ? undefined : inner.slice(colon + 1).trim()
+  return {
+    inner: `${m[1]}${then.slice(m[0].length)}`.trim(),
+    alt: alt || undefined,
+  }
+}
+
 /** The index of the "]" closing the "[" at `open` (-1: none) */
 function closingBracket(text: string, open: number) {
   let depth = 0
@@ -425,9 +454,14 @@ function findGroup(text: string) {
         end = stop
       }
     }
-    // (a bare "[…]" is not one)
-    if (!optional && alt === undefined) continue
-    return { start: i, end, inner, alt }
+    if (!optional && alt === undefined) {
+      // (a ternary, "[Q? EEE : N3]", is one; another bare "[…]" is not)
+      const ternary = ternaryGroup(inner)
+      if (ternary)
+        return { start: i, end, ...ternary, written: text.slice(i, end) }
+      continue
+    }
+    return { start: i, end, inner, alt, written: undefined }
   }
   return undefined
 }
@@ -446,7 +480,9 @@ function parseGroup(
   const before = parse(text.slice(0, group.start))
   const after = parse(text.slice(group.end))
   const [lead, ...rest] = parse(group.inner)
-  const written = `[${group.inner.trim()}]?${group.alt === undefined ? '' : `/${group.alt.includes(' ') ? `[${group.alt.trim()}]` : group.alt}`}`
+  const written =
+    group.written ??
+    `[${group.inner.trim()}]?${group.alt === undefined ? '' : `/${group.alt.includes(' ') ? `[${group.alt.trim()}]` : group.alt}`}`
   if (!lead || (lead.kind !== 'burst' && lead.kind !== 'skill')) {
     warnings.push(
       `${who}: "${written}": a group starts with the Skill or Burst it waits for, as "[Q E E E]?" (played as written)`

@@ -195,6 +195,23 @@ export type FrameData = Partial<
 >
 
 /**
+ * An action with an alternative as what it played: "Q/N3" is "Q", "[Q E]?/N2" "[Q E]", the
+ * ternary "[Q? E : N2]" "[Q? E]"
+ */
+function playedText(text: string) {
+  let depth = 0
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]
+    if (c === '[' || c === '(') depth++
+    else if (c === ']' || c === ')') depth--
+    else if (c === ':' && depth === 1 && text.startsWith('['))
+      return `${text.slice(0, i).trimEnd()}]`
+  }
+  const slash = text.indexOf('/')
+  return slash < 0 ? text : text.slice(0, slash).replace(/\?$/, '')
+}
+
+/**
  * The frame-data key of an action: skill / skillHold / burst / normal1…normal6 / charged / …, and
  * `<key>@<version>` for a mode or stance's version of it (`skill@stride`)
  */
@@ -2007,9 +2024,7 @@ export function simulateRotation({
     actions.push({
       characterKey,
       // (an action with an alternative, "Q/N3", played as itself: shown as what was played, "Q")
-      text: action.otherwise?.length
-        ? action.text.slice(0, action.text.indexOf('/')).replace(/\?$/, '')
-        : action.text,
+      text: action.otherwise?.length ? playedText(action.text) : action.text,
       start: now,
       frames,
       index: own ? i : undefined,

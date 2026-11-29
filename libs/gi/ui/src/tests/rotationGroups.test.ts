@@ -42,6 +42,70 @@ function played(rotation = parseRotation(text, names), repeats = 4) {
   )
 }
 
+describe('a ternary, "[Q? EEE : N3 N3 N3]"', () => {
+  const shape = (
+    a: ReturnType<typeof parseRotation>['steps'][0]['actions'][0]
+  ) => ({
+    kind: a.kind,
+    count: a.count,
+    optional: !!a.optional,
+    group: a.group !== undefined,
+    inGroup: a.inGroup !== undefined,
+    otherwise: a.otherwise?.map((o) => [o.kind, o.count]),
+  })
+  it('is the group it stands for, shown as written', () => {
+    const ternary = parseRotation(
+      'Yae Miko EEE [Q? EEE : N3 N3 N3] N3 N3 N3 N3 N2',
+      names
+    )
+    expect(ternary.warnings).toEqual([])
+    expect(ternary.steps[0].actions.map(shape)).toEqual(
+      parseRotation(text, names).steps[0].actions.map(shape)
+    )
+    expect(ternary.steps[0].actions[3].text).toBe('[Q? EEE : N3 N3 N3]')
+    expect(played(ternary)).toEqual(played())
+  })
+  it('without ": …" leaves the group out when it is not ready', () => {
+    expect(
+      played(parseRotation('Yae Miko EEE [Q? EEE] N3 N3 N3 N3 N2', names))
+    ).toEqual(
+      played(parseRotation('Yae Miko EEE [Q EEE]? N3 N3 N3 N3 N2', names))
+    )
+  })
+  it('needs a Skill or Burst with "?" first, and takes its else after a ":" outside brackets', () => {
+    const actions = (t: string) =>
+      parseRotation(`Yae Miko ${t}`, names).steps[0].actions
+    expect(actions('E [Q E : N2]').some((a) => a.group !== undefined)).toBe(
+      false
+    )
+    const nested = actions('[Q? 2[E N1] : N3 N1] N2')
+    expect(nested.map(shape)).toEqual([
+      shape({ ...nested[0] }),
+      ...nested.slice(1).map(shape),
+    ])
+    expect(nested[0]).toMatchObject({ kind: 'burst', optional: true })
+    expect(nested[0].otherwise?.map((a) => [a.kind, a.count])).toEqual([
+      ['normal', 3],
+      ['normal', 1],
+    ])
+    expect(nested.filter((a) => a.inGroup === nested[0].group)).toHaveLength(4)
+    expect(nested.at(-1)).toMatchObject({ kind: 'normal', count: 2 })
+    expect(nested.at(-1)?.inGroup).toBeUndefined()
+  })
+  it('is one word for a rotation search and a whole action in the writer', () => {
+    const written = 'Yae EEE [Q? EEE : N3 N3 N3] N2'
+    expect(
+      rotationWords(written, [{ characterKey: 'YaeMiko', name: 'Yae' }])[0]
+        .words
+    ).toEqual(['E', 'E', 'E', '[Q? EEE : N3 N3 N3]', 'N2'])
+    expect(
+      rotationSpans(written, [{ characterKey: 'YaeMiko', name: 'Yae' }])
+        .filter((s) => s.kind !== 'member')
+        .every((s) => s.kind === 'action')
+    ).toBe(true)
+  })
+})
+
 describe('a group of actions', () => {
   it('is parsed with its first action optional, the alternative on it, the rest tied to it', () => {
     const rotation = parseRotation(text, names)

@@ -583,6 +583,13 @@ export function teamSyntaxRows(
       ),
     },
     {
+      code: '[E? E W8 : W8]',
+      meaning: t(
+        'teamOpt.writer.syntax.ternary',
+        'Either-or: when the Skill or Burst marked "?" is ready, it and the rest play, otherwise what comes after ":" (the same as [E E W8]?/[W8]). Without ": …" nothing plays instead.'
+      ),
+    },
+    {
       code: '(note) · A/B',
       meaning: t(
         'teamOpt.writer.syntax.notes',

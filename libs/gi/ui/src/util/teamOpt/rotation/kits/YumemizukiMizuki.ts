@@ -267,11 +267,12 @@ export const kit: KitModel = {
     dreaming(s, ctx.now)
       ? s.dreamEnd!
       : ctx.now,
-  // The Dreamdrifter's E is a cancel (no cooldown); the cooldown is on the activation
+  // The Dreamdrifter's E is a cancel (no cooldown); the cooldown is on the activation. An
+  // optional E in it ("[E E]?", a Sacrificial reset's recast) is ready only with the Skill ready.
   cooldownKey: (s: MizukiState, action, now) =>
     action.kind === 'burst'
       ? 'burst'
-      : action.kind === 'skill' && !dreaming(s, now)
+      : action.kind === 'skill' && (!dreaming(s, now) || action.optional)
         ? 'skill'
         : undefined,
   onHit(ctx, s: MizukiState, hit) {

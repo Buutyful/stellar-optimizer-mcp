@@ -620,6 +620,37 @@ describe('rotation gear activation', () => {
       expect(result.optionalSkills?.[0]?.played).toBe(false)
     })
 
+    it('plays Mizuki\'s "[E? E W8 : W8]" in Dreamdrifter only when Sacrificial reset her Skill', () => {
+      const run = (text: string, extra: object) =>
+        simulateRotation({
+          rotation: parseRotation(text, [
+            { characterKey: 'YumemizukiMizuki', name: 'YumemizukiMizuki' },
+          ]),
+          members: ['YumemizukiMizuki'] as CharacterKey[],
+          constellations: { YumemizukiMizuki: 0 },
+          elements: { YumemizukiMizuki: 'anemo' as const },
+          repeats: 1,
+          gear: {
+            YumemizukiMizuki: { weapon: 'SacrificialFragments', refinement: 5 },
+          },
+          ...extra,
+        })
+      const text = 'YumemizukiMizuki E W2 [E? E W8 : W8]'
+      // reset: the E leaving Dreamdrifter, then a new one
+      const reset = run(text, { sacrificialRandom: () => 0 })
+      expect(reset.optionalSkills?.[0]?.played).toBe(true)
+      expect(reset.actions.map((a) => a.text)).toEqual(['E', '[E? E W8]', 'E'])
+      // no reset: she stays in Dreamdrifter (the E there is free, but its "?" asks for the Skill)
+      const none = run(text, { sacrificial: false })
+      expect(none.optionalSkills?.[0]?.played).toBe(false)
+      expect(none.actions.map((a) => a.text)).toEqual(['E'])
+      expect(none.stalls ?? {}).toEqual({})
+      // (an E without "?" still leaves Dreamdrifter, the Skill ready or not)
+      const leave = run('YumemizukiMizuki E W2 E W1', { sacrificial: false })
+      expect(leave.actions.map((a) => a.text)).toEqual(['E', 'E'])
+      expect(leave.stalls ?? {}).toEqual({})
+    })
+
     it('lets Mizuki recast after the E to leave Dreamdrifter', () => {
       const config = {
         rotation: parseRotation('YumemizukiMizuki E W2 E E?', [
