@@ -4,6 +4,12 @@ Every release of [Stellar Optimizer](https://gi-beta73.github.io/). The app show
 (home page, and the version in the footer). Generated from
 `libs/gi/ui/src/changelog/changelog.json` by `tools/site/release.mjs`: edit that file, not this one.
 
+## [v1.51.1](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.51.1) (2026-11-29)
+
+### Fixed
+
+- Written rotations keep both Skills in sequences like Val E E C. The rotation search, writer, and timeline read the same actions.
+
 ## [v1.51.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.51.0) (2026-11-29)
 
 ### New

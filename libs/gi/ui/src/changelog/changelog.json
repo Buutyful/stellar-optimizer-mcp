@@ -1,5 +1,12 @@
 [
   {
+    "version": "1.51.1",
+    "date": "2026-11-29",
+    "fixed": [
+      "Written rotations keep both Skills in sequences like Val E E C. The rotation search, writer, and timeline read the same actions."
+    ]
+  },
+  {
     "version": "1.51.0",
     "date": "2026-11-29",
     "new": [
