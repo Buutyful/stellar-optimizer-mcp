@@ -1,5 +1,12 @@
 [
   {
+    "version": "1.54.2",
+    "date": "2026-11-29",
+    "fixed": [
+      "Attacks you add or edit by hand are kept in Team optimize and KQM runs; playing the written rotation again replaces them, as before."
+    ]
+  },
+  {
     "version": "1.54.1",
     "date": "2026-11-29"
   },
