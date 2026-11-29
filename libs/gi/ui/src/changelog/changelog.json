@@ -1,5 +1,13 @@
 [
   {
+    "version": "1.53.0",
+    "date": "2026-11-29",
+    "improved": [
+      "KQM artifact standards: Good now reaches up to 228 CV and Great up to 261 (they were 254 and 287), so Good, Great and Top each sit at their own level. Good is 31 useful rolls, Great 36. KQM results made with Good or Great ask to be run again.",
+      "Artifact standards show total CV, a crit circlet’s main stat included, as builds count it: KQM Standard up to 208, Top 287, Perfect 327."
+    ]
+  },
+  {
     "version": "1.52.2",
     "date": "2026-11-29"
   },

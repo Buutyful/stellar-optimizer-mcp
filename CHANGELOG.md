@@ -4,6 +4,13 @@ Every release of [Stellar Optimizer](https://gi-beta73.github.io/). The app show
 (home page, and the version in the footer). Generated from
 `libs/gi/ui/src/changelog/changelog.json` by `tools/site/release.mjs`: edit that file, not this one.
 
+## [v1.53.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.53.0) (2026-11-29)
+
+### Improved
+
+- KQM artifact standards: Good now reaches up to 228 CV and Great up to 261 (they were 254 and 287), so Good, Great and Top each sit at their own level. Good is 31 useful rolls, Great 36. KQM results made with Good or Great ask to be run again.
+- Artifact standards show total CV, a crit circlet’s main stat included, as builds count it: KQM Standard up to 208, Top 287, Perfect 327.
+
 ## [v1.52.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.52.0) (2026-11-29)
 
 ### New
