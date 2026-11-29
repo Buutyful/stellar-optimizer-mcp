@@ -259,6 +259,8 @@ export const kit: KitModel = {
   },
   // In Dreamdrifter only E (which ends it), dash, swap and the burst are possible: other actions
   // wait for it to end (gcsim's ActionReady)
+  waitDuring: (s: MizukiState, now) =>
+    dreaming(s, now) ? 'Dreamdrifter' : undefined,
   actionReadyAt: (ctx, s: MizukiState, action) =>
     (action.kind === 'normal' ||
       action.kind === 'charged' ||

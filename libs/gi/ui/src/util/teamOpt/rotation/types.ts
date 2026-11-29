@@ -585,6 +585,8 @@ export interface KitModel {
    * kit (e.g. Mualani walking on Sharky in her blessing, gcsim's walk)
    */
   onWait?: (ctx: SimContext, state: any, frames: number) => void
+  /** What a W step still has the member doing (Mizuki's Dreamdrifter): not idle on the timeline */
+  waitDuring?: (state: any, now: number) => string | undefined
   /**
    * First frame this (on-field) character can be swapped out, e.g. not while airborne; the swap
    * waits for it and it is rechecked as queued events land

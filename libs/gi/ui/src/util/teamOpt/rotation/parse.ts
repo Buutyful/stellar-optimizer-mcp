@@ -76,6 +76,8 @@ export interface RotationAction {
   group?: number
   /** The rest of a group ("E E E" in "[Q EEE]?"): played only when the group's first action is */
   inGroup?: number
+  /** A group's first action as written alone ("Q" in "[Q EEE]?"): its label when the group plays */
+  leadText?: string
   /** The metres the active member moves with it, per normal attack of a string ("N3[movement=4]") */
   movement?: number
   /** Charged: Sandrone's condensed beams before she releases it ("CA[beams=2]") */
@@ -498,6 +500,7 @@ function parseGroup(
       optional: true,
       group: id,
       text: written,
+      leadText: lead.text,
       ...(otherwise?.length ? { otherwise } : {}),
     },
     ...rest.map((a) => ({ ...a, inGroup: id })),

@@ -115,6 +115,8 @@ export interface SimulationResult {
     variant?: ActionVariant
     /** From an optional action ("E?", "Q?", "Q/N3", "EQ/E") */
     optional?: true
+    /** A written wait: what the member is still doing in it (its kit's `waitDuring`) */
+    during?: string
   }[]
   /** The kept rotation's written waits (W1.5), in the same form as `actions` */
   waits?: SimulationResult['actions']
@@ -193,23 +195,6 @@ export interface ActionFrameEdit {
 export type FrameData = Partial<
   Record<CharacterKey, Record<string, ActionFrameEdit>>
 >
-
-/**
- * An action with an alternative as what it played: "Q/N3" is "Q", "[Q E]?/N2" "[Q E]", the
- * ternary "[Q? E : N2]" "[Q? E]"
- */
-function playedText(text: string) {
-  let depth = 0
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i]
-    if (c === '[' || c === '(') depth++
-    else if (c === ']' || c === ')') depth--
-    else if (c === ':' && depth === 1 && text.startsWith('['))
-      return `${text.slice(0, i).trimEnd()}]`
-  }
-  const slash = text.indexOf('/')
-  return slash < 0 ? text : text.slice(0, slash).replace(/\?$/, '')
-}
 
 /**
  * The frame-data key of an action: skill / skillHold / burst / normal1…normal6 / charged / …, and
@@ -1710,6 +1695,8 @@ export function simulateRotation({
         ...(opener && !alternative && { openerIndex: i }),
         defaultFrames,
       })
+      const during = kit.waitDuring?.(states.get(characterKey), now)
+      if (during) waits[waits.length - 1].during = during
       kit.onWait?.(ctxAt(now, characterKey), states.get(characterKey), frames)
       now += frames
       return
@@ -2023,8 +2010,14 @@ export function simulateRotation({
       frames = Math.max(1, Math.round(edited))
     actions.push({
       characterKey,
-      // (an action with an alternative, "Q/N3", played as itself: shown as what was played, "Q")
-      text: action.otherwise?.length ? playedText(action.text) : action.text,
+      // (a group's first action as itself, "Q?" in "[Q EEE]?"; an action with an alternative,
+      // "Q/N3", as what was played, "Q")
+      text:
+        action.leadText !== undefined
+          ? `${action.leadText.replace(/\?$/, '')}?`
+          : action.otherwise?.length
+            ? action.text.slice(0, action.text.indexOf('/')).replace(/\?$/, '')
+            : action.text,
       start: now,
       frames,
       index: own ? i : undefined,

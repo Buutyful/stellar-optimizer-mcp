@@ -65,6 +65,24 @@ describe('a ternary, "[Q? EEE : N3 N3 N3]"', () => {
     expect(ternary.steps[0].actions[3].text).toBe('[Q? EEE : N3 N3 N3]')
     expect(played(ternary)).toEqual(played())
   })
+  it('shows a played group\'s first action as itself in the timeline, "Q?"', () => {
+    for (const written of [
+      text,
+      'Yae Miko EEE [Q? EEE : N3 N3 N3] N3 N3 N3 N3 N2',
+    ]) {
+      const sim = simulateRotation({
+        rotation: parseRotation(written, names),
+        members: yae,
+        elements: { YaeMiko: getCharEle('YaeMiko') } as never,
+        constellations: {},
+        repeats: 2,
+        keep: 'all',
+      })
+      const labels = sim.actions.map((a) => a.text)
+      expect(labels).toContain('Q?')
+      expect(labels.some((l) => l.includes('['))).toBe(false)
+    }
+  })
   it('without ": …" leaves the group out when it is not ready', () => {
     expect(
       played(parseRotation('Yae Miko EEE [Q? EEE] N3 N3 N3 N3 N2', names))

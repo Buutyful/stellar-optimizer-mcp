@@ -639,7 +639,12 @@ describe('rotation gear activation', () => {
       // reset: the E leaving Dreamdrifter, then a new one
       const reset = run(text, { sacrificialRandom: () => 0 })
       expect(reset.optionalSkills?.[0]?.played).toBe(true)
-      expect(reset.actions.map((a) => a.text)).toEqual(['E', '[E? E W8]', 'E'])
+      // (her waits are spent in Dreamdrifter: the timeline shows them as it)
+      expect(reset.waits?.map((w) => w.during)).toEqual([
+        'Dreamdrifter',
+        'Dreamdrifter',
+      ])
+      expect(reset.actions.map((a) => a.text)).toEqual(['E', 'E?', 'E'])
       // no reset: she stays in Dreamdrifter (the E there is free, but its "?" asks for the Skill)
       const none = run(text, { sacrificial: false })
       expect(none.optionalSkills?.[0]?.played).toBe(false)
@@ -649,6 +654,11 @@ describe('rotation gear activation', () => {
       const leave = run('YumemizukiMizuki E W2 E W1', { sacrificial: false })
       expect(leave.actions.map((a) => a.text)).toEqual(['E', 'E'])
       expect(leave.stalls ?? {}).toEqual({})
+      // (a wait after she left it is idle time)
+      expect(leave.waits?.map((w) => w.during)).toEqual([
+        'Dreamdrifter',
+        undefined,
+      ])
     })
 
     it('lets Mizuki recast after the E to leave Dreamdrifter', () => {

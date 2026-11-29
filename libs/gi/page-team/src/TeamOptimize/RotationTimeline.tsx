@@ -1036,7 +1036,7 @@ export const RotationTimeline = memo(function RotationTimeline({
                         const isEdited =
                           index !== undefined && edited.has(index)
                         const name = a.wait
-                          ? t('teamOpt.timing.kind.wait', 'Wait')
+                          ? (a.during ?? t('teamOpt.timing.kind.wait', 'Wait'))
                           : action
                             ? (a.variant?.label ?? actionName(t, action))
                             : t('teamOpt.timing.entry', 'Entry (automatic)')
@@ -1113,20 +1113,25 @@ export const RotationTimeline = memo(function RotationTimeline({
                                   fontWeight: 700,
                                   fontFamily: 'ui-monospace, monospace',
                                   whiteSpace: 'nowrap',
-                                  color: a.wait
-                                    ? 'text.secondary'
-                                    : theme.palette.getContrastText(color),
-                                  bgcolor: a.wait
-                                    ? 'transparent'
-                                    : alpha(
-                                        color,
-                                        index !== undefined || action
-                                          ? 0.82
-                                          : 0.35
-                                      ),
-                                  backgroundImage: a.wait
-                                    ? `repeating-linear-gradient(135deg, ${alpha(theme.palette.text.primary, 0.12)} 0 4px, transparent 4px 8px)`
-                                    : 'none',
+                                  color: a.during
+                                    ? 'text.primary'
+                                    : a.wait
+                                      ? 'text.secondary'
+                                      : theme.palette.getContrastText(color),
+                                  bgcolor: a.during
+                                    ? alpha(color, 0.28)
+                                    : a.wait
+                                      ? 'transparent'
+                                      : alpha(
+                                          color,
+                                          index !== undefined || action
+                                            ? 0.82
+                                            : 0.35
+                                        ),
+                                  backgroundImage:
+                                    a.wait && !a.during
+                                      ? `repeating-linear-gradient(135deg, ${alpha(theme.palette.text.primary, 0.12)} 0 4px, transparent 4px 8px)`
+                                      : 'none',
                                   boxShadow: isSelected
                                     ? `0 0 0 2px ${theme.palette.background.default}, 0 0 0 4px ${theme.palette.primary.main}`
                                     : isEdited
@@ -1145,7 +1150,7 @@ export const RotationTimeline = memo(function RotationTimeline({
                                 }
                               }}
                             >
-                              {a.text}
+                              {a.during ? `${a.during} ${a.text}` : a.text}
                             </ButtonBase>
                           </Tooltip>
                         )
