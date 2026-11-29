@@ -55,6 +55,7 @@ import {
   kqmStandardOf,
   kqmStatValues,
   kqmTier,
+  kqmTierModelOf,
   kqmWantedRolls,
   queueKqmSetTasks,
   releaseKqmWorkers,
@@ -208,7 +209,8 @@ export const kqmResultStandardChanged = (
     if (!build) return false
     const standard = kqmStandardOf(build.standard)
     // (a tier's build from an older model: its rolls are not what the tier gives now)
-    if (standard !== 'kqms' && (result.tiers ?? 1) < KQM_TIER_MODEL) return true
+    if (standard !== 'kqms' && (result.tiers ?? 1) < kqmTierModelOf(standard))
+      return true
     return standard !== kqmMemberStandard(ck, kqm)
   })
 
