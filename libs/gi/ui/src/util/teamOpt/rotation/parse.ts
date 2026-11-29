@@ -193,14 +193,8 @@ function splitOnNames(
   members: readonly RotationMember[]
 ): string[] {
   const words = part.split(/\s+/)
-  /** How many words from `i` name a member exactly (the longest), 0 if none */
   const nameAt = (i: number) =>
-    [3, 2, 1].find(
-      (n) =>
-        i + n <= words.length &&
-        !words.slice(i, i + n).some((w) => /[()]/.test(w)) &&
-        !!exactMember(words.slice(i, i + n).join(' '), members)
-    ) ?? 0
+    memberHead(words.slice(i, i + 3), members, true)?.length ?? 0
   const parts: string[][] = [[]]
   let depth = 0
   // (the words of a name just matched: "Kaedehara Kazuha" is one name, not two steps)
@@ -231,10 +225,14 @@ export function matchMember(
   word: string,
   members: readonly RotationMember[]
 ): CharacterKey | undefined {
+  return exactMember(word, members) ?? prefixMember(word, members)
+}
+
+function prefixMember(
+  word: string,
+  members: readonly RotationMember[]
+): CharacterKey | undefined {
   const w = norm(word)
-  if (!w) return undefined
-  const exact = exactMember(word, members)
-  if (exact) return exact
   if (w.length < 3) return undefined
   const prefix = members.filter(
     (m) =>
@@ -243,6 +241,38 @@ export function matchMember(
       m.name.split(/\s+/).some((part) => norm(part).startsWith(w))
   )
   return prefix.length === 1 ? prefix[0].characterKey : undefined
+}
+
+/** The first words of a step that name a member, shared by the parser and the writer. */
+function memberHead(
+  words: readonly string[],
+  members: readonly RotationMember[],
+  exactOnly = false
+) {
+  const names: string[] = []
+  for (const word of words.slice(0, 3)) {
+    if (/[()]/.test(word)) break
+    names.push(names.length ? `${names[names.length - 1]} ${word}` : word)
+  }
+  const find = (match: typeof exactMember) => {
+    for (let length = names.length; length > 0; length--) {
+      const characterKey = match(names[length - 1], members)
+      if (!characterKey) continue
+      // An action can complete a longer name after normalization ("Arl E" becomes "arle").
+      const includesAction = names.slice(0, length - 1).some((name, i) => {
+        const shorter = matchMember(name, members)
+        if (!shorter) return false
+        const warnings: string[] = []
+        return (
+          parseActions(words[i + 1], warnings, name, shorter).length > 0 &&
+          !warnings.length
+        )
+      })
+      if (!includesAction) return { characterKey, length }
+    }
+    return undefined
+  }
+  return find(exactMember) ?? (exactOnly ? undefined : find(prefixMember))
 }
 
 /** Members whose Charged Attack takes a number of beams ("CA[beams=2]"), and the most it can take */
@@ -731,29 +761,14 @@ export function parseRotation(
   // steps naming no member: said once, with every name that was not found
   const unknown: string[] = []
   let loopsTo: CharacterKey | undefined
-  const parts = text
-    .split(SEPARATOR)
-    .map((p) => p.trim())
-    .filter(Boolean)
-    .flatMap((p) => splitOnNames(p, members))
+  const parts = writtenSteps(text, members)
   parts.forEach((part, index) => {
-    // the name is the first word, or the longest start of the part that names a member
-    const words = part.split(/\s+/)
-    let characterKey: CharacterKey | undefined
-    let name = ''
-    let rest = ''
-    for (let n = Math.min(words.length, 3); n >= 1 && !characterKey; n--) {
-      const candidate = words.slice(0, n).join(' ')
-      characterKey = matchMember(candidate, members)
-      if (characterKey) {
-        name = candidate
-        rest = words.slice(n).join(' ')
-      }
-    }
-    if (!characterKey) {
-      unknown.push(words[0])
+    const head = stepHead(part, members)
+    if (!head) {
+      unknown.push(part.split(/\s+/, 1)[0])
       return
     }
+    const { characterKey, name, rest } = head
     const actions = parseActions(rest, warnings, name, characterKey)
     // (gcsim's charge[early_cancel=1]: only a dash or jump cancels it)
     actions.forEach((action, i) => {
@@ -788,11 +803,13 @@ export function parseRotation(
 /** A written step's member and the rest of its text, named as `parseRotation` reads it */
 function stepHead(part: string, members: readonly RotationMember[]) {
   const words = part.split(/\s+/)
-  for (let n = Math.min(words.length, 3); n >= 1; n--) {
-    const characterKey = matchMember(words.slice(0, n).join(' '), members)
-    if (characterKey) return { characterKey, rest: words.slice(n).join(' ') }
+  const head = memberHead(words, members)
+  if (!head) return undefined
+  return {
+    characterKey: head.characterKey,
+    name: words.slice(0, head.length).join(' '),
+    rest: words.slice(head.length).join(' '),
   }
-  return undefined
 }
 const writtenSteps = (text: string, members: readonly RotationMember[]) =>
   text
@@ -864,7 +881,7 @@ export function rotationWords(
   return writtenSteps(text, members).flatMap((part) => {
     const head = stepHead(part, members)
     if (!head) return []
-    const name = part.slice(0, part.length - head.rest.length).trim()
+    const { name } = head
     const rest = head.rest.replace(/\([^)]*\)/g, ' ').trim()
     return [
       {
@@ -940,8 +957,7 @@ export function swapRotationMembers(
       return
     }
     if (!swap) {
-      const name = head ? part.slice(0, part.length - head.rest.length) : part
-      out.push({ text: part, name: name.trim() })
+      out.push({ text: part, name: head?.name ?? part })
       return
     }
     if (at.get(swap.from) === index)
@@ -997,28 +1013,17 @@ export function rotationSpans(
     let inName = 0
     /** A repeated group's words ("4[N5 CD]"): its last word and how it reads */
     let group: { last: number; kind: RotationSpanKind } | undefined
-    const nameAt = (i: number, exact: boolean) => {
-      for (let n = Math.min(3, words.length - i); n >= 1; n--) {
-        const slice = words.slice(i, i + n)
-        if (slice.some((w) => /[()]/.test(w.word))) continue
-        const candidate = slice.map((w) => w.word).join(' ')
-        const found = exact
-          ? exactMember(candidate, members)
-          : matchMember(candidate, members)
-        if (found) return { n, found }
-      }
-      return undefined
-    }
+    const tokens = words.map(({ word }) => word)
     words.forEach((w, i) => {
       const opens = w.word.match(/\(/g)?.length ?? 0
       const closes = w.word.match(/\)/g)?.length ?? 0
       if (depth === 0 && inName <= 0 && !/^\(/.test(w.word)) {
         // the part's first words name its member; a later exact name starts a new step
-        const name = nameAt(i, i > 0)
+        const name = memberHead(tokens.slice(i, i + 3), members, i > 0)
         if (name) {
-          key = name.found
+          key = name.characterKey
           named = true
-          inName = name.n
+          inName = name.length
         } else if (i === 0) named = false
       }
       if (inName > 0) {

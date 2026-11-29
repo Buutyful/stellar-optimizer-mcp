@@ -1,6 +1,11 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import { describe, expect, it } from 'vitest'
-import { parseRotation } from '../util/teamOpt/rotation/parse'
+import {
+  parseRotation,
+  rotationSpans,
+  rotationWords,
+  wordsRotationText,
+} from '../util/teamOpt/rotation/parse'
 
 const team = (names: Record<string, string>) =>
   Object.entries(names).map(([characterKey, name]) => ({
@@ -71,6 +76,47 @@ describe('rotation names in any language', () => {
     expect(
       steps('Bennett E (before Kaedehara Kazuha) Q', kazuha).steps
     ).toEqual(['Bennett E Q'])
+  })
+  it('preserves the Skills in the rotation search’s spaced Valeriy steps', () => {
+    const members = team({
+      Mitya: 'Mitya',
+      Anastasya: 'Anastasya',
+      Valeriy: 'Valeriy',
+      Odette: 'Odette',
+    })
+    const text =
+      'Odette E E -> Ana E Q -> Val E E C -> Mitya C tE -> Val Q C -> Mitya tE C Q C'
+    const spaced = wordsRotationText(
+      rotationWords(text.replace('Val E E C', 'Val EEC'), members)
+    )
+    expect(spaced).toBe(text)
+    const val = rotationWords(spaced, members).find(
+      (step) => step.characterKey === 'Valeriy'
+    )
+    expect(val).toMatchObject({ name: 'Val', words: ['E', 'E', 'C'] })
+    expect(steps(spaced, members)).toMatchObject({
+      steps: [
+        'Odette E E',
+        'Anastasya E Q',
+        'Valeriy E E C',
+        'Mitya C tE',
+        'Valeriy Q C',
+        'Mitya tE C Q C',
+      ],
+      warnings: [],
+    })
+    expect(
+      rotationSpans(spaced, members)
+        .filter(({ kind }) => kind === 'member')
+        .map(({ from, to }) => spaced.slice(from, to))
+    ).toEqual(['Odette', 'Ana', 'Val', 'Mitya', 'Val', 'Mitya'])
+  })
+  it('ends a partial name before an action that would extend it', () => {
+    const members = team({ Arlecchino: 'Arlecchino', Bennett: 'Bennett' })
+    expect(steps('Arl E -> Bennett E', members).steps).toEqual([
+      'Arlecchino E',
+      'Bennett E',
+    ])
   })
   it('matches CJK names', () => {
     const cjk = team({ Ineffa: '伊涅芙', Flins: '菲林斯' })
