@@ -4,6 +4,16 @@ Every release of [Stellar Optimizer](https://gi-beta73.github.io/). The app show
 (home page, and the version in the footer). Generated from
 `libs/gi/ui/src/changelog/changelog.json` by `tools/site/release.mjs`: edit that file, not this one.
 
+## [v1.52.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.52.0) (2026-11-29)
+
+### New
+
+- Damage share: hover a member to see Cryo Resonance and Polestar Field for that member alone: the share of their hits and damage under Cryo Resonance, and their Polestar Field hits, stacks and stacks by damage. Off-field hits count too.
+
+### Fixed
+
+- Damage share’s Cryo Resonance and Polestar Field damage figures now count every hit. Many hits used to be left out, often in teams with Furina.
+
 ## [v1.51.1](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.51.1) (2026-11-29)
 
 ### Fixed

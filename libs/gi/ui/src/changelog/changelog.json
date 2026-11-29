@@ -1,5 +1,15 @@
 [
   {
+    "version": "1.52.0",
+    "date": "2026-11-29",
+    "new": [
+      "Damage share: hover a member to see Cryo Resonance and Polestar Field for that member alone: the share of their hits and damage under Cryo Resonance, and their Polestar Field hits, stacks and stacks by damage. Off-field hits count too."
+    ],
+    "fixed": [
+      "Damage share’s Cryo Resonance and Polestar Field damage figures now count every hit. Many hits used to be left out, often in teams with Furina."
+    ]
+  },
+  {
     "version": "1.51.1",
     "date": "2026-11-29",
     "fixed": [
