@@ -198,7 +198,7 @@ function splitOnNames(
   const parts: string[][] = [[]]
   let depth = 0
   // (the words of a name just matched: "Kaedehara Kazuha" is one name, not two steps)
-  let inName = nameAt(0)
+  let inName = memberHead(words, members)?.length ?? 0
   for (let i = 0; i < words.length; i++) {
     const word = words[i]
     if (i > 0 && depth === 0 && inName <= 0) {
@@ -225,13 +225,8 @@ export function matchMember(
   word: string,
   members: readonly RotationMember[]
 ): CharacterKey | undefined {
-  return exactMember(word, members) ?? prefixMember(word, members)
-}
-
-function prefixMember(
-  word: string,
-  members: readonly RotationMember[]
-): CharacterKey | undefined {
+  const exact = exactMember(word, members)
+  if (exact) return exact
   const w = norm(word)
   if (w.length < 3) return undefined
   const prefix = members.filter(
@@ -254,25 +249,23 @@ function memberHead(
     if (/[()]/.test(word)) break
     names.push(names.length ? `${names[names.length - 1]} ${word}` : word)
   }
-  const find = (match: typeof exactMember) => {
-    for (let length = names.length; length > 0; length--) {
-      const characterKey = match(names[length - 1], members)
-      if (!characterKey) continue
-      // An action can complete a longer name after normalization ("Arl E" becomes "arle").
-      const includesAction = names.slice(0, length - 1).some((name, i) => {
-        const shorter = matchMember(name, members)
-        if (!shorter) return false
-        const warnings: string[] = []
-        return (
-          parseActions(words[i + 1], warnings, name, shorter).length > 0 &&
-          !warnings.length
-        )
-      })
-      if (!includesAction) return { characterKey, length }
-    }
-    return undefined
+  const match = exactOnly ? exactMember : matchMember
+  for (let length = names.length; length > 0; length--) {
+    const characterKey = match(names[length - 1], members)
+    if (!characterKey) continue
+    // An action can complete a longer name after normalization ("Arl E" becomes "arle").
+    const includesAction = names.slice(0, length - 1).some((name, i) => {
+      const shorter = matchMember(name, members)
+      if (!shorter) return false
+      const warnings: string[] = []
+      return (
+        parseActions(words[i + 1], warnings, name, shorter).length > 0 &&
+        !warnings.length
+      )
+    })
+    if (!includesAction) return { characterKey, length }
   }
-  return find(exactMember) ?? (exactOnly ? undefined : find(prefixMember))
+  return undefined
 }
 
 /** Members whose Charged Attack takes a number of beams ("CA[beams=2]"), and the most it can take */

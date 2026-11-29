@@ -118,6 +118,53 @@ describe('rotation names in any language', () => {
       'Bennett E',
     ])
   })
+  it('preserves optional Skills and compact actions in an arrowless rotation', () => {
+    const members = team({ Valeriy: 'Valeriy', Anastasya: 'Anastasya' })
+    const text = 'Ana EQ vAl E?/N1 EC (Valeriy E) Ana'
+    const parsed = parseRotation(text, members)
+    expect(parsed.warnings).toEqual([])
+    expect(parsed.loopsTo).toBe('Anastasya')
+    expect(parsed.steps[1]?.actions.map(({ text }) => text)).toEqual([
+      'E?/N1',
+      'E',
+      'C',
+    ])
+    expect(
+      rotationSpans(text, members)
+        .filter(({ kind }) => kind === 'member')
+        .map(({ from, to }) => text.slice(from, to))
+    ).toEqual(['Ana', 'vAl', 'Ana'])
+  })
+  it('keeps a multiword abbreviation whole when it starts with an exact nickname', () => {
+    const members = team({
+      RaidenShogun: 'Raiden Shogun',
+      KaedeharaKazuha: 'Kaedehara Kazuha',
+      Bennett: 'Bennett',
+    })
+    expect(steps('Raiden Sho E -> Bennett Q', members)).toEqual({
+      steps: ['RaidenShogun E', 'Bennett Q'],
+      warnings: [],
+    })
+    const arrowless = 'Kaedehara Kaz E Bennett Q'
+    expect(steps(arrowless, members)).toEqual({
+      steps: ['KaedeharaKazuha E', 'Bennett Q'],
+      warnings: [],
+    })
+    expect(rotationWords(arrowless, members).map(({ name }) => name)).toEqual([
+      'Kaedehara Kaz',
+      'Bennett',
+    ])
+  })
+  it('leaves ambiguous name prefixes unassigned', () => {
+    const siblings = team({
+      KamisatoAyaka: 'Kamisato Ayaka',
+      KamisatoAyato: 'Kamisato Ayato',
+    })
+    expect(steps('Kamisato A E -> Kamisato Ayak E', siblings)).toEqual({
+      steps: ['KamisatoAyaka E'],
+      warnings: ['"Kamisato": no team member with that name (step skipped)'],
+    })
+  })
   it('matches CJK names', () => {
     const cjk = team({ Ineffa: '伊涅芙', Flins: '菲林斯' })
     expect(steps('伊涅芙 Q E 菲林斯 E Q', cjk).steps).toEqual([
