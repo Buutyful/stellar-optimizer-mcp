@@ -77,6 +77,7 @@ export function AttackName({
   path,
   dense = false,
   oneLine = false,
+  wrap = false,
   playedElement,
 }: {
   data: UIData | undefined
@@ -87,6 +88,8 @@ export function AttackName({
   dense?: boolean
   /** Only the attack's name (the talent it comes from is in a tooltip) */
   oneLine?: boolean
+  /** A one-line name too long for its room goes on to a second line */
+  wrap?: boolean
 }) {
   const info = useAttackInfo(data, path, playedElement)
   if (!info)
@@ -120,13 +123,19 @@ export function AttackName({
             </Box>
           )}
           <Typography
-            noWrap
+            noWrap={!wrap}
             sx={{
               fontSize: 13.5,
               fontWeight: 600,
               lineHeight: 1.45,
               color: variantColor(element),
               minWidth: 0,
+              ...(wrap && {
+                display: '-webkit-box',
+                WebkitLineClamp: 2,
+                WebkitBoxOrient: 'vertical',
+                overflow: 'hidden',
+              }),
             }}
           >
             {name}

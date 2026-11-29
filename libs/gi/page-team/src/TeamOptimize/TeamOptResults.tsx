@@ -91,12 +91,12 @@ import type { ReactNode } from 'react'
 import {
   Fragment,
   memo,
-  useDeferredValue,
   useEffect,
   useId,
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FightTimeline } from '../Enemy/FightTimeline'
@@ -111,15 +111,23 @@ import {
   saveTeamResult,
   undoTeamEquip,
 } from './apply'
+import type { MemberGear } from './attackGroups'
+import type { TeamBuff } from './buffs'
+import { type ExpandStore, expandStore } from './expandStore'
 import type { CocoonEvaluations, FightApplications } from './fightTeam'
 import { fightTeamOf } from './fightTeam'
 import { formatGain, formatRate, formatRateFull } from './format'
 import { MemberAvatar } from './MemberAvatar'
 import type { ResultDetailsData } from './ResultDetails'
-import { MemberDetails, useResultDetails } from './ResultDetails'
+import {
+  MemberDamageFold,
+  MemberDetails,
+  useResultDetails,
+} from './ResultDetails'
 import { useSavedBuildNameFormat } from './savedBuildNameFormat'
 import { TcBuildGear } from './TcBuildGear'
 import { TeamCardButton } from './TeamCardButton'
+import { Unfold } from './Unfold'
 import {
   focusSx,
   hairline,
@@ -136,6 +144,8 @@ import { useTeamOpt } from './useTeamOpt'
 
 /** Open and close: the design's quick Collapse */
 const COLLAPSE_MS = 180
+/** The cards' grid while their stats are shown: what unfolds them, by CSS alone */
+const DETAILS_OPEN = '[data-details-open]'
 
 /** What Equip or Save as builds did, in place of its button */
 function AppliedStatus({ children }: { children: ReactNode }) {
@@ -187,8 +197,15 @@ export function TeamOptResults({
   supplement,
   refreshDps,
   characterBonuses,
+  buffs,
+  onField,
+  gear,
 }: {
   teamId: string
+  /** The team's buffs, who is on the field and the result's gear: attacks' parts are named as the rotation names them */
+  buffs: readonly TeamBuff[]
+  onField?: CharacterKey
+  gear?: MemberGear
   refreshDps?: {
     applied: boolean
     running: boolean
@@ -427,16 +444,17 @@ export function TeamOptResults({
   }
   const noChange = !changed.length
   // every card opens at once (side by side, the members' stats line up)
-  const [showDetails, setShowDetails] = useState(false)
-  // the toggles answer at once; the cards' stats and damage render after, in the background
-  const detailsShown = useDeferredValue(showDetails)
+  // (a flag outside React state: flipping it re-renders the cards, not the whole result)
+  const [detailsOpen] = useState(() => expandStore(false))
+  // (the cards' damage, folded under their stats: shared, so they open together)
+  const [damageOpen] = useState(() => expandStore(false))
   // the members' changes against their equipped builds: off by default (less to read)
   const [compare, setCompare] = useState(false)
   const details = useResultDetails(
     teamId,
     runTeamOpt,
     result,
-    showDetails,
+    detailsOpen,
     applied
   )
   // a result below the current builds: says so (even when not comparing), and why
@@ -1532,25 +1550,7 @@ export function TeamOptResults({
       </Collapse>
       {/* each member: its build and its own damage */}
       <Box sx={{ containerType: 'inline-size', mt: 2 }}>
-        <Box
-          sx={{
-            display: 'grid',
-            gap: 1.5,
-            gridTemplateColumns: 'minmax(0, 1fr)',
-            '@container (min-width: 520px)': {
-              gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-            },
-            '@container (min-width: 1040px)': {
-              gridTemplateColumns: `repeat(${detailsShown ? 2 : 4}, minmax(0, 1fr))`,
-            },
-            // expanded: four in a row only where each artifact's stats stay readable
-            ...(detailsShown && {
-              '@container (min-width: 1600px)': {
-                gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
-              },
-            }),
-          }}
-        >
+        <CardGrid open={detailsOpen}>
           {members.map((member, i) => (
             <MemberResult
               key={member.characterKey}
@@ -1560,9 +1560,11 @@ export function TeamOptResults({
               teamData={teamData}
               rotationTime={rotationTime}
               runTeamOpt={runTeamOpt}
-              showDetails={detailsShown}
-              detailsToggled={showDetails}
-              onToggleDetails={() => setShowDetails((v) => !v)}
+              buffs={buffs}
+              onField={onField ?? member.characterKey}
+              gear={gear}
+              damageOpen={damageOpen}
+              detailsOpen={detailsOpen}
               details={details}
               erMeta={erMeta[member.characterKey]}
               compare={compare}
@@ -1576,7 +1578,7 @@ export function TeamOptResults({
               }
             />
           ))}
-        </Box>
+        </CardGrid>
         {/* the rotation as these builds play it, then the enemy's HP over the fight (a Stygian
             boss: its states too), as KQM theorycrafting's results show them */}
         {/* (the member picked above: its equipment, as the KQM tab's inspector, below the tiles) */}
@@ -2245,6 +2247,43 @@ function CountUp({
 }
 const COUNT_UP_MS = 900
 
+/**
+ * The members' cards: four in a row, two once opened (but where each artifact's stats stay
+ * readable); re-rendered alone when they open, the cards (its children) left as they are
+ */
+function CardGrid({
+  open: store,
+  children,
+}: {
+  open: ExpandStore
+  children: ReactNode
+}) {
+  const open = useSyncExternalStore(store.subscribe, store.get, store.get)
+  return (
+    <Box
+      data-details-open={open ? '' : undefined}
+      sx={{
+        display: 'grid',
+        gap: 1.5,
+        gridTemplateColumns: 'minmax(0, 1fr)',
+        '@container (min-width: 520px)': {
+          gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+        },
+        '@container (min-width: 1040px)': {
+          gridTemplateColumns: `repeat(${open ? 2 : 4}, minmax(0, 1fr))`,
+        },
+        ...(open && {
+          '@container (min-width: 1600px)': {
+            gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+          },
+        }),
+      }}
+    >
+      {children}
+    </Box>
+  )
+}
+
 function MemberResult({
   member,
   revealDelay,
@@ -2252,9 +2291,11 @@ function MemberResult({
   teamData,
   rotationTime,
   runTeamOpt,
-  showDetails,
-  detailsToggled,
-  onToggleDetails,
+  buffs,
+  onField,
+  gear,
+  damageOpen,
+  detailsOpen,
   details,
   erMeta,
   compare,
@@ -2270,11 +2311,12 @@ function MemberResult({
   teamData: TeamData | undefined
   rotationTime?: number
   runTeamOpt: TeamOpt
-  /** Its final stats and each attack's damage are shown */
-  showDetails: boolean
-  /** ...or are about to be (its toggle's state, at once) */
-  detailsToggled: boolean
-  onToggleDetails: () => void
+  buffs: readonly TeamBuff[]
+  onField: CharacterKey
+  gear?: MemberGear
+  damageOpen: ExpandStore
+  /** The cards' stats and damage are shown (shared: they open together) */
+  detailsOpen: ExpandStore
   details: ResultDetailsData | undefined
   /** ER requirement metadata for this member in this result */
   erMeta: MemberErMeta | undefined
@@ -2353,9 +2395,12 @@ function MemberResult({
         ...insetSx,
         borderRadius: 2.5,
         p: 1.5,
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 1.25,
+        // (the row's cards share four rows: their build, their open stats, their damage fold and
+        // their foot, so their toggles line up whatever each build holds)
+        display: 'grid',
+        gridTemplateRows: 'subgrid',
+        gridRow: 'span 4',
+        rowGap: 0,
         minWidth: 0,
         border: `1px solid ${selected ? 'transparent' : tokens.hairline}`,
         ...quickSx,
@@ -2372,614 +2417,675 @@ function MemberResult({
         }),
       })}
     >
-      {/* Identity + KPI header; clicking picks the member for the equipment inspector below */}
       <Box
-        {...(onSelect && {
-          component: ButtonBase,
-          role: 'tab',
-          'aria-selected': !!selected,
-          onClick: onSelect,
-        })}
         sx={{
-          display: 'block',
-          width: '100%',
-          textAlign: 'left',
-          borderRadius: tokens.radius.control,
-          ...(onSelect && {
-            m: -0.75,
-            p: 0.75,
-            width: 'calc(100% + 12px)',
-            ...quickSx,
-            ...focusSx,
-            '&:hover': { bgcolor: alpha(giTokens.parchment, 0.04) },
-          }),
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 1.25,
+          minWidth: 0,
+          pb: 1.25,
         }}
       >
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25 }}>
-          <Box
-            sx={(theme) => ({
-              flexShrink: 0,
-              borderRadius: '50%',
-              p: '2px',
-              boxShadow: `inset 0 0 0 1.5px ${alpha(elementColor(theme, characterKey), 0.4)}`,
-            })}
-          >
-            <MemberAvatar characterKey={characterKey} size={36} />
-          </Box>
-          <Box sx={{ flex: 1, minWidth: 0 }}>
-            <Typography
-              sx={{
-                fontSize: 14.5,
-                fontWeight: 650,
-                letterSpacing: '-0.01em',
-                lineHeight: 1.25,
-                minWidth: 0,
-              }}
-              noWrap
-            >
-              <CharacterName characterKey={characterKey} gender={gender} />
-            </Typography>
-            <Box
-              sx={{
-                display: 'flex',
-                alignItems: 'center',
-                flexWrap: 'wrap',
-                gap: 0.5,
-                mt: 0.5,
-                minWidth: 0,
-              }}
-            >
-              {constellation !== undefined && (
-                <Tooltip
-                  arrow
-                  title={t('teamOpt.result.constellation', {
-                    defaultValue: 'Constellation {{value}}',
-                    value: constellation,
-                  })}
-                >
-                  <Box
-                    component="span"
-                    sx={{
-                      ...tagSx,
-                      ...(constellation > 0 && {
-                        color: 'text.primary',
-                        bgcolor: alpha(giTokens.parchment, 0.12),
-                        boxShadow: `inset 0 0 0 1px ${tokens.hairlineStrong}`,
-                      }),
-                    }}
-                  >
-                    C{constellation}
-                  </Box>
-                </Tooltip>
-              )}
-              <MemberErPill
-                meta={erMeta}
-                shortfall={erShortfall}
-                actualEr={actualEr}
-              />
-              {!optimized && (
-                <Tooltip
-                  arrow
-                  title={
-                    isTc
-                      ? t(
-                          'teamOpt.result.tcTip',
-                          'A theorycraft build: run as it is'
-                        )
-                      : ''
-                  }
-                >
-                  <Box component="span" sx={tagSx}>
-                    {isTc
-                      ? t('teamOpt.result.tcShort', 'TC')
-                      : t('teamOpt.result.kept', 'Kept')}
-                  </Box>
-                </Tooltip>
-              )}
-            </Box>
-          </Box>
-        </Box>
-
-        {/* Prominent DPS figure & team share aligned cleanly over the element bar */}
-        <Box sx={{ mt: 1.25 }}>
-          <Box
-            sx={{
-              display: 'flex',
-              alignItems: 'baseline',
-              justifyContent: 'space-between',
-              flexWrap: 'wrap',
-              columnGap: 1,
-              rowGap: 0.25,
-            }}
-          >
-            <Box
-              sx={{
-                display: 'inline-flex',
-                alignItems: 'baseline',
-                gap: 0.625,
-                minWidth: 0,
-                ...numSx,
-              }}
-            >
-              <Typography
-                component="span"
-                sx={{
-                  ...numSx,
-                  fontSize: 19,
-                  fontWeight: 700,
-                  letterSpacing: '-0.025em',
-                  lineHeight: 1.15,
-                }}
-              >
-                {formatRate(after, rotationTime)}
-              </Typography>
-              <Typography
-                component="span"
-                sx={{ fontSize: 12, fontWeight: 500, color: 'text.secondary' }}
-              >
-                {rotationTime
-                  ? t('teamOpt.result.dpsUnit', 'DPS')
-                  : t('teamOpt.result.own', 'own damage')}
-              </Typography>
-              {compare && before > 0 && Math.abs(ownChange) >= 0.0005 && (
-                <Typography
-                  component="span"
-                  sx={{
-                    ...numSx,
-                    fontSize: 12,
-                    fontWeight: 650,
-                    color: ownChange > 0 ? 'success.main' : 'warning.main',
-                  }}
-                >
-                  {formatGain(ownChange)}
-                </Typography>
-              )}
-            </Box>
-            <Tooltip
-              arrow
-              title={
-                rotationTime
-                  ? t('teamOpt.result.shareDps', 'Its share of the team’s DPS')
-                  : t('teamOpt.result.share', 'Its share of the team’s damage')
-              }
-            >
-              <Box
-                component="span"
-                sx={{
-                  display: 'inline-flex',
-                  alignItems: 'baseline',
-                  gap: 0.5,
-                  flexShrink: 0,
-                  cursor: 'default',
-                  ...numSx,
-                }}
-              >
-                <Typography
-                  component="span"
-                  sx={{ ...numSx, fontSize: 13.5, fontWeight: 650 }}
-                >
-                  {shareDisplay}
-                </Typography>
-                <Typography
-                  component="span"
-                  sx={{
-                    fontSize: 11.5,
-                    fontWeight: 500,
-                    color: 'text.secondary',
-                  }}
-                >
-                  {t('teamOpt.result.shareLabel', 'of team')}
-                </Typography>
-              </Box>
-            </Tooltip>
-          </Box>
-          <Box
-            sx={{
-              mt: 0.75,
-              height: 4,
-              borderRadius: 2,
-              overflow: 'hidden',
-              bgcolor: alpha(giTokens.parchment, 0.08),
-            }}
-          >
+        {/* Identity + KPI header; clicking picks the member for the equipment inspector below */}
+        <Box
+          {...(onSelect && {
+            component: ButtonBase,
+            role: 'tab',
+            'aria-selected': !!selected,
+            onClick: onSelect,
+          })}
+          sx={{
+            display: 'block',
+            width: '100%',
+            textAlign: 'left',
+            borderRadius: tokens.radius.control,
+            ...(onSelect && {
+              m: -0.75,
+              p: 0.75,
+              width: 'calc(100% + 12px)',
+              ...quickSx,
+              ...focusSx,
+              '&:hover': { bgcolor: alpha(giTokens.parchment, 0.04) },
+            }),
+          }}
+        >
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25 }}>
             <Box
               sx={(theme) => ({
-                height: '100%',
-                width: `${clamp(share, 0, 1) * 100}%`,
-                borderRadius: 2,
-                bgcolor: alpha(elementColor(theme, characterKey), 0.88),
-                transition: `width .35s ${tokens.ease}`,
-                '@media (prefers-reduced-motion: reduce)': {
-                  transition: 'none',
-                },
+                flexShrink: 0,
+                borderRadius: '50%',
+                p: '2px',
+                boxShadow: `inset 0 0 0 1.5px ${alpha(elementColor(theme, characterKey), 0.4)}`,
               })}
-            />
-          </Box>
-        </Box>
-      </Box>
-
-      {/* (a theorycraft build: its pieces, weapon and sets as they are) */}
-      {!build && tcBuild && <TcBuildGear buildTc={tcBuild} />}
-      {build && (
-        <Box
-          sx={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(5, minmax(0, 1fr))',
-            gap: 0.625,
-          }}
-        >
-          {allArtifactSlotKeys.map((slotKey) => {
-            const id = build[slotKey]
-            const isNew = compare && optimized && id !== artifactIds[slotKey]
-            const excluded = !!id && excludedArts.has(id)
-            const excludeLabel = excluded
-              ? t('teamOpt.result.include', 'Use it again')
-              : t(
-                  'teamOpt.result.exclude',
-                  "Exclude from this team's optimization"
-                )
-            return (
-              <Box
-                key={slotKey}
-                sx={(theme) => ({
-                  position: 'relative',
-                  minWidth: 0,
-                  // the exclude button: on hover or focus, always on touch screens and once excluded
-                  '& .exclude-art': { opacity: excluded ? 1 : 0 },
-                  '&:hover .exclude-art, &:focus-within .exclude-art': {
-                    opacity: 1,
-                  },
-                  '@media (hover: none)': { '& .exclude-art': { opacity: 1 } },
-                  borderRadius: 1.5,
-                  overflow: 'hidden',
-                  boxShadow: `inset 0 0 0 1px ${alpha(giTokens.parchment, 0.08)}`,
-                  // new to the member (comparing): a gold ring
-                  outline: isNew
-                    ? `2px solid ${alpha(theme.palette.primary.main, 0.8)}`
-                    : undefined,
-                  outlineOffset: 1,
-                  // expanded: one tile, the icon over its stats
-                  ...(showDetails && {
-                    border: hairline,
-                    bgcolor: alpha(giTokens.parchment, 0.025),
-                  }),
-                })}
-              >
-                <Box sx={{ position: 'relative' }}>
-                  <Box
-                    sx={{
-                      opacity: excluded ? 0.35 : 1,
-                      filter: excluded ? 'grayscale(1)' : undefined,
-                      transition: 'opacity .12s, filter .12s',
-                    }}
-                  >
-                    <ArtifactCardPico
-                      artifactObj={id ? database.arts.get(id) : undefined}
-                      slotKey={slotKey}
-                    />
-                  </Box>
-                  {excluded && (
-                    <Typography
-                      sx={{
-                        position: 'absolute',
-                        left: 0,
-                        right: 0,
-                        top: '50%',
-                        transform: 'translateY(-50%)',
-                        textAlign: 'center',
-                        fontSize: 12,
-                        fontWeight: 650,
-                        lineHeight: 1.1,
-                        pointerEvents: 'none',
-                        textShadow: '0 0 4px rgba(0,0,0,0.9)',
-                      }}
-                    >
-                      {t('teamOpt.result.excluded', 'Excluded')}
-                    </Typography>
-                  )}
-                </Box>
-                {id && (
-                  <Tooltip arrow title={excludeLabel}>
-                    <IconButton
-                      className="exclude-art"
-                      size="small"
-                      aria-label={excludeLabel}
-                      aria-pressed={excluded}
-                      onClick={() => onToggleExcluded(id)}
-                      sx={{
-                        position: 'absolute',
-                        top: 2,
-                        right: 2,
-                        p: 0.25,
-                        zIndex: 1,
-                        transition:
-                          'opacity .12s, color .12s, background-color .12s',
-                        color: excluded ? 'warning.main' : 'text.primary',
-                        bgcolor: alpha(tokens.raised, 0.88),
-                        '&:hover': { bgcolor: tokens.hover },
-                        ...focusSx,
-                        '@media (prefers-reduced-motion: reduce)': {
-                          transition: 'none',
-                        },
-                        // (a finger needs about 40 px: the button stays small, its touch area not)
-                        '@media (pointer: coarse)': {
-                          p: 0.5,
-                          '&::after': {
-                            content: '""',
-                            position: 'absolute',
-                            inset: -8,
-                          },
-                        },
-                      }}
-                    >
-                      {excluded ? (
-                        <UndoIcon sx={{ fontSize: 16 }} />
-                      ) : (
-                        <ExcludeIcon sx={{ fontSize: 16 }} />
-                      )}
-                    </IconButton>
-                  </Tooltip>
-                )}
-                {id && (
-                  <Collapse
-                    in={showDetails}
-                    timeout={COLLAPSE_MS}
-                    unmountOnExit
-                  >
-                    <ArtifactStats artifactId={id} />
-                  </Collapse>
-                )}
-              </Box>
-            )
-          })}
-        </Box>
-      )}
-
-      {/* the weapon (details on hover), the sets, the energy weapons' help */}
-      {(weapon || !!sets.length || energy) && (
-        <Box
-          sx={{
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 0.875,
-            pt: 1.125,
-            borderTop: hairline,
-          }}
-        >
-          {weapon && (
-            <BootstrapTooltip
-              placement="top"
-              disableInteractive
-              title={<WeaponDetails weapon={weapon} />}
             >
+              <MemberAvatar characterKey={characterKey} size={36} />
+            </Box>
+            <Box sx={{ flex: 1, minWidth: 0 }}>
+              <Typography
+                sx={{
+                  fontSize: 14.5,
+                  fontWeight: 650,
+                  letterSpacing: '-0.01em',
+                  lineHeight: 1.25,
+                  minWidth: 0,
+                }}
+                noWrap
+              >
+                <CharacterName characterKey={characterKey} gender={gender} />
+              </Typography>
               <Box
                 sx={{
                   display: 'flex',
                   alignItems: 'center',
-                  gap: 1,
-                  alignSelf: 'flex-start',
-                  maxWidth: '100%',
-                  cursor: 'default',
+                  flexWrap: 'wrap',
+                  gap: 0.5,
+                  mt: 0.5,
+                  minWidth: 0,
                 }}
               >
-                <WeaponThumb weapon={weapon} highlight={newWeapon} size={40} />
-                <Box sx={{ minWidth: 0 }}>
-                  <Typography
-                    sx={{
-                      fontSize: 13.5,
-                      fontWeight: 600,
-                      letterSpacing: '-0.005em',
-                      lineHeight: 1.3,
-                    }}
-                    noWrap
+                {constellation !== undefined && (
+                  <Tooltip
+                    arrow
+                    title={t('teamOpt.result.constellation', {
+                      defaultValue: 'Constellation {{value}}',
+                      value: constellation,
+                    })}
                   >
-                    <WeaponName weaponKey={weapon.key} />
-                  </Typography>
-                  <Typography
-                    sx={{
-                      ...type.label,
-                      ...numSx,
-                      fontSize: 12,
-                      fontWeight: 450,
-                      lineHeight: 1.35,
-                      color: unticked ? 'warning.main' : 'text.secondary',
-                    }}
+                    <Box
+                      component="span"
+                      sx={{
+                        ...tagSx,
+                        ...(constellation > 0 && {
+                          color: 'text.primary',
+                          bgcolor: alpha(giTokens.parchment, 0.12),
+                          boxShadow: `inset 0 0 0 1px ${tokens.hairlineStrong}`,
+                        }),
+                      }}
+                    >
+                      C{constellation}
+                    </Box>
+                  </Tooltip>
+                )}
+                <MemberErPill
+                  meta={erMeta}
+                  shortfall={erShortfall}
+                  actualEr={actualEr}
+                />
+                {!optimized && (
+                  <Tooltip
+                    arrow
+                    title={
+                      isTc
+                        ? t(
+                            'teamOpt.result.tcTip',
+                            'A theorycraft build: run as it is'
+                          )
+                        : ''
+                    }
                   >
-                    {unticked
-                      ? t(
-                          'teamOpt.result.untickedWeapon',
-                          'Not ticked: kept, no ticked weapon was free'
-                        )
-                      : !compare
-                        ? t('teamOpt.weapons.levelRef', {
-                            defaultValue: 'Lv. {{level}} · R{{refinement}}',
-                            level: weapon.level,
-                            refinement: weapon.refinement,
-                          })
-                        : newWeapon
-                          ? t('teamOpt.result.newWeapon', 'New weapon')
-                          : t('teamOpt.result.sameWeapon', 'Same weapon')}
-                  </Typography>
-                </Box>
+                    <Box component="span" sx={tagSx}>
+                      {isTc
+                        ? t('teamOpt.result.tcShort', 'TC')
+                        : t('teamOpt.result.kept', 'Kept')}
+                    </Box>
+                  </Tooltip>
+                )}
               </Box>
-            </BootstrapTooltip>
-          )}
-          {!!sets.length && (
+            </Box>
+          </Box>
+
+          {/* Prominent DPS figure & team share aligned cleanly over the element bar */}
+          <Box sx={{ mt: 1.25 }}>
             <Box
               sx={{
                 display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'flex-start',
-                gap: 0.5,
+                alignItems: 'baseline',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                columnGap: 1,
+                rowGap: 0.25,
               }}
             >
-              {sets.map(([setKey, n]) => (
-                <ArtifactSetTooltip key={setKey} setKey={setKey} numInSet={n}>
-                  <Box
+              <Box
+                sx={{
+                  display: 'inline-flex',
+                  alignItems: 'baseline',
+                  gap: 0.625,
+                  minWidth: 0,
+                  ...numSx,
+                }}
+              >
+                <Typography
+                  component="span"
+                  sx={{
+                    ...numSx,
+                    fontSize: 19,
+                    fontWeight: 700,
+                    letterSpacing: '-0.025em',
+                    lineHeight: 1.15,
+                  }}
+                >
+                  {formatRate(after, rotationTime)}
+                </Typography>
+                <Typography
+                  component="span"
+                  sx={{
+                    fontSize: 12,
+                    fontWeight: 500,
+                    color: 'text.secondary',
+                  }}
+                >
+                  {rotationTime
+                    ? t('teamOpt.result.dpsUnit', 'DPS')
+                    : t('teamOpt.result.own', 'own damage')}
+                </Typography>
+                {compare && before > 0 && Math.abs(ownChange) >= 0.0005 && (
+                  <Typography
+                    component="span"
                     sx={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 0.625,
-                      px: 0.875,
-                      py: 0.375,
-                      maxWidth: '100%',
-                      borderRadius: 1.5,
-                      bgcolor: alpha(giTokens.parchment, 0.04),
-                      border: hairline,
-                      cursor: 'default',
+                      ...numSx,
+                      fontSize: 12,
+                      fontWeight: 650,
+                      color: ownChange > 0 ? 'success.main' : 'warning.main',
                     }}
                   >
+                    {formatGain(ownChange)}
+                  </Typography>
+                )}
+              </Box>
+              <Tooltip
+                arrow
+                title={
+                  rotationTime
+                    ? t(
+                        'teamOpt.result.shareDps',
+                        'Its share of the team’s DPS'
+                      )
+                    : t(
+                        'teamOpt.result.share',
+                        'Its share of the team’s damage'
+                      )
+                }
+              >
+                <Box
+                  component="span"
+                  sx={{
+                    display: 'inline-flex',
+                    alignItems: 'baseline',
+                    gap: 0.5,
+                    flexShrink: 0,
+                    cursor: 'default',
+                    ...numSx,
+                  }}
+                >
+                  <Typography
+                    component="span"
+                    sx={{ ...numSx, fontSize: 13.5, fontWeight: 650 }}
+                  >
+                    {shareDisplay}
+                  </Typography>
+                  <Typography
+                    component="span"
+                    sx={{
+                      fontSize: 11.5,
+                      fontWeight: 500,
+                      color: 'text.secondary',
+                    }}
+                  >
+                    {t('teamOpt.result.shareLabel', 'of team')}
+                  </Typography>
+                </Box>
+              </Tooltip>
+            </Box>
+            <Box
+              sx={{
+                mt: 0.75,
+                height: 4,
+                borderRadius: 2,
+                overflow: 'hidden',
+                bgcolor: alpha(giTokens.parchment, 0.08),
+              }}
+            >
+              <Box
+                sx={(theme) => ({
+                  height: '100%',
+                  width: `${clamp(share, 0, 1) * 100}%`,
+                  borderRadius: 2,
+                  bgcolor: alpha(elementColor(theme, characterKey), 0.88),
+                  transition: `width .35s ${tokens.ease}`,
+                  '@media (prefers-reduced-motion: reduce)': {
+                    transition: 'none',
+                  },
+                })}
+              />
+            </Box>
+          </Box>
+        </Box>
+
+        {/* (a theorycraft build: its pieces, weapon and sets as they are) */}
+        {!build && tcBuild && <TcBuildGear buildTc={tcBuild} />}
+        {build && (
+          <Box
+            sx={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(5, minmax(0, 1fr))',
+              gap: 0.625,
+            }}
+          >
+            {allArtifactSlotKeys.map((slotKey) => {
+              const id = build[slotKey]
+              const isNew = compare && optimized && id !== artifactIds[slotKey]
+              const excluded = !!id && excludedArts.has(id)
+              const excludeLabel = excluded
+                ? t('teamOpt.result.include', 'Use it again')
+                : t(
+                    'teamOpt.result.exclude',
+                    "Exclude from this team's optimization"
+                  )
+              return (
+                <Box
+                  key={slotKey}
+                  sx={(theme) => ({
+                    position: 'relative',
+                    minWidth: 0,
+                    // the exclude button: on hover or focus, always on touch screens and once excluded
+                    '& .exclude-art': { opacity: excluded ? 1 : 0 },
+                    '&:hover .exclude-art, &:focus-within .exclude-art': {
+                      opacity: 1,
+                    },
+                    '@media (hover: none)': {
+                      '& .exclude-art': { opacity: 1 },
+                    },
+                    borderRadius: 1.5,
+                    overflow: 'hidden',
+                    boxShadow: `inset 0 0 0 1px ${alpha(giTokens.parchment, 0.08)}`,
+                    // new to the member (comparing): a gold ring
+                    outline: isNew
+                      ? `2px solid ${alpha(theme.palette.primary.main, 0.8)}`
+                      : undefined,
+                    outlineOffset: 1,
+                    // expanded: one tile, the icon over its stats
+                    [`${DETAILS_OPEN} &`]: {
+                      border: hairline,
+                      bgcolor: alpha(giTokens.parchment, 0.025),
+                    },
+                  })}
+                >
+                  <Box sx={{ position: 'relative' }}>
                     <Box
-                      component="img"
-                      src={artifactAsset(setKey, 'flower')}
-                      alt=""
-                      sx={{ width: 16, height: 16, flexShrink: 0 }}
-                    />
+                      sx={{
+                        opacity: excluded ? 0.35 : 1,
+                        filter: excluded ? 'grayscale(1)' : undefined,
+                        transition: 'opacity .12s, filter .12s',
+                      }}
+                    >
+                      <ArtifactCardPico
+                        artifactObj={id ? database.arts.get(id) : undefined}
+                        slotKey={slotKey}
+                      />
+                    </Box>
+                    {excluded && (
+                      <Typography
+                        sx={{
+                          position: 'absolute',
+                          left: 0,
+                          right: 0,
+                          top: '50%',
+                          transform: 'translateY(-50%)',
+                          textAlign: 'center',
+                          fontSize: 12,
+                          fontWeight: 650,
+                          lineHeight: 1.1,
+                          pointerEvents: 'none',
+                          textShadow: '0 0 4px rgba(0,0,0,0.9)',
+                        }}
+                      >
+                        {t('teamOpt.result.excluded', 'Excluded')}
+                      </Typography>
+                    )}
+                  </Box>
+                  {id && (
+                    <Tooltip arrow title={excludeLabel}>
+                      <IconButton
+                        className="exclude-art"
+                        size="small"
+                        aria-label={excludeLabel}
+                        aria-pressed={excluded}
+                        onClick={() => onToggleExcluded(id)}
+                        sx={{
+                          position: 'absolute',
+                          top: 2,
+                          right: 2,
+                          p: 0.25,
+                          zIndex: 1,
+                          transition:
+                            'opacity .12s, color .12s, background-color .12s',
+                          color: excluded ? 'warning.main' : 'text.primary',
+                          bgcolor: alpha(tokens.raised, 0.88),
+                          '&:hover': { bgcolor: tokens.hover },
+                          ...focusSx,
+                          '@media (prefers-reduced-motion: reduce)': {
+                            transition: 'none',
+                          },
+                          // (a finger needs about 40 px: the button stays small, its touch area not)
+                          '@media (pointer: coarse)': {
+                            p: 0.5,
+                            '&::after': {
+                              content: '""',
+                              position: 'absolute',
+                              inset: -8,
+                            },
+                          },
+                        }}
+                      >
+                        {excluded ? (
+                          <UndoIcon sx={{ fontSize: 16 }} />
+                        ) : (
+                          <ExcludeIcon sx={{ fontSize: 16 }} />
+                        )}
+                      </IconButton>
+                    </Tooltip>
+                  )}
+                  {id && (
+                    <Unfold openWhen={DETAILS_OPEN} duration={COLLAPSE_MS}>
+                      <ArtifactStats artifactId={id} />
+                    </Unfold>
+                  )}
+                </Box>
+              )
+            })}
+          </Box>
+        )}
+
+        {/* the weapon (details on hover), the sets, the energy weapons' help */}
+        {(weapon || !!sets.length || energy) && (
+          <Box
+            sx={{
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 0.875,
+              pt: 1.125,
+              borderTop: hairline,
+            }}
+          >
+            {weapon && (
+              <BootstrapTooltip
+                placement="top"
+                disableInteractive
+                title={<WeaponDetails weapon={weapon} />}
+              >
+                <Box
+                  sx={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 1,
+                    alignSelf: 'flex-start',
+                    maxWidth: '100%',
+                    cursor: 'default',
+                  }}
+                >
+                  <WeaponThumb
+                    weapon={weapon}
+                    highlight={newWeapon}
+                    size={40}
+                  />
+                  <Box sx={{ minWidth: 0 }}>
                     <Typography
                       sx={{
-                        ...type.label,
-                        fontSize: 12,
-                        fontWeight: 450,
+                        fontSize: 13.5,
+                        fontWeight: 600,
+                        letterSpacing: '-0.005em',
                         lineHeight: 1.3,
-                        ...numSx,
                       }}
                       noWrap
                     >
-                      <Box
-                        component="span"
-                        sx={{ fontWeight: 650, color: 'text.primary' }}
-                      >
-                        {n >= 4 ? 4 : 2}×
-                      </Box>{' '}
-                      <ArtifactSetName setKey={setKey} />
+                      <WeaponName weaponKey={weapon.key} />
+                    </Typography>
+                    <Typography
+                      sx={{
+                        ...type.label,
+                        ...numSx,
+                        fontSize: 12,
+                        fontWeight: 450,
+                        lineHeight: 1.35,
+                        color: unticked ? 'warning.main' : 'text.secondary',
+                      }}
+                    >
+                      {unticked
+                        ? t(
+                            'teamOpt.result.untickedWeapon',
+                            'Not ticked: kept, no ticked weapon was free'
+                          )
+                        : !compare
+                          ? t('teamOpt.weapons.levelRef', {
+                              defaultValue: 'Lv. {{level}} · R{{refinement}}',
+                              level: weapon.level,
+                              refinement: weapon.refinement,
+                            })
+                          : newWeapon
+                            ? t('teamOpt.result.newWeapon', 'New weapon')
+                            : t('teamOpt.result.sameWeapon', 'Same weapon')}
                     </Typography>
                   </Box>
-                </ArtifactSetTooltip>
-              ))}
-            </Box>
-          )}
-          {energy && (
-            <Typography
-              sx={{
-                ...type.label,
-                fontSize: 12,
-                fontWeight: 450,
-                display: 'flex',
-                alignItems: 'center',
-                gap: 0.5,
-                minWidth: 0,
-              }}
-            >
-              <BoltIcon
-                sx={{ fontSize: 15, color: 'text.secondary', flexShrink: 0 }}
-              />
+                </Box>
+              </BootstrapTooltip>
+            )}
+            {!!sets.length && (
               <Box
-                component="span"
                 sx={{
-                  minWidth: 0,
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'flex-start',
+                  gap: 0.5,
                 }}
               >
-                {t('teamOpt.result.energy', {
-                  defaultValue: 'ER requirement −{{value}}%',
-                  value: energy.relief,
-                })}
-                {' · '}
-                {energy.weaponIds.map((id, j) => {
-                  const energyWeapon = database.weapons.get(id)
-                  return (
-                    energyWeapon && (
-                      <Fragment key={id}>
-                        {j ? ', ' : ''}
-                        <WeaponName weaponKey={energyWeapon.key} />
-                      </Fragment>
-                    )
-                  )
-                })}
+                {sets.map(([setKey, n]) => (
+                  <ArtifactSetTooltip key={setKey} setKey={setKey} numInSet={n}>
+                    <Box
+                      sx={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 0.625,
+                        px: 0.875,
+                        py: 0.375,
+                        maxWidth: '100%',
+                        borderRadius: 1.5,
+                        bgcolor: alpha(giTokens.parchment, 0.04),
+                        border: hairline,
+                        cursor: 'default',
+                      }}
+                    >
+                      <Box
+                        component="img"
+                        src={artifactAsset(setKey, 'flower')}
+                        alt=""
+                        sx={{ width: 16, height: 16, flexShrink: 0 }}
+                      />
+                      <Typography
+                        sx={{
+                          ...type.label,
+                          fontSize: 12,
+                          fontWeight: 450,
+                          lineHeight: 1.3,
+                          ...numSx,
+                        }}
+                        noWrap
+                      >
+                        <Box
+                          component="span"
+                          sx={{ fontWeight: 650, color: 'text.primary' }}
+                        >
+                          {n >= 4 ? 4 : 2}×
+                        </Box>{' '}
+                        <ArtifactSetName setKey={setKey} />
+                      </Typography>
+                    </Box>
+                  </ArtifactSetTooltip>
+                ))}
               </Box>
+            )}
+            {energy && (
+              <Typography
+                sx={{
+                  ...type.label,
+                  fontSize: 12,
+                  fontWeight: 450,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 0.5,
+                  minWidth: 0,
+                }}
+              >
+                <BoltIcon
+                  sx={{ fontSize: 15, color: 'text.secondary', flexShrink: 0 }}
+                />
+                <Box
+                  component="span"
+                  sx={{
+                    minWidth: 0,
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {t('teamOpt.result.energy', {
+                    defaultValue: 'ER requirement −{{value}}%',
+                    value: energy.relief,
+                  })}
+                  {' · '}
+                  {energy.weaponIds.map((id, j) => {
+                    const energyWeapon = database.weapons.get(id)
+                    return (
+                      energyWeapon && (
+                        <Fragment key={id}>
+                          {j ? ', ' : ''}
+                          <WeaponName weaponKey={energyWeapon.key} />
+                        </Fragment>
+                      )
+                    )
+                  })}
+                </Box>
+              </Typography>
+            )}
+          </Box>
+        )}
+        {shortfalls?.length ? (
+          <Shortfalls
+            shortfalls={shortfalls}
+            data={teamData?.[characterKey]?.target}
+            optimized={optimized}
+          />
+        ) : (
+          // (a result saved before the requirements were detailed)
+          !!unmet?.length && (
+            <Typography
+              sx={{
+                fontSize: 12.5,
+                color: 'warning.main',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 0.75,
+              }}
+            >
+              <WarningAmberRoundedIcon sx={{ fontSize: 16 }} />
+              {t('teamOpt.result.unmet', {
+                defaultValue: '{{count}} requirement not met',
+                count: unmet.length,
+              })}
             </Typography>
-          )}
-        </Box>
-      )}
-      {shortfalls?.length ? (
-        <Shortfalls
-          shortfalls={shortfalls}
-          data={teamData?.[characterKey]?.target}
-          optimized={optimized}
-        />
-      ) : (
-        // (a result saved before the requirements were detailed)
-        !!unmet?.length && (
-          <Typography
-            sx={{
-              fontSize: 12.5,
-              color: 'warning.main',
-              display: 'flex',
-              alignItems: 'center',
-              gap: 0.75,
-            }}
-          >
-            <WarningAmberRoundedIcon sx={{ fontSize: 16 }} />
-            {t('teamOpt.result.unmet', {
-              defaultValue: '{{count}} requirement not met',
-              count: unmet.length,
-            })}
-          </Typography>
-        )
-      )}
-      <Collapse in={showDetails} timeout={COLLAPSE_MS} unmountOnExit>
-        <Box sx={{ pt: 1.25, borderTop: hairline }}>
+          )
+        )}
+      </Box>
+      {/* (mounted folded, its stats filled in once idle: opening only unfolds them) */}
+      <Unfold openWhen={DETAILS_OPEN} duration={COLLAPSE_MS} bleed={1.5}>
+        {/* (open, it hides from here too: no scrolling to the card's foot) */}
+        <DetailsToggle store={detailsOpen} top />
+        <Box sx={{ pt: 1.25, pb: 1.5, borderTop: hairline }}>
           <MemberDetails
+            characterKey={characterKey}
+            details={details}
+            compare={compare}
+          />
+        </Box>
+      </Unfold>
+      <Unfold openWhen={DETAILS_OPEN} duration={COLLAPSE_MS} bleed={1.5}>
+        <Box sx={{ pb: 1 }}>
+          <MemberDamageFold
             characterKey={characterKey}
             details={details}
             teamOpt={runTeamOpt}
             rotationTime={rotationTime}
             compare={compare}
+            teamData={teamData}
+            buffs={buffs}
+            onField={onField}
+            gear={gear}
+            damageOpen={damageOpen}
           />
         </Box>
-      </Collapse>
-      {/* pushed to the card's foot: the cards' toggles line up */}
-      <Box sx={{ flexGrow: 1, mt: -1.25 }} />
-      <ButtonBase
-        onClick={onToggleDetails}
-        aria-expanded={detailsToggled}
-        sx={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          gap: 0.5,
-          mx: -1.5,
+      </Unfold>
+      <Box sx={{ alignSelf: 'end' }}>
+        <DetailsToggle store={detailsOpen} />
+      </Box>
+    </Box>
+  )
+}
+
+/**
+ * Shows or hides the cards' stats and damage: at a card's foot, and atop its open details (that
+ * one always hides: it folds away with them)
+ */
+function DetailsToggle({
+  store,
+  top = false,
+}: {
+  store: ExpandStore
+  top?: boolean
+}) {
+  const { t } = useTranslation('page_team')
+  const open =
+    useSyncExternalStore(store.subscribe, store.get, store.get) || top
+  return (
+    <ButtonBase
+      onClick={store.toggle}
+      aria-expanded={open}
+      sx={{
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 0.5,
+        width: 'calc(100% + 24px)',
+        mx: -1.5,
+        minHeight: 36,
+        borderTop: hairline,
+        ...(!top && {
           mb: -1.5,
-          minHeight: 36,
-          borderTop: hairline,
           borderBottomLeftRadius: 'inherit',
           borderBottomRightRadius: 'inherit',
-          color: detailsToggled ? 'text.primary' : 'text.secondary',
-          fontSize: 12.5,
-          fontWeight: 600,
-          ...quickSx,
-          '&:hover': {
-            color: 'text.primary',
-            bgcolor: alpha(giTokens.parchment, 0.045),
-          },
-          ...focusSx,
+        }),
+        color: open ? 'text.primary' : 'text.secondary',
+        fontSize: 12.5,
+        fontWeight: 600,
+        ...quickSx,
+        '&:hover': {
+          color: 'text.primary',
+          bgcolor: alpha(giTokens.parchment, 0.045),
+        },
+        ...focusSx,
+      }}
+    >
+      {open
+        ? t('teamOpt.result.hideDetails', 'Hide stats and damage')
+        : t('teamOpt.result.showDetails', 'Stats and damage')}
+      <ExpandMoreIcon
+        sx={{
+          fontSize: 18,
+          transform: open ? 'rotate(180deg)' : 'none',
+          transition: `transform .18s ${tokens.ease}`,
+          '@media (prefers-reduced-motion: reduce)': { transition: 'none' },
         }}
-      >
-        {detailsToggled
-          ? t('teamOpt.result.hideDetails', 'Hide stats and damage')
-          : t('teamOpt.result.showDetails', 'Stats and damage')}
-        <ExpandMoreIcon
-          sx={{
-            fontSize: 18,
-            transform: detailsToggled ? 'rotate(180deg)' : 'none',
-            transition: `transform .18s ${tokens.ease}`,
-            '@media (prefers-reduced-motion: reduce)': { transition: 'none' },
-          }}
-        />
-      </ButtonBase>
-    </Box>
+      />
+    </ButtonBase>
   )
 }
 

@@ -123,11 +123,14 @@ export function NodeFieldDisplay({
   component = ListItem,
   emphasize,
   showZero = false,
+  label,
 }: {
   calcRes?: CalcResult
   compareCalcRes?: CalcResult
   component?: React.ElementType
   emphasize?: boolean
+  /** In place of the node's name */
+  label?: ReactNode
 
   // Show field, even if the value is zero
   showZero?: boolean
@@ -242,7 +245,7 @@ export function NodeFieldDisplay({
           />
         </BootstrapTooltip>
       )}
-      <NodeFieldDisplayText node={(calcRes ?? compareCalcRes)!} />
+      {label ?? <NodeFieldDisplayText node={(calcRes ?? compareCalcRes)!} />}
       <Typography
         sx={{
           ml: 'auto',

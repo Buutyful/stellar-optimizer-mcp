@@ -1689,6 +1689,9 @@ export default function TeamBuildWorkspace({
             }
             runTeamOpt={shownTeamOpt}
             rotationTime={shownResultTime}
+            buffs={buffs}
+            onField={onField}
+            gear={shownSimGear}
             // (trying other equipment)
             selected={inspected}
             onSelect={setInspected}
