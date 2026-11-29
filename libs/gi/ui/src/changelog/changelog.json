@@ -1,5 +1,13 @@
 [
   {
+    "version": "1.54.3",
+    "date": "2026-11-29",
+    "fixed": [
+      "Mitya’s Talent tab now shows total Steady State Core Detonation damage under Elemental Skill when he has Gradient Beacons. The per-beacon value uses his Elemental Mastery after the beacons are consumed, matching the rotation simulator.",
+      "Mitya’s Charged Attack total now identifies Gradient Detonation as the Overload attack."
+    ]
+  },
+  {
     "version": "1.54.2",
     "date": "2026-11-29",
     "fixed": [

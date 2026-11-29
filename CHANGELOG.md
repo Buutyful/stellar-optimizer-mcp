@@ -4,6 +4,13 @@ Every release of [Stellar Optimizer](https://gi-beta73.github.io/). The app show
 (home page, and the version in the footer). Generated from
 `libs/gi/ui/src/changelog/changelog.json` by `tools/site/release.mjs`: edit that file, not this one.
 
+## [v1.54.3](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.54.3) (2026-11-29)
+
+### Fixed
+
+- Mitya’s Talent tab now shows total Steady State Core Detonation damage under Elemental Skill when he has Gradient Beacons. The per-beacon value uses his Elemental Mastery after the beacons are consumed, matching the rotation simulator.
+- Mitya’s Charged Attack total now identifies Gradient Detonation as the Overload attack.
+
 ## [v1.54.2](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.54.2) (2026-11-29)
 
 ### Fixed
