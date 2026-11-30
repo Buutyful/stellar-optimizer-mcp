@@ -5,9 +5,9 @@ import {
   type NormalHit,
   normalString,
   templateJump,
-  withHitlag,
   turretParticles,
   turretReady,
+  withHitlag,
 } from './common'
 
 /* Adapted from gcsim (https://github.com/genshinsim/gcsim, AGPLv3), internal/characters/furina, main as of 2026-11-10. */

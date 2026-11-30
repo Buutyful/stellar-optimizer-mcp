@@ -1,4 +1,11 @@
 import { InfoTooltipInline, useBottomBar } from '@genshin-optimizer/common/ui'
+import {
+  appliedStygianPreset,
+  enemyFight,
+  fightBuffShare,
+  MOONGECKO_BOSS,
+  startsWithoutEnergy,
+} from '@genshin-optimizer/engine/fight'
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import type {
   TeamOpt,
@@ -27,17 +34,12 @@ import type {
   TeamOptShortfall,
 } from '@genshin-optimizer/gi/ui'
 import {
-  appliedStygianPreset,
   CharacterName,
-  enemyFight,
   evaluateTeamRotation,
-  fightBuffShare,
   kqmResultStandardChanged,
   kqmTeamOverrides,
-  MOONGECKO_BOSS,
   runEnemyOf,
   sameRunEnemy,
-  startsWithoutEnergy,
   teamEnergyAuto,
   teamLinkOwnGear,
   teamLinkUseImported,

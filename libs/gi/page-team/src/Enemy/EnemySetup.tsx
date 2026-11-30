@@ -1,20 +1,22 @@
 import { useBoolState } from '@genshin-optimizer/common/react-util'
 import { InfoTooltipInline } from '@genshin-optimizer/common/ui'
-import type { Team } from '@genshin-optimizer/gi/db'
-import { giTokens } from '@genshin-optimizer/gi/theme'
-import type { FightEstimate, FightTeam } from '@genshin-optimizer/gi/ui'
+import type { FightEstimate, FightTeam } from '@genshin-optimizer/engine/fight'
 import {
   appliedStygianPreset,
   enemyFight,
   enemyHpOf,
   FIGHT_LIMIT,
-  FightBreakdown,
-  formatDuration,
   MOONGECKO_BOSS,
   stygianDifficulties,
   stygianFightModelled,
-  stygianPhaseName,
   teamDps,
+} from '@genshin-optimizer/engine/fight'
+import type { Team } from '@genshin-optimizer/gi/db'
+import { giTokens } from '@genshin-optimizer/gi/theme'
+import {
+  FightBreakdown,
+  formatDuration,
+  stygianPhaseName,
 } from '@genshin-optimizer/gi/ui'
 import {
   alpha,

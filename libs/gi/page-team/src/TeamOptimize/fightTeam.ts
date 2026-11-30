@@ -1,4 +1,11 @@
 import type {
+  DamageTimes,
+  ElectroHits,
+  FightCycle,
+  FightTeam,
+} from '@genshin-optimizer/engine/fight'
+import { MOONGECKO, resMultiplier } from '@genshin-optimizer/engine/fight'
+import type {
   CharacterKey,
   ElementWithPhyKey,
 } from '@genshin-optimizer/gi/consts'
@@ -8,10 +15,6 @@ import { useDatabase, useDBMeta } from '@genshin-optimizer/gi/db-ui'
 import { getCharStat } from '@genshin-optimizer/gi/stats'
 import type {
   BonusStats,
-  DamageTimes,
-  ElectroHits,
-  FightCycle,
-  FightTeam,
   KqmBuild,
   SimHit,
   SimulationResult,
@@ -23,8 +26,6 @@ import {
   addBonusStats,
   evaluateTeamRotation,
   icdTracker,
-  MOONGECKO,
-  resMultiplier,
   simulateWrittenAsync,
   teamOptMembers,
 } from '@genshin-optimizer/gi/ui'

@@ -1,3 +1,7 @@
+import {
+  enemyFreezeImmune,
+  startsWithoutEnergy,
+} from '@genshin-optimizer/engine/fight'
 import type { CharacterKey, GenderKey } from '@genshin-optimizer/gi/consts'
 import type {
   ArtCharDatabase,
@@ -6,10 +10,6 @@ import type {
   TeamOptKqm,
 } from '@genshin-optimizer/gi/db'
 import { getCharEle } from '@genshin-optimizer/gi/stats'
-import {
-  enemyFreezeImmune,
-  startsWithoutEnergy,
-} from '../../components/enemy/stygianBosses'
 import type { TeamDataOverrides, TeamOptMember } from './data'
 import type { RotationEnergy } from './energyCalc'
 import {

@@ -1,10 +1,10 @@
 import { SandboxStorage } from '@genshin-optimizer/common/database'
+import type { FightEstimate } from '@genshin-optimizer/engine/fight'
 import { ArtCharDatabase, type LoadoutDatum } from '@genshin-optimizer/gi/db'
 import { uiDataForTeam } from '@genshin-optimizer/gi/uidata'
 import { input } from '@genshin-optimizer/gi/wr'
 import { describe, expect, it } from 'vitest'
 import { getTeamDataWith } from '../'
-import type { FightEstimate } from '../components/enemy/stygianFights'
 import {
   hpCrossing,
   playedAttackStates,

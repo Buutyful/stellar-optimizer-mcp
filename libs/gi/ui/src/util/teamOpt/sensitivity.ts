@@ -15,9 +15,9 @@ import type {
   ICachedWeapon,
   TeamOpt,
 } from '@genshin-optimizer/gi/db'
+import type { RollSize } from '@genshin-optimizer/gi/util'
 import { getSubstatValue } from '@genshin-optimizer/gi/util'
 import { constant, optimize, precompute, sum } from '@genshin-optimizer/gi/wr'
-import type { RollSize } from '../substatValue'
 import type { CharacterOverride, TeamOptMember } from './data'
 import { addBonusStats, teamOptBonusStats, teamOptMembers } from './data'
 import type { KqmResult } from './kqm'

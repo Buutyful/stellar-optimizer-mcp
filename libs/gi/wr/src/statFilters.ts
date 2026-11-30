@@ -1,8 +1,16 @@
-import { objPathValue } from '@genshin-optimizer/common/util'
+import { getUnitStr, objPathValue } from '@genshin-optimizer/common/util'
 import type { OptConfig } from '@genshin-optimizer/gi/db'
-import type { Data, NumNode } from '@genshin-optimizer/gi/wr'
-import { resolveInfo } from './resolveInfo'
-// Put in gi/ui due to dependency on `resolveInfo`
+import { KeyMap } from '@genshin-optimizer/gi/keymap'
+import type { Data, Info, NumNode } from './type'
+
+function unitOf(info: Info | undefined) {
+  if (!info) return undefined
+  if (info.unit !== undefined || 'unit' in info) return info.unit
+  return info.path && KeyMap.getStr(info.path)
+    ? getUnitStr(info.path)
+    : undefined
+}
+
 export function statFilterToNumNode(
   workerData: Data,
   statFilters: OptConfig['statFilters']
@@ -12,16 +20,16 @@ export function statFilterToNumNode(
       settings
         .filter((setting) => !setting.disabled)
         .map((setting) => {
-          // (the stat's path in the character's data: what names it)
           const path = JSON.parse(pathStr) as string[]
           const filterNode: NumNode = objPathValue(
             workerData.display ?? {},
             path
           )
-          const infoResolved = filterNode?.info && resolveInfo(filterNode.info)
           const minimum =
-            infoResolved?.unit === '%' ? setting.value / 100 : setting.value // TODO: Conversion
-          return { value: filterNode, minimum: minimum, path }
+            unitOf(filterNode?.info) === '%'
+              ? setting.value / 100
+              : setting.value
+          return { value: filterNode, minimum, path }
         })
     )
     .filter((x) => x.value && x.minimum > Number.NEGATIVE_INFINITY)

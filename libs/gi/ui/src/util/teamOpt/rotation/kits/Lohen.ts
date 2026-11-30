@@ -2,7 +2,6 @@ import type { InputPremodKey } from '@genshin-optimizer/gi/wr-types'
 import { HEXEREI_CHARACTERS } from '../gearEffects'
 import type { DamageOutcome, KitModel, SimContext, SimHit } from '../types'
 import {
-  flatEnergy,
   KQMSIM,
   type NormalHit,
   normalString,

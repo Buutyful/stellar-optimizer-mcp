@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { stygianBoss } from '../components/enemy/stygianBosses'
-import type { FightTeam } from '../components/enemy/stygianFights'
+import { stygianBoss } from '../stygianBosses'
+import type { FightTeam } from '../stygianFights'
 import {
   COURAGE,
   courageDrain,
@@ -21,7 +21,7 @@ import {
   SCULPTOR,
   SCULPTOR_BOSS,
   stygianFight,
-} from '../components/enemy/stygianFights'
+} from '../stygianFights'
 
 const all = (v: number) => ({
   physical: v,
@@ -613,7 +613,7 @@ describe('a fight that starts with no energy', () => {
 /** A looped rotation of `seconds`: its Radiance, active Nightsoul's Blessing, Cryo hits */
 const cycle = (
   seconds: number,
-  over: Partial<import('../components/enemy/stygianFights').FightCycle> = {}
+  over: Partial<import('../stygianFights').FightCycle> = {}
 ) => ({ seconds, radiance: [], nightsoul: [], cryoHits: [], ...over })
 
 describe('Secret Source Automaton: Overseer Device (the game files’ Fearless/Dire values)', () => {

@@ -50,6 +50,7 @@
       ],
       "@genshin-optimizer/common/ui": ["./libs/common/ui/src/index.ts"],
       "@genshin-optimizer/common/util": ["./libs/common/util/src/index.ts"],
+      "@genshin-optimizer/engine/fight": ["./engine/packages/fight/src/index.ts"],
       "@genshin-optimizer/gi/art-scanner": [
         "./libs/gi/art-scanner/src/index.ts"
       ],

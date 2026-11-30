@@ -284,7 +284,7 @@ export const sword3: WeaponModule[] = [
         onAction(ctx, actor, action) {
           if (action.kind !== 'skill' || !holders.includes(actor)) return
           const clock = ctx.characterFrame(actor)
-          if (clock < (icdUntil.get(actor) ?? -Infinity)) return
+          if (clock < (icdUntil.get(actor) ?? Number.NEGATIVE_INFINITY)) return
           icdUntil.set(actor, clock + 600)
           const maxHp = ctx.calculate(actor, ['total', 'hp'])
           bond.set(actor, maxHp ? 0.25 * maxHp : Number.NaN)

@@ -2,8 +2,8 @@ import { objMap, toDecimal } from '@genshin-optimizer/common/util'
 import type { MainStatKey, SubstatKey } from '@genshin-optimizer/gi/consts'
 import type { BuildTc, ICachedWeapon } from '@genshin-optimizer/gi/db'
 import { getMainStatValue } from '@genshin-optimizer/gi/util'
-import type { Data } from '@genshin-optimizer/gi/wr'
-import { constant, percent } from '@genshin-optimizer/gi/wr'
+import type { Data } from './type'
+import { constant, percent } from './utils'
 
 export function getBuildTcArtifactData(buildTc: BuildTc): Data {
   const {

@@ -4,8 +4,8 @@ import {
   type NormalHit,
   normalString,
   templateJump,
-  withHitlag,
   turretParticles,
+  withHitlag,
 } from './common'
 
 /* Adapted from gcsim (https://github.com/genshinsim/gcsim, AGPLv3), internal/characters/xiangling, main as of 2026-11-10. */

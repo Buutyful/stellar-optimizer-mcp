@@ -17,8 +17,6 @@ import { giCtaSx } from '@genshin-optimizer/gi/theme'
 import type { dataContextObj } from '@genshin-optimizer/gi/ui'
 import {
   DataContext,
-  getBuildTcArtifactData,
-  getBuildTcWeaponData,
   getTeamDataCalc,
   initialBuildStatus,
   optimizeNodesForScaling,
@@ -26,6 +24,10 @@ import {
   teamOptMembers,
 } from '@genshin-optimizer/gi/ui'
 import { getSubstatValue } from '@genshin-optimizer/gi/util'
+import {
+  getBuildTcArtifactData,
+  getBuildTcWeaponData,
+} from '@genshin-optimizer/gi/wr'
 import { Box, Button, CardContent, Grid, Skeleton, Stack } from '@mui/material'
 import { useCallback, useContext, useMemo, useRef, useState } from 'react'
 import { BuildTcContext } from '../../../BuildTcContext'

@@ -66,8 +66,8 @@ export function teamOptBonusStats(
   )
 }
 
-import { getCharDataBundle } from '../../hooks/useTeamData'
-import { getBuildTcArtifactData } from '../getBuildTcData'
+import { getCharDataBundle } from '@genshin-optimizer/gi/sheets'
+import { getBuildTcArtifactData } from '@genshin-optimizer/gi/wr'
 import { teamRuleConditionals } from './ruleConditionals'
 
 /** A conditional of the team, by whose it is and its path */

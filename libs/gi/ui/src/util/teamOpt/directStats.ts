@@ -4,10 +4,13 @@ import type {
   DirectStatKey,
   DirectStats,
 } from '@genshin-optimizer/gi/db'
+import { getCharDataBundle } from '@genshin-optimizer/gi/sheets'
 import { uiDataForTeam } from '@genshin-optimizer/gi/uidata'
-import { uiInput } from '@genshin-optimizer/gi/wr'
-import { getCharDataBundle } from '../../hooks/useTeamData'
-import { getBuildTcArtifactData, getBuildTcWeaponData } from '../getBuildTcData'
+import {
+  getBuildTcArtifactData,
+  getBuildTcWeaponData,
+  uiInput,
+} from '@genshin-optimizer/gi/wr'
 
 /**
  * Derive a build's fixed stat contributions from its unbuffed totals. Keep the character's base

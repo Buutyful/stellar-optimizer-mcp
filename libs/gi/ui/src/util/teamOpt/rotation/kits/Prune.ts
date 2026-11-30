@@ -3,8 +3,8 @@ import { HEXEREI_CHARACTERS } from '../gearEffects'
 import type { KitModel, SimContext } from '../types'
 import {
   flatEnergy,
-  kitFramesInto,
   KQMSIM,
+  kitFramesInto,
   type NormalHit,
   normalString,
   templateJump,

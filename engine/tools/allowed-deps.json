@@ -1,0 +1,7 @@
+{
+  "fight": {
+    "engine": [],
+    "external": ["@genshin-optimizer/gi/consts", "@genshin-optimizer/gi/db"],
+    "testExternal": ["vitest", "node:fs", "node:path"]
+  }
+}

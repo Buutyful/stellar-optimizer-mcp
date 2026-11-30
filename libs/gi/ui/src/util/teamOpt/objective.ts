@@ -30,9 +30,9 @@ import {
   percent,
   prod,
   resetData,
+  statFilterToNumNode,
   sum,
 } from '@genshin-optimizer/gi/wr'
-import { statFilterToNumNode } from '../statFilterToNumNode'
 import type {
   BonusStats,
   BuffContext,

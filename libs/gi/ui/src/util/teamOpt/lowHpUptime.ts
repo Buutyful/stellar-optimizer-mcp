@@ -1,6 +1,6 @@
+import type { FightEstimate } from '@genshin-optimizer/engine/fight'
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import type { TeamOpt, TeamOptAttack } from '@genshin-optimizer/gi/db'
-import type { FightEstimate } from '../../components/enemy/stygianFights'
 
 /** A conditional's state for an attack (its owner, path and value), as a run sets it */
 export type RunAttackState = NonNullable<TeamOptAttack['states']>[number]

@@ -3,6 +3,7 @@ import {
   useDataManagerValues,
 } from '@genshin-optimizer/common/database-ui'
 import { InfoTooltipInline } from '@genshin-optimizer/common/ui'
+import { startsWithoutEnergy } from '@genshin-optimizer/engine/fight'
 import type { CharacterKey, WeaponKey } from '@genshin-optimizer/gi/consts'
 import type {
   ArtCharDatabase,
@@ -18,7 +19,6 @@ import {
   isCalcEnergyWeapon,
   isFavonius,
   isWeaponExcludedFor,
-  startsWithoutEnergy,
   syncEnergyCalculator,
   teamCalculatorEnergy,
   teamCalculatorTargets,
