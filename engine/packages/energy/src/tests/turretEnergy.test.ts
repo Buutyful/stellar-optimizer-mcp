@@ -8,12 +8,9 @@ import { parseRotation, simulateRotation } from '@genshin-optimizer/engine/sim'
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import { getCharEle } from '@genshin-optimizer/gi/stats'
 import { describe, expect, it } from 'vitest'
-import {
-  calculateEnergyRecharge,
-  defaultEnergyCalculator,
-  energyFromRotation,
-  withRotationEnergy,
-} from '../energyCalc'
+import { defaultEnergyCalculator } from '../calculatorSettings'
+import { calculateEnergyRecharge } from '../energyCalc'
+import { energyFromRotation, withRotationEnergy } from '../rotationEnergy'
 
 const N8 = 'N5 N5 N5 N5 N5 N5 N5 N5'
 const play = (

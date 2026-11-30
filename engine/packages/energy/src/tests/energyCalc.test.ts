@@ -4,13 +4,15 @@ import type { TeamOptEnergyCalculator } from '@genshin-optimizer/gi/db'
 import { initTeamOpt, validateTeamOpt } from '@genshin-optimizer/gi/db'
 import { describe, expect, it } from 'vitest'
 import {
-  calculateEnergyRecharge,
   defaultEnergyCalculator,
-  energyCalcWeapons,
-  energySkillConstellation,
   SKILL_FLAT_ENERGY,
   syncEnergyCalculator,
   withFieldTime,
+} from '../calculatorSettings'
+import {
+  calculateEnergyRecharge,
+  energyCalcWeapons,
+  energySkillConstellation,
 } from '../energyCalc'
 import {
   energyWeaponFlat,

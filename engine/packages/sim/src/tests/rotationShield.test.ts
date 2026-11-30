@@ -7,7 +7,8 @@ import { getCharEle } from '@genshin-optimizer/gi/stats'
 import { describe, expect, it } from 'vitest'
 import { shieldMarker } from '../kits/common'
 import { parseRotation } from '../parse'
-import { rotationAttacks, simulateRotation } from '../simulate'
+import { rotationAttacks } from '../rotationAttacks'
+import { simulateRotation } from '../simulate'
 import type { KitModel, SimGear } from '../types'
 
 /**

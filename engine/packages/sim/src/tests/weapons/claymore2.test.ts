@@ -5,12 +5,9 @@ import { constant, type Data, type NumNode } from '@genshin-optimizer/gi/wr'
 import { describe, expect, it } from 'vitest'
 import { parseRotation } from '../../parse'
 import { elementalReactions } from '../../reactions'
-import {
-  type RotationReactions,
-  rotationAttacks,
-  type SimulationResult,
-  simulateRotation,
-} from '../../simulate'
+import { rotationAttacks } from '../../rotationAttacks'
+import { simulateRotation } from '../../simulate'
+import type { RotationReactions, SimulationResult } from '../../simulationTypes'
 import type { KitModel, SimContext, SimGear } from '../../types'
 
 const members: CharacterKey[] = ['Razor', 'Bennett']

@@ -1,7 +1,8 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import { describe, expect, it } from 'vitest'
 import { parseRotation } from '../parse'
-import { type FrameData, simulateRotation } from '../simulate'
+import { simulateRotation } from '../simulate'
+import type { FrameData } from '../simulationTypes'
 import type { HitElement } from '../types'
 
 interface VariantCase {

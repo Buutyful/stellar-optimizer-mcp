@@ -2,7 +2,8 @@ import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import { getCharEle } from '@genshin-optimizer/gi/stats'
 import { describe, expect, it } from 'vitest'
 import { parseRotation } from '../parse'
-import { lastRotation, simulateRotation } from '../simulate'
+import { lastRotation } from '../rotationAttacks'
+import { simulateRotation } from '../simulate'
 import type { SimHit } from '../types'
 
 const run = (

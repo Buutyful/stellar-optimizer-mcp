@@ -7,7 +7,8 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import { describe, expect, it } from 'vitest'
 import { parseRotation } from '../parse'
-import { lastRotation, simulateRotation } from '../simulate'
+import { lastRotation } from '../rotationAttacks'
+import { simulateRotation } from '../simulate'
 
 const members: CharacterKey[] = ['Sucrose', 'Bennett']
 const play = (text: string, constellation: number) =>

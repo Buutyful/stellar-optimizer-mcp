@@ -15,13 +15,10 @@ import type {
 } from '@genshin-optimizer/gi/db'
 import { getCharEle } from '@genshin-optimizer/gi/stats'
 import { describe, expect, it } from 'vitest'
-import {
-  calculateEnergyRecharge,
-  defaultEnergyCalculator,
-  energyFromRotation,
-  favoniusFromRotation,
-  withRotationEnergy,
-} from '../energyCalc'
+import { defaultEnergyCalculator } from '../calculatorSettings'
+import { calculateEnergyRecharge } from '../energyCalc'
+import { energyFromRotation, withRotationEnergy } from '../rotationEnergy'
+import { favoniusFromRotation } from '../weaponTriggers'
 
 const team: CharacterKey[] = ['Xiangling', 'Bennett', 'Xingqiu', 'Sucrose']
 const constellations = { Xiangling: 6, Bennett: 6, Xingqiu: 6, Sucrose: 6 }

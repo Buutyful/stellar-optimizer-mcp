@@ -19,7 +19,7 @@ import {
 } from '@genshin-optimizer/engine/sim'
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import { describe, expect, it } from 'vitest'
-import { weaponTriggersFromRotation } from '../energyCalc'
+import { weaponTriggersFromRotation } from '../weaponTriggers'
 
 const ELEMENTS: Partial<Record<CharacterKey, HitElement>> = {
   Diona: 'cryo',

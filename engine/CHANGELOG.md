@@ -3,9 +3,12 @@
 Newest first. One line per change: `- <local time with offset> · <commit> · <scope>: <summary>`.
 See AGENTS.md for the rules.
 
-- 2026-12-01 01:09 +05:30 · pending · sim: parse.ts (1,295 lines) split into rotationMembers, parseActions, rotationWords, rotationSpans and everyNth; parse.ts keeps parseRotation and the steps (287 lines)
-- 2026-12-01 01:09 +05:30 · pending · team: objective.ts (1,244 lines) split into attackSegments, teamSources and teamRotationHits; objective.ts keeps the rotation nodes and damage (413 lines)
-- 2026-12-01 01:09 +05:30 · pending · optimizers/rotation: rotationSearch.ts's edit vocabulary moved to rotationEdits (rotationSearch.ts 411 lines); the curated constellation hints moved to curatedConsHints (consRotationHints.ts 617 lines)
+- 2026-12-01 01:48 +05:30 · pending · energy: energyCalc.ts (2,473 lines) split into the calculator (energyCalc, 681 lines), calculatorSettings, weaponTriggers, kitEnergy, rotationEnergy and trackedEnergy; no energy file is over 800 lines
+- 2026-12-01 01:48 +05:30 · pending · sim: simulate.ts (3,031 lines) split: result and frame types (simulationTypes), attacks and buff states from a simulation (rotationAttacks), seeded samples (rotationSamples), frame defaults (actionFrames); simulateRotation stays in simulate.ts (2,044 lines)
+- 2026-12-01 01:48 +05:30 · pending · engine: tools/check.mjs also fails when a file on the size baseline shrinks, so its entry is lowered and it cannot grow back
+- 2026-12-01 01:09 +05:30 · a13747c0 · sim: parse.ts (1,295 lines) split into rotationMembers, parseActions, rotationWords, rotationSpans and everyNth; parse.ts keeps parseRotation and the steps (287 lines)
+- 2026-12-01 01:09 +05:30 · a13747c0 · team: objective.ts (1,244 lines) split into attackSegments, teamSources and teamRotationHits; objective.ts keeps the rotation nodes and damage (413 lines)
+- 2026-12-01 01:09 +05:30 · a13747c0 · optimizers/rotation: rotationSearch.ts's edit vocabulary moved to rotationEdits (rotationSearch.ts 411 lines); the curated constellation hints moved to curatedConsHints (consRotationHints.ts 617 lines)
 - 2026-12-01 01:06 +05:30 · da833f0d · optimizers/kqm: kqm.ts (3,576 lines) split into kqmTypes, kqmSettings, kqmArtifacts, kqmWeapons, kqmSpace and kqmTeam; kqm.ts keeps the search (runKqm); it no longer passes gi/solver's roll constants and types through, and uses gi/db's TeamOptBuffState instead of its own copy
 - 2026-12-01 01:06 +05:30 · da833f0d · engine: Biome's unused-import fix is a safe fix, so biome check --write removes unused imports
 - 2026-12-01 01:01 +05:30 · 56a1ceeb · optimizers/team: solve.ts (3,943 lines) split: result and session types (solveTypes), rotation evaluation (evaluate), artifact-set rules (setRules), gear and state helpers (teamState), solve memo and keys (solveMemo); optimizeTeam stays in solve.ts (3,186 lines) until its closures get a run context

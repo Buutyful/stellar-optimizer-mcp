@@ -8,7 +8,7 @@ import { parseRotation, simulateRotation } from '@genshin-optimizer/engine/sim'
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import { getCharEle } from '@genshin-optimizer/gi/stats'
 import { describe, expect, it } from 'vitest'
-import { energyFromRotation } from '../energyCalc'
+import { energyFromRotation } from '../rotationEnergy'
 
 const run = (
   text: string,

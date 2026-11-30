@@ -1,9 +1,8 @@
 {
-  "packages/energy/src/energyCalc.ts": 2474,
   "packages/optimizers/kqm/src/kqm.ts": 2389,
   "packages/optimizers/team/src/solve.ts": 3187,
   "packages/sim/src/gearEffects.ts": 1611,
   "packages/sim/src/kits/Mavuika.ts": 986,
   "packages/sim/src/reactions.ts": 1379,
-  "packages/sim/src/simulate.ts": 3031
+  "packages/sim/src/simulate.ts": 2044
 }

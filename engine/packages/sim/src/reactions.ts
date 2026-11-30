@@ -1,7 +1,7 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import { getCharEle, getCharStat } from '@genshin-optimizer/gi/stats'
 import { icdGroups } from './icdGroups'
-import type { RotationReactions } from './simulate'
+import type { RotationReactions } from './simulationTypes'
 import type { SimContext, SimHit } from './types'
 
 /*

@@ -1,10 +1,7 @@
 import { parseRotation } from '../parse'
 import { rotationRandom } from '../random'
-import {
-  rotationAttacks,
-  rotationBuffDefaults,
-  simulateRotationSamples,
-} from '../simulate'
+import { rotationAttacks, rotationBuffDefaults } from '../rotationAttacks'
+import { simulateRotationSamples } from '../rotationSamples'
 import { defineKit } from '../types'
 
 it('repeats the same random stream for a seed while separating independent sample streams', () => {

@@ -1,6 +1,7 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import { parseRotation } from '../parse'
-import { rotationAttacks, simulateRotation } from '../simulate'
+import { rotationAttacks } from '../rotationAttacks'
+import { simulateRotation } from '../simulate'
 import type { HitElement } from '../types'
 
 const run = (

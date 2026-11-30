@@ -1,7 +1,8 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import { describe, expect, it } from 'vitest'
 import { parseRotation } from '../parse'
-import { type RotationReactions, simulateRotation } from '../simulate'
+import { simulateRotation } from '../simulate'
+import type { RotationReactions } from '../simulationTypes'
 
 /** A Frozen reaction (by a teammate) at each of these frames (after the first hit, at 11) */
 const freezes = (frames: number[]): RotationReactions => {

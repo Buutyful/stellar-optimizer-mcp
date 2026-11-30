@@ -2,11 +2,8 @@ import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import { getCharEle } from '@genshin-optimizer/gi/stats'
 import { describe, expect, it } from 'vitest'
 import { parseRotation } from '../parse'
-import {
-  type FrameData,
-  type RotationReactions,
-  simulateRotation,
-} from '../simulate'
+import { simulateRotation } from '../simulate'
+import type { FrameData, RotationReactions } from '../simulationTypes'
 
 interface Case {
   members: CharacterKey[]

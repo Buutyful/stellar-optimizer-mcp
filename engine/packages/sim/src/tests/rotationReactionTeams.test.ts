@@ -6,7 +6,8 @@ import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import { getCharEle } from '@genshin-optimizer/gi/stats'
 import { describe, expect, it } from 'vitest'
 import { parseRotation } from '../parse'
-import { rotationAttacks, simulateRotation } from '../simulate'
+import { rotationAttacks } from '../rotationAttacks'
+import { simulateRotation } from '../simulate'
 
 function run(
   members: CharacterKey[],

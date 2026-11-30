@@ -2,7 +2,8 @@ import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import { getCharEle } from '@genshin-optimizer/gi/stats'
 import { describe, expect, it } from 'vitest'
 import { parseRotation } from '../parse'
-import { type RotationReactions, simulateRotation } from '../simulate'
+import { simulateRotation } from '../simulate'
+import type { RotationReactions } from '../simulationTypes'
 
 const KEY: CharacterKey = 'YumemizukiMizuki'
 /** Every Mizuki Anemo hit swirls Pyro (a reaction mark, then the Swirl's DMG 1 frame later) */

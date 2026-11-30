@@ -1,8 +1,8 @@
 import type { TeamEnergyEvent, TeamEnergyTrace } from '@genshin-optimizer/gi/db'
 import { describe, expect, it } from 'vitest'
+import { defaultEnergyCalculator } from '../calculatorSettings'
 import {
   calculateEnergyRecharge,
-  defaultEnergyCalculator,
   solverEnergyTargets,
   timedEnergyStatus,
   UNREACHABLE_OPENING_ER,

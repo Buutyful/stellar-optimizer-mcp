@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest'
 import { gearEffects } from '../gearEffects'
 import { normalString } from '../kits/common'
 import { parseRotation } from '../parse'
-import { rotationAttacks, simulateRotation } from '../simulate'
+import { rotationAttacks } from '../rotationAttacks'
+import { simulateRotation } from '../simulate'
 import type { KitModel, SimBuffWindow, SimContext, SimHit } from '../types'
 
 const members: CharacterKey[] = ['Xilonen', 'Neuvillette']

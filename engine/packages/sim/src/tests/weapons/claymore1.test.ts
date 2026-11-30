@@ -13,7 +13,8 @@ import type { Data, NumNode } from '@genshin-optimizer/gi/wr'
 import { constant } from '@genshin-optimizer/gi/wr'
 import { describe, expect, it } from 'vitest'
 import { parseRotation, type RotationAction } from '../../parse'
-import { rotationAttacks, simulateRotation } from '../../simulate'
+import { rotationAttacks } from '../../rotationAttacks'
+import { simulateRotation } from '../../simulate'
 import type { HitElement, HitTag, KitModel, SimGear } from '../../types'
 
 type Step = {

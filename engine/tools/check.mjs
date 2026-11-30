@@ -254,6 +254,10 @@ function checkSources(packages, errors) {
         errors.push(
           `${where}: grew to ${lines.length} lines (baseline ${limit})`
         )
+      else if (lines.length < limit)
+        errors.push(
+          `${where}: shrank to ${lines.length} lines, lower its file-size-baseline.json entry`
+        )
     }
   for (const where of Object.keys(baseline))
     if (!seen.has(where))

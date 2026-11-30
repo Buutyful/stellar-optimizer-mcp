@@ -1,7 +1,8 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import { describe, expect, it } from 'vitest'
 import { parseRotation } from '../parse'
-import { type RotationReactions, simulateRotation } from '../simulate'
+import { simulateRotation } from '../simulate'
+import type { RotationReactions } from '../simulationTypes'
 
 const run = (
   text: string,

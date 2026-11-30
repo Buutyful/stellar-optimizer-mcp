@@ -14,14 +14,14 @@ import {
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import { getCharEle } from '@genshin-optimizer/gi/stats'
 import { describe, expect, it } from 'vitest'
+import { defaultEnergyCalculator } from '../calculatorSettings'
+import { calculateEnergyRecharge } from '../energyCalc'
 import {
   attackEnergyFromRotation,
-  calculateEnergyRecharge,
-  defaultEnergyCalculator,
   energyFromRotation,
   type RotationEnergy,
   withRotationEnergy,
-} from '../energyCalc'
+} from '../rotationEnergy'
 
 /** A team's rotation, played 4 times (the last 2 kept: 2 rotations) */
 const playTeam = (
