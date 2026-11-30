@@ -456,7 +456,9 @@ export interface ActionVariant {
   mode?: string
 }
 
-export interface KitModel {
+export const defineKit = <S>(kit: KitModel<S>) => kit
+
+export interface KitModel<S = unknown> {
   characterKey: CharacterKey
   /**
    * Its held Skill differs from a tap only in a state of its own (Nightsoul's Blessing): played
@@ -476,25 +478,25 @@ export interface KitModel {
   /** Where its frame data comes from (credited in the UI) */
   source: string
   /** Per-character state for one run (fresh each simulation) */
-  init?: () => unknown
-  onStart?: (ctx: SimContext, state: any) => void
-  onHpChange?: (ctx: SimContext, state: any, change: HpChange) => void
+  init?(): S
+  onStart?(ctx: SimContext, state: S): void
+  onHpChange?(ctx: SimContext, state: S, change: HpChange): void
   /** Shared sequential recharge queues; single-charge cooldowns remain the default. */
-  charges?: (constellation: number) => Record<string, number>
-  normalAttackSpeed?: (
+  charges?(constellation: number): Record<string, number>
+  normalAttackSpeed?(
     ctx: SimContext,
-    state: any,
+    state: S,
     attacker: CharacterKey,
     alreadyNormal: boolean
-  ) => number
-  normalAnimationDelay?: (
+  ): number
+  normalAnimationDelay?(
     ctx: SimContext,
-    state: any,
+    state: S,
     kind: 'xingqiu' | 'yelan'
-  ) => number | undefined
+  ): number | undefined
   act(
     ctx: SimContext,
-    state: any,
+    state: S,
     action: RotationAction,
     previous: RotationAction | undefined
   ): ActionResult
@@ -507,72 +509,62 @@ export interface KitModel {
    * Flins' 'symphony'): it still plays in a rotation copy without the member's full Burst
    */
   shortBurstVariant?: string
-  variant?: (
+  variant?(
     ctx: SimContext,
-    state: any,
+    state: S,
     action: RotationAction
-  ) => ActionVariant | undefined
+  ): ActionVariant | undefined
   /** Next possible frame for a resource-gated action; rechecked as queued events land. */
-  actionReadyAt?: (
-    ctx: SimContext,
-    state: any,
-    action: RotationAction
-  ) => number
+  actionReadyAt?(ctx: SimContext, state: S, action: RotationAction): number
   /**
    * Why an action had to wait, when the kit can say more than "waited for its cooldown" (no side
    * effects; asked once, at the frame it started waiting): a note for the player
    */
-  waitNote?: (
-    state: any,
+  waitNote?(
+    state: S,
     action: RotationAction,
-    /** The frame the action started waiting */
     now: number,
-    /** Whether the member's same kind of action comes earlier in this written rotation */
     again: boolean
-  ) => string | undefined
+  ): string | undefined
   /** Evaluate impact-dependent conditions before capturing the damage context. */
-  onBeforeHit?: (ctx: SimContext, state: any, hit: SimHit) => void
+  onBeforeHit?(ctx: SimContext, state: S, hit: SimHit): void
   /** Called for every hit that lands (anyone's), in time order: for triggered mechanics */
-  onHit?: (ctx: SimContext, state: any, hit: SimHit, index: number) => void
+  onHit?(ctx: SimContext, state: S, hit: SimHit, index: number): void
   /** Shared reactions snapshot before their delayed damage; hit-count pools spend on impact. */
-  onReactionSnapshot?: (ctx: SimContext, state: any, hit: SimHit) => void
-  onHitlag?: (ctx: SimContext, state: any, frames: number) => void
+  onReactionSnapshot?(ctx: SimContext, state: S, hit: SimHit): void
+  onHitlag?(ctx: SimContext, state: S, frames: number): void
   /** After reactions resolve, with the pre-hit buff context and actual crit outcomes. */
-  onDamage?: (
+  onDamage?(
     ctx: SimContext,
-    state: any,
+    state: S,
     hit: SimHit,
     outcomes: DamageOutcome[] | undefined
-  ) => void
-  observesDamage?: (ctx: SimContext, state: any, hit: SimHit) => boolean
-  onNightsoulBurst?: (ctx: SimContext, state: any) => void
+  ): void
+  observesDamage?(ctx: SimContext, state: S, hit: SimHit): boolean
+  onNightsoulBurst?(ctx: SimContext, state: S): void
   /** Read the actual resource at this frame without changing the kit state. */
-  nightsoul?: (
+  nightsoul?(ctx: SimContext, state: S): { active: boolean; points: number }
+  onNightsoulConsume?(
     ctx: SimContext,
-    state: any
-  ) => { active: boolean; points: number }
-  onNightsoulConsume?: (
-    ctx: SimContext,
-    state: any,
+    state: S,
     actor: CharacterKey,
     amount: number
-  ) => void
-  onNightsoulGain?: (
+  ): void
+  onNightsoulGain?(
     ctx: SimContext,
-    state: any,
+    state: S,
     actor: CharacterKey,
     amount: number
-  ) => void
+  ): void
   /**
    * The cooldown an action waits for (default: 'skill' / 'burst' for those kinds); undefined:
    * none (e.g. Zibai's Stride, gated by radiance instead)
    */
-  cooldownKey?: (
-    state: any,
+  cooldownKey?(
+    state: S,
     action: RotationAction,
-    /** The frame the action would start */
     now: number
-  ) => string | undefined
+  ): string | undefined
   /**
    * Cooldowns reduced and reset along with another one (gcsim's Cyno: a change to his Skill's
    * cooldown reaches Mortuary Rite's too, as Thundering Fury's −1 s does)
@@ -581,66 +573,62 @@ export interface KitModel {
   /** Its plunge plays "HP" / "LP" (gcsim's high_plunge / low_plunge) and the collision hit */
   plungeHeights?: boolean
   /** Called when the member swaps out */
-  onSwapOut?: (ctx: SimContext, state: any) => void
+  onSwapOut?(ctx: SimContext, state: S): void
   /**
    * Called when the member waits (a W step), before its `frames` pass: what the time does for the
    * kit (e.g. Mualani walking on Sharky in her blessing, gcsim's walk)
    */
-  onWait?: (
+  onWait?(
     ctx: SimContext,
-    state: any,
+    state: S,
     frames: number,
     action: RotationAction
-  ) => void
+  ): void
   /** What a W step still has the member doing (Mizuki's Dreamdrifter): not idle on the timeline */
-  waitDuring?: (state: any, now: number) => string | undefined
+  waitDuring?(state: S, now: number): string | undefined
   /**
    * First frame this (on-field) character can be swapped out, e.g. not while airborne; the swap
    * waits for it and it is rechecked as queued events land
    */
-  swapOutReadyAt?: (ctx: SimContext, state: any) => number
+  swapOutReadyAt?(ctx: SimContext, state: S): number
   /** Notify all kits when a party member changes, including forced swaps. */
-  onPartySwap?: (
+  onPartySwap?(
     ctx: SimContext,
-    state: any,
+    state: S,
     from: CharacterKey,
     to: CharacterKey
-  ) => void
+  ): void
   /** An automatic entry action, before the requested action (Danica's entry / Triumph). */
-  onSwapIn?: (ctx: SimContext, state: any) => ActionResult | undefined
+  onSwapIn?(ctx: SimContext, state: S): ActionResult | undefined
   /**
    * Why a swap-in played no entry action (`onSwapIn` gave none): noted when the step only swaps
    * in ("Danica", "Danica entry", "Danica W1")
    */
-  noEntryReason?: (state: any, now: number) => string | undefined
+  noEntryReason?(state: S, now: number): string | undefined
   /** Earliest frame this member can be swapped in; rechecked as queued events run. */
-  swapReadyAt?: (state: any, now: number) => number
+  swapReadyAt?(state: S, now: number): number
   /**
    * Called when any member acts, itself included (at the action's start, after its `act`, with
    * how long it lasts before the next action): for mechanics that watch the active character
    * (Xingqiu's Raincutter on normal attacks: see `watchAction` in kits/common.ts)
    */
-  onPartyAction?: (
+  onPartyAction?(
     ctx: SimContext,
-    state: any,
+    state: S,
     actor: CharacterKey,
     action: RotationAction,
     frames: number,
     normalStarts?: readonly NormalStateStart[],
-    /**
-     * How long the action's state lasts: when a wait follows, to the end of its animation
-     * (gcsim keeps e.g. NormalAttackState through `wait()`), otherwise `frames`
-     */
     stateFrames?: number
-  ) => void
+  ): void
   /**
    * Its buffs (paths in its sheet) that only its actions turn on: when the rotation never does,
    * they are off for every hit, whatever its loadout's conditionals say
    */
-  simOnlyBuffs?: (constellation: number) => string[][]
+  simOnlyBuffs?(constellation: number): string[][]
   /** Hits it adds to the counted buffs (Illuga's Songs): run after the timeline */
-  countedBuffs?: (
+  countedBuffs?(
     hits: readonly SimHit[],
     constellation: number
-  ) => { buffs: SimCountedBuff[]; extraHits: SimHit[] }
+  ): { buffs: SimCountedBuff[]; extraHits: SimHit[] }
 }

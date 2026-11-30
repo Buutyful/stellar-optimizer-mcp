@@ -1,4 +1,5 @@
-import type { ActionResult, KitModel, SimContext } from '../types'
+import type { ActionResult, SimContext } from '../types'
+import { defineKit } from '../types'
 import { GCSIM, type NormalHit, normalString, templateJump } from './common'
 
 /* Adapted from gcsim (https://github.com/genshinsim/gcsim, AGPLv3), internal/characters/yoimiya, main as of 2026-11-10. */
@@ -100,7 +101,7 @@ function normal(
   )
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Yoimiya',
   element: 'pyro',
   source: `${GCSIM}/yoimiya`,
@@ -243,4 +244,4 @@ export const kit: KitModel = {
     if (ctx.constellation('Yoimiya') >= 4)
       ctx.reduceCooldown('skill', 72, 'Yoimiya')
   },
-}
+})

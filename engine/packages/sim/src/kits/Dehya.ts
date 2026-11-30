@@ -1,5 +1,6 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
-import type { KitModel, SimContext } from '../types'
+import type { SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   flatEnergy,
   GCSIM,
@@ -240,7 +241,7 @@ function punches(ctx: SimContext, s: DehyaState, n: number) {
   return { frames: t }
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Dehya',
   element: 'pyro',
   source: `${GCSIM}/dehya`,
@@ -517,4 +518,4 @@ export const kit: KitModel = {
       })
     }
   },
-}
+})

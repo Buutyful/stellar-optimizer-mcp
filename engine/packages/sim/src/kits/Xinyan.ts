@@ -1,4 +1,5 @@
-import type { KitModel, SimContext } from '../types'
+import type { SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   GCSIM,
   type NormalHit,
@@ -105,7 +106,7 @@ function shield(ctx: SimContext, s: XinyanState, level: number) {
   ctx.at(120, tick)
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Xinyan',
   element: 'pyro',
   source: `${GCSIM}/xinyan`,
@@ -295,4 +296,4 @@ export const kit: KitModel = {
     s.c1Ready = now + 300
     s.c1End = now + 300
   },
-}
+})

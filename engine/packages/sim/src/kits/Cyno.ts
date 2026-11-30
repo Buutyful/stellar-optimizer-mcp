@@ -1,5 +1,6 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
-import type { KitModel, SimContext } from '../types'
+import type { SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   flatEnergy,
   GCSIM,
@@ -306,7 +307,7 @@ function comboContext(
   return wrapped
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Cyno',
   element: 'electro',
   source: `${GCSIM}/cyno`,
@@ -748,4 +749,4 @@ export const kit: KitModel = {
     s.togetherHolder = to
     ctx.state('Cyno', ['Cyno', 'c1Together'], to)
   },
-}
+})

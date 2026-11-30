@@ -1,5 +1,6 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
-import type { KitModel, SimContext } from '../types'
+import type { SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   critChance,
   flatEnergy,
@@ -68,7 +69,7 @@ interface RosariaState {
   a4Ends: Map<CharacterKey, number>
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Rosaria',
   element: 'cryo',
   source: `${GCSIM}/rosaria`,
@@ -344,4 +345,4 @@ export const kit: KitModel = {
       label: 'Ravaging Confession (particles)',
     })
   },
-}
+})

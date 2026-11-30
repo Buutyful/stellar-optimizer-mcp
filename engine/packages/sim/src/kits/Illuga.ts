@@ -1,5 +1,6 @@
 import { MOONDRIFT_MARK } from '../lunarCrystallize'
-import type { HitTag, KitModel, SimContext } from '../types'
+import type { HitTag, SimContext } from '../types'
+import { defineKit } from '../types'
 import { GCSIM, type NormalHit, normalString, templateJump } from './common'
 
 /* Adapted from gcsim (https://github.com/genshinsim/gcsim, AGPLv3), internal/characters/illuga, main as of 2026-11-10. */
@@ -57,7 +58,7 @@ interface IllugaState {
   token: number
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Illuga',
   moonsign: 1,
   element: 'geo',
@@ -245,4 +246,4 @@ export const kit: KitModel = {
         return { frames: 30 }
     }
   },
-}
+})

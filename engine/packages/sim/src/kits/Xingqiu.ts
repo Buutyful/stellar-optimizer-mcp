@@ -1,4 +1,5 @@
-import type { KitModel, SimContext } from '../types'
+import type { SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   flatEnergy,
   GCSIM,
@@ -142,7 +143,7 @@ function applyOrbital(
   c.atCharacter('Xingqiu', delay, (at) => orbitalTick(at, s))
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Xingqiu',
   // Raincutter: on the active character's normal attacks (gcsim's watcher, kits/common.ts)
   onPartyAction(
@@ -294,4 +295,4 @@ export const kit: KitModel = {
     }
   },
   onSwapOut(_ctx, _s: XingqiuState) {},
-}
+})

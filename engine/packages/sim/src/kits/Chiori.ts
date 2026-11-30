@@ -1,4 +1,5 @@
-import type { KitModel, SimContext } from '../types'
+import type { SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   GCSIM,
   type NormalHit,
@@ -171,7 +172,7 @@ function tryTailoring(ctx: SimContext, s: ChioriState) {
   tailoring(ctx, s)
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Chiori',
   element: 'geo',
   source: `${GCSIM}/chiori`,
@@ -438,4 +439,4 @@ export const kit: KitModel = {
   onSwapOut(_ctx, s: ChioriState) {
     s.holdArmed = false
   },
-}
+})

@@ -1,4 +1,5 @@
-import type { KitModel, SimContext } from '../types'
+import type { SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   flatEnergy,
   KQMSIM,
@@ -102,7 +103,7 @@ function moonSong(ctx: SimContext, s: LaumaState, count: number) {
   }
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Lauma',
   moonsign: 1,
   element: 'dendro',
@@ -355,7 +356,7 @@ export const kit: KitModel = {
   onSwapOut(ctx, s: LaumaState) {
     endDeer(s, ctx.now)
   },
-}
+})
 
 /** The Hymn of Eternal Rest (hold): a Dendro hit, and a Lunar-Bloom hit 45 frames in */
 function holdSkill(ctx: SimContext, s: LaumaState) {

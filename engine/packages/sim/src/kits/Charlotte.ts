@@ -1,5 +1,6 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
-import type { KitModel, SimContext } from '../types'
+import type { SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   flatEnergy,
   GCSIM,
@@ -156,7 +157,7 @@ function thorn(c: SimContext, s: CharlotteState) {
   })
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Charlotte',
   element: 'cryo',
   source: `${GCSIM}/charlotte`,
@@ -441,4 +442,4 @@ export const kit: KitModel = {
         )
       )
   },
-}
+})

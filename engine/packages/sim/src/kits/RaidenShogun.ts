@@ -1,7 +1,8 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import { allStats, getCharEle } from '@genshin-optimizer/gi/stats'
 import { energyCalcData } from '../energyCalcData'
-import type { KitModel, SimContext } from '../types'
+import type { SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   flatEnergy,
   GCSIM,
@@ -167,7 +168,7 @@ function c6(ctx: SimContext, s: RaidenState) {
     if (m !== 'RaidenShogun') ctx.reduceCooldown('burst', 60, m)
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'RaidenShogun',
   element: 'electro',
   source: `${GCSIM}/raiden`,
@@ -502,4 +503,4 @@ export const kit: KitModel = {
     if (!inMusou(s, ctx)) return
     endMusou(ctx, s)
   },
-}
+})

@@ -1,6 +1,7 @@
 import { HEXEREI_CHARACTERS } from '../hexerei'
 import type { RotationAction } from '../parse'
-import type { ActionResult, KitModel, SimContext } from '../types'
+import type { ActionResult, SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   GCSIM,
   type NormalHit,
@@ -349,7 +350,7 @@ function monaAct(
   }
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Mona',
   element: 'hydro',
   source: `${GCSIM}/mona`,
@@ -482,4 +483,4 @@ export const kit: KitModel = {
   onSwapOut(_ctx, s: MonaState) {
     s.dashing = false
   },
-}
+})

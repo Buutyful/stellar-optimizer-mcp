@@ -1,4 +1,5 @@
-import type { KitModel, SimContext } from '../types'
+import type { SimContext } from '../types'
+import { defineKit } from '../types'
 import { flatEnergy, GCSIM, type NormalHit, normalString } from './common'
 
 /* Adapted from gcsim (https://github.com/genshinsim/gcsim, AGPLv3), internal/characters/traveler/geo/lumine (Lumine's female frames), main as of 2026-11-10. */
@@ -96,7 +97,7 @@ function blade(ctx: SimContext, s: GeoState) {
   s.blades = Math.min(3, s.blades + 1)
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'TravelerGeo',
   element: 'geo',
   source: `${GCSIM}/traveler/geo`,
@@ -288,4 +289,4 @@ export const kit: KitModel = {
         return { frames: 30 }
     }
   },
-}
+})

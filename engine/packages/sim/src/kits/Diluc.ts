@@ -1,4 +1,5 @@
-import type { ActionResult, KitModel, SimContext } from '../types'
+import type { ActionResult, SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   GCSIM,
   type NormalHit,
@@ -146,7 +147,7 @@ function phoenixReaches(ctx: SimContext, from: number, to: number) {
 }
 
 // C1 (+15% while the enemy is above half HP) is the sheet's conditional; C2 needs incoming hits.
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Diluc',
   element: 'pyro',
   source: `${GCSIM}/diluc`,
@@ -379,4 +380,4 @@ export const kit: KitModel = {
       : action.kind === 'skill' && s.casts === 0
         ? 'skill'
         : undefined,
-}
+})

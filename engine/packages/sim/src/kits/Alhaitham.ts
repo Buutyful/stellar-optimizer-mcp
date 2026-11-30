@@ -1,4 +1,5 @@
-import type { KitModel, SimContext } from '../types'
+import type { SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   GCSIM,
   type NormalHit,
@@ -138,7 +139,7 @@ function gainMirrors(c: SimContext, s: AlhaithamState, generated: number) {
   }
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Alhaitham',
   element: 'dendro',
   source: `${GCSIM}/alhaitham`,
@@ -412,4 +413,4 @@ export const kit: KitModel = {
   onSwapOut(_ctx, s: AlhaithamState) {
     s.mirrors = 0
   },
-}
+})

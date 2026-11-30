@@ -1,7 +1,8 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import type { InputPremodKey } from '@genshin-optimizer/gi/wr-types'
 import type { RotationAction } from '../parse'
-import type { HitElement, KitModel, SimContext } from '../types'
+import type { HitElement, SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   GCSIM,
   type NormalHit,
@@ -121,7 +122,7 @@ function c6Infuse(ctx: SimContext) {
   }
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'KaedeharaKazuha',
   element: 'anemo',
   source: `${GCSIM}/kazuha`,
@@ -405,4 +406,4 @@ export const kit: KitModel = {
         480
       )
   },
-}
+})

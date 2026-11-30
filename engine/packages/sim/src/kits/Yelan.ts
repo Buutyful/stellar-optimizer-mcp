@@ -1,4 +1,5 @@
-import type { KitModel, SimContext } from '../types'
+import type { SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   GCSIM,
   type NormalHit,
@@ -104,7 +105,7 @@ function throwWave(c: SimContext, s: YelanState) {
   }
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Yelan',
   element: 'hydro',
   source: `${GCSIM}/yelan`,
@@ -283,4 +284,4 @@ export const kit: KitModel = {
         return { frames: 30 }
     }
   },
-}
+})

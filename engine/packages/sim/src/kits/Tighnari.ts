@@ -1,4 +1,5 @@
-import type { KitModel } from '../types'
+import { defineKit } from '../types'
+
 import { GCSIM, type NormalHit, normalString, templateJump } from './common'
 
 /* Adapted from gcsim (https://github.com/genshinsim/gcsim, AGPLv3), internal/characters/tighnari, main as of 2026-11-10. */
@@ -31,7 +32,7 @@ interface TighnariState {
 /** C4: the reactions of Tanglevine Shaft that raise its EM buff */
 const C4_REACTIONS = ['burning', 'bloom', 'lunarBloom', 'quicken', 'spread']
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Tighnari',
   element: 'dendro',
   source: `${GCSIM}/tighnari`,
@@ -220,4 +221,4 @@ export const kit: KitModel = {
         hitlag: 'recipient',
       })
   },
-}
+})

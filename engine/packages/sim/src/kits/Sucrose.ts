@@ -1,4 +1,5 @@
-import type { ActionResult, KitModel, SimContext } from '../types'
+import type { ActionResult, SimContext } from '../types'
+import { defineKit } from '../types'
 import { GCSIM, type NormalHit, normalString, templateJump } from './common'
 
 /* Adapted from gcsim (https://github.com/genshinsim/gcsim, AGPLv3), internal/characters/sucrose, main as of 2026-11-10. */
@@ -15,7 +16,7 @@ interface SucroseState {
   c4Count: number
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Sucrose',
   element: 'anemo',
   source: `${GCSIM}/sucrose`,
@@ -251,4 +252,4 @@ export const kit: KitModel = {
       : action.kind === 'burst'
         ? 'burst'
         : undefined,
-}
+})

@@ -1,4 +1,5 @@
-import type { ActionResult, KitModel, SimContext, SimHit } from '../types'
+import type { ActionResult, SimContext, SimHit } from '../types'
+import { defineKit } from '../types'
 import {
   KQMSIM,
   type NormalHit,
@@ -279,7 +280,7 @@ function coda(ctx: SimContext, s: OdetteState): ActionResult {
   )
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Odette',
   element: 'cryo',
   source: `${KQMSIM}/odette`,
@@ -506,4 +507,4 @@ export const kit: KitModel = {
           ? 'coda'
           : 'skill'
         : undefined,
-}
+})

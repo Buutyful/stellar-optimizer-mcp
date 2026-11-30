@@ -1,4 +1,5 @@
-import type { ActionResult, HitElement, KitModel, SimContext } from '../types'
+import type { ActionResult, HitElement, SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   flatEnergy,
   GCSIM,
@@ -273,7 +274,7 @@ function whirlingSteps(ctx: SimContext, s: NilouState): ActionResult {
   return { frames: w.frames, framesInto: w.into }
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Nilou',
   element: 'hydro',
   source: `${GCSIM}/nilou`,
@@ -440,4 +441,4 @@ export const kit: KitModel = {
     )
       ctx.buff('Nilou', ['Nilou', 'c2Dendro'], 'dendro', 0, 10 * 60)
   },
-}
+})

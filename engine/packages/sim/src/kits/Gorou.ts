@@ -1,4 +1,5 @@
-import type { KitModel, SimContext } from '../types'
+import type { SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   GCSIM,
   type NormalHit,
@@ -77,7 +78,7 @@ function c2Extend(ctx: SimContext, s: GorouState) {
   s.gloryEnd += 60
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Gorou',
   element: 'geo',
   source: `${GCSIM}/gorou`,
@@ -269,4 +270,4 @@ export const kit: KitModel = {
         return { frames: 30 }
     }
   },
-}
+})

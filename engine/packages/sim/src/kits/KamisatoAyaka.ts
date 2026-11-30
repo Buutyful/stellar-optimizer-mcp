@@ -1,4 +1,5 @@
-import type { KitModel } from '../types'
+import { defineKit } from '../types'
+
 import { GCSIM, type NormalHit, normalString, templateJump } from './common'
 
 /* Adapted from gcsim (https://github.com/genshinsim/gcsim, AGPLv3), internal/characters/ayaka, main as of 2026-11-10. */
@@ -55,7 +56,7 @@ interface AyakaState {
   c6Used: number
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'KamisatoAyaka',
   element: 'cryo',
   source: `${GCSIM}/ayaka`,
@@ -298,4 +299,4 @@ export const kit: KitModel = {
       ]
     }
   },
-}
+})

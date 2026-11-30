@@ -1,5 +1,6 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import type { HitElement, KitModel, SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   flatEnergy,
   GCSIM,
@@ -90,7 +91,7 @@ const sayuHeal = (
     label,
   })
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Sayu',
   element: 'anemo',
   source: `${GCSIM}/sayu`,
@@ -323,4 +324,4 @@ export const kit: KitModel = {
     if (ctx.constellation('Sayu') >= 4)
       flatEnergy(ctx, 0, 1.2, 'Sayu C4', { owner: 'Sayu' })
   },
-}
+})

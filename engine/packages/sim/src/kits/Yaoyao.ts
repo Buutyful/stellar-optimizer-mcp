@@ -1,5 +1,6 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
-import type { KitModel, SimContext } from '../types'
+import type { SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   flatEnergy,
   GCSIM,
@@ -288,7 +289,7 @@ const a1Tick =
     c.at(36, a1Tick(s, tok))
   }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Yaoyao',
   element: 'dendro',
   source: `${GCSIM}/yaoyao`,
@@ -414,4 +415,4 @@ export const kit: KitModel = {
     // leaving the field ends Moonjade Descent (and its Yuegui)
     s.burstTok = undefined
   },
-}
+})

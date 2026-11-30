@@ -1,5 +1,6 @@
 import type { RotationAction } from '../parse'
-import type { ActionResult, KitModel, SimContext } from '../types'
+import type { ActionResult, SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   KQMSIM,
   type NormalHit,
@@ -535,7 +536,7 @@ function playAction(
   }
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Sandrone',
   element: 'cryo',
   source: `${KQMSIM}/sandrone`,
@@ -601,4 +602,4 @@ export const kit: KitModel = {
       ],
     })
   },
-}
+})

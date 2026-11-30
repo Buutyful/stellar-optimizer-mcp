@@ -1,4 +1,5 @@
-import type { KitModel, SimContext } from '../types'
+import type { SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   flatEnergy,
   GCSIM,
@@ -91,7 +92,7 @@ function a4State(ctx: SimContext) {
     )
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Gaming',
   element: 'pyro',
   source: `${GCSIM}/gaming`,
@@ -249,4 +250,4 @@ export const kit: KitModel = {
     s.burstUntil = -1
     s.afterSkill = false
   },
-}
+})

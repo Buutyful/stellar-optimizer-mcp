@@ -1,4 +1,5 @@
-import type { KitModel, SimContext, SimHit } from '../types'
+import type { SimContext, SimHit } from '../types'
+import { defineKit } from '../types'
 import { GCSIM, type NormalHit, normalString, templateJump } from './common'
 
 /* Adapted from gcsim (https://github.com/genshinsim/gcsim, AGPLv3), internal/characters/collei, main as of 2026-11-10. */
@@ -97,7 +98,7 @@ function sproutTicks(ctx: SimContext, s: ColleiState, brush: number) {
   ctx.atCharacter('Collei', SPROUT_FIRST, tick)
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Collei',
   element: 'dendro',
   source: `${GCSIM}/collei`,
@@ -279,4 +280,4 @@ export const kit: KitModel = {
       s.extensions++
     }
   },
-}
+})

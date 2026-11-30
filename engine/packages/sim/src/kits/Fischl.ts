@@ -1,5 +1,6 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
-import type { KitModel, SimContext } from '../types'
+import type { SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   GCSIM,
   type NormalHit,
@@ -128,7 +129,7 @@ const ozActive = (s: FischlState, t: number) => s.ozPending || ozUp(s, t)
 const recastMode = (ctx: SimContext, s: FischlState) =>
   ozActive(s, ctx.now) && ctx.cooldownReadyAt('skill', 'Fischl') > ctx.now
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Fischl',
   element: 'electro',
   source: `${GCSIM}/fischl`,
@@ -395,4 +396,4 @@ export const kit: KitModel = {
       startOz(c, s, 63 + c.swapFrames, ozFrames(c.constellation('Fischl')))
     )
   },
-}
+})

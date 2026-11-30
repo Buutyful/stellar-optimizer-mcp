@@ -1,4 +1,5 @@
-import type { KitModel, SimContext } from '../types'
+import type { SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   GCSIM,
   type NormalHit,
@@ -69,7 +70,7 @@ const REVELATION_REACTIONS = [
   'stellarSwirl',
 ]
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Diona',
   element: 'cryo',
   source: `${GCSIM}/diona`,
@@ -284,4 +285,4 @@ export const kit: KitModel = {
         label: 'Icy Paw (Revelation)',
       })
   },
-}
+})

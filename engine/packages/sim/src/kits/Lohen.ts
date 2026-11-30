@@ -1,6 +1,7 @@
 import type { InputPremodKey } from '@genshin-optimizer/gi/wr-types'
 import { HEXEREI_CHARACTERS } from '../hexerei'
-import type { DamageOutcome, KitModel, SimContext, SimHit } from '../types'
+import type { DamageOutcome, SimContext, SimHit } from '../types'
+import { defineKit } from '../types'
 import {
   KQMSIM,
   type NormalHit,
@@ -201,7 +202,7 @@ function resourceAttack(c: SimContext, s: State, burst: boolean) {
     })
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Lohen',
   element: 'cryo',
   source: `${KQMSIM}/lohen`,
@@ -494,4 +495,4 @@ export const kit: KitModel = {
       c.constellation('Lohen') >= 1
     )
   },
-}
+})

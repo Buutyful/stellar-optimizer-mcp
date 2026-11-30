@@ -1,4 +1,5 @@
-import type { KitModel } from '../types'
+import { defineKit } from '../types'
+
 import {
   GCSIM,
   type NormalHit,
@@ -66,7 +67,7 @@ function passionCd(base: number, inField: boolean): number {
   return inField ? Math.trunc(a1 * 0.5) : a1
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Bennett',
   element: 'pyro',
   source: `${GCSIM}/bennett`,
@@ -251,4 +252,4 @@ export const kit: KitModel = {
         return { frames: 30 }
     }
   },
-}
+})

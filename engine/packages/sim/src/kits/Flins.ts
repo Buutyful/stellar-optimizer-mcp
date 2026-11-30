@@ -1,4 +1,5 @@
-import type { KitModel } from '../types'
+import { defineKit } from '../types'
+
 import {
   GCSIM,
   type NormalHit,
@@ -71,7 +72,7 @@ const LC_FRAMES = 330
 /** C2's Electro RES shred lasts 7 s */
 const C2_SHRED = 7 * 60
 
-export const kit: KitModel = {
+export const kit = defineKit({
   // its short Burst: Thunderous Symphony (after Northland Spearstorm) still plays in a copy without its full Burst
   shortBurstVariant: 'symphony',
   characterKey: 'Flins',
@@ -357,4 +358,4 @@ export const kit: KitModel = {
     if (s.symphony && ctx.now < s.symphonyEnd) s.symphonyEnd += frames
     if (s.c2Armed && ctx.now < s.c2Until) s.c2Until += frames
   },
-}
+})

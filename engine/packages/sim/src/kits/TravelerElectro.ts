@@ -1,4 +1,5 @@
-import type { KitModel, SimContext, SimHit } from '../types'
+import type { SimContext, SimHit } from '../types'
+import { defineKit } from '../types'
 import { flatEnergy, GCSIM, type NormalHit, normalString } from './common'
 
 /* Adapted from gcsim (https://github.com/genshinsim/gcsim, AGPLv3), internal/characters/traveler/electro/lumine (Lumine's female frames), main as of 2026-11-10. */
@@ -81,7 +82,7 @@ const level = (ctx: SimContext, talent: 'skillIndex' | 'burstIndex') =>
     )
   )
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'TravelerElectro',
   element: 'electro',
   source: `${GCSIM}/traveler/electro`,
@@ -283,4 +284,4 @@ export const kit: KitModel = {
         480
       )
   },
-}
+})

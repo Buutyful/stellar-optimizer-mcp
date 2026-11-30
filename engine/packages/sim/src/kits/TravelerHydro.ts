@@ -1,4 +1,5 @@
-import type { HpChange, KitModel, SimContext } from '../types'
+import type { HpChange, SimContext } from '../types'
+import { defineKit } from '../types'
 import { GCSIM, type NormalHit, normalString, shieldMarker } from './common'
 
 /* Adapted from gcsim (https://github.com/genshinsim/gcsim, AGPLv3), internal/characters/traveler/hydro/lumine (Lumine's female frames), main as of 2026-11-10. */
@@ -82,7 +83,7 @@ function bubbleHits(ctx: SimContext, i: number, speed: number) {
   return Math.hypot(dx, dy) <= ctx.target.radius + 0.15
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'TravelerHydro',
   element: 'hydro',
   source: `${GCSIM}/traveler/hydro`,
@@ -350,4 +351,4 @@ export const kit: KitModel = {
     s.bladeReady = ctx.now + 240
     s.blades = Math.min(3, s.blades + 1)
   },
-}
+})

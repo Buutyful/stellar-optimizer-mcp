@@ -1,5 +1,6 @@
 import { annulusHitChance } from '../geometry'
-import type { ActionResult, KitModel, SimContext } from '../types'
+import type { ActionResult, SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   atkSpdAdjust,
   GCSIM,
@@ -142,7 +143,7 @@ function shunsuiken(
   }
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'KamisatoAyato',
   element: 'hydro',
   source: `${GCSIM}/ayato`,
@@ -335,4 +336,4 @@ export const kit: KitModel = {
     if (s.kyoukaEnd !== undefined) setStacks(ctx, s, 0)
     s.kyoukaEnd = undefined
   },
-}
+})

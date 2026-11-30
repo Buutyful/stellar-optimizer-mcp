@@ -2,7 +2,8 @@
 
 The rotation simulator's rules for kits. The repo-wide rules are in `../../AGENTS.md`.
 
-One file per character: `src/kits/<CharacterKey>.ts`, exporting `export const kit: KitModel`.
+One file per character: `src/kits/<CharacterKey>.ts`, exporting `export const kit = defineKit({ … })`;
+its state type comes from `init`, so every callback's `state` is checked.
 `index.ts` is generated from this folder (don't edit it by hand). Frame data is adapted from
 gcsim (https://github.com/genshinsim/gcsim, AGPLv3; this project is AGPLv3 too) with credit in
 each file's header and `source`.

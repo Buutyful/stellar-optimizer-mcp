@@ -1,6 +1,7 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import { allStats } from '@genshin-optimizer/gi/stats'
-import type { KitModel, SimContext, SimHit } from '../types'
+import type { SimContext, SimHit } from '../types'
+import { defineKit } from '../types'
 import {
   flatEnergy,
   KQMSIM,
@@ -113,7 +114,7 @@ const C2_REACTIONS: Record<string, [string, string]> = {
 }
 const C1_TAGS = ['normal', 'charged', 'plunge', 'skill', 'burst']
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Durin',
   element: 'pyro',
   source: `${KQMSIM}/durin`,
@@ -439,7 +440,7 @@ export const kit: KitModel = {
       : action.kind === 'burst'
         ? 'burst'
         : undefined,
-}
+})
 
 function spendC1(ctx: SimContext, s: DurinState, hit: SimHit, count: number) {
   if (ctx.constellation('Durin') < 4) {

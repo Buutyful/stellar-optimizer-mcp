@@ -1,5 +1,6 @@
 import { HARMONY_MARK } from '../lunarCrystallize'
-import type { KitModel, SimContext, SimHit } from '../types'
+import type { SimContext, SimHit } from '../types'
+import { defineKit } from '../types'
 import {
   KQMSIM,
   type NormalHit,
@@ -121,7 +122,7 @@ function expireRecast(ctx: SimContext, s: LinneaState) {
     activate(c, s, false, 78)
   })
 }
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Linnea',
   moonsign: 1,
   element: 'geo',
@@ -297,4 +298,4 @@ export const kit: KitModel = {
         }
     }
   },
-}
+})

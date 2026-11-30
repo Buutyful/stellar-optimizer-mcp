@@ -1,4 +1,5 @@
-import type { KitModel, SimContext } from '../types'
+import type { SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   flatEnergy,
   GCSIM,
@@ -132,7 +133,7 @@ function kinichExit(c: SimContext, s: KinichState) {
   s.desolation = false
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Kinich',
   heldSkill: true,
   element: 'dendro',
@@ -457,4 +458,4 @@ export const kit: KitModel = {
     s.blindAt = undefined
     s.desolation = false
   },
-}
+})

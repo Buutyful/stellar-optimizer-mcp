@@ -1,4 +1,5 @@
-import type { KitModel, SimContext } from '../types'
+import type { SimContext } from '../types'
+import { defineKit } from '../types'
 import { GCSIM, type NormalHit, normalString, templateJump } from './common'
 
 /* Adapted from gcsim (https://github.com/genshinsim/gcsim, AGPLv3), internal/characters/aloy, main as of 2026-11-10. */
@@ -73,7 +74,7 @@ function aloyCoil(c: SimContext, s: AloyState) {
     c.buff('Aloy', ['Aloy', 'A4'], `${i + 1}`, 60 * i, 60)
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Aloy',
   element: 'cryo',
   source: `${GCSIM}/aloy`,
@@ -190,4 +191,4 @@ export const kit: KitModel = {
   },
   // (Coil is cleared 30 s after Aloy leaves combat: the party stays in combat here, so it is kept
   // while she is off the field; gcsim clears it 30 s after she leaves the field)
-}
+})

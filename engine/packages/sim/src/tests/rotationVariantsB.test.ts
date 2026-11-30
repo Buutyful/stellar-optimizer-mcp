@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest'
 import { kitModels } from '../kits'
 import { parseRotation } from '../parse'
 import { simulateRotation } from '../simulate'
-import type { KitModel, RotationCalculation } from '../types'
+import type { RotationCalculation } from '../types'
+import { defineKit } from '../types'
 
 type Options = Partial<Parameters<typeof simulateRotation>[0]>
 
@@ -36,7 +37,7 @@ lohenCalculate.damage = () => [
   { damage: 1001, probability: 0.5 },
   { damage: 3000, probability: 0.5 },
 ]
-const lohenAlly: KitModel = {
+const lohenAlly = defineKit({
   characterKey: 'Fischl',
   element: 'electro',
   source: 'test',
@@ -53,7 +54,7 @@ const lohenAlly: KitModel = {
       label: 'Damage probe',
     })
   },
-}
+})
 
 interface Case {
   member: CharacterKey

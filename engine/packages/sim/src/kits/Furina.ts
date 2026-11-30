@@ -1,4 +1,5 @@
-import type { KitModel, SimContext } from '../types'
+import type { SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   flatEnergy,
   GCSIM,
@@ -371,7 +372,7 @@ function flipArkhe(c: SimContext, s: FurinaState) {
   }
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Furina',
   element: 'hydro',
   source: `${GCSIM}/furina`,
@@ -677,4 +678,4 @@ export const kit: KitModel = {
         return { frames: 30 }
     }
   },
-}
+})

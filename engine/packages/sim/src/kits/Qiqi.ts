@@ -1,5 +1,6 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
-import type { KitModel, SimContext } from '../types'
+import type { SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   flatEnergy,
   KQMSIM,
@@ -104,7 +105,7 @@ function heraldParticles(ctx: SimContext, s: QiqiState) {
     flatEnergy(ctx, 0, 6, 'Qiqi C1 (Stellar Glimmer)', { owner: 'Qiqi' })
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Qiqi',
   element: 'cryo',
   source: `${KQMSIM}/qiqi`,
@@ -465,4 +466,4 @@ export const kit: KitModel = {
       label: 'Qiqi Herald coordinated hitlag',
     })
   },
-}
+})

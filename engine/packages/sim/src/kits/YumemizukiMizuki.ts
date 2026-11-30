@@ -1,11 +1,6 @@
 import type { RotationAction } from '../parse'
-import type {
-  ActionResult,
-  KitModel,
-  SimContext,
-  SimHit,
-  SimSnapshot,
-} from '../types'
+import type { ActionResult, SimContext, SimHit, SimSnapshot } from '../types'
+import { defineKit } from '../types'
 import { flatEnergy, GCSIM, templateJump } from './common'
 
 /* Adapted from gcsim (https://github.com/genshinsim/gcsim, AGPLv3), internal/characters/mizuki, main as of 2026-11-10. */
@@ -239,7 +234,7 @@ function c1Awaiting(c: SimContext, s: MizukiState, src: number) {
   c.atCharacter('YumemizukiMizuki', C1_INTERVAL, (c2) => c1Awaiting(c2, s, src))
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'YumemizukiMizuki',
   element: 'anemo',
   source: `${GCSIM}/mizuki`,
@@ -384,7 +379,7 @@ export const kit: KitModel = {
     s.animEnd = ctx.now + 1
     return undefined
   },
-}
+})
 
 function act(
   ctx: SimContext,

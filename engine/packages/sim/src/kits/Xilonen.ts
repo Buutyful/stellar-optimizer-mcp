@@ -1,7 +1,8 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import { getCharEle } from '@genshin-optimizer/gi/stats'
 import type { RotationAction } from '../parse'
-import type { KitModel, SimContext } from '../types'
+import type { SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   flatEnergy,
   GCSIM,
@@ -305,7 +306,7 @@ function c6Off(ctx: SimContext, s: XilonenState) {
   ctx.state('Xilonen', ['Xilonen', 'c6Imperishable'], '')
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Xilonen',
   element: 'geo',
   source: `${GCSIM}/xilonen`,
@@ -616,4 +617,4 @@ export const kit: KitModel = {
     // Leaving the field ends Nightsoul in gcsim (OnCharacterSwap), which starts the skill's 7 s cooldown
     exitNightsoul(ctx, s)
   },
-}
+})

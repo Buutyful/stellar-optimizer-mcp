@@ -1,4 +1,5 @@
-import type { ActionResult, KitModel, SimContext } from '../types'
+import type { ActionResult, SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   GCSIM,
   type NormalHit,
@@ -306,7 +307,7 @@ function normalAt(
   }
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Iansan',
   element: 'electro',
   source: `${GCSIM}/iansan`,
@@ -496,4 +497,4 @@ export const kit: KitModel = {
         return { frames: 30 }
     }
   },
-}
+})

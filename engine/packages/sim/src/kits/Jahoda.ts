@@ -1,4 +1,5 @@
-import type { ActionResult, KitModel, SimContext, SimHit } from '../types'
+import type { ActionResult, SimContext, SimHit } from '../types'
+import { defineKit } from '../types'
 import {
   flatEnergy,
   KQMSIM,
@@ -170,7 +171,7 @@ function fullDrain(c: SimContext, s: JahodaState, src: number) {
   }
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Jahoda',
   moonsign: 1,
   element: 'anemo',
@@ -426,4 +427,4 @@ export const kit: KitModel = {
     if (action.kind !== 'skill') return undefined
     return s.pursuit >= 0 ? undefined : 'skill'
   },
-}
+})

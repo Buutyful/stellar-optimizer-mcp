@@ -1,5 +1,6 @@
 import { HEXEREI_CHARACTERS } from '../hexerei'
-import type { KitModel, SimContext } from '../types'
+import type { SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   GCSIM,
   type NormalHit,
@@ -125,7 +126,7 @@ function clearSigils(c: SimContext, s: RazorState) {
   }
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Razor',
   element: 'electro',
   source: `${GCSIM}/razor`,
@@ -333,4 +334,4 @@ export const kit: KitModel = {
     // Lightning Fang's Wolf Within ends when Razor leaves the field
     s.wolfEnd = ctx.now
   },
-}
+})

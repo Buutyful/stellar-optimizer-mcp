@@ -1,4 +1,5 @@
-import type { ActionResult, KitModel } from '../types'
+import type { ActionResult } from '../types'
+import { defineKit } from '../types'
 import {
   GCSIM,
   type NormalHit,
@@ -78,7 +79,7 @@ function settleCharges(s: AmberState, t: number, max: number, cd: number) {
   }
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Amber',
   element: 'pyro',
   source: `${GCSIM}/amber`,
@@ -222,4 +223,4 @@ export const kit: KitModel = {
       : action.kind === 'skill' && s.charges === 0
         ? 'skill'
         : undefined,
-}
+})

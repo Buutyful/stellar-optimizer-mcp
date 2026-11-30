@@ -1,5 +1,6 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
-import type { KitModel, SimContext } from '../types'
+import type { SimContext } from '../types'
+import { defineKit } from '../types'
 import { flatEnergy, GCSIM, type NormalHit, normalString } from './common'
 
 /* Adapted from gcsim (https://github.com/genshinsim/gcsim, AGPLv3), internal/characters/traveler/dendro/lumine (Lumine's female frames), main as of 2026-11-10. */
@@ -109,7 +110,7 @@ function closeLamp(ctx: SimContext, s: TravelerState, lamp: Lamp) {
   ctx.state('TravelerDendro', ['TravelerDendro', 'c6BurstEle'], '')
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'TravelerDendro',
   element: 'dendro',
   source: `${GCSIM}/traveler/dendro`,
@@ -333,4 +334,4 @@ export const kit: KitModel = {
       ctx.at(15, tick)
     }
   },
-}
+})

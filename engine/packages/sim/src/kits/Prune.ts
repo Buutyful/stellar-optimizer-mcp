@@ -1,6 +1,7 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import { HEXEREI_CHARACTERS } from '../hexerei'
-import type { KitModel, SimContext } from '../types'
+import type { SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   flatEnergy,
   KQMSIM,
@@ -102,7 +103,7 @@ function c6(c: SimContext, s: PruneState) {
   poll(c)
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Prune',
   element: 'anemo',
   source: `${KQMSIM}/prune`,
@@ -460,4 +461,4 @@ export const kit: KitModel = {
   onHitlag(ctx, s: PruneState, frames) {
     if (ctx.now < s.recastUntil) s.recastUntil += frames
   },
-}
+})

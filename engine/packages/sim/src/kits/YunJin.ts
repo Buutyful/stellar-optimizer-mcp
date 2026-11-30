@@ -1,5 +1,6 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
-import type { KitModel, SimContext, SimCountedBuff, SimHit } from '../types'
+import type { SimContext, SimCountedBuff, SimHit } from '../types'
+import { defineKit } from '../types'
 import {
   GCSIM,
   type NormalHit,
@@ -79,7 +80,7 @@ function hitlag(ctx: SimContext, at: number, frames: number, label: string) {
   })
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'YunJin',
   element: 'geo',
   source: `${GCSIM}/yunjin`,
@@ -281,4 +282,4 @@ export const kit: KitModel = {
     ]
     return { buffs, extraHits: [] }
   },
-}
+})

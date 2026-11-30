@@ -1,4 +1,5 @@
-import type { ActionResult, KitModel, SimContext } from '../types'
+import type { ActionResult, SimContext } from '../types'
+import { defineKit } from '../types'
 import { KQMSIM, type NormalHit, normalString, withHitlag } from './common'
 
 /* Adapted from KQM-git/kqmsim (AGPLv3), pinned by KQMSIM, internal/characters/vesna. */
@@ -226,7 +227,7 @@ function transpose(c: SimContext, s: State): ActionResult {
   return { frames: 60 }
 }
 const transposeReady = (c: SimContext, s: State) => c.now < s.c6End
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Vesna',
   element: 'anemo',
   moonsign: 1,
@@ -617,4 +618,4 @@ export const kit: KitModel = {
     if (actor !== 'Vesna' || (action.kind !== 'dash' && action.kind !== 'wait'))
       s.dashed = false
   },
-}
+})

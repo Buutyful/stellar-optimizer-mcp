@@ -1,4 +1,5 @@
-import type { ActionResult, HitElement, KitModel, SimContext } from '../types'
+import type { ActionResult, HitElement, SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   flatEnergy,
   GCSIM,
@@ -287,7 +288,7 @@ function aimInBlessing(
   }
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Chasca',
   element: 'anemo',
   // (random bullet elements: rotations with her are averaged over seeded samples)
@@ -596,4 +597,4 @@ export const kit: KitModel = {
       label: 'Burning Shadowhunt Shot (A4)',
     })
   },
-}
+})

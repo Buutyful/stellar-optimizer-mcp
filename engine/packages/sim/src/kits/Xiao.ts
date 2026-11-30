@@ -1,4 +1,5 @@
-import type { ActionResult, KitModel, SimContext } from '../types'
+import type { ActionResult, SimContext } from '../types'
+import { defineKit } from '../types'
 import { GCSIM, type NormalHit, normalString, templateJump } from './common'
 
 /* Adapted from gcsim (https://github.com/genshinsim/gcsim, AGPLv3), internal/characters/xiao, main as of 2026-11-10. */
@@ -132,7 +133,7 @@ function endBurst(ctx: SimContext, s: XiaoState) {
   ctx.state('Xiao', ['Xiao', 'a1BurstStack'], '')
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Xiao',
   element: 'anemo',
   plungeHeights: true,
@@ -304,4 +305,4 @@ export const kit: KitModel = {
     // Bane of All Evil (and A1) end when he leaves the field
     if (s.inQ) endBurst(ctx, s)
   },
-}
+})

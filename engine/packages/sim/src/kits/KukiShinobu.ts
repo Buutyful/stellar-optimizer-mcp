@@ -1,4 +1,5 @@
-import type { KitModel, SimContext } from '../types'
+import type { SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   GCSIM,
   type NormalHit,
@@ -59,7 +60,7 @@ interface KukiState {
   plungeNoted: boolean
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'KukiShinobu',
   element: 'electro',
   source: `${GCSIM}/kuki`,
@@ -251,4 +252,4 @@ export const kit: KitModel = {
         turretParticles(c, 0, 0.45, 'KukiShinobu')
     })
   },
-}
+})

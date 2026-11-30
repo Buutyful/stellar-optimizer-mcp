@@ -1,4 +1,5 @@
-import type { ActionResult, KitModel, SimContext } from '../types'
+import type { ActionResult, SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   GCSIM,
   type NormalHit,
@@ -147,7 +148,7 @@ const RADIANCE = {
   value: 'on',
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Wriothesley',
   element: 'cryo',
   source: `${GCSIM}/wriothesley`,
@@ -589,4 +590,4 @@ export const kit: KitModel = {
     // leaving the field ends Icefang Rush (its enhancement; the Edict ATK stays)
     s.skillEnd = clock(ctx)
   },
-}
+})

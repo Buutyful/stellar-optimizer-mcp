@@ -1,4 +1,5 @@
-import type { ActionResult, KitModel, SimContext } from '../types'
+import type { ActionResult, SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   flatEnergy,
   GCSIM,
@@ -116,7 +117,7 @@ function startHealing(ctx: SimContext, s: ChevreuseState, c6: boolean) {
   ctx.at(2 * 60, tick)
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Chevreuse',
   element: 'pyro',
   source: `${GCSIM}/chevreuse`,
@@ -367,4 +368,4 @@ export const kit: KitModel = {
     s.ball = true
     ctx.buff('Chevreuse', ['Chevreuse', 'a1AfterOverload'], 'on', 1, 360)
   },
-}
+})

@@ -1,4 +1,5 @@
-import type { KitModel, SimContext } from '../types'
+import type { SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   GCSIM,
   type NormalHit,
@@ -131,7 +132,7 @@ function swapWave(ctx: SimContext, s: CandaceState) {
   })
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Candace',
   element: 'hydro',
   source: `${GCSIM}/candace`,
@@ -331,4 +332,4 @@ export const kit: KitModel = {
       label: 'The Overflow (C6)',
     })
   },
-}
+})

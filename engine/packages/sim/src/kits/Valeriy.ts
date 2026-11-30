@@ -1,4 +1,5 @@
-import type { ActionResult, KitModel, SimContext, SimHit } from '../types'
+import type { ActionResult, SimContext, SimHit } from '../types'
+import { defineKit } from '../types'
 import { KQMSIM, type NormalHit, normalString, shieldMarker } from './common'
 
 /* Adapted from KQM-git/kqmsim (AGPLv3), pinned by KQMSIM, internal/characters/valeriy. */
@@ -164,7 +165,7 @@ function mortar(c: SimContext, s: State): ActionResult {
   })
   return { frames: 67 }
 }
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Valeriy',
   element: 'electro',
   source: `${KQMSIM}/valeriy`,
@@ -379,4 +380,4 @@ export const kit: KitModel = {
     if (cons(c) >= 6 && special(hit))
       c.buff('Valeriy', ['Valeriy', 'c6Hit'], 'on', 0, 420)
   },
-}
+})

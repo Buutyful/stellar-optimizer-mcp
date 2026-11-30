@@ -1,4 +1,5 @@
-import type { KitModel, SimContext } from '../types'
+import type { SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   GCSIM,
   type NormalHit,
@@ -104,7 +105,7 @@ function karmaTrigger(ctx: SimContext, s: NahidaState, t: number) {
   })
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Nahida',
   element: 'dendro',
   source: `${GCSIM}/nahida`,
@@ -328,4 +329,4 @@ export const kit: KitModel = {
     )
       karmaTrigger(ctx, s, t)
   },
-}
+})

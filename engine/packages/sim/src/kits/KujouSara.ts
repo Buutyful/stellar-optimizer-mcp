@@ -1,4 +1,5 @@
-import type { KitModel, SimContext } from '../types'
+import type { SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   flatEnergy,
   GCSIM,
@@ -94,7 +95,7 @@ function juurai(ctx: SimContext, s: SaraState, delay: number, hit: Hit) {
   })
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'KujouSara',
   element: 'electro',
   source: `${GCSIM}/sara`,
@@ -244,4 +245,4 @@ export const kit: KitModel = {
         return { frames: 30 }
     }
   },
-}
+})

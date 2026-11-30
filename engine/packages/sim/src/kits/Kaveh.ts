@@ -1,4 +1,5 @@
-import type { KitModel, SimContext } from '../types'
+import type { SimContext } from '../types'
+import { defineKit } from '../types'
 import { GCSIM, type NormalHit, normalString, templateJump } from './common'
 
 /* Adapted from gcsim (https://github.com/genshinsim/gcsim, AGPLv3), internal/characters/kaveh, main as of 2026-11-10. */
@@ -96,7 +97,7 @@ function c6Trigger(ctx: SimContext, s: KavehState, d: number) {
   })
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Kaveh',
   element: 'dendro',
   source: `${GCSIM}/kaveh`,
@@ -249,4 +250,4 @@ export const kit: KitModel = {
     s.a4Stacks++
     ctx.state('Kaveh', ['Kaveh', 'a4Stacks'], `${s.a4Stacks}`)
   },
-}
+})

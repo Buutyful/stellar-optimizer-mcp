@@ -1,4 +1,5 @@
-import type { ActionResult, KitModel, SimContext } from '../types'
+import type { ActionResult, SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   GCSIM,
   type NormalHit,
@@ -100,7 +101,7 @@ function seamlessShield(ctx: SimContext, s: BaizhuState) {
   })
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Baizhu',
   element: 'dendro',
   source: `${GCSIM}/baizhu`,
@@ -289,4 +290,4 @@ export const kit: KitModel = {
     if (ctx.constellation('Baizhu') >= 6)
       ctx.at(13, (c2) => seamlessShield(c2, s))
   },
-}
+})

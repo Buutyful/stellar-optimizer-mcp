@@ -1,4 +1,5 @@
-import type { ActionResult, KitModel, SimContext } from '../types'
+import type { ActionResult, SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   flatEnergy,
   GCSIM,
@@ -334,7 +335,7 @@ const shift = (r: ActionResult, by: number): ActionResult => ({
     : {}),
 })
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Freminet',
   element: 'cryo',
   source: `${GCSIM}/freminet`,
@@ -478,4 +479,4 @@ export const kit: KitModel = {
       hitlag: 'recipient',
     })
   },
-}
+})

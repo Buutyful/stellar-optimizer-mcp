@@ -1,5 +1,6 @@
 import { allStats } from '@genshin-optimizer/gi/stats'
-import type { KitModel, SimContext } from '../types'
+import type { SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   flatEnergy,
   GCSIM,
@@ -104,7 +105,7 @@ function soulwind(ctx: SimContext, s: MikaState, from: number, c: number) {
   })
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Mika',
   element: 'cryo',
   source: `${GCSIM}/mika`,
@@ -328,4 +329,4 @@ export const kit: KitModel = {
       flatEnergy(ctx, 0, 3, 'Mika C4', { owner: 'Mika' })
     }
   },
-}
+})

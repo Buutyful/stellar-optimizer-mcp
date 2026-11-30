@@ -1,4 +1,5 @@
-import type { KitModel, SimContext } from '../types'
+import type { SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   GCSIM,
   type NormalHit,
@@ -79,7 +80,7 @@ interface BeidouState {
   castSnapshot?: { t: number; onField: SimContext['onField'] }
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Beidou',
   element: 'electro',
   source: `${GCSIM}/beidou`,
@@ -279,4 +280,4 @@ export const kit: KitModel = {
         : undefined,
     })
   },
-}
+})

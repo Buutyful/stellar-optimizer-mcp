@@ -1,11 +1,11 @@
 import type { RotationAction } from '../parse'
 import type {
   ActionResult,
-  KitModel,
   NormalStateStart,
   SimContext,
   SimHit,
 } from '../types'
+import { defineKit } from '../types'
 import {
   atkSpdAdjust,
   flatEnergy,
@@ -485,7 +485,7 @@ function columbinaAct(
   }
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Columbina',
   moonsign: 1,
   element: 'hydro',
@@ -584,4 +584,4 @@ export const kit: KitModel = {
     if (total(s) >= GRAVITY_MAX - 1e-9) gravityTick(ctx, s, true)
     plan(ctx, s, c >= 2)
   },
-}
+})

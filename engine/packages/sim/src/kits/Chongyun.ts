@@ -1,6 +1,7 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import { getCharStat } from '@genshin-optimizer/gi/stats'
-import type { KitModel, SimContext } from '../types'
+import type { SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   flatEnergy,
   GCSIM,
@@ -102,7 +103,7 @@ const a4Blade = (c: SimContext, snapshot?: ChongyunState['snapshot']) => {
   c.buff('Chongyun', ['Chongyun', 'asc4'], 'hit', 0, 480, { hitlag: 'enemy' })
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Chongyun',
   element: 'cryo',
   source: `${GCSIM}/chongyun`,
@@ -324,4 +325,4 @@ export const kit: KitModel = {
         return { frames: 30 }
     }
   },
-}
+})

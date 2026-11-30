@@ -1,5 +1,6 @@
 import { HEXEREI_CHARACTERS } from '../hexerei'
-import type { KitModel, SimContext, SimHit } from '../types'
+import type { SimContext, SimHit } from '../types'
+import { defineKit } from '../types'
 import {
   critChance,
   flatEnergy,
@@ -230,7 +231,7 @@ function chargeHit(
   })
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   sampled: true,
   characterKey: 'Klee',
   element: 'pyro',
@@ -475,4 +476,4 @@ export const kit: KitModel = {
     if (s.burstEnd !== undefined && ctx.now < s.burstEnd) c4(ctx)
     s.burstEnd = undefined
   },
-}
+})

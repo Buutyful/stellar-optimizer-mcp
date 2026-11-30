@@ -1,5 +1,6 @@
 import type { RotationAction } from '../parse'
-import type { ActionResult, KitModel, SimContext, SimHit } from '../types'
+import type { ActionResult, SimContext, SimHit } from '../types'
+import { defineKit } from '../types'
 import {
   atkSpdAdjust,
   flatEnergy,
@@ -241,7 +242,7 @@ function absorbA1(c: SimContext, s: WandererState) {
   }
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Wanderer',
   element: 'anemo',
   source: `${GCSIM}/wanderer`,
@@ -584,4 +585,4 @@ export const kit: KitModel = {
     // (a forced swap: Windfavored ends)
     if (s.wfEnd !== undefined) endWf(ctx, s, ctx.now, false)
   },
-}
+})

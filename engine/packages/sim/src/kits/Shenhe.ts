@@ -1,10 +1,5 @@
-import type {
-  ActionResult,
-  KitModel,
-  SimContext,
-  SimCountedBuff,
-  SimHit,
-} from '../types'
+import type { ActionResult, SimContext, SimCountedBuff, SimHit } from '../types'
+import { defineKit } from '../types'
 import { GCSIM, type NormalHit, normalString, templateJump } from './common'
 
 /* Adapted from gcsim (https://github.com/genshinsim/gcsim, AGPLv3), internal/characters/shenhe, main as of 2026-11-10. */
@@ -205,7 +200,7 @@ function hold(ctx: SimContext, s: ShenheState): ActionResult {
   }
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Shenhe',
   element: 'cryo',
   source: `${GCSIM}/shenhe`,
@@ -327,4 +322,4 @@ export const kit: KitModel = {
     ]
     return { buffs, extraHits: [] }
   },
-}
+})

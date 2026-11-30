@@ -1,5 +1,6 @@
 import { annulusHitChance } from '../geometry'
-import type { KitModel } from '../types'
+import { defineKit } from '../types'
+
 import { KQMSIM, type NormalHit, normalString, templateJump } from './common'
 
 /* Adapted from KQM-git/kqmsim (AGPLv3), commit 7bdf45f, internal/characters/aino. */
@@ -41,7 +42,7 @@ interface AinoState {
   c2IcdEnd: number
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Aino',
   moonsign: 1,
   element: 'hydro',
@@ -192,4 +193,4 @@ export const kit: KitModel = {
       label: 'Water Ball (C2)',
     })
   },
-}
+})

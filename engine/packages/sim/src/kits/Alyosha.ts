@@ -1,4 +1,5 @@
-import type { KitModel, SimContext } from '../types'
+import type { SimContext } from '../types'
+import { defineKit } from '../types'
 import { GCSIM, type NormalHit, normalString, templateJump } from './common'
 
 /* Adapted from gcsim (https://github.com/genshinsim/gcsim, AGPLv3), internal/characters/alyosha, main as of 2026-11-10. */
@@ -108,7 +109,7 @@ function tugarinHeals(ctx: SimContext) {
   })
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Alyosha',
   element: 'electro',
   source: `${GCSIM}/alyosha`,
@@ -267,4 +268,4 @@ export const kit: KitModel = {
     s.radiance = v
     ctx.state('Alyosha', ['Alyosha', 'a0StellarRadianceSc'], v)
   },
-}
+})

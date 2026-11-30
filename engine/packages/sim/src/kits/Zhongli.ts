@@ -1,5 +1,6 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
-import type { KitModel, SimContext } from '../types'
+import type { SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   GCSIM,
   type NormalHit,
@@ -163,7 +164,7 @@ function steleTick(s: ZhongliState, src: number): (c: SimContext) => void {
   }
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Zhongli',
   element: 'geo',
   source: `${GCSIM}/zhongli`,
@@ -283,4 +284,4 @@ export const kit: KitModel = {
         return { frames: 30 }
     }
   },
-}
+})

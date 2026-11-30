@@ -1,4 +1,5 @@
-import type { KitModel } from '../types'
+import { defineKit } from '../types'
+
 import {
   GCSIM,
   type NormalHit,
@@ -59,7 +60,7 @@ interface XianglingState {
   c2Until: number
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Xiangling',
   element: 'pyro',
   source: `${GCSIM}/xiangling`,
@@ -233,4 +234,4 @@ export const kit: KitModel = {
         return { frames: 30 }
     }
   },
-}
+})

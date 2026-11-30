@@ -1,4 +1,5 @@
-import type { KitModel, SimContext } from '../types'
+import type { SimContext } from '../types'
+import { defineKit } from '../types'
 import { GCSIM, type NormalHit, normalString, templateJump } from './common'
 
 /* Adapted from gcsim (https://github.com/genshinsim/gcsim, AGPLv3), internal/characters/hutao, main as of 2026-11-10. */
@@ -232,7 +233,7 @@ function ppChargeCancels(last: number | undefined): {
   }
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'HuTao',
   element: 'pyro',
   source: `${GCSIM}/hutao`,
@@ -473,4 +474,4 @@ export const kit: KitModel = {
       ctx.buff('HuTao', ['HuTao', 'FlutterBy'], 'on', 0, A1_FRAMES)
     }
   },
-}
+})

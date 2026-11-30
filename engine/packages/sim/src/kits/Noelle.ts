@@ -1,5 +1,6 @@
 import type { RotationAction } from '../parse'
-import type { KitModel, SimContext } from '../types'
+import type { SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   GCSIM,
   type NormalHit,
@@ -151,7 +152,7 @@ function explode(ctx: SimContext, delay: number) {
     })
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Noelle',
   element: 'geo',
   source: `${GCSIM}/noelle`,
@@ -424,4 +425,4 @@ export const kit: KitModel = {
     s.a4Count = 0
     ctx.reduceCooldown('skill', 60)
   },
-}
+})

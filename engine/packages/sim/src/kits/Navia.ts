@@ -1,5 +1,6 @@
 import { REACTION_MARK } from '../lunarCrystallize'
-import type { KitModel, SimContext } from '../types'
+import type { SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   flatEnergy,
   GCSIM,
@@ -151,7 +152,7 @@ const a1Geo = (ctx: SimContext, s: NaviaState, d: number) =>
 
 // Not modelled: her Charged Attack (gcsim has none).
 // Crystallize shards are picked up by her held skill and by the party's dashes (the engine's).
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Navia',
   element: 'geo',
   source: `${GCSIM}/navia`,
@@ -368,4 +369,4 @@ export const kit: KitModel = {
     )
       gainShrapnel(s, hit.t)
   },
-}
+})

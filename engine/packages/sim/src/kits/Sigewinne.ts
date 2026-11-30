@@ -1,4 +1,5 @@
-import type { KitModel, SimContext, SimCountedBuff, SimHit } from '../types'
+import type { SimContext, SimCountedBuff, SimHit } from '../types'
+import { defineKit } from '../types'
 import {
   GCSIM,
   type NormalHit,
@@ -92,7 +93,7 @@ const c6Heal = (ctx: SimContext, delay: number) =>
     }
   )
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Sigewinne',
   element: 'hydro',
   source: `${GCSIM}/sigewinne`,
@@ -328,4 +329,4 @@ export const kit: KitModel = {
     ]
     return { buffs, extraHits: [] }
   },
-}
+})

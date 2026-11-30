@@ -1,5 +1,6 @@
 import type { RotationAction } from '../parse'
-import type { ActionResult, KitModel, SimContext } from '../types'
+import type { ActionResult, SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   atkSpdAdjust,
   flatEnergy,
@@ -103,7 +104,7 @@ const NIGHTSOUL_MOVES: Partial<Record<RotationAction['kind'], string>> = {
   dash: 'Hovering Dash',
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Ifa',
   heldSkill: true,
   element: 'anemo',
@@ -471,4 +472,4 @@ export const kit: KitModel = {
       : action.kind === 'skill' && !s.ns
         ? 'skill'
         : undefined,
-}
+})

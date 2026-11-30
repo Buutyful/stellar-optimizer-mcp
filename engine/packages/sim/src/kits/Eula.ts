@@ -1,4 +1,5 @@
-import type { ActionResult, KitModel, SimContext } from '../types'
+import type { ActionResult, SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   GCSIM,
   type NormalHit,
@@ -146,7 +147,7 @@ function explode(ctx: SimContext, s: EulaState, lf: LightfallSword) {
   })
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Eula',
   element: 'cryo',
   source: `${GCSIM}/eula`,
@@ -421,4 +422,4 @@ export const kit: KitModel = {
     const lf = s.lightfall
     if (lf && ctx.now >= lf.start) explode(ctx, s, lf)
   },
-}
+})

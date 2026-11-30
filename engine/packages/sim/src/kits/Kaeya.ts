@@ -1,4 +1,5 @@
-import type { KitModel, SimContext } from '../types'
+import type { SimContext } from '../types'
+import { defineKit } from '../types'
 import { flatEnergy, GCSIM, type NormalHit, normalString } from './common'
 
 /* Adapted from gcsim (https://github.com/genshinsim/gcsim, AGPLv3), internal/characters/kaeya, main as of 2026-11-10. */
@@ -58,7 +59,7 @@ interface KaeyaState {
   waltzUntil: number
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Kaeya',
   element: 'cryo',
   source: `${GCSIM}/kaeya`,
@@ -200,4 +201,4 @@ export const kit: KitModel = {
       },
     ]
   },
-}
+})

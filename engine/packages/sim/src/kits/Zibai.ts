@@ -1,5 +1,6 @@
 import { HARMONY_MARK, REACTION_MARK } from '../lunarCrystallize'
-import type { KitModel, SimContext } from '../types'
+import type { SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   GCSIM,
   type NormalHit,
@@ -111,7 +112,7 @@ function syncMode(ctx: SimContext, s: ZibaiState) {
   })
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Zibai',
   moonsign: 1,
   element: 'geo',
@@ -441,4 +442,4 @@ export const kit: KitModel = {
       extraHits: [],
     }
   },
-}
+})

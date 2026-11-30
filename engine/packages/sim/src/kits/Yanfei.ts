@@ -1,5 +1,6 @@
 import type { RotationAction } from '../parse'
-import type { ActionResult, KitModel, SimContext } from '../types'
+import type { ActionResult, SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   GCSIM,
   type NormalHit,
@@ -227,7 +228,7 @@ function act(
 
 // Not modelled: C2 (needs the enemy below 50% HP: the sheet's condition), C1's stamina and C4's
 // shield absorption (only its timing, for shield gear).
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Yanfei',
   element: 'pyro',
   source: `${GCSIM}/yanfei`,
@@ -265,4 +266,4 @@ export const kit: KitModel = {
     ctx.state('Yanfei', ['Yanfei', 'afterBurst'], '')
     s.brilliance++
   },
-}
+})

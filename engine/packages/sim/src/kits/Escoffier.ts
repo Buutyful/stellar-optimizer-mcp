@@ -1,4 +1,5 @@
-import type { KitModel, SimContext, SimHit } from '../types'
+import type { SimContext, SimHit } from '../types'
+import { defineKit } from '../types'
 import {
   critChance,
   flatEnergy,
@@ -70,7 +71,7 @@ interface EscoffierState {
 const a4 = (ctx: SimContext, delay: number) =>
   ctx.buff('Escoffier', ['Escoffier', 'a4SkillBurstHit'], 'on', delay, A4_DUR)
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Escoffier',
   element: 'cryo',
   source: `${GCSIM}/escoffier`,
@@ -310,4 +311,4 @@ export const kit: KitModel = {
       extraHits: [],
     }
   },
-}
+})

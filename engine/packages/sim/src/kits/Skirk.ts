@@ -1,11 +1,7 @@
 import { getCharEle } from '@genshin-optimizer/gi/stats'
 import type { RotationAction } from '../parse'
-import type {
-  ActionResult,
-  KitModel,
-  NormalStateStart,
-  SimContext,
-} from '../types'
+import type { ActionResult, NormalStateStart, SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   atkSpdAdjust,
   GCSIM,
@@ -367,7 +363,7 @@ function severOnHit(c: SimContext, s: SkirkState) {
     })
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Skirk',
   element: 'cryo',
   source: `${GCSIM}/skirk`,
@@ -714,4 +710,4 @@ export const kit: KitModel = {
   onPartyAction(_ctx, s: SkirkState, _actor, action) {
     s.lastNormal = action.kind === 'normal'
   },
-}
+})

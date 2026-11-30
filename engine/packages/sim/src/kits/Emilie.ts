@@ -1,5 +1,6 @@
 import { annulusHitChance } from '../geometry'
-import type { KitModel, SimContext } from '../types'
+import type { SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   GCSIM,
   type NormalHit,
@@ -187,7 +188,7 @@ function spawnCase(
   ctx.atCharacter('Emilie', 90, tick)
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Emilie',
   element: 'dendro',
   source: `${GCSIM}/emilie`,
@@ -415,4 +416,4 @@ export const kit: KitModel = {
         return { frames: 30 }
     }
   },
-}
+})

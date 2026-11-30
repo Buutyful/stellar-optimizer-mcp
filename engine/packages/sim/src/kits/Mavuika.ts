@@ -1,5 +1,6 @@
 import type { RotationAction } from '../parse'
-import type { KitModel, SimContext } from '../types'
+import type { SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   GCSIM,
   type NormalHit,
@@ -437,7 +438,7 @@ export function bikeChargeTiming(
   }
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Mavuika',
   element: 'pyro',
   source: `${GCSIM}/mavuika`,
@@ -981,4 +982,4 @@ export const kit: KitModel = {
     if (s.bike && s.blessing) enterRing(ctx, s)
     consUpdate(ctx, s)
   },
-}
+})

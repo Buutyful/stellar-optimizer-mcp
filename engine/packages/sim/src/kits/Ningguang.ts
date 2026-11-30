@@ -1,5 +1,6 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
-import type { KitModel, SimContext } from '../types'
+import type { SimContext } from '../types'
+import { defineKit } from '../types'
 import { GCSIM, type NormalHit, normalString, templateJump } from './common'
 
 /* Adapted from gcsim (https://github.com/genshinsim/gcsim, AGPLv3), internal/characters/ningguang, main as of 2026-11-10. */
@@ -150,7 +151,7 @@ const enemyHitlag = (ctx: SimContext, d: number, frames: number) =>
     label: 'Enemy hitlag (deployable)',
   })
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Ningguang',
   element: 'geo',
   source: `${GCSIM}/ningguang`,
@@ -370,4 +371,4 @@ export const kit: KitModel = {
         return { frames: 30 }
     }
   },
-}
+})

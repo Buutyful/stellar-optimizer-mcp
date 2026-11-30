@@ -1,4 +1,5 @@
-import type { KitModel } from '../types'
+import { defineKit } from '../types'
+
 import { GCSIM, type NormalHit, normalString, templateJump } from './common'
 
 /* Adapted from gcsim (https://github.com/genshinsim/gcsim, AGPLv3), internal/characters/jean, main as of 2026-11-10. */
@@ -54,7 +55,7 @@ const PARTICLE_DELAY = 100
 // Not modelled: A1 healing, Self Swirl, C6 (damage taken), and A4's Energy. C1's Gale Blade bonus
 // is on for a held hE. C2: any particle picked up while she is on the field (gcsim's
 // OnParticleReceived), hers included.
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Jean',
   element: 'anemo',
   source: `${GCSIM}/jean`,
@@ -206,4 +207,4 @@ export const kit: KitModel = {
         return { frames: 30 }
     }
   },
-}
+})

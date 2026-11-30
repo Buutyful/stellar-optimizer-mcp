@@ -5,7 +5,7 @@ import {
   rotationBuffDefaults,
   simulateRotationSamples,
 } from '../simulate'
-import type { KitModel } from '../types'
+import { defineKit } from '../types'
 
 it('repeats the same random stream for a seed while separating independent sample streams', () => {
   const first = rotationRandom(100)
@@ -17,7 +17,7 @@ it('repeats the same random stream for a seed while separating independent sampl
   expect(sequence.every((n) => n >= 0 && n < 1)).toBe(true)
 })
 
-const probe: KitModel = {
+const probe = defineKit({
   characterKey: 'Mona',
   element: 'hydro',
   source: 'test',
@@ -45,7 +45,7 @@ const probe: KitModel = {
     })
   },
   act: (_c, s) => ({ frames: s.pyro ? 20 : 40 }),
-}
+})
 const options = {
   rotation: parseRotation('Mona E W1', [
     { characterKey: 'Mona', name: 'Mona' },

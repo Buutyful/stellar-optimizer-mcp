@@ -1,4 +1,5 @@
-import type { KitModel, SimContext, SimHit } from '../types'
+import type { SimContext, SimHit } from '../types'
+import { defineKit } from '../types'
 import {
   KQMSIM,
   type NormalHit,
@@ -82,7 +83,7 @@ function syncC4(c: SimContext, s: State) {
   state(c, 'c4State', s.c4Stacks.length ? `above${s.c4Stacks.length}` : '')
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Vodyanitsa',
   element: 'hydro',
   source: `${KQMSIM}/vodyanitsa`,
@@ -351,4 +352,4 @@ export const kit: KitModel = {
       c.buff('Vodyanitsa', ['Vodyanitsa', 'skillHit'], 'on', 0, 360)
     }
   },
-}
+})

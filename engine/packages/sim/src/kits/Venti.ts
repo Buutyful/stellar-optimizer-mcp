@@ -1,6 +1,7 @@
 import { getCharEle } from '@genshin-optimizer/gi/stats'
 import { HEXEREI_CHARACTERS } from '../hexerei'
-import type { HitElement, KitModel, SimContext } from '../types'
+import type { HitElement, SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   flatEnergy,
   GCSIM,
@@ -57,7 +58,7 @@ function c4(ctx: SimContext, pickupDelay: number) {
     ctx.buff('Venti', ['Venti', 'c4'], 'pickup', pickupDelay, 600)
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Venti',
   element: 'anemo',
   source: `${GCSIM}/venti`,
@@ -378,4 +379,4 @@ export const kit: KitModel = {
         return { frames: 30 }
     }
   },
-}
+})

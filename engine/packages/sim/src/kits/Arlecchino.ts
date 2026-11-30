@@ -1,5 +1,6 @@
 import type { RotationAction } from '../parse'
-import type { KitModel, SimContext } from '../types'
+import type { SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   flatEnergy,
   GCSIM,
@@ -180,7 +181,7 @@ const bondChanged = (c: SimContext, dir: 'gain' | 'loss', delay = 0) =>
     label: 'Bond of Life changed',
   })
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Arlecchino',
   element: 'pyro',
   source: `${GCSIM}/arlecchino`,
@@ -408,4 +409,4 @@ export const kit: KitModel = {
   onSwapOut(_ctx, s: ArleState) {
     s.last = undefined
   },
-}
+})

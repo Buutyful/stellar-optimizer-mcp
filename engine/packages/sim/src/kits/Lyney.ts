@@ -1,4 +1,5 @@
-import type { KitModel, SimContext } from '../types'
+import type { SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   flatEnergy,
   GCSIM,
@@ -152,7 +153,7 @@ function firework(c: SimContext, s: LyneyState) {
   addProp(s)
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Lyney',
   element: 'pyro',
   source: `${GCSIM}/lyney`,
@@ -381,4 +382,4 @@ export const kit: KitModel = {
       },
     ]
   },
-}
+})

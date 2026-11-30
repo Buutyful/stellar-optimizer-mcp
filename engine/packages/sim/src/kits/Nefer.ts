@@ -1,4 +1,5 @@
-import type { KitModel, SimContext } from '../types'
+import type { SimContext } from '../types'
+import { defineKit } from '../types'
 import { type NormalHit, normalString, templateJump } from './common'
 
 /*
@@ -112,7 +113,7 @@ function lunar(c: SimContext, delay: number, path: string[], label: string) {
   })
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Nefer',
   element: 'dendro',
   source: 'in-game text and talent data (no gcsim kit); frames estimated',
@@ -350,4 +351,4 @@ export const kit: KitModel = {
         return { frames: 30 }
     }
   },
-}
+})

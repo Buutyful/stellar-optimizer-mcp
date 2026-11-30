@@ -1,4 +1,5 @@
-import type { KitModel } from '../types'
+import { defineKit } from '../types'
+
 import {
   flatEnergy,
   GCSIM,
@@ -61,7 +62,7 @@ const JINNI_ENERGY = [
   1.6, 1.7, 1.8, 1.9, 2, 2.1, 2.2, 2.3, 2.4, 2.5, 2.5, 2.5, 2.5, 2.5, 2.5,
 ]
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Dori',
   element: 'electro',
   source: `${GCSIM}/dori`,
@@ -251,4 +252,4 @@ export const kit: KitModel = {
         return { frames: 30 }
     }
   },
-}
+})

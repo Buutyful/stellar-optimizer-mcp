@@ -1,4 +1,5 @@
-import type { ActionResult, KitModel, SimContext } from '../types'
+import type { ActionResult, SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   GCSIM,
   type NormalHit,
@@ -350,7 +351,7 @@ const clorindeNormal = (ctx: SimContext, count: number): ActionResult =>
     ctx
   )
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Clorinde',
   element: 'electro',
   source: `${GCSIM}/clorinde`,
@@ -571,4 +572,4 @@ export const kit: KitModel = {
       : action.kind === 'burst'
         ? 'burst'
         : undefined,
-}
+})

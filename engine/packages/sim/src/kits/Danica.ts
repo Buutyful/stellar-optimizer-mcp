@@ -1,5 +1,6 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
-import type { ActionResult, KitModel, SimContext, SimHit } from '../types'
+import type { ActionResult, SimContext, SimHit } from '../types'
+import { defineKit } from '../types'
 import {
   KQMSIM,
   type NormalHit,
@@ -344,7 +345,7 @@ function anchorString(c: SimContext, s: State, count: number, from?: number) {
   )
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Danica',
   element: 'electro',
   source: `${KQMSIM}/danica`,
@@ -596,4 +597,4 @@ export const kit: KitModel = {
     if (block) return
     return willToProtect(ctx, s)
   },
-}
+})

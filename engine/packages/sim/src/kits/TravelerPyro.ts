@@ -1,4 +1,5 @@
-import type { HitElement, KitModel, SimContext, SimHit } from '../types'
+import type { HitElement, SimContext, SimHit } from '../types'
+import { defineKit } from '../types'
 import {
   flatEnergy,
   GCSIM,
@@ -128,7 +129,7 @@ function nightsoulEle(ctx: SimContext, s: PyroState): HitElement {
     : 'physical'
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'TravelerPyro',
   element: 'pyro',
   source: `${GCSIM}/traveler/pyro`,
@@ -426,4 +427,4 @@ export const kit: KitModel = {
       label: 'Scorching Threshold',
     })
   },
-}
+})

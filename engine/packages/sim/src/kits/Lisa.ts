@@ -1,5 +1,6 @@
 import type { RotationAction } from '../parse'
-import type { ActionResult, KitModel, SimContext } from '../types'
+import type { ActionResult, SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   flatEnergy,
   GCSIM,
@@ -235,7 +236,7 @@ function act(
   }
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Lisa',
   element: 'electro',
   source: `${GCSIM}/lisa`,
@@ -262,4 +263,4 @@ export const kit: KitModel = {
       s.c6Ready = ctx.now + 5 * 60
     }
   },
-}
+})

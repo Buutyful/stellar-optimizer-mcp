@@ -1,4 +1,5 @@
-import type { ActionResult, KitModel, SimContext } from '../types'
+import type { ActionResult, SimContext } from '../types'
+import { defineKit } from '../types'
 import { atkSpdAdjust, flatEnergy, GCSIM, templateJump } from './common'
 
 /* Adapted from gcsim (https://github.com/genshinsim/gcsim, AGPLv3), internal/characters/mualani, main as of 2026-11-10. */
@@ -314,7 +315,7 @@ function bites(ctx: SimContext, s: MualaniState, count: number): ActionResult {
   }
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Mualani',
   element: 'hydro',
   source: `${GCSIM}/mualani`,
@@ -548,4 +549,4 @@ export const kit: KitModel = {
       : action.kind === 'burst'
         ? 'burst'
         : undefined,
-}
+})

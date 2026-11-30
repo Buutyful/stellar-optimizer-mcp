@@ -1,5 +1,6 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
-import type { KitModel, SimContext } from '../types'
+import type { SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   flatEnergy,
   GCSIM,
@@ -148,7 +149,7 @@ const shootStars = (ctx: SimContext, s: LaylaState) => {
   })
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Layla',
   element: 'cryo',
   source: `${GCSIM}/layla`,
@@ -301,4 +302,4 @@ export const kit: KitModel = {
         return { frames: 30 }
     }
   },
-}
+})

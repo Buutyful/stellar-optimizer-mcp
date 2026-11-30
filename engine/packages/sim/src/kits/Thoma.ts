@@ -1,4 +1,5 @@
-import type { KitModel, SimContext } from '../types'
+import type { SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   flatEnergy,
   GCSIM,
@@ -71,7 +72,7 @@ function fieryCollapse(c: SimContext) {
 // self Pyro aura from Blazing Blessing (no outgoing damage), A1's shield bonus and C4's energy. C1
 // follows gcsim (12 s / 17 s cooldowns, assuming a shielded teammate is hit), not its 20 s
 // once-per trigger.
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Thoma',
   element: 'pyro',
   source: `${GCSIM}/thoma`,
@@ -198,4 +199,4 @@ export const kit: KitModel = {
       stateFrames
     )
   },
-}
+})

@@ -1,4 +1,5 @@
-import type { ActionResult, KitModel, SimContext, SimHit } from '../types'
+import type { ActionResult, SimContext, SimHit } from '../types'
+import { defineKit } from '../types'
 import {
   flatEnergy,
   KQMSIM,
@@ -153,7 +154,7 @@ function gainTick(c: SimContext, s: State) {
   addPrism(c, s)
   c.at(90, (c2) => gainTick(c2, s))
 }
-export const kit: KitModel = {
+export const kit = defineKit({
   sampled: (constellation) => constellation >= 6,
   characterKey: 'Mitya',
   element: 'electro',
@@ -363,4 +364,4 @@ export const kit: KitModel = {
     }
     sync(ctx, s)
   },
-}
+})

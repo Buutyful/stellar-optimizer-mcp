@@ -1,4 +1,5 @@
-import type { KitModel, SimContext } from '../types'
+import type { SimContext } from '../types'
+import { defineKit } from '../types'
 import { GCSIM, type NormalHit, normalString, templateJump } from './common'
 
 /* Adapted from gcsim (https://github.com/genshinsim/gcsim, AGPLv3), internal/characters/neuvillette, main as of 2026-11-10. */
@@ -98,7 +99,7 @@ function c4Droplet(c: SimContext, s: NeuvilletteState) {
   s.droplets.push({ at: c.now, end: c.now + DROPLET_LIFE })
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Neuvillette',
   element: 'hydro',
   source: `${GCSIM}/neuvillette`,
@@ -404,4 +405,4 @@ export const kit: KitModel = {
   onSwapOut(_ctx, s: NeuvilletteState) {
     s.away = true
   },
-}
+})

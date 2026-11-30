@@ -1,4 +1,5 @@
-import type { HitElement, KitModel } from '../types'
+import type { HitElement } from '../types'
+import { defineKit } from '../types'
 import {
   flatEnergy,
   GCSIM,
@@ -73,7 +74,7 @@ const addStack = (s: HeizouState) => {
   s.stacks = Math.min(4, s.stacks + 1)
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'ShikanoinHeizou',
   element: 'anemo',
   source: `${GCSIM}/heizou`,
@@ -257,4 +258,4 @@ export const kit: KitModel = {
     s.a1Ready = ctx.now + 7
     addStack(s)
   },
-}
+})

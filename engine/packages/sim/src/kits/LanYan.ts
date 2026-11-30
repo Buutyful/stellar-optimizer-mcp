@@ -1,4 +1,5 @@
-import type { HitElement, KitModel, SimContext } from '../types'
+import type { HitElement, SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   GCSIM,
   type NormalHit,
@@ -139,7 +140,7 @@ function feathermoonRings(ctx: SimContext, s: LanYanState) {
   }
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'LanYan',
   element: 'anemo',
   source: `${GCSIM}/lanyan`,
@@ -322,4 +323,4 @@ export const kit: KitModel = {
       : action.kind === 'burst'
         ? 'burst'
         : undefined,
-}
+})

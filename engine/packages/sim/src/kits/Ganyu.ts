@@ -1,5 +1,6 @@
 import { annulusHitChance } from '../geometry'
-import type { KitModel } from '../types'
+import { defineKit } from '../types'
+
 import {
   flatEnergy,
   GCSIM,
@@ -71,7 +72,7 @@ interface GanyuState {
   c6Until: number
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Ganyu',
   element: 'cryo',
   source: `${GCSIM}/ganyu`,
@@ -263,4 +264,4 @@ export const kit: KitModel = {
     ]
     ctx.buff('Ganyu', ['Ganyu', 'C1'], 'on', 0, 360, { hitlag: 'enemy' })
   },
-}
+})

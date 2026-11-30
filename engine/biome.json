@@ -154,7 +154,6 @@
     },
     {
       "includes": [
-        "packages/sim/src/types.ts",
         "packages/team/src/itemConditionals.ts",
         "packages/optimizers/team/src/tests/gcsimCompare.test.ts",
         "packages/team/src/tests/arlecchinoMasqueSheet.test.ts",

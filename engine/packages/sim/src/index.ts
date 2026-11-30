@@ -90,7 +90,7 @@ export type {
   SimGear,
   SimHit,
 } from './types'
-export { FPS } from './types'
+export { defineKit, FPS } from './types'
 export { healedBy, isReactionEvent } from './weaponEffects'
 export { WEAPON_MODULES } from './weapons'
 export { isLunarHit } from './weapons/catalyst4'

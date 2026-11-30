@@ -1,4 +1,5 @@
-import type { HitElement, KitModel, SimContext } from '../types'
+import type { HitElement, SimContext } from '../types'
+import { defineKit } from '../types'
 import { GCSIM, type NormalHit, normalString, templateJump } from './common'
 
 /* Adapted from gcsim (https://github.com/genshinsim/gcsim, AGPLv3), internal/characters/keqing, main as of 2026-11-10. */
@@ -95,7 +96,7 @@ const C4_REACTIONS = new Set([
   'aggravate',
 ])
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Keqing',
   element: 'electro',
   source: `${GCSIM}/keqing`,
@@ -325,4 +326,4 @@ export const kit: KitModel = {
         hitlag: 'recipient',
       })
   },
-}
+})

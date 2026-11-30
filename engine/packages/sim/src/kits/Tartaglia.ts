@@ -1,4 +1,5 @@
-import type { KitModel, SimContext } from '../types'
+import type { SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   flatEnergy,
   GCSIM,
@@ -204,7 +205,7 @@ function stanceCooldown(inStance: number, c: number): number {
   return c >= 1 ? Math.trunc(cd * 0.8) : cd
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Tartaglia',
   element: 'hydro',
   source: `${GCSIM}/tartaglia`,
@@ -480,4 +481,4 @@ export const kit: KitModel = {
   onSwapOut(ctx, s: TartagliaState) {
     if (s.melee) leaveStance(ctx, s)
   },
-}
+})

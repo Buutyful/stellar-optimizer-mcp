@@ -1,4 +1,5 @@
-import type { ActionResult, KitModel, SimContext } from '../types'
+import type { ActionResult, SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   GCSIM,
   type NormalHit,
@@ -82,7 +83,7 @@ function skillShield(ctx: SimContext, s: KiraraState) {
   })
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Kirara',
   element: 'dendro',
   source: `${GCSIM}/kirara`,
@@ -323,4 +324,4 @@ export const kit: KitModel = {
       label: 'Steed of Skanda (C4)',
     })
   },
-}
+})

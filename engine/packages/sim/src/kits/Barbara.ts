@@ -1,4 +1,5 @@
-import type { KitModel, SimContext } from '../types'
+import type { SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   flatEnergy,
   GCSIM,
@@ -44,7 +45,7 @@ function loopHeal(c: SimContext, s: BarbaraState, times: number) {
     })
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Barbara',
   element: 'hydro',
   source: `${GCSIM}/barbara`,
@@ -258,4 +259,4 @@ export const kit: KitModel = {
   onSwapOut(_ctx, s: BarbaraState) {
     s.lastWasAttack = false
   },
-}
+})

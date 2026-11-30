@@ -3,11 +3,12 @@
 Newest first. One line per change: `- <local time with offset> · <commit> · <scope>: <summary>`.
 See AGENTS.md for the rules.
 
-- 2026-12-01 00:38 +05:30 · pending · engine: every package type-checks clean, tests included (106 errors that were never checked on main, 103 of them in tests); tests compile against ES2024, library code keeps the site's target
-- 2026-12-01 00:38 +05:30 · pending · engine: the engine tsconfig compiles JSX while site sheets (.tsx) are type-checked through it, so their documents keep their types; tools/check.mjs rejects .tsx files in packages
-- 2026-12-01 00:38 +05:30 · pending · optimizers/team: one allowedSetCounts(exclusion, setKey) for the four artifact-set exclusion lookups (one of them indexed without the key cast)
-- 2026-12-01 00:38 +05:30 · pending · team: the Doom stage 1 Cryo test returned early and asserted nothing (its rotation never reaches Doom); it now plays the Doom rotation and passes; a KQM test's early return is an assertion
-- 2026-12-01 00:38 +05:30 · pending · engine: gi/db exports TeamOptBuffState, used in TeamOptAttack
+- 2026-12-01 00:54 +05:30 · pending · sim: kit state is typed: KitModel<S> takes it from the kit's init, its callbacks are method signatures, and every kit is written as defineKit(Ellipsis) (131 kits, 7 test probes); no any is left in sim, and Mavuika's file is one line longer from the wrapper
+- 2026-12-01 00:38 +05:30 · 445597ec · engine: every package type-checks clean, tests included (106 errors that were never checked on main, 103 of them in tests); tests compile against ES2024, library code keeps the site's target
+- 2026-12-01 00:38 +05:30 · 445597ec · engine: the engine tsconfig compiles JSX while site sheets (.tsx) are type-checked through it, so their documents keep their types; tools/check.mjs rejects .tsx files in packages
+- 2026-12-01 00:38 +05:30 · 445597ec · optimizers/team: one allowedSetCounts(exclusion, setKey) for the four artifact-set exclusion lookups (one of them indexed without the key cast)
+- 2026-12-01 00:38 +05:30 · 445597ec · team: the Doom stage 1 Cryo test returned early and asserted nothing (its rotation never reaches Doom); it now plays the Doom rotation and passes; a KQM test's early return is an assertion
+- 2026-12-01 00:38 +05:30 · 445597ec · engine: gi/db exports TeamOptBuffState, used in TeamOptAttack
 - 2026-12-01 00:11 +05:30 · e0be81fa · sim: one annulusHitChance instead of two same-named copies (geometry.ts and kits/common.ts, the same math with different argument orders); the kept one takes |distance| and clamps acos and sqrt like the kits' copy did, equal to both on 526k checked inputs; Ganyu and Emilie now call it
 - 2026-12-01 00:02 +05:30 · e0be81fa · engine: Team optimize, KQM and rotation search moved out of gi/ui into packages sim, energy, team, optimizers/team, optimizers/kqm, optimizers/rotation and worker-env, with 219 tests and their fixtures; each package exports only what other packages and the site use (346 names, from 440+ in the old barrel)
 - 2026-12-01 00:02 +05:30 · e0be81fa · engine: tools/typecheck.mjs fails a package only on errors inside the engine while site libraries are still type-checked through it; tools/gen-kit-index.mjs replaces tools/scripts/gen-rotation-kits.mjs; the kit guide is packages/sim/AGENTS.md

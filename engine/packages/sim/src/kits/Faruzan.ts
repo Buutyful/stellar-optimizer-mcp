@@ -1,4 +1,5 @@
-import type { KitModel, SimContext, SimHit } from '../types'
+import type { SimContext, SimHit } from '../types'
+import { defineKit } from '../types'
 import {
   flatEnergy,
   GCSIM,
@@ -76,7 +77,7 @@ function shred(ctx: SimContext, hit: SimHit) {
   })
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Faruzan',
   element: 'anemo',
   source: `${GCSIM}/faruzan`,
@@ -307,4 +308,4 @@ export const kit: KitModel = {
     c4Energy(ctx, 33)
     collapseParticles(ctx, s, 33)
   },
-}
+})

@@ -4,12 +4,12 @@ import { HEXEREI_CHARACTERS } from '../hexerei'
 import type { RotationAction } from '../parse'
 import type {
   ActionResult,
-  KitModel,
   NormalStateStart,
   SimContext,
   SimCountedBuff,
   SimHit,
 } from '../types'
+import { defineKit } from '../types'
 import {
   atkSpdAdjust,
   GCSIM,
@@ -267,7 +267,7 @@ function nicoleAct(
   }
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Nicole',
   element: 'pyro',
   source: `${GCSIM}/nicole`,
@@ -470,4 +470,4 @@ export const kit: KitModel = {
     ]
     return { buffs, extraHits: [] }
   },
-}
+})

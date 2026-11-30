@@ -1,4 +1,5 @@
-import type { KitModel, SimContext } from '../types'
+import type { SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   GCSIM,
   type NormalHit,
@@ -110,7 +111,7 @@ const c2Hit: Parameters<SimContext['hit']>[1] = {
   label: 'Punishment Edit (C2, Lunar-Charged)',
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Ineffa',
   moonsign: 1,
   element: 'electro',
@@ -267,4 +268,4 @@ export const kit: KitModel = {
       ctx.hit(0, c2Hit)
     }
   },
-}
+})

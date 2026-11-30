@@ -1,4 +1,5 @@
-import type { ActionResult, KitModel, SimContext, SimHit } from '../types'
+import type { ActionResult, SimContext, SimHit } from '../types'
+import { defineKit } from '../types'
 import { KQMSIM, type NormalHit, normalString, templateJump } from './common'
 
 /* Adapted from KQM-git/kqmsim (AGPLv3), commit 7bdf45f, internal/characters/anastasya (Tsaritsa).
@@ -360,7 +361,7 @@ function c6Strike(c: SimContext, s: State): ActionResult {
   return { frames: 34 }
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Anastasya',
   element: 'cryo',
   source: `${KQMSIM}/anastasya`,
@@ -669,4 +670,4 @@ export const kit: KitModel = {
     )
       sealPoints(ctx, s, 2)
   },
-}
+})

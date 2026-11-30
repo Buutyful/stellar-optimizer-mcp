@@ -4,6 +4,7 @@ import type {
   RotationCalculation,
 } from '@genshin-optimizer/engine/sim'
 import {
+  defineKit,
   kitModels,
   lohenWillAfterHit,
   parseRotation,
@@ -115,7 +116,7 @@ calculate.damage = () => [
   { damage: 1001, probability: 0.5 },
   { damage: 3000, probability: 0.5 },
 ]
-const ally: KitModel = {
+const ally = defineKit({
   characterKey: 'Fischl',
   element: 'electro',
   source: 'test',
@@ -132,7 +133,7 @@ const ally: KitModel = {
       label: 'Damage probe',
     })
   },
-}
+})
 const run = (
   text: string,
   calculation: RotationCalculation | undefined = calculate
@@ -201,7 +202,7 @@ it('applies the per-member Will gain ICD without dropping later hits', () => {
   ])
   const calc: RotationCalculation = (...args) => calculate(...args)
   calc.damage = damage
-  const probe: KitModel = {
+  const probe = defineKit({
     ...ally,
     onPartyAction(c, s, actor, action) {
       if (actor !== 'Lohen' || action.kind !== 'skill' || s.fired) return
@@ -215,7 +216,7 @@ it('applies the per-member Will gain ICD without dropping later hits', () => {
           label: 'Damage probe',
         })
     },
-  }
+  })
   const sim = simulateRotation({
     rotation: parse('Fischl E -> Lohen E N4 E W1'),
     members,

@@ -68,9 +68,9 @@ Shrink-only lists; a file leaves its list when it is fixed, and no file joins on
 - `tools/file-size-baseline.json`: files over 800 lines.
 - `jsx` in `tsconfig.base.json`: only so the site's sheets (.tsx) compile while the engine is
   type-checked through them; goes with the sheets split. Engine files are never `.tsx`.
-- The `noExplicitAny: off` override in `biome.json`: kit state is `any` in `sim/src/types.ts`
-  (to be typed per kit through a `defineKit` helper that infers it from `init`), and sheet
-  documents are read untyped in `team/src/itemConditionals.ts` (goes with the sheets split).
+- The `noExplicitAny: off` override in `biome.json`: sheet documents are read untyped in
+  `team/src/itemConditionals.ts` (goes with the sheets split), and three sheet tests and
+  `gcsimCompare.test.ts` read untyped sheet or fixture data.
 
 ## Comments
 

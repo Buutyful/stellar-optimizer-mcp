@@ -1,4 +1,5 @@
-import type { KitModel, SimContext } from '../types'
+import type { SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   flatEnergy,
   type NormalHit,
@@ -165,7 +166,7 @@ function summon(c: SimContext, s: KachinaState, delay: number, ride: boolean) {
   })
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Kachina',
   element: 'geo',
   source:
@@ -343,4 +344,4 @@ export const kit: KitModel = {
         return { frames: 30 }
     }
   },
-}
+})

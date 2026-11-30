@@ -1,4 +1,5 @@
-import type { HitElement, KitModel, SimContext } from '../types'
+import type { HitElement, SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   GCSIM,
   type NormalHit,
@@ -113,7 +114,7 @@ function convert(ctx: SimContext, s: LynetteState, ele: HitElement) {
       })
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Lynette',
   element: 'anemo',
   source: `${GCSIM}/lynette`,
@@ -309,4 +310,4 @@ export const kit: KitModel = {
   },
   // C4: two charges of Enigmatic Feint
   charges: (cons) => ({ skill: cons >= 4 ? 2 : 1 }),
-}
+})

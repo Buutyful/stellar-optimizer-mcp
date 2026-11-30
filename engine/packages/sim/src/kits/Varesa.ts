@@ -1,4 +1,5 @@
-import type { ActionResult, KitModel, SimContext } from '../types'
+import type { ActionResult, SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   flatEnergy,
   GCSIM,
@@ -387,7 +388,7 @@ function chargedAttack(ctx: SimContext, s: VaresaState): ActionResult {
   )
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   // its short Burst: the Volcanic Kablam (30 Energy, in Apex Drive) still plays in a copy without its full Burst
   shortBurstVariant: 'apex',
   characterKey: 'Varesa',
@@ -678,4 +679,4 @@ export const kit: KitModel = {
       return s.freeSkill && !s.exitNS ? undefined : 'skill'
     return undefined
   },
-}
+})

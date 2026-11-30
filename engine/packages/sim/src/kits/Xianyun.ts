@@ -1,4 +1,5 @@
-import type { ActionResult, KitModel, SimContext } from '../types'
+import type { ActionResult, SimContext } from '../types'
+import { defineKit } from '../types'
 import { GCSIM, type NormalHit, normalString, templateJump } from './common'
 
 /* Adapted from gcsim (https://github.com/genshinsim/gcsim, AGPLv3), internal/characters/xianyun, main as of 2026-11-10. */
@@ -142,7 +143,7 @@ function starwicker(ctx: SimContext, s: XianyunState, plungeHit: number) {
   })
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Xianyun',
   element: 'anemo',
   source: `${GCSIM}/xianyun`,
@@ -433,4 +434,4 @@ export const kit: KitModel = {
       if (s.stacks === 0) ctx.state('Xianyun', ['Xianyun', '_airborne'], '')
     }
   },
-}
+})

@@ -1,7 +1,8 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import { HEXEREI_CHARACTERS } from '../hexerei'
 import type { RotationAction } from '../parse'
-import type { ActionResult, HitElement, KitModel, SimContext } from '../types'
+import type { ActionResult, HitElement, SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   KQMSIM,
   type NormalHit,
@@ -509,7 +510,7 @@ function varkaAct(
   }
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Varka',
   element: 'anemo',
   source: `${KQMSIM}/varka`,
@@ -637,4 +638,4 @@ export const kit: KitModel = {
     delete s.timed.sturm
     s.last = undefined
   },
-}
+})

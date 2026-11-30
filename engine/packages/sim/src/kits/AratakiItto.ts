@@ -1,5 +1,6 @@
 import type { RotationAction } from '../parse'
-import type { ActionResult, KitModel, SimContext } from '../types'
+import type { ActionResult, SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   atkSpdAdjust,
   flatEnergy,
@@ -220,7 +221,7 @@ function normals(
   }
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'AratakiItto',
   element: 'geo',
   source: `${GCSIM}/itto`,
@@ -617,7 +618,7 @@ export const kit: KitModel = {
       c4(ctx, s)
     }
   },
-}
+})
 
 /** C4: when the Raging Oni King state ends, the party gets +20% DEF and ATK for 10 s */
 function c4(ctx: SimContext, s: IttoState) {

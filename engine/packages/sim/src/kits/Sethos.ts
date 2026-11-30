@@ -1,4 +1,5 @@
-import type { KitModel, SimContext } from '../types'
+import type { SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   flatEnergy,
   GCSIM,
@@ -120,7 +121,7 @@ const REFUND_REACTIONS = new Set([
   'aggravate',
 ])
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Sethos',
   element: 'electro',
   source: `${GCSIM}/sethos`,
@@ -262,4 +263,4 @@ export const kit: KitModel = {
       flatEnergy(ctx, 0, 12, 'Ancient Rite (Energy)', { owner: 'Sethos' })
     }
   },
-}
+})

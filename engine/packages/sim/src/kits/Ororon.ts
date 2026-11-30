@@ -1,4 +1,5 @@
-import type { KitModel, SimContext } from '../types'
+import type { SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   flatEnergy,
   GCSIM,
@@ -63,7 +64,7 @@ function hypersense(ctx: SimContext, c6 = false) {
     })
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Ororon',
   element: 'electro',
   source: `${GCSIM}/ororon`,
@@ -301,4 +302,4 @@ export const kit: KitModel = {
         return { frames: 30 }
     }
   },
-}
+})

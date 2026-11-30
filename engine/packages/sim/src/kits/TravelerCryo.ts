@@ -1,5 +1,6 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
-import type { KitModel, SimContext, SimHit } from '../types'
+import type { SimContext, SimHit } from '../types'
+import { defineKit } from '../types'
 import {
   flatEnergy,
   KQMSIM,
@@ -77,7 +78,7 @@ const stellarGlimmer = (hit: SimHit) =>
   (hit.path[0] === 'reaction' && hit.path[1].startsWith('stellar')) ||
   (hit.path[0] === '_reaction' && hit.path[1] === 'stellarConduct')
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'TravelerCryo',
   element: 'cryo',
   source: `${KQMSIM}/traveler/common/cryo`,
@@ -449,4 +450,4 @@ export const kit: KitModel = {
         { recipient: hit.characterKey }
       )
   },
-}
+})

@@ -1,4 +1,5 @@
-import type { KitModel, SimContext } from '../types'
+import type { SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   flatEnergy,
   GCSIM,
@@ -168,7 +169,7 @@ function makeSakura(c: SimContext, s: YaeState) {
   c.at(86, (c2) => sakuraTick(c2, s, totem, c.constellation('YaeMiko') >= 2))
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'YaeMiko',
   element: 'electro',
   source: `${GCSIM}/yaemiko`,
@@ -349,4 +350,4 @@ export const kit: KitModel = {
     // C1: Yae's own Superconduct / Stellar-Conduct
     if (hit.characterKey === 'YaeMiko') c1Buff(ctx)
   },
-}
+})

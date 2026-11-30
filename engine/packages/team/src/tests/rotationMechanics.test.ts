@@ -3,6 +3,7 @@ import {
   annulusHitChance,
   bikeChargeTiming,
   Cooldowns,
+  defineKit,
   diskIntersection,
   kitModels,
   normalString,
@@ -431,7 +432,7 @@ describe('native combat rules shared across character kits', () => {
   })
   it('emits team Nightsoul Bursts at the roster cooldown and supports independent extra bursts', () => {
     const members: CharacterKey[] = ['Mavuika', 'Xilonen']
-    const kit: KitModel = {
+    const kit = defineKit({
       characterKey: 'Mavuika',
       element: 'pyro',
       source: 'test',
@@ -451,7 +452,7 @@ describe('native combat rules shared across character kits', () => {
         ctx.at(100, (c) => c.nightsoulBurst())
         return { frames: 1500 }
       },
-    }
+    })
     const sim = simulateRotation({
       rotation: parse('Mavuika E', members),
       members,
@@ -643,7 +644,7 @@ describe('native combat rules shared across character kits', () => {
         return { frames: 10 }
       },
     }
-    const consumer: KitModel = {
+    const consumer = defineKit({
       characterKey: 'Amber',
       element: 'pyro',
       source: 'test',
@@ -662,7 +663,7 @@ describe('native combat rules shared across character kits', () => {
         })
         return { frames: 10 }
       },
-    }
+    })
     const sim = simulateRotation({
       rotation: parse('Bennett E -> Amber E', members),
       members,
@@ -687,7 +688,7 @@ describe('native combat rules shared across character kits', () => {
       repeats: 2,
       keep: 'all',
       kits: {
-        Amber: {
+        Amber: defineKit({
           characterKey: 'Amber',
           element: 'pyro',
           source: 'test',
@@ -699,7 +700,7 @@ describe('native combat rules shared across character kits', () => {
             }
             return { frames: 10 }
           },
-        },
+        }),
       },
     })
     expect(sim.warnings).toContain('startup resource missing')
@@ -808,7 +809,7 @@ describe('native combat rules shared across character kits', () => {
 
   it('reports a spend that immediately exits Nightsoul without losing or double-counting it', () => {
     const members: CharacterKey[] = ['Mavuika', 'Xilonen']
-    const observer: KitModel = {
+    const observer = defineKit({
       characterKey: 'Mavuika',
       element: 'pyro',
       source: 'test',
@@ -818,8 +819,8 @@ describe('native combat rules shared across character kits', () => {
         s.amount += amount
         ctx.state('Mavuika', ['test', 'consumed'], String(s.amount))
       },
-    }
-    const spender: KitModel = {
+    })
+    const spender = defineKit({
       characterKey: 'Xilonen',
       element: 'geo',
       source: 'test',
@@ -833,7 +834,7 @@ describe('native combat rules shared across character kits', () => {
         })
         return { frames: 20 }
       },
-    }
+    })
     const sim = simulateRotation({
       rotation: parse('Xilonen E', members),
       members,

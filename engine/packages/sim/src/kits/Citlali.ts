@@ -1,4 +1,5 @@
-import type { HitTag, KitModel, SimContext } from '../types'
+import type { HitTag, SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   GCSIM,
   type NormalHit,
@@ -158,7 +159,7 @@ function gain(c: SimContext, s: CitlaliState, amount: number) {
   tryFire(c, s)
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   // (her only randomness is the Obsidian skull's delay, 87 to 117 frames: 8 stratified samples
   // land within 0.4% of 64)
   sampled: 8,
@@ -402,4 +403,4 @@ export const kit: KitModel = {
       extraHits: [],
     }
   },
-}
+})

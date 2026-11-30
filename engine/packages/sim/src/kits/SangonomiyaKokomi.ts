@@ -1,4 +1,5 @@
-import type { KitModel, SimContext, SimCountedBuff } from '../types'
+import type { SimContext, SimCountedBuff } from '../types'
+import { defineKit } from '../types'
 import {
   flatEnergy,
   GCSIM,
@@ -76,7 +77,7 @@ function garmentHeal(c: SimContext, s: KokomiState) {
   c.buff('SangonomiyaKokomi', ['SangonomiyaKokomi', 'c6'], 'on', 1, 4 * 60 + 1)
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'SangonomiyaKokomi',
   element: 'hydro',
   source: `${GCSIM}/kokomi`,
@@ -324,4 +325,4 @@ export const kit: KitModel = {
     ]
     return { buffs, extraHits: [] }
   },
-}
+})

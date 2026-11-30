@@ -1,6 +1,7 @@
 import { annulusHitChance } from '../geometry'
 import { HEXEREI_CHARACTERS } from '../hexerei'
-import type { KitModel, SimContext, SimHit } from '../types'
+import type { SimContext, SimHit } from '../types'
+import { defineKit } from '../types'
 import {
   flatEnergy,
   KQMSIM,
@@ -79,7 +80,7 @@ const blossomChance = (ctx: SimContext) =>
     Math.abs(ctx.target.distance - 3)
   )
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Albedo',
   element: 'geo',
   source: `${KQMSIM}/albedo`,
@@ -336,4 +337,4 @@ export const kit: KitModel = {
       }
     }
   },
-}
+})

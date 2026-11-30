@@ -1,4 +1,5 @@
-import type { HitElement, KitModel, SimContext, SimHit } from '../types'
+import type { HitElement, SimContext, SimHit } from '../types'
+import { defineKit } from '../types'
 import { GCSIM, type NormalHit, normalString } from './common'
 
 /* Adapted from gcsim (https://github.com/genshinsim/gcsim, AGPLv3), internal/characters/traveler/anemo/lumine (Lumine's female frames), main as of 2026-11-10. */
@@ -100,7 +101,7 @@ const C6_RES = ['TravelerAnemo', 'anemoC6Hit']
 const BURST_ABSORB = ['TravelerAnemo', 'anemoBurstAbsorption']
 const SKILL_ABSORB = ['TravelerAnemo', 'skillAbsorption']
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'TravelerAnemo',
   element: 'anemo',
   source: `${GCSIM}/traveler/anemo`,
@@ -383,4 +384,4 @@ export const kit: KitModel = {
       return
     s.blades.push(hit.element as Absorbed)
   },
-}
+})

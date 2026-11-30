@@ -1,5 +1,6 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
-import type { KitModel, SimContext } from '../types'
+import type { SimContext } from '../types'
+import { defineKit } from '../types'
 import {
   GCSIM,
   type NormalHit,
@@ -68,7 +69,7 @@ function updateSpeed(c: SimContext, s: State, recipient: CharacterKey) {
   tick(c)
 }
 
-export const kit: KitModel = {
+export const kit = defineKit({
   characterKey: 'Dahlia',
   element: 'hydro',
   source: `${GCSIM}/dahlia`,
@@ -203,4 +204,4 @@ export const kit: KitModel = {
         return { frames: 30 }
     }
   },
-}
+})
