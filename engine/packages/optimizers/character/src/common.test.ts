@@ -13,13 +13,13 @@ import {
   sum,
   threshold,
 } from '@genshin-optimizer/gi/wr'
-import type { ArtifactBuildData, ArtifactsBySlot } from './common'
+import type { ArtifactBuildData, ArtifactsBySlot } from './common.js'
 import {
   artSetPerm,
   exclusionToAllowed,
   filterFeasiblePerm,
   pruneAll,
-} from './common'
+} from './common.js'
 
 function* allCombinations(
   sets: Record<ArtifactSlotKey, Iterable<ArtifactSetKey>>

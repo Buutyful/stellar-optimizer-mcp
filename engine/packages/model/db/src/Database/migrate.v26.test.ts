@@ -43,11 +43,15 @@ describe('migrate v26 global builds', () => {
     } as any)
 
     expect(good.dbVersion).toEqual(26)
-    expect(good.teamchars?.[0]?.buildIds).toBeUndefined()
-    expect(good.builds?.[0]?.characterKey).toEqual('RaidenShogun')
-    expect(good.builds?.[0]?.srcTeamCharId).toEqual(teamCharId)
-    expect(good.buildTcs?.[0]?.characterKey).toEqual('RaidenShogun')
-    expect(good.buildTcs?.[0]?.srcTeamCharId).toEqual(teamCharId)
+    const lists = good as unknown as Record<
+      string,
+      Record<string, unknown>[] | undefined
+    >
+    expect(lists['teamchars']?.[0]?.['buildIds']).toBeUndefined()
+    expect(lists['builds']?.[0]?.['characterKey']).toEqual('RaidenShogun')
+    expect(lists['builds']?.[0]?.['srcTeamCharId']).toEqual(teamCharId)
+    expect(lists['buildTcs']?.[0]?.['characterKey']).toEqual('RaidenShogun')
+    expect(lists['buildTcs']?.[0]?.['srcTeamCharId']).toEqual(teamCharId)
   })
 
   test('backfills characterKey from teamchar buildIds and strips loadout lists', () => {

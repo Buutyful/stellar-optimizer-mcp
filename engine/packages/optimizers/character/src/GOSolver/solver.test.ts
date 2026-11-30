@@ -20,19 +20,19 @@ import type {
   ArtifactsBySlot,
   PlotData,
   SolverBuild,
-} from '../common'
+} from '../common.js'
 import {
   artSetPerm,
   computeFullArtRange,
   filterArts,
   filterFeasiblePerm,
   mergePlot,
-} from '../common'
-import { testing as kernelTesting } from './kernel'
-import { solveLocal } from './local'
-import { preprocess } from './preprocess'
-import { insideBin, PlotStore, SolverWorker } from './SolverWorker'
-import { initialItems, plotConfigFor } from './schedule'
+} from '../common.js'
+import { testing as kernelTesting } from './kernel.js'
+import { solveLocal } from './local.js'
+import { preprocess } from './preprocess.js'
+import { insideBin, PlotStore, SolverWorker } from './SolverWorker.js'
+import { initialItems, plotConfigFor } from './schedule.js'
 
 /** Deterministic PRNG (mulberry32) */
 function rng(seed: number) {
@@ -321,13 +321,20 @@ describe('solver matches brute force', () => {
               .map((a) => [a.id, { slot: s, art: a }] as const)
           )
         )
-        const empty = { id: '', values: {} }
+        const empty: { id: string; values: Record<string, number> } = {
+          id: '',
+          values: {},
+        }
         const evaluate = (b: SolverBuild) => {
           const bySlot = new Map(
             b.artifactIds.map((id) => [byId.get(id)!.slot, byId.get(id)!.art])
           )
           expect(bySlot.size).toBe(b.artifactIds.length)
-          return f(allArtifactSlotKeys.map((s) => bySlot.get(s) ?? empty))
+          return f(
+            allArtifactSlotKeys.map(
+              (s) => bySlot.get(s) ?? empty
+            ) as Parameters<typeof f>[0]
+          )
         }
         for (const b of result.builds) {
           const out = evaluate(b)

@@ -42,9 +42,9 @@ describe('formulas folded once for several states', () => {
   const cond = customStringRead(['conditional', 'Sheet', 'buff'])
   const other = customStringRead(['conditional', 'Sheet', 'other'])
   const formula = sum(
-    prod(stat, equal(cond, 'on', 2, 1)),
+    prod(stat, equal(cond, 'on', 2)),
     lookup(cond, { on: constant(10), half: constant(5) }, constant(0)),
-    equal(stringPrio(other, cond), 'x', 100, 0),
+    equal(stringPrio(other, cond), 'x', 100),
     subscript(
       lookup(cond, { on: constant(1), half: constant(2) }, constant(0)),
       [7, 8, 9]
@@ -58,7 +58,7 @@ describe('formulas folded once for several states', () => {
           ...(o === undefined ? {} : { other: constant(o) }),
         },
       },
-    }) as Data
+    }) as unknown as Data
   const shared: Data = {
     conditional: {
       Sheet: {
@@ -111,7 +111,7 @@ describe('formulas folded once for several states', () => {
 
   test('a folder gives the same node for a formula folded again in the same data', () => {
     const fold = constantFolder(keep)
-    const node = resetData(prod(stat, equal(cond, 'on', 2, 1)), shared)
+    const node = resetData(prod(stat, equal(cond, 'on', 2)), shared)
     const [first] = fold([node], {})
     const [again] = fold([node], {})
     expect(again).toBe(first)

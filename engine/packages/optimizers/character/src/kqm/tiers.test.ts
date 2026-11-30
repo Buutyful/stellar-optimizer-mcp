@@ -19,7 +19,7 @@ import {
   kqmStandardOf,
   kqmTierRolls,
   placeRolls,
-} from './search'
+} from './search.js'
 
 const read = (key: string) => customRead(['dyn', key])
 /** A problem whose damage is a weighted sum of these stats */
@@ -100,7 +100,7 @@ describe('KQM artifact tiers', () => {
       { sands: 'enerRech_', goblet: 'eleMas', circlet: 'critDMG_' },
       { sands: 'hp_', goblet: 'hp_', circlet: 'hp_' },
     ]
-    const objectives = [
+    const objectives: Record<string, number>[] = [
       { critRate_: 2, critDMG_: 1 },
       { critRate_: 2, critDMG_: 1, atk_: 1.2, enerRech_: 0.4 },
       { eleMas: 0.01, enerRech_: 1, hp_: 1 },

@@ -311,9 +311,10 @@ describe('team.teamOpt (Team Optimize settings)', () => {
       false
     )
     const again = second.exportGOOD()
-    expect(again.teams).toEqual(exported.teams)
+    expect(again['teams']).toEqual(exported['teams'])
     expect(
-      (again.teams as { teamOpt?: unknown }[]).filter((t) => t.teamOpt).length
+      (again['teams'] as { teamOpt?: unknown }[]).filter((t) => t.teamOpt)
+        .length
     ).toBe(1)
   })
 
@@ -633,8 +634,8 @@ describe('team.teamOpt (Team Optimize settings)', () => {
       false
     )
     const again = second.exportGOOD()
-    expect(again.teams).toEqual(exported.teams)
-    const roundTripped = (again.teams as { teamOpt?: TeamOpt }[]).find(
+    expect(again['teams']).toEqual(exported['teams'])
+    const roundTripped = (again['teams'] as { teamOpt?: TeamOpt }[]).find(
       (t) => t.teamOpt
     )?.teamOpt
     expect(roundTripped).toEqual(teamOpt)
@@ -656,7 +657,7 @@ describe('team.teamOpt (Team Optimize settings)', () => {
   it('loads a save from before the newer settings', () => {
     const old = good()
     // a team saved before per-member energy, on-field, buff states, extra buffs and DPS
-    ;(old.teams as unknown as Record<string, unknown>[])[0].teamOpt = {
+    ;(old['teams'] as unknown as Record<string, unknown>[])[0]['teamOpt'] = {
       attacks: {
         KamisatoAyaka: [
           { path: ['burst', 'cutting'], hits: 19, hitMode: 'avgHit' },

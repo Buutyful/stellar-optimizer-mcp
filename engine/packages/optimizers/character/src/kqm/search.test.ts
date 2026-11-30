@@ -18,7 +18,7 @@ import {
   placeRolls,
   scoreAt,
   scoreOf,
-} from './search'
+} from './search.js'
 
 const read = (key: string) => customRead(['dyn', key])
 /**

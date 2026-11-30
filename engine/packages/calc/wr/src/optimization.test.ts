@@ -125,11 +125,8 @@ describe('optimization', () => {
   describe('precomputing', () => {
     test('Base', () => {
       const r1 = inputs[0],
-        r2 = inputs[1],
-        r3 = inputs[2]
-      const output1 = sum(1, r1, r2),
-        output2 = prod(r2, r3),
-        _output3 = sum(output1, output2)
+        r2 = inputs[1]
+      const output1 = sum(1, r1, r2)
 
       const compute = precompute(
         [output1] as OptNode[],
@@ -142,12 +139,7 @@ describe('optimization', () => {
       ]).toEqual([1 + 32 + 77])
     })
     test('Output is read node', () => {
-      const r1 = inputs[0],
-        r2 = inputs[1],
-        r3 = inputs[2]
-      const output1 = sum(1, r1, r2),
-        output2 = prod(r2, r3),
-        _output3 = sum(output1, output2)
+      const r1 = inputs[0]
 
       const compute = precompute([r1], {}, (x) => x.path[1], 1)
       expect([
@@ -155,13 +147,6 @@ describe('optimization', () => {
       ]).toEqual([32])
     })
     test('Output is constant node', () => {
-      const r1 = inputs[0],
-        r2 = inputs[1],
-        r3 = inputs[2]
-      const output1 = sum(1, r1, r2),
-        output2 = prod(r2, r3),
-        _output3 = sum(output1, output2)
-
       const compute = precompute([constant(35)], {}, (x) => x.path[0], 0)
       expect([...compute([] as const).slice(0, 1)]).toEqual([35])
     })

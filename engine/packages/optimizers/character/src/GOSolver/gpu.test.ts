@@ -1,7 +1,7 @@
 import { allArtifactSlotKeys } from '@genshin-optimizer/gi/consts'
 import { dynRead, max, prod, sum } from '@genshin-optimizer/gi/wr'
 import { describe, expect, it } from 'vitest'
-import { testing } from './gpu'
+import { testing } from './gpu.js'
 
 const { shaderSource } = testing
 

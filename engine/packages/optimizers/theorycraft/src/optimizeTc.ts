@@ -92,7 +92,7 @@ export function optimizeTcUsingNodes(
   const substatValue = (x: string, m: number) =>
     m * getSubstatValue(x as SubstatKey, rarity, substatsType, false)
 
-  const scalesWithSub = [...scalesWith].filter((k) =>
+  const scalesWithSub = [...scalesWith].filter((k): k is SubstatKey =>
     allSubstatKeys.includes(k as SubstatKey)
   )
 
@@ -100,6 +100,8 @@ export function optimizeTcUsingNodes(
     Math.ceil(substats[k] / getSubstatValue(k, rarity, substatsType))
   )
   const maxSubsAssignable = objMap(maxSubstats, (v, k) => v - existingRolls[k])
+  const assignable = (x: SubstatKey | 'other') =>
+    x === 'other' ? undefined : maxSubsAssignable[x]
   let max = Number.NEGATIVE_INFINITY
   const buffer: Record<string, number> = {} //Object.fromEntries([...subs].map((x) => [x, 0]))
   const bufferRolls: Partial<Record<SubstatKey | 'other', number>> = {
@@ -122,7 +124,7 @@ export function optimizeTcUsingNodes(
     resultType: 'total',
     total: countPerms(
       distributedSubstats,
-      [...scalesWithSub, 'other'].map((k) =>
+      [...scalesWithSub, 'other' as const].map((k) =>
         k === 'other' ? distributedSubstats : maxSubsAssignable[k]
       )
     ),
@@ -130,9 +132,10 @@ export function optimizeTcUsingNodes(
   let tested = 0
   let failed = 0
   let skipped = 0
-  const permute = (toAssign: number, [x, ...xs]: string[]) => {
+  const permute = (toAssign: number, [x, ...xs]: (SubstatKey | 'other')[]) => {
     if (xs.length === 0) {
-      if (toAssign > maxSubsAssignable[x]) return
+      const cap = assignable(x)
+      if (cap !== undefined && toAssign > cap) return
       tested++
       if (!(tested % 100_000))
         callback({
@@ -174,7 +177,7 @@ export function optimizeTcUsingNodes(
       maxBuffer = structuredClone(buffer)
       maxBufferRolls = structuredClone(bufferRolls)
     }
-    for (let i = 0; i <= Math.min(maxSubsAssignable[x], toAssign); i++) {
+    for (let i = 0; i <= Math.min(assignable(x) ?? Number.NaN, toAssign); i++) {
       buffer[x] = substatValue(x, i)
       bufferRolls[x] = i
       permute(toAssign - i, xs)

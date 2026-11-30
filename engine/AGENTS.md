@@ -84,10 +84,6 @@ The game-data pipeline stays in the site: `gi/dm` (the datamine, with its submod
 Shrink-only lists; a file leaves its list when it is fixed, and no file joins one:
 
 - `tools/file-size-baseline.json`: files over 800 lines.
-- `tools/type-error-baseline.json`: errors per file in the packages that came from the site,
-  never checked there under these compiler settings. `tools/typecheck.mjs` fails on any error
-  beyond a file's count; after fixing some, run `node tools/typecheck.mjs --update-baseline`
-  (it refuses to grow the list).
 - Lint overrides in `biome.json`, each listing files: `noExplicitAny` (legacy files, three sheet
   tests and `gcsimCompare.test.ts`), `noConsole` (legacy logging) and
   `noUnusedPrivateClassMembers` (two solver files where Biome misses members read through
@@ -153,7 +149,6 @@ From the engine root:
 node tools/check.mjs                       dependencies, cycles, file sizes, source rules, changelog
 npx biome check .                          lint and format
 npx nx run-many -t typecheck --projects='engine-*' --parallel=1
-node tools/typecheck.mjs --update-baseline   after fixing baselined type errors
 npx nx run engine-sim:test -- --maxWorkers=1
 ```
 
