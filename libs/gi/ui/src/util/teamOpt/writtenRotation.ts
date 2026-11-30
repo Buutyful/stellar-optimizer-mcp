@@ -1,7 +1,3 @@
-import {
-  enemyFreezeImmune,
-  startsWithoutEnergy,
-} from '@genshin-optimizer/engine/fight'
 import type { CharacterKey, GenderKey } from '@genshin-optimizer/gi/consts'
 import type {
   ArtCharDatabase,
@@ -10,14 +6,14 @@ import type {
   TeamOptKqm,
 } from '@genshin-optimizer/gi/db'
 import { getCharEle } from '@genshin-optimizer/gi/stats'
-import type { TeamDataOverrides, TeamOptMember } from './data'
+import type { TeamDataOverrides } from './data'
 import type { RotationEnergy } from './energyCalc'
 import {
   energyFromRotation,
   openingEnergyFromRotation,
   trackedEnergyFromRotation,
 } from './energyCalc'
-import type { KqmPlayed, KqmReplayInput } from './kqm'
+import type { TeamOptMember } from './members'
 import {
   everyNthBursts,
   type FrameData,
@@ -47,6 +43,37 @@ import {
 import { isSacrificialWeapon } from './rotation/sacrificial'
 import { rotationCalculation } from './rotationCalculation'
 import { teamRuleConditionals } from './ruleConditionals'
+import { tabEnemyFreezeImmune, tabStartsWithoutEnergy } from './teamEnemy'
+
+/** The written rotation played for KQM builds: each member's attacks per rotation */
+export interface KqmPlayed {
+  attacks: TeamOpt['attacks']
+  /** Seconds per rotation, rounded to 0.1 s for display and saved settings (absent: the team's rotation time) */
+  rotationTime?: number
+  /** Exact seconds per rotation (unrounded, for rotation search DPS without 0.1 s step noise) */
+  exactTime?: number
+  energy?: RotationEnergy
+  /** The same rotation's pace with Sacrificial resets disabled, when applicable. */
+  energyRotationTime?: number
+  /** What each rotation waits for to be ready, seconds */
+  stalls?: { label: string; seconds: number }[]
+}
+
+/**
+ * What a KQM replay plays the rotation with: the KQM constellations, the builds' weapons and sets
+ * (none before any build is found), and the builds' calculation data (for stats and heals the
+ * simulation reads)
+ */
+export interface KqmReplayInput {
+  constellations: Partial<Record<CharacterKey, number>>
+  gear: Partial<Record<CharacterKey, SimGear>>
+  overrides: TeamDataOverrides
+  /**
+   * The stats the play reads, kept across plays with these same builds (a rotation search's);
+   * absent: read anew
+   */
+  calculate?: RotationCalculation
+}
 
 /*
  * A written rotation played as the writer, Team optimize and KQM play it (from its text and
@@ -154,34 +181,6 @@ export type SimTeam = {
   constellations: Partial<Record<CharacterKey, number>>
   elements: ReturnType<typeof simTeamOf>['elements']
   gear: Partial<Record<CharacterKey, SimGear>>
-}
-
-/**
- * Whether the enemy a tab's damage is for can't be frozen: the team's, or on the KQM tab its own
- * (`teamOpt.kqm.enemy`, else the team's). `teamOpt`: the settings a KQM run was made with.
- */
-export function tabEnemyFreezeImmune(
-  database: ArtCharDatabase,
-  teamId: string,
-  kqm?: boolean,
-  teamOpt?: Pick<TeamOpt, 'kqm'>
-): boolean {
-  const team = database.teams.get(teamId)
-  const enemy = kqm ? ((teamOpt ?? team?.teamOpt)?.kqm?.enemy ?? team) : team
-  return enemyFreezeImmune(enemy)
-}
-
-/** The tab's own enemy and starting energy. */
-export function tabStartsWithoutEnergy(
-  database: ArtCharDatabase,
-  teamId: string,
-  kqm?: boolean,
-  teamOpt?: Pick<TeamOpt, 'kqm'>
-): boolean {
-  const team = database.teams.get(teamId)
-  return startsWithoutEnergy(
-    kqm ? ((teamOpt ?? team?.teamOpt)?.kqm?.enemy ?? team) : team
-  )
 }
 
 /** Automatic opener when only a repeat was written. */

@@ -4,9 +4,8 @@ import type {
   TeamOptEnergyCalculator,
 } from '@genshin-optimizer/gi/db'
 import { getCharEle } from '@genshin-optimizer/gi/stats'
+import { enemyDropStart, particleDelay, SCALED_ENERGY } from './energyParticles'
 import {
-  enemyDropStart,
-  energyCalcData,
   energyWeaponFlat,
   energyWeaponPerBurst,
   energyWeaponTeam,
@@ -14,9 +13,8 @@ import {
   favoniusCooldown,
   isCalcEnergyWeapon,
   isFavonius,
-  particleDelay,
-  SCALED_ENERGY,
-} from './energyCalc'
+} from './energyWeapons'
+import { energyCalcData } from './rotation/energyCalcData'
 
 type TeamValues<T> = Partial<Record<CharacterKey, T>>
 export interface TrackedEnergyRequirement {

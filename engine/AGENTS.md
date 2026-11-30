@@ -12,12 +12,13 @@ know goes here. What changed goes in `CHANGELOG.md`.
 
 | Package | Alias | Holds |
 | --- | --- | --- |
-| `packages/sim` | `@genshin-optimizer/engine/sim` | Rotation text parser, simulator, reactions, ICD, character kits, weapon and set procs, templates |
+| `packages/sim` | `@genshin-optimizer/engine/sim` | Rotation text parser, simulator, reactions, ICD, character kits, weapon and set procs, templates (kit guide: `packages/sim/AGENTS.md`) |
 | `packages/energy` | `@genshin-optimizer/engine/energy` | Energy recharge calculator (ERC rules), particle data, energy timeline |
 | `packages/fight` | `@genshin-optimizer/engine/fight` | Stygian bosses, enemy presets, fight-time model |
 | `packages/team` | `@genshin-optimizer/engine/team` | Team members and their calc data, item and rule conditionals, weapon candidates, the written rotation played on a team, rotation damage nodes |
 | `packages/optimizers/team` | `@genshin-optimizer/engine/optimizers/team` | Team optimize: gear search, prefilter, runs, workers, sensitivity, result display data |
 | `packages/optimizers/kqm` | `@genshin-optimizer/engine/optimizers/kqm` | KQM standard builds, investment, weapon sources, build workers |
+| `packages/worker-env` | `@genshin-optimizer/engine/worker-env` | Dev-only worker setup every worker entry imports first; goes away once no engine module loads JSX |
 | `packages/optimizers/rotation` | `@genshin-optimizer/engine/optimizers/rotation` | Rotation search, burst scenarios, constellation rotation hints |
 
 Packages that will move here from the site's `libs/`: `common` (util, database, pipeline),

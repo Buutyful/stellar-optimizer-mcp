@@ -15,6 +15,7 @@ import type {
 } from '@genshin-optimizer/gi/ui'
 import {
   backgroundKqmReplay,
+  kqmBuildWorkers,
   optimizeTeamKqm,
   runEnemyOf,
   TeamOptCancelled,
@@ -431,6 +432,7 @@ export async function startKqmRun(
     player = kqmBackgroundReplayOf(database, gender, i18n, teamId, teamOpt)
     job.closeReplay = player?.close
     const result = await optimizeTeamKqm({
+      builders: kqmBuildWorkers,
       database,
       teamId,
       gender,

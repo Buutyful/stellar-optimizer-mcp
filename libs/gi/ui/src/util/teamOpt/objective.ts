@@ -33,19 +33,10 @@ import {
   statFilterToNumNode,
   sum,
 } from '@genshin-optimizer/gi/wr'
-import type {
-  BonusStats,
-  BuffContext,
-  BuffRef,
-  CharacterOverride,
-  TeamDataOverrides,
-} from './data'
-import {
-  buffContextKey,
-  getTeamDataSelect,
-  getTeamDataWith,
-  teamOptMembers,
-} from './data'
+import type { BuffContext, CharacterOverride, TeamDataOverrides } from './data'
+import type { BonusStats, BuffRef } from './members'
+import { buffContextKey, getTeamDataSelect, getTeamDataWith } from './data'
+import { teamOptMembers } from './members'
 import { teamRuleConditionals } from './ruleConditionals'
 
 /** A run of an attack's hits that all get the same buffs */

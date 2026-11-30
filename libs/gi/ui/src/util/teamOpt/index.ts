@@ -4,6 +4,8 @@ export * from './directStats'
 export * from './display'
 export * from './energyCalc'
 export * from './energyCalcHelp'
+export * from './energyParticles'
+export * from './energyWeapons'
 export * from './investmentWorker'
 export * from './itemConditionals'
 export * from './kqm'
@@ -11,14 +13,17 @@ export {
   kqmBuildThreads,
   kqmBuildThreadsAuto,
   kqmBuildThreadsMax,
+  kqmBuildWorkers,
   kqmInvestmentConcurrency,
   releaseKqmBuilders,
   runInvestmentInPool,
   setKqmBuildThreads,
 } from './kqmBuildPool'
 export { backgroundKqmReplay } from './kqmReplayClient'
+export * from './kqmSensitivity'
 export * from './kqmWeaponSources'
 export * from './lowHpUptime'
+export * from './members'
 export * from './objective'
 export * from './rotation'
 export * from './rotationCalculation'
@@ -41,5 +46,7 @@ export * from './runSolver'
 export * from './runTeam'
 export * from './sensitivity'
 export * from './solve'
+export * from './teamEnemy'
+export * from './teamReplay'
 export * from './weapons'
 export * from './writtenRotation'

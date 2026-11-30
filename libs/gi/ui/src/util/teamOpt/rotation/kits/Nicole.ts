@@ -1,6 +1,6 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import { getCharEle } from '@genshin-optimizer/gi/stats'
-import { HEXEREI_CHARACTERS } from '../gearEffects'
+import { HEXEREI_CHARACTERS } from '../hexerei'
 import type { RotationAction } from '../parse'
 import type {
   ActionResult,

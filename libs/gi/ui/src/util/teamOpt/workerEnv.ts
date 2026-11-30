@@ -1,6 +1,6 @@
 /*
  * Dev only: the dev server's React refresh runtime (imported by the game data's .tsx modules) reads
- * `window`, which a worker does not have. Imported first by `kqmBuildWorker`, so it runs before them.
+ * `window`, which a worker does not have. Imported first by every worker entry, so it runs before them.
  */
 // @ts-expect-error TS1470 (this library is typed as CommonJS; the bundler loads it as a module)
 if (import.meta.hot) {

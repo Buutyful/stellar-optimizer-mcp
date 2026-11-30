@@ -1,7 +1,7 @@
-import './kqmBuildWorkerEnv'
+import './workerEnv'
 import { SandboxStorage } from '@genshin-optimizer/common/database'
 import { ArtCharDatabase } from '@genshin-optimizer/gi/db'
-import { teamOptMembers } from './data'
+import { teamOptMembers } from './members'
 import type { KqmReplayRequest, KqmReplayResponse } from './kqmReplayClient'
 import { writtenKqmReplay } from './writtenRotation'
 

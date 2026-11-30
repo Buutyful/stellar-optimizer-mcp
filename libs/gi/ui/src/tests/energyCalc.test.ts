@@ -5,18 +5,20 @@ import { describe, expect, it } from 'vitest'
 import {
   calculateEnergyRecharge,
   defaultEnergyCalculator,
-  energyCalcData,
   energyCalcWeapons,
   energySkillConstellation,
+  SKILL_FLAT_ENERGY,
+  syncEnergyCalculator,
+  withFieldTime,
+} from '../util/teamOpt/energyCalc'
+import {
   energyWeaponFlat,
   energyWeaponTeam,
   energyWeaponTriggers,
   favoniusCooldown,
   isCalcEnergyWeapon,
-  SKILL_FLAT_ENERGY,
-  syncEnergyCalculator,
-  withFieldTime,
-} from '../util/teamOpt/energyCalc'
+} from '../util/teamOpt/energyWeapons'
+import { energyCalcData } from '../util/teamOpt/rotation/energyCalcData'
 
 const keys: CharacterKey[] = ['TravelerCryo', 'Danica', 'Odette', 'Anastasya']
 

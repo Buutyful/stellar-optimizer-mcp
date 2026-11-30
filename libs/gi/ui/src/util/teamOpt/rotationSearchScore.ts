@@ -1,7 +1,7 @@
 import type { CharacterKey, GenderKey } from '@genshin-optimizer/gi/consts'
 import type { ArtCharDatabase, TeamOpt } from '@genshin-optimizer/gi/db'
 import type { TeamDataOverrides } from './data'
-import { teamOptMembers } from './data'
+import { teamOptMembers } from './members'
 import {
   calculateEnergyRecharge,
   defaultEnergyCalculator,
@@ -20,7 +20,7 @@ import type {
 import { DEFAULT_SWAP_FRAMES } from './rotation'
 import { rotationCalculation } from './rotationCalculation'
 import type { RotationScore } from './rotationSearch'
-import { writtenTeamReplay } from './rotationSearchTeam'
+import { writtenTeamReplay } from './teamReplay'
 import { writtenKqmReplay } from './writtenRotation'
 
 /**

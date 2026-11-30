@@ -73,21 +73,21 @@ import {
 import { getMainStatValue } from '@genshin-optimizer/gi/util'
 import type { Data } from '@genshin-optimizer/gi/wr'
 import { constant, percent } from '@genshin-optimizer/gi/wr'
-import type { TeamDataOverrides, TeamOptMember } from './data'
-import { teamOptBonusStats, teamOptMembers } from './data'
+import type { TeamDataOverrides } from './data'
 import {
   calculateEnergyRecharge,
-  isCalcEnergyWeapon,
-  isFavonius,
-  type RotationEnergy,
   solverEnergyTargets,
   syncEnergyCalculator,
   upgradeConstellationModes,
   withRotationEnergy,
 } from './energyCalc'
+import { isCalcEnergyWeapon, isFavonius } from './energyWeapons'
 import { itemConditionals } from './itemConditionals'
-import { buildKqmProblem, type KqmBuiltProblem } from './kqmBuild'
-import { kqmProblemBuilder, releaseKqmBuilders } from './kqmBuildPool'
+import {
+  buildKqmProblem,
+  type KqmBuildSettings,
+  type KqmBuiltProblem,
+} from './kqmBuild'
 import {
   KQM_ONE_COPY,
   KQM_THREE_STARS,
@@ -98,14 +98,17 @@ import {
   type RunAttackState,
   withAttackStates,
 } from './lowHpUptime'
+import type { TeamOptMember } from './members'
+import { teamOptBonusStats, teamOptMembers } from './members'
 import { constValue, teamRotationNodes } from './objective'
-import { HEXEREI_CHARACTERS } from './rotation/gearEffects'
+import { HEXEREI_CHARACTERS } from './rotation/hexerei'
 import { isSacrificialWeapon } from './rotation/sacrificial'
-import type { RotationCalculation, SimGear } from './rotation/types'
+import type { SimGear } from './rotation/types'
 import { memberCtx } from './ruleConditionals'
 import type { TeamOptEvaluation } from './solve'
 import { evaluateTeamNodes, TeamOptCancelled } from './solve'
 import { withEnergyRelief } from './weapons'
+import type { KqmPlayed, KqmReplayInput } from './writtenRotation'
 
 /*
  * KQM mode: every optimized member gets KQM Standards artifacts instead of the inventory's, and
@@ -347,34 +350,6 @@ export interface KqmResult {
   screenedOut?: Partial<
     Record<CharacterKey, { weapons: KqmWeapon[]; sets: ArtifactSetKey[] }>
   >
-}
-/** The written rotation played for KQM builds: each member's attacks per rotation */
-export interface KqmPlayed {
-  attacks: TeamOpt['attacks']
-  /** Seconds per rotation, rounded to 0.1 s for display and saved settings (absent: the team's rotation time) */
-  rotationTime?: number
-  /** Exact seconds per rotation (unrounded, for rotation search DPS without 0.1 s step noise) */
-  exactTime?: number
-  energy?: RotationEnergy
-  /** The same rotation's pace with Sacrificial resets disabled, when applicable. */
-  energyRotationTime?: number
-  /** What each rotation waits for to be ready, seconds */
-  stalls?: { label: string; seconds: number }[]
-}
-/**
- * What a KQM replay plays the rotation with: the KQM constellations, the builds' weapons and sets
- * (none before any build is found), and the builds' calculation data (for stats and heals the
- * simulation reads)
- */
-export interface KqmReplayInput {
-  constellations: Partial<Record<CharacterKey, number>>
-  gear: Partial<Record<CharacterKey, SimGear>>
-  overrides: TeamDataOverrides
-  /**
-   * The stats the play reads, kept across plays with these same builds (a rotation search's);
-   * absent: read anew
-   */
-  calculate?: RotationCalculation
 }
 /** A KQM run's progress */
 export interface KqmStep {
@@ -1288,8 +1263,26 @@ const ADOPT_ROUNDS = 2
  */
 const WEAPON_OPTION = 10
 
+/** Builds a run's problems away from the calling thread (`kqmBuildWorkers`) */
+export interface KqmProblemBuilder {
+  build(
+    teamId: string,
+    gender: GenderKey,
+    settings: KqmBuildSettings
+  ): Promise<KqmBuiltProblem | undefined>
+}
+export interface KqmBuilders {
+  builder(
+    database: ArtCharDatabase,
+    isCancelled: () => boolean
+  ): KqmProblemBuilder
+  release(afterMs: number): void
+}
+
 interface KqmRunArgs {
   database: ArtCharDatabase
+  /** Where problems are built; absent or `inline`: in this thread */
+  builders?: KqmBuilders
   teamId: string
   gender: GenderKey
   teamOpt: TeamOpt
@@ -1439,6 +1432,7 @@ async function runKqm({
   skipRankings,
   keepWorkers,
   inline,
+  builders,
   summaryOnly,
   mainsSearched,
   initialPlayed,
@@ -1965,8 +1959,7 @@ async function runKqm({
       .map(([k, b]) => `${k}=${buildId(b!)}`)
       .sort()
       .join(';')}|${setsOf(ck)?.id ?? ''}`
-  // (built in the builders' workers, several at once: see `kqmBuildPool`)
-  const builder = kqmProblemBuilder(database, isCancelled)
+  const builder = inline ? undefined : builders?.builder(database, isCancelled)
   const problemFor = (
     ck: CharacterKey,
     weapon: KqmWeapon,
@@ -2012,7 +2005,7 @@ async function runKqm({
         onField: teamOpt.onField,
         bonusStats,
       }
-      const built = inline
+      const built = !builder
         ? Promise.resolve(
             buildKqmProblem(database, teamId, gender, problemSettings)
           )
@@ -3511,7 +3504,7 @@ async function runKqm({
       // (a comparison's workers are kept a while: the next pick needs them again)
       releaseKqmWorkers(comparison || keepWorkers ? COMPARE_WORKERS_KEPT_MS : 0)
       // (the builders a while longer: a pick in the inspector builds with them)
-      releaseKqmBuilders(COMPARE_WORKERS_KEPT_MS)
+      builders?.release(COMPARE_WORKERS_KEPT_MS)
     }
   }
 

@@ -5,7 +5,7 @@ import type {
   TeamOpt,
 } from '@genshin-optimizer/gi/db'
 import { nextPaint } from '@genshin-optimizer/gi/solver'
-import { type BonusStats, teamOptBonusStats, teamOptMembers } from './data'
+import { type BonusStats, teamOptBonusStats, teamOptMembers } from './members'
 import { teamOptResultGear } from './display'
 import { syncEnergyCalculator, withRotationEnergy } from './energyCalc'
 import { type RunAttackState, withAttackStates } from './lowHpUptime'
@@ -17,7 +17,7 @@ import type {
 import { isSacrificialWeapon } from './rotation'
 import { rotationWeaponKey } from './rotation/gearEffects'
 import { rotationCalculation } from './rotationCalculation'
-import { writtenTeamReplay } from './rotationSearchTeam'
+import { writtenTeamReplay } from './teamReplay'
 import { type TeamOptStatus, teamOptSolver } from './runSolver'
 import {
   evaluateTeamRotation,

@@ -1,6 +1,6 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import { allStats, getCharEle } from '@genshin-optimizer/gi/stats'
-import { energyCalcData } from '../../energyCalc'
+import { energyCalcData } from '../energyCalcData'
 import type { KitModel, SimContext } from '../types'
 import {
   flatEnergy,

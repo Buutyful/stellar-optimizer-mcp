@@ -11,11 +11,11 @@ import {
   attackEnergyFromRotation,
   calculateEnergyRecharge,
   defaultEnergyCalculator,
-  energyCalcData,
   energyFromRotation,
   type RotationEnergy,
   withRotationEnergy,
 } from '../util/teamOpt/energyCalc'
+import { energyCalcData } from '../util/teamOpt/rotation/energyCalcData'
 import { everyNthBursts, parseRotation } from '../util/teamOpt/rotation/parse'
 import { simulateRotation } from '../util/teamOpt/rotation/simulate'
 

@@ -10,7 +10,8 @@ import { KeyMap } from '@genshin-optimizer/gi/keymap'
 import type { CalcResult, UIData } from '@genshin-optimizer/gi/uidata'
 import { uiDataForTeam } from '@genshin-optimizer/gi/uidata'
 import { uiInput } from '@genshin-optimizer/gi/wr'
-import { getTeamDataWith, teamOptBonusStats, teamOptMembers } from './data'
+import { getTeamDataWith } from './data'
+import { teamOptBonusStats, teamOptMembers } from './members'
 import type { TeamOptResult } from './solve'
 
 /**

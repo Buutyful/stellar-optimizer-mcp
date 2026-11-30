@@ -1,5 +1,5 @@
-import type { KqmPlayed, KqmReplayInput } from './kqm'
-import { databaseSnapshot, type Snapshot } from './kqmBuildPool'
+import type { KqmPlayed, KqmReplayInput } from './writtenRotation'
+import { databaseSnapshot, type Snapshot } from './databaseSnapshot'
 import { TeamOptCancelled } from './solve'
 import { writtenKqmReplay } from './writtenRotation'
 

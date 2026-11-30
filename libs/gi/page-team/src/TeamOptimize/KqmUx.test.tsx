@@ -156,6 +156,7 @@ vi.mock('@genshin-optimizer/gi/ui', () => ({
   kqmConstellation: (key: string) => (key === 'Bennett' ? 6 : 0),
   KQM_TALENT_DEFAULT: 10,
   kqmBuildThreads: () => undefined,
+  kqmBuildWorkers: {},
   kqmBuildThreadsAuto: () => 4,
   kqmBuildThreadsMax: () => 7,
   setKqmBuildThreads: () => undefined,

@@ -43,8 +43,9 @@ import {
   precompute,
   sum,
 } from '@genshin-optimizer/gi/wr'
-import type { BonusStats, CharacterOverride, TeamOptMember } from './data'
-import { addBonusStats, teamOptBonusStats, teamOptMembers } from './data'
+import type { CharacterOverride } from './data'
+import type { BonusStats, TeamOptMember } from './members'
+import { addBonusStats, teamOptBonusStats, teamOptMembers } from './members'
 import { type RunAttackState, withAttackStates } from './lowHpUptime'
 import { constValue, teamRotationNodes } from './objective'
 import {

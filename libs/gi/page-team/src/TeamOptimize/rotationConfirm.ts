@@ -1,7 +1,11 @@
 import type { GenderKey } from '@genshin-optimizer/gi/consts'
 import type { ArtCharDatabase, TeamOpt } from '@genshin-optimizer/gi/db'
 import type { KqmResult, RunAttackState } from '@genshin-optimizer/gi/ui'
-import { optimizeTeamKqm, teamOptMembers } from '@genshin-optimizer/gi/ui'
+import {
+  kqmBuildWorkers,
+  optimizeTeamKqm,
+  teamOptMembers,
+} from '@genshin-optimizer/gi/ui'
 import type { i18n } from 'i18next'
 import { kqmRotationEnergyOf, teamCalculator } from './kqmEnergy'
 import { kqmReplayOf } from './useKqmRun'
@@ -67,6 +71,7 @@ export async function kqmRotationRun({
       }
   }
   return optimizeTeamKqm({
+    builders: kqmBuildWorkers,
     database,
     teamId,
     gender,

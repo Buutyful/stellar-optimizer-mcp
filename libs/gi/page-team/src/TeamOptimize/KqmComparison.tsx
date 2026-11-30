@@ -17,6 +17,7 @@ import {
   CharacterName,
   compareTeamKqm,
   KQM_SUBSTAT_ROLLS,
+  kqmBuildWorkers,
   kqmLockedWeapon,
   kqmSetsId,
   kqmWeaponData,
@@ -188,6 +189,7 @@ export function KqmCompare({
       runSettings
     )
     compareTeamKqm({
+      builders: kqmBuildWorkers,
       database,
       teamId,
       gender,

@@ -1,5 +1,5 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
-import { HEXEREI_CHARACTERS } from '../gearEffects'
+import { HEXEREI_CHARACTERS } from '../hexerei'
 import type { HitTag, SimContext, SimHit } from '../types'
 import type { WeaponModule } from '../weaponEffects'
 

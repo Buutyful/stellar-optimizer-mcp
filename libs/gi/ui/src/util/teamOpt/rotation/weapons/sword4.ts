@@ -1,5 +1,5 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
-import { energyCalcData } from '../../energyCalc'
+import { energyCalcData } from '../energyCalcData'
 import type { SimContext, SimHit } from '../types'
 import type { WeaponModule } from '../weaponEffects'
 

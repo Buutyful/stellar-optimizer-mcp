@@ -2,11 +2,11 @@ import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import type { ArtCharDatabase, TeamOpt } from '@genshin-optimizer/gi/db'
 import type { IConditionalValues } from '@genshin-optimizer/gi/sheets'
 import { getCharEle, getCharStat } from '@genshin-optimizer/gi/stats'
-import { teamOptMembers } from './data'
-import { energyCalcData } from './energyCalc'
 import type { ItemConditionalCtx } from './itemConditionals'
 import { isStellarAttackPath, itemConditionals } from './itemConditionals'
-import { tabEnemyFreezeImmune } from './writtenRotation'
+import { teamOptMembers } from './members'
+import { energyCalcData } from './rotation/energyCalcData'
+import { tabEnemyFreezeImmune } from './teamEnemy'
 
 /** The rule-based conditionals for a member (what it does in the rotation, its team's elements) */
 export function memberCtx(

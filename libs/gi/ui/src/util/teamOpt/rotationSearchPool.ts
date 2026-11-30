@@ -3,8 +3,9 @@ import type { ArtCharDatabase, TeamOpt } from '@genshin-optimizer/gi/db'
 import { yieldTask } from '@genshin-optimizer/gi/solver'
 import type { KqmResult } from './kqm'
 import { kqmSimGear, kqmTeamOverrides } from './kqm'
-import type { Snapshot } from './kqmBuildPool'
-import { databaseSnapshot, releaseKqmBuilders } from './kqmBuildPool'
+import type { Snapshot } from './databaseSnapshot'
+import { releaseKqmBuilders } from './kqmBuildPool'
+import { databaseSnapshot } from './databaseSnapshot'
 import type {
   FrameData,
   RotationMember,

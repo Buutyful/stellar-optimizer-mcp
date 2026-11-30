@@ -1,4 +1,4 @@
-import { HEXEREI_CHARACTERS } from '../gearEffects'
+import { HEXEREI_CHARACTERS } from '../hexerei'
 import type { RotationAction } from '../parse'
 import type { ActionResult, KitModel, SimContext } from '../types'
 import {

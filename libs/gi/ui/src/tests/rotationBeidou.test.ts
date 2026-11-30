@@ -6,7 +6,8 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import { getCharEle } from '@genshin-optimizer/gi/stats'
 import { describe, expect, it } from 'vitest'
-import { energyCalcData, energyFromRotation } from '../util/teamOpt/energyCalc'
+import { energyFromRotation } from '../util/teamOpt/energyCalc'
+import { energyCalcData } from '../util/teamOpt/rotation/energyCalcData'
 import { parseRotation } from '../util/teamOpt/rotation/parse'
 import { simulateRotation } from '../util/teamOpt/rotation/simulate'
 

@@ -1,8 +1,8 @@
 import { SandboxStorage } from '@genshin-optimizer/common/database'
 import { ArtCharDatabase } from '@genshin-optimizer/gi/db'
 import { describe, expect, it } from 'vitest'
-import { teamOptMembers } from '../util/teamOpt/data'
-import { databaseSnapshot } from '../util/teamOpt/kqmBuildPool'
+import { teamOptMembers } from '../util/teamOpt/members'
+import { databaseSnapshot } from '../util/teamOpt/databaseSnapshot'
 
 function makeDb() {
   const db = new ArtCharDatabase(1, new SandboxStorage())

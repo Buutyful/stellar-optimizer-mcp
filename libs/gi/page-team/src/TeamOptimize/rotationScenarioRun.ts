@@ -32,6 +32,7 @@ import {
   calculateEnergyRecharge,
   isCalcEnergyWeapon,
   isFavonius,
+  kqmBuildWorkers,
   kqmMemberConstellation,
   optimizeTeam,
   optimizeTeamKqm,
@@ -1388,6 +1389,7 @@ export async function runRotationScenario(
     let lastReport = 0
     let lastMember: CharacterKey | undefined
     const kqmResult = await optimizeTeamKqm({
+      builders: kqmBuildWorkers,
       database: ctx.database,
       teamId: ctx.teamId,
       gender: ctx.gender,

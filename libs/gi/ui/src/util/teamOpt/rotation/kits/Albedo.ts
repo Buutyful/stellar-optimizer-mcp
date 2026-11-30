@@ -1,5 +1,5 @@
-import { HEXEREI_CHARACTERS } from '../gearEffects'
 import { annulusHitChance } from '../geometry'
+import { HEXEREI_CHARACTERS } from '../hexerei'
 import type { KitModel, SimContext, SimHit } from '../types'
 import {
   flatEnergy,

@@ -1,4 +1,4 @@
-import './kqmBuildWorkerEnv'
+import './workerEnv'
 import { SandboxStorage } from '@genshin-optimizer/common/database'
 import { ArtCharDatabase } from '@genshin-optimizer/gi/db'
 import {

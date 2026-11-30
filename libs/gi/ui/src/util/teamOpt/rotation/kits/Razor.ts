@@ -1,4 +1,4 @@
-import { HEXEREI_CHARACTERS } from '../gearEffects'
+import { HEXEREI_CHARACTERS } from '../hexerei'
 import type { KitModel, SimContext } from '../types'
 import {
   GCSIM,

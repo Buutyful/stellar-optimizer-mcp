@@ -14,7 +14,7 @@ import { uiDataForTeam } from '@genshin-optimizer/gi/uidata'
 import { describe, expect, it } from 'vitest'
 import { evaluateTeamRotation, getTeamDataWith } from '../'
 import { itemConditionals } from '../util/teamOpt/itemConditionals'
-import { HEXEREI_CHARACTERS } from '../util/teamOpt/rotation/gearEffects'
+import { HEXEREI_CHARACTERS } from '../util/teamOpt/rotation/hexerei'
 import { parseRotation } from '../util/teamOpt/rotation/parse'
 import {
   needsRotationCalculation,

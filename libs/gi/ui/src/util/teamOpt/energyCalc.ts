@@ -19,36 +19,26 @@ import {
   getWeaponStat,
 } from '@genshin-optimizer/gi/stats'
 import { burstEnergyFrames } from './burstEnergyFrames'
-import particleData from './energyCalcData.json'
+import { enemyDropStart, particleDelay, SCALED_ENERGY } from './energyParticles'
 import type { TrackedEnergyRequirement } from './energyTimeline'
 import { trackEnergyRecharge } from './energyTimeline'
+import {
+  energyWeaponCooldown,
+  energyWeaponFlat,
+  energyWeaponPerBurst,
+  energyWeaponTeam,
+  energyWeaponTriggers,
+  favoniusChance,
+  favoniusCooldown,
+  isCalcEnergyWeapon,
+  isFavonius,
+} from './energyWeapons'
+import { energyCalcData } from './rotation/energyCalcData'
+import { isFrostbreathReaction } from './rotation/frostbreath'
 import type { SimulationResult } from './rotation/simulate'
 import type { SimHit } from './rotation/types'
 import { healedBy, isReactionEvent } from './rotation/weaponEffects'
 import { isLunarHit } from './rotation/weapons/catalyst4'
-
-/** Factual particle data and fixed-rotation equations from the user's ERC 7.3 workbook (v1.59.1). */
-export const ENERGY_CALC_SOURCE =
-  'https://docs.google.com/spreadsheets/d/1FQSiWb3Di5B8BexdzrbmTWXrONbo30JdBlUSkHfZxJA/edit#gid=613391376'
-export const energyCalcData = particleData as Partial<
-  Record<
-    CharacterKey,
-    {
-      skills: {
-        label: string
-        particles: number
-        flatEnergy: number
-        variance: number
-        perSecond: number
-        duration: number
-        cooldown: number
-      }[]
-      burstCost: number
-      burstDiscount: number
-      erDiscount: number
-    }
-  >
->
 
 export interface EnergyCalcResult {
   targets: Partial<Record<CharacterKey, number>>
@@ -94,92 +84,6 @@ export interface EnergyCalcResult {
 
 /** Solver constraint for a Burst that cannot be charged by its written cast time. */
 export const UNREACHABLE_OPENING_ER = 1_000_000
-
-/**
- * The energy weapons the calculator counts per trigger (a member's "energy weapon triggers"),
- * from their game text: the energy per trigger at R1–R5 (net, for those that cost some first), the
- * effect's cooldown in seconds (triggers per rotation are capped by it), and `team` when the
- * energy goes to each other party member instead of the wielder. Amenoma Kageuchi's trigger is one
- * Succession Seed; The Dockhand's Assistant's and Portable Power Saw's, a use with 3 Symbols.
- * (One weapon per line: the released build leaves out the beta ones.)
- */
-const ENERGY_WEAPONS: Partial<
-  Record<
-    WeaponKey,
-    {
-      energy: number[]
-      cooldown?: number
-      team?: true
-      /** It triggers on each of the wielder's Bursts (its triggers are its Bursts, not entered) */
-      perBurst?: true
-    }
-  >
-> = {
-  AmenomaKageuchi: { energy: [6, 7.5, 9, 10.5, 12] },
-  KatsuragikiriNagamasa: { energy: [6, 7.5, 9, 10.5, 12], cooldown: 10 },
-  KitainCrossSpear: { energy: [6, 7.5, 9, 10.5, 12], cooldown: 10 },
-  // (per Energy restore the simulation marks: its module applies its rules)
-  JadefallsSplendor: { energy: [4.5, 5, 5.5, 6, 6.5] },
-  // (gcsim: 4–6 Energy every 2 s for 6 s after each of the wielder's Bursts, on the field)
-  PrototypeAmber: { energy: [12, 13.5, 15, 16.5, 18], perBurst: true },
-  EverlastingMoonglow: { energy: [0.6, 0.6, 0.6, 0.6, 0.6], cooldown: 0.1 },
-  AngelosHeptades: { energy: [14, 15, 16, 17, 18], cooldown: 14 },
-  BeyondTheChrysalis: { energy: [5, 5.5, 6, 6.5, 7], cooldown: 4 },
-  BloodsoakedRuins: { energy: [12, 13, 14, 15, 16], cooldown: 14 },
-  CranesEchoingCall: { energy: [2.5, 2.75, 3, 3.25, 3.5], cooldown: 0.7 },
-  DialoguesOfTheDesertSages: { energy: [8, 10, 12, 14, 16], cooldown: 10 },
-  ExaiphanesBlade: { energy: [3, 3, 5, 5, 5], cooldown: 5 },
-  FlameForgedInsight: { energy: [12, 15, 18, 21, 24], cooldown: 15 },
-  Frostbreath: { energy: [6, 7.5, 9, 10.5, 12], cooldown: 16, team: true },
-  LumidouceElegy: { energy: [12, 13, 14, 15, 16], cooldown: 12 },
-  NocturnesCurtainCall: { energy: [14, 15, 16, 17, 18], cooldown: 18 },
-  PortablePowerSaw: { energy: [6, 7.5, 9, 10.5, 12], cooldown: 15 },
-  RightfulReward: { energy: [8, 10, 12, 14, 16], cooldown: 10 },
-  Silverdawn: { energy: [10, 10.5, 11, 11.5, 12], cooldown: 18 },
-  SongOfTheVigil: { energy: [4, 5, 6, 7, 8], cooldown: 9 },
-  TheDockhandsAssistant: { energy: [6, 7.5, 9, 10.5, 12], cooldown: 15 },
-  TomeOfTheEternalFlow: { energy: [8, 9, 10, 11, 12], cooldown: 12 },
-  WhitelakeFrostfeather: { energy: [4, 4.5, 5, 5.5, 6], cooldown: 3.5 },
-}
-const energyOf = (key: WeaponKey | undefined, refinement = 1) => {
-  const weapon = key && ENERGY_WEAPONS[key]
-  if (!weapon) return 0
-  return weapon.energy[Math.min(5, Math.max(1, Math.round(refinement))) - 1]
-}
-/** A weapon whose energy the calculator counts per trigger */
-export const isCalcEnergyWeapon = (key: WeaponKey | undefined) =>
-  !!key && !!ENERGY_WEAPONS[key]
-/** The energy a trigger gives its wielder (0 for a weapon whose energy goes to the others) */
-export function energyWeaponFlat(
-  key: WeaponKey | undefined,
-  refinement = 1
-): number {
-  return key && ENERGY_WEAPONS[key]?.team ? 0 : energyOf(key, refinement)
-}
-/** The energy a trigger gives each other party member (Frostbreath) */
-export const energyWeaponTeam = (key: WeaponKey | undefined, refinement = 1) =>
-  key && ENERGY_WEAPONS[key]?.team ? energyOf(key, refinement) : 0
-/** A weapon that triggers on each of its wielder's Bursts (Prototype Amber): no triggers to enter */
-export const energyWeaponPerBurst = (key: WeaponKey | undefined) =>
-  !!key && !!ENERGY_WEAPONS[key]?.perBurst
-/** Triggers per rotation, at most as many as the weapon's cooldown allows */
-export const energyWeaponTriggers = (
-  key: WeaponKey | undefined,
-  triggers: number,
-  rotationTime: number
-) => {
-  const cooldown = key ? ENERGY_WEAPONS[key]?.cooldown : undefined
-  return cooldown ? Math.min(triggers, rotationTime / cooldown) : triggers
-}
-
-export const isFavonius = (key: WeaponKey | undefined) =>
-  !!key?.startsWith('Favonius')
-/** A Favonius weapon triggers at most once per 12/10.5/9/7.5/6 s (R1–R5). */
-export const favoniusCooldown = (refinement = 1) =>
-  13.5 - 1.5 * Math.min(5, Math.max(1, Math.round(refinement)))
-/** A Favonius weapon's chance on a CRIT hit: 60/70/80/90/100% (R1–R5) */
-export const favoniusChance = (refinement = 1) =>
-  0.5 + 0.1 * Math.min(5, Math.max(1, Math.round(refinement)))
 
 /** The constellation a skill option needs ("Constellation 2", "C2 proc"); 0 for any other. */
 export const energySkillConstellation = (label: string) =>
@@ -737,19 +641,6 @@ export function solverEnergyTargets(result: EnergyCalcResult) {
 }
 
 /**
- * Energy that grows with its giver's Energy Recharge (`TeamOptEnergyMember.scaledEnergy`): at ER
- * (1 = 100%), the base amount times `flat + perER × ER`
- */
-export const SCALED_ENERGY: Partial<
-  Record<CharacterKey, { flat: number; perER: number }>
-> = {
-  // A4: 0.6% more Musou Isshin restoration per 1% ER above 100%
-  RaidenShogun: { flat: 0.4, perER: 0.6 },
-  // A4: 1.2 Energy for every 100% ER
-  KujouSara: { flat: 0, perER: 1 },
-}
-
-/**
  * Before KQM picks the weapons, the weapons an estimate assumes: per member, from the weapons it
  * may use, a Favonius one when it has Favonius triggers, else an energy weapon when it has
  * energy weapon triggers. With none allowed, those triggers count for nothing (as in the run).
@@ -1033,20 +924,6 @@ export const SKILL_FLAT_ENERGY: Partial<Record<CharacterKey, number>> = {
   Durin: 30,
 }
 
-/** gcsim's ParticleDelay: frames from the hit that makes a Skill's particles to their arrival */
-export const particleDelay = (key: CharacterKey) =>
-  key === 'Bennett' ? 80 : 100
-
-/**
- * Seconds into the fight from which the enemy drop rate counts: kqmsim's first drop comes one
- * interval in, so its expected drops by t are t / interval − ½ (the rate from half an interval)
- */
-export const enemyDropStart = ({
-  clearTime,
-  enemyParticles,
-}: Pick<TeamOptEnergyCalculator, 'clearTime' | 'enemyParticles'>) =>
-  enemyParticles > 0 ? clearTime / enemyParticles / 2 : 0
-
 /** The reactions that make Electro resonance's particle (gcsim's, every 5 s at most) */
 const ELECTRO_RESONANCE_REACTIONS = [
   'overloaded',
@@ -1161,38 +1038,6 @@ export function attackEnergyFromRotation(
     [...totals].map(([k, n]) => [k, Math.round((n / per) * 100) / 100])
   )
 }
-
-/**
- * Favonius, as the calculator assumes it from a written rotation: R5 (KQM's 4★ refinement: a
- * CRIT hit makes particles every time, once per 6 s), the wielder's hits CRIT half the time.
- * A smaller refinement's longer cooldown is applied by the calculator (`favoniusCooldown`).
- */
-/**
- * The reactions that trigger Frostbreath ("a Cryo or Hydro-related elemental reaction", kqmsim's
- * list of events): the simulation's reaction marks, crystallize by the element it consumed
- */
-const FROSTBREATH_REACTIONS = new Set([
-  'melt',
-  'vaporize',
-  'frozen',
-  'shattered',
-  'superconduct',
-  'cryoSwirl',
-  'hydroSwirl',
-  'electroCharged',
-  'bloom',
-  'lunarCharged',
-  'lunarBloom',
-  'lunarCrystallize',
-  'stellarConduct',
-  'stellarSwirl',
-])
-/** A reaction mark (`_reaction`) of the simulation that triggers Frostbreath */
-export const isFrostbreathReaction = (h: SimHit) =>
-  h.path[0] === '_reaction' &&
-  (FROSTBREATH_REACTIONS.has(h.path[1] ?? '') ||
-    (h.path[1] === 'crystallize' &&
-      (h.element === 'cryo' || h.element === 'hydro')))
 
 /** What a rotation trigger rule sees besides the hit */
 interface TriggerContext {
@@ -1385,8 +1230,7 @@ export function weaponTriggersFromRotation(
       WeaponKey,
       NonNullable<(typeof ROTATION_TRIGGERS)[WeaponKey]>,
     ][]) {
-      const cooldown =
-        rule.cooldown ?? (ENERGY_WEAPONS[weapon]?.cooldown ?? 0) * 60
+      const cooldown = rule.cooldown ?? (energyWeaponCooldown(weapon) ?? 0) * 60
       const times = sim.hits
         .filter((h) => h.t < end && rule.match(h, key, ctx))
         .map((h) => h.t)

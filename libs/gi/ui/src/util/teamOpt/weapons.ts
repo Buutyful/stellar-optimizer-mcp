@@ -7,7 +7,7 @@ import type {
   TeamOptEnergyCalculator,
 } from '@genshin-optimizer/gi/db'
 import { getCharWeaponType, getWeaponStat } from '@genshin-optimizer/gi/stats'
-import type { TeamOptMember } from './data'
+import type { TeamOptMember } from './members'
 import { calculateEnergyRecharge, solverEnergyTargets } from './energyCalc'
 
 export const DEFAULT_WEAPON_MIN_RARITY = 4
