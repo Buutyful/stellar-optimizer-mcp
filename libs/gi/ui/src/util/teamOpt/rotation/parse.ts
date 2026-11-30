@@ -22,7 +22,7 @@ import type { CharacterKey } from '@genshin-optimizer/gi/consts'
  *   C3 / C3F / CF  Mavuika's Flamestrider Charged Attack held for 3 spins (1 by default), then
  *                its finisher waited for (F): KQM's "C3FD C3FD CF"
  *   D       dash                             J    jump
- *   4[N5 CD] / 4N5CD  a group written once with how many times (1 to 20)
+ *   4[N5 CD] / 4N5CD / 4(N5 CD)  a group written once with how many times (1 to 20)
  *   W1.5    wait 1.5 s (W90f: 90 frames; Mualani in her blessing walks on Sharky meanwhile)
  *   OUT0.8  Mizuki stays outside Dreamdrifter cloud range for 0.8 s (OUT48f: 48 frames)
  *   WK / WK11f  walk (gcsim's walk: 1 frame by default; Tartaglia's next Skill is his walking one)
@@ -36,7 +36,7 @@ import type { CharacterKey } from '@genshin-optimizer/gi/consts'
  *   entry / swap  swap in and straight out again (a name alone mid-rotation is the same): her
  *                swap-in effects only, e.g. Danica's Entry Skill once Will to Cleanse is full
  * A trailing step with no actions ("-> bina") marks the swap back to that member: where the
- * rotation loops. "A/B" alternatives take the first one; "(…)" comments are ignored.
+ * rotation loops. "(Q/N3C)" is a Burst with a fallback; other parenthetical notes are ignored.
  */
 
 export type RotationActionKind =
@@ -511,6 +511,36 @@ function parseGroup(
   ]
 }
 
+// A repeat count starts at a word boundary so "N2 (note)" keeps its Normal Attack count.
+const PARENTHESES = /(?:(?<!\S)(\d+)\s*(?:[x×]\s*)?)?\(([^)]*)\)/gi
+
+function parentheticalAction(
+  count: string | undefined,
+  inner: string,
+  characterKey?: CharacterKey
+) {
+  if (inner.includes('(')) return undefined
+  const actions = inner.trim().replace(/\s*\/\s*/g, '/')
+  if (!count && !SKILL_BURST_ALT.test(actions) && !optionalBurstAlt(actions))
+    return undefined
+  const problems: string[] = []
+  if (
+    !parseActions(actions, problems, '', characterKey).length ||
+    problems.length
+  )
+    return undefined
+  return count ? `${count}[${actions}]` : actions
+}
+
+function normalizeParentheses(text: string, characterKey?: CharacterKey) {
+  return text.includes('(')
+    ? text.replace(PARENTHESES, (_, count, inner) => {
+        const action = parentheticalAction(count, inner, characterKey)
+        return action ? ` ${action} ` : ` ${count ?? ''} `
+      })
+    : text
+}
+
 /** One step's actions: "EQ", "E N1 E N4", "tE CA", "N1E", "W1.5" (seconds), "W90f" (frames) */
 function parseActions(
   text: string,
@@ -518,6 +548,7 @@ function parseActions(
   who: string,
   characterKey?: CharacterKey
 ): RotationAction[] {
+  text = normalizeParentheses(text, characterKey)
   // a group played only when its first action is ready ("[Q EEE]?/[N3 N3 N3]")
   const group = findGroup(text)
   if (group) return parseGroup(text, group, warnings, who, characterKey)
@@ -525,7 +556,6 @@ function parseActions(
   // alternatives: the first one, unless it is a Skill's or Burst's ("Q?/N3" or "Q/N3": N3 when Q
   // is not ready; "EQ/E" or "E/EQ": E with an optional Q)
   const cleaned = text
-    .replace(/\([^)]*\)/g, ' ')
     .split(/\s+/)
     .map((word) => {
       const burstAlt = optionalBurstAlt(word)
@@ -937,7 +967,7 @@ export function rotationWords(
     const head = stepHead(part, members)
     if (!head) return []
     const { name } = head
-    const rest = head.rest.replace(/\([^)]*\)/g, ' ').trim()
+    const rest = normalizeParentheses(head.rest, head.characterKey).trim()
     return [
       {
         characterKey: head.characterKey,
@@ -1069,6 +1099,7 @@ export function rotationSpans(
     /** A repeated group's words ("4[N5 CD]"): its last word and how it reads */
     let group: { last: number; kind: RotationSpanKind } | undefined
     const tokens = words.map(({ word }) => word)
+    const parentheses = [...text.slice(from, to).matchAll(PARENTHESES)]
     words.forEach((w, i) => {
       const opens = w.word.match(/\(/g)?.length ?? 0
       const closes = w.word.match(/\)/g)?.length ?? 0
@@ -1081,6 +1112,23 @@ export function rotationSpans(
           inName = name.length
         } else if (i === 0) named = false
       }
+      const parenthesesHere =
+        named &&
+        depth === 0 &&
+        parentheses.find((m) => {
+          const start = from + m.index
+          return w.from <= start && start < w.to
+        })
+      if (
+        parenthesesHere &&
+        parentheticalAction(parenthesesHere[1], parenthesesHere[2], key)
+      ) {
+        const end = from + parenthesesHere.index + parenthesesHere[0].length
+        group = {
+          last: words.findIndex((word) => word.to >= end),
+          kind: 'action',
+        }
+      }
       if (inName > 0) {
         spans.push({
           from: w.from,
@@ -1089,13 +1137,13 @@ export function rotationSpans(
           characterKey: key,
         })
         inName--
+      } else if (group && i <= group.last) {
+        // A group written with spaces is read as one.
+        spans.push({ from: w.from, to: w.to, kind: group.kind })
       } else if (depth > 0 || opens) {
         spans.push({ from: w.from, to: w.to, kind: 'note' })
       } else if (!named) {
         spans.push({ from: w.from, to: w.to, kind: 'unknown' })
-      } else if (group && i <= group.last) {
-        // (a repeated group written with spaces, "4[N5 CD]": read as one)
-        spans.push({ from: w.from, to: w.to, kind: group.kind })
       } else if (/^\[/.test(w.word) && !/^\[\s*[a-z_]+\s*=/i.test(w.word)) {
         // (a group, "[Q EEE]?/[N3 N3 N3]", written with spaces: read as one, to where its
         // brackets close)

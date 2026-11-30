@@ -582,7 +582,7 @@ export function teamSyntaxRows(
         : t('teamOpt.writer.syntax.dashJump', 'Dash · jump'),
     },
     {
-      code: '4[N5 CD] · 4N5CD',
+      code: '4[N5 CD] · 4(N5 CD)',
       meaning: t(
         'teamOpt.writer.syntax.repeat',
         'A group that many times (up to 20), as N5 CD four times'

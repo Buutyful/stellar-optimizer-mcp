@@ -356,3 +356,39 @@ describe('a group of actions', () => {
     })
   })
 })
+
+it('recognizes counted parenthetical combos and a Burst alternative while ignoring notes', () => {
+  const written = 'Vesna E 2x(N1 C E) (Q / N3C)E 2 (N1CE) (hold position)'
+  const members = [{ characterKey: 'Vesna' as const, name: 'Vesna' }]
+  const parsed = parseRotation(written, members)
+  expect(parsed.warnings).toEqual([])
+  expect(parsed.steps).toEqual(
+    parseRotation('Vesna E 2[N1 C E] Q/N3C E 2[N1CE]', members).steps
+  )
+  expect(rotationWords(written, members)[0].words).toEqual([
+    'E',
+    '2[N1 C E]',
+    'Q/N3C',
+    'E',
+    '2[N1 C E]',
+  ])
+  const spans = rotationSpans(written, members).slice(1)
+  expect(
+    spans.map(({ from, to, kind }) => [written.slice(from, to), kind])
+  ).toEqual([
+    ['E', 'action'],
+    ['2x(N1', 'action'],
+    ['C', 'action'],
+    ['E)', 'action'],
+    ['(Q', 'action'],
+    ['/', 'action'],
+    ['N3C)E', 'action'],
+    ['2', 'action'],
+    ['(N1CE)', 'action'],
+    ['(hold', 'note'],
+    ['position)', 'note'],
+  ])
+  expect(
+    parseRotation('Vesna N2 (cryo aura)', members).steps[0].actions
+  ).toEqual([{ kind: 'normal', count: 2, text: 'N2' }])
+})
