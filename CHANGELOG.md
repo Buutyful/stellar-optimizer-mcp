@@ -4,6 +4,16 @@ Every release of [Stellar Optimizer](https://gi-beta73.github.io/). The app show
 (home page, and the version in the footer). Generated from
 `libs/gi/ui/src/changelog/changelog.json` by `tools/site/release.mjs`: edit that file, not this one.
 
+## [v1.55.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.55.0) (2026-11-30)
+
+### New
+
+- Mizuki’s pull-out technique is now available in Team Optimize and KQM Theorycrafting. Place the cursor after Mizuki’s Skill (E) and click Mizuki out of range to insert W0.8 OUT0.8. This waits 0.8 s, moves her out of cloud range for 0.8 s, then returns. Try E W0.8 OUT0.8 W7.4 and check the OUT segment in the timeline. How to write it has more examples.
+
+### Fixed
+
+- Mizuki’s Burst can now empower a cloud already in flight when Burst triggers a Swirl and Revelation is ready.
+
 ## [v1.54.4](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.54.4) (2026-11-30)
 
 ### Fixed

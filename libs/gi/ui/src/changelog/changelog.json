@@ -1,5 +1,15 @@
 [
   {
+    "version": "1.55.0",
+    "date": "2026-11-30",
+    "new": [
+      "Mizuki’s pull-out technique is now available in Team Optimize and KQM Theorycrafting. Place the cursor after Mizuki’s Skill (E) and click Mizuki out of range to insert W0.8 OUT0.8. This waits 0.8 s, moves her out of cloud range for 0.8 s, then returns. Try E W0.8 OUT0.8 W7.4 and check the OUT segment in the timeline. How to write it has more examples."
+    ],
+    "fixed": [
+      "Mizuki’s Burst can now empower a cloud already in flight when Burst triggers a Swirl and Revelation is ready."
+    ]
+  },
+  {
     "version": "1.54.4",
     "date": "2026-11-30",
     "fixed": [
