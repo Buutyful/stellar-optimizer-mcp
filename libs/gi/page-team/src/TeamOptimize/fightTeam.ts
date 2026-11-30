@@ -13,22 +13,14 @@ import { allElementWithPhyKeys } from '@genshin-optimizer/gi/consts'
 import type { TeamOptAttack, TeamOptKqm } from '@genshin-optimizer/gi/db'
 import { useDatabase, useDBMeta } from '@genshin-optimizer/gi/db-ui'
 import { getCharStat } from '@genshin-optimizer/gi/stats'
-import type {
-  BonusStats,
-  KqmBuild,
-  SimHit,
-  SimulationResult,
-  TeamData,
-  TeamOptEvaluation,
-  TeamOptMember,
-} from '@genshin-optimizer/gi/ui'
-import {
-  addBonusStats,
-  evaluateTeamRotation,
-  icdTracker,
-  simulateWrittenAsync,
-  teamOptMembers,
-} from '@genshin-optimizer/gi/ui'
+import type { TeamData } from '@genshin-optimizer/gi/ui'
+import type { KqmBuild } from '@genshin-optimizer/engine/optimizers/kqm'
+import type { TeamOptEvaluation } from '@genshin-optimizer/engine/optimizers/team'
+import type { SimHit, SimulationResult } from '@genshin-optimizer/engine/sim'
+import type { BonusStats, TeamOptMember } from '@genshin-optimizer/engine/team'
+import { evaluateTeamRotation } from '@genshin-optimizer/engine/optimizers/team'
+import { icdTracker } from '@genshin-optimizer/engine/sim'
+import { addBonusStats, simulateWrittenAsync, teamOptMembers } from '@genshin-optimizer/engine/team'
 import { input } from '@genshin-optimizer/gi/wr'
 import {
   startTransition,

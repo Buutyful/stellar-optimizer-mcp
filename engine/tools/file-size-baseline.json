@@ -1,3 +1,14 @@
 {
-  "packages/fight/src/stygianFights.ts": 2381
+  "packages/energy/src/energyCalc.ts": 2474,
+  "packages/fight/src/stygianFights.ts": 2381,
+  "packages/optimizers/kqm/src/kqm.ts": 3576,
+  "packages/optimizers/rotation/src/consRotationHints.ts": 857,
+  "packages/optimizers/rotation/src/rotationSearch.ts": 986,
+  "packages/optimizers/team/src/solve.ts": 3950,
+  "packages/sim/src/gearEffects.ts": 1611,
+  "packages/sim/src/kits/Mavuika.ts": 985,
+  "packages/sim/src/parse.ts": 1295,
+  "packages/sim/src/reactions.ts": 1379,
+  "packages/sim/src/simulate.ts": 3031,
+  "packages/team/src/objective.ts": 1244
 }

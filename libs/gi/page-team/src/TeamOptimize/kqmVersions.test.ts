@@ -4,6 +4,13 @@
  * under the original's KQM settings (the user's ask: apples to apples).
  */
 import { SandboxStorage } from '@genshin-optimizer/common/database'
+import {
+  mainPart,
+  mainPartSuggestions,
+  supportPart,
+  supportPartSuggestions,
+} from '@genshin-optimizer/engine/sim'
+import { teamOptMembers } from '@genshin-optimizer/engine/team'
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import type { LoadoutDatum } from '@genshin-optimizer/gi/db'
 import {
@@ -11,13 +18,6 @@ import {
   defaultTeamOptKqm,
   initTeamOpt,
 } from '@genshin-optimizer/gi/db'
-import {
-  mainPart,
-  mainPartSuggestions,
-  supportPart,
-  supportPartSuggestions,
-  teamOptMembers,
-} from '@genshin-optimizer/gi/ui'
 import type { i18n } from 'i18next'
 import { describe, expect, it } from 'vitest'
 import {

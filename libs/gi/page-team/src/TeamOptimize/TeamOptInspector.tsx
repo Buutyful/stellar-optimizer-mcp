@@ -5,22 +5,10 @@ import type {
   WeaponKey,
 } from '@genshin-optimizer/gi/consts'
 import { useDatabase, useDBMeta } from '@genshin-optimizer/gi/db-ui'
-import type {
-  KqmSets,
-  TeamOptMemberOptions,
-  TeamOptOption,
-  TeamOptPick,
-  TeamOptPicks,
-  TeamOptPickView,
-  TeamOptResult,
-  TeamOptSession,
-  TeamOptSetChoice,
-} from '@genshin-optimizer/gi/ui'
-import {
-  CharacterName,
-  teamOptSetKey,
-  WeaponName,
-} from '@genshin-optimizer/gi/ui'
+import type { TeamOptMemberOptions, TeamOptOption, TeamOptPick, TeamOptPicks, TeamOptPickView, TeamOptResult, TeamOptSession, TeamOptSetChoice } from '@genshin-optimizer/engine/optimizers/team'
+import type { KqmSets } from '@genshin-optimizer/gi/solver'
+import { CharacterName, WeaponName } from '@genshin-optimizer/gi/ui'
+import { teamOptSetKey } from '@genshin-optimizer/engine/optimizers/team'
 import LeaderboardRoundedIcon from '@mui/icons-material/LeaderboardRounded'
 import UndoIcon from '@mui/icons-material/Undo'
 import WarningAmberRoundedIcon from '@mui/icons-material/WarningAmberRounded'

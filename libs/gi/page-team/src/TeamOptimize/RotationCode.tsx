@@ -1,8 +1,4 @@
-import {
-  type RotationMember,
-  type RotationSpan,
-  rotationSpans,
-} from '@genshin-optimizer/gi/ui'
+import { type RotationMember, type RotationSpan, rotationSpans } from '@genshin-optimizer/engine/sim'
 import { alpha, Box, type Theme } from '@mui/material'
 import { type ChangeEvent, type ReactNode, type Ref, useMemo } from 'react'
 import { laneColor } from './RotationTimeline'

@@ -1,16 +1,10 @@
 import type { GenderKey } from '@genshin-optimizer/gi/consts'
 import type { ArtCharDatabase } from '@genshin-optimizer/gi/db'
 import { nextPaint } from '@genshin-optimizer/gi/solver'
-import type {
-  RotationTimingSettings,
-  TeamLink,
-  TeamLinkTeam,
-} from '@genshin-optimizer/gi/ui'
-import {
-  createTeamFromLink,
-  withPing,
-  withSwapFrames,
-} from '@genshin-optimizer/gi/ui'
+import type { TeamLink, TeamLinkTeam } from '@genshin-optimizer/gi/ui'
+import type { RotationTimingSettings } from '@genshin-optimizer/engine/sim'
+import { createTeamFromLink } from '@genshin-optimizer/gi/ui'
+import { withPing, withSwapFrames } from '@genshin-optimizer/engine/sim'
 import type { i18n } from 'i18next'
 import {
   applySavedRotationAsync,

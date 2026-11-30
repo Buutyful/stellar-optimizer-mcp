@@ -4,12 +4,8 @@ import {
   charKeyToLocGenderedCharKey,
 } from '@genshin-optimizer/gi/consts'
 import { useDBMeta } from '@genshin-optimizer/gi/db-ui'
-import type { RotationMember, RotationTemplate } from '@genshin-optimizer/gi/ui'
-import {
-  mainPart,
-  rotationTemplateKinds,
-  supportPart,
-} from '@genshin-optimizer/gi/ui'
+import type { RotationMember, RotationTemplate } from '@genshin-optimizer/engine/sim'
+import { mainPart, rotationTemplateKinds, supportPart } from '@genshin-optimizer/engine/sim'
 import { alpha, Box, Button, ButtonBase, Menu, Typography } from '@mui/material'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'

@@ -20,13 +20,11 @@ import {
 } from '@genshin-optimizer/gi/db-ui'
 import { SlotIcon } from '@genshin-optimizer/gi/svgicons'
 import { giCtaSx } from '@genshin-optimizer/gi/theme'
-import type { TeamData, TeamOptMember } from '@genshin-optimizer/gi/ui'
-import {
-  CharacterName,
-  teamOptPool,
-  teamOptWeaponCandidates,
-  WeaponName,
-} from '@genshin-optimizer/gi/ui'
+import type { TeamData } from '@genshin-optimizer/gi/ui'
+import type { TeamOptMember } from '@genshin-optimizer/engine/team'
+import { CharacterName, WeaponName } from '@genshin-optimizer/gi/ui'
+import { teamOptPool } from '@genshin-optimizer/engine/optimizers/team'
+import { teamOptWeaponCandidates } from '@genshin-optimizer/engine/team'
 import BoltIcon from '@mui/icons-material/Bolt'
 import CalculateOutlinedIcon from '@mui/icons-material/CalculateOutlined'
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore'

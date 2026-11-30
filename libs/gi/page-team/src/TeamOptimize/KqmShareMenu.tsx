@@ -12,35 +12,12 @@ import type { TeamOpt } from '@genshin-optimizer/gi/db'
 import { useDatabase, useDBMeta, useTeam } from '@genshin-optimizer/gi/db-ui'
 import { getCharStat, getWeaponStat } from '@genshin-optimizer/gi/stats'
 import { giTokens } from '@genshin-optimizer/gi/theme'
-import type {
-  CompareChartData,
-  CompareRow,
-  InvestmentChartData,
-  KqmCardData,
-  KqmResult,
-  TeamOptMember,
-} from '@genshin-optimizer/gi/ui'
-import {
-  BETA_KEYS,
-  BETA_LABEL,
-  CardImageDialog,
-  COMPARE_CHART_HEIGHT,
-  COMPARE_CHART_WIDTH,
-  compareChartSplash,
-  currentRelease,
-  KQM_CARD_HEIGHT,
-  KQM_CARD_WIDTH,
-  kqmCardFace,
-  kqmDefaultExcludedWeapons,
-  kqmRefinement,
-  kqmSetsId,
-  kqmTalentLevel,
-  renderCompareChart,
-  renderInvestmentChart,
-  renderKqmCard,
-  safeName,
-  TeamOptCancelled,
-} from '@genshin-optimizer/gi/ui'
+import type { CompareChartData, CompareRow, InvestmentChartData, KqmCardData } from '@genshin-optimizer/gi/ui'
+import type { KqmResult } from '@genshin-optimizer/engine/optimizers/kqm'
+import type { TeamOptMember } from '@genshin-optimizer/engine/team'
+import { BETA_KEYS, BETA_LABEL, CardImageDialog, COMPARE_CHART_HEIGHT, COMPARE_CHART_WIDTH, compareChartSplash, currentRelease, KQM_CARD_HEIGHT, KQM_CARD_WIDTH, kqmCardFace, renderCompareChart, renderInvestmentChart, renderKqmCard, safeName } from '@genshin-optimizer/gi/ui'
+import { kqmDefaultExcludedWeapons, kqmRefinement, kqmSetsId, kqmTalentLevel } from '@genshin-optimizer/engine/optimizers/kqm'
+import { TeamOptCancelled } from '@genshin-optimizer/engine/optimizers/team'
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined'
 import IosShareRoundedIcon from '@mui/icons-material/IosShareRounded'
 import {

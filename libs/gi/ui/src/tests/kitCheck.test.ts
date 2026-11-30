@@ -21,10 +21,10 @@ import {
 } from '@genshin-optimizer/gi/stats'
 import { uiDataForTeam } from '@genshin-optimizer/gi/uidata'
 import { describe, expect, it } from 'vitest'
-import { getTeamDataWith } from '../'
-import { kitModels } from '../util/teamOpt/rotation/kits'
-import { parseRotation } from '../util/teamOpt/rotation/parse'
-import { simulateRotation } from '../util/teamOpt/rotation/simulate'
+import { getTeamDataWith } from '@genshin-optimizer/engine/team'
+import { kitModels } from '@genshin-optimizer/engine/sim'
+import { parseRotation } from '@genshin-optimizer/engine/sim'
+import { simulateRotation } from '@genshin-optimizer/engine/sim'
 
 const only = process.env['KIT']?.split(',')
 const keys = (Object.keys(kitModels) as CharacterKey[]).filter(

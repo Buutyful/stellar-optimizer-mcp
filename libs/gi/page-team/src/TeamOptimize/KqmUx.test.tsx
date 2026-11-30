@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 
-import type { TeamOpt } from '@genshin-optimizer/gi/db'
 import type {
   KqmBuild,
   KqmResult,
-  TeamOptMember,
-} from '@genshin-optimizer/gi/ui'
+} from '@genshin-optimizer/engine/optimizers/kqm'
+import type { TeamOptMember } from '@genshin-optimizer/engine/team'
+import type { TeamOpt } from '@genshin-optimizer/gi/db'
 import {
   createTheme,
   ThemeProvider,
@@ -138,7 +138,6 @@ vi.mock('react-i18next', () => ({
   }),
 }))
 vi.mock('@genshin-optimizer/gi/ui', () => ({
-  startsWithoutEnergy: () => false,
   CharacterName: ({ characterKey }: { characterKey: string }) => (
     <>{characterKey}</>
   ),
@@ -148,11 +147,28 @@ vi.mock('@genshin-optimizer/gi/ui', () => ({
     <>{children}</>
   ),
   statName: (key: string) => key,
-  allRotationEdits: { order: true, visits: true, attacks: true, actions: true },
-  erCostOf: () => () => 0,
-  kqmErPrices: async () => ({}),
   quickTooltipProps: {},
   weaponSheetNs: (key: string) => `weapon_${key}_gen`,
+  runEnemyOf: () => undefined,
+  KQM_FIXED_ROLLS: 2,
+  KQM_SUBSTAT_ROLLS: { critRate_: 0.0331, critDMG_: 0.0662, atk_: 0.0496 },
+}))
+vi.mock('@genshin-optimizer/engine/energy', () => ({
+  syncEnergyCalculator: (
+    keys: string[],
+    saved: object | undefined,
+    rotationTime: number
+  ) =>
+    saved ?? {
+      rotationTime,
+      members: Object.fromEntries(keys.map((key) => [key, { fieldTime: 25 }])),
+    },
+  withRotationEnergy: (settings: object) => settings,
+}))
+vi.mock('@genshin-optimizer/engine/fight', () => ({
+  startsWithoutEnergy: () => false,
+}))
+vi.mock('@genshin-optimizer/engine/optimizers/kqm', () => ({
   kqmConstellation: (key: string) => (key === 'Bennett' ? 6 : 0),
   KQM_TALENT_DEFAULT: 10,
   kqmBuildThreads: () => undefined,
@@ -160,8 +176,6 @@ vi.mock('@genshin-optimizer/gi/ui', () => ({
   kqmBuildThreadsAuto: () => 4,
   kqmBuildThreadsMax: () => 7,
   setKqmBuildThreads: () => undefined,
-  teamOptMembers: () => [{ characterKey: 'KamisatoAyaka' }],
-  runEnemyOf: () => undefined,
   kqmTalentLevel: (kqm?: { talents?: 9 | 10 }) => kqm?.talents ?? 10,
   kqmMemberConstellation: (
     key: string,
@@ -170,7 +184,6 @@ vi.mock('@genshin-optimizer/gi/ui', () => ({
   kqmHasEnergyRequirement: (value: unknown) =>
     typeof value === 'number' && Number.isFinite(value) && value >= 100,
   KQM_ER_DEFAULT: 100,
-  KQM_FIXED_ROLLS: 2,
   kqmEnergyRequirement: (
     kqm: { energyRecharge?: Record<string, number> } | undefined,
     key: string
@@ -207,7 +220,6 @@ vi.mock('@genshin-optimizer/gi/ui', () => ({
       ? { key: locked, refinement: kqm?.refinements?.[locked] ?? 5 }
       : undefined
   },
-  // (the run's weapons as KQM mode picks them: the default list, nothing left out by hand)
   kqmExcludedWeapons: () => new Set<string>(),
   kqmDefaultExcludedWeapons: () => [],
   kqmSetsId: (sets: object) =>
@@ -235,20 +247,6 @@ vi.mock('@genshin-optimizer/gi/ui', () => ({
       total: 0.7324,
     },
   ],
-  KQM_SUBSTAT_ROLLS: { critRate_: 0.0331, critDMG_: 0.0662, atk_: 0.0496 },
-  syncEnergyCalculator: (
-    keys: string[],
-    saved: object | undefined,
-    rotationTime: number
-  ) =>
-    saved ?? {
-      rotationTime,
-      members: Object.fromEntries(keys.map((key) => [key, { fieldTime: 25 }])),
-    },
-  // (no written rotation here: nothing filled in)
-  withRotationEnergy: (settings: object) => settings,
-  parseTiming: () => ({ edits: {} }),
-  parseFrameData: () => ({}),
   kqmTopTeams: (result: {
     builds: Record<string, { weapon: object; sets: object }>
     after: { total: number }
@@ -268,7 +266,19 @@ vi.mock('@genshin-optimizer/gi/ui', () => ({
   ],
   compareTeamKqm: mocks.compare,
   optimizeTeamKqm: mocks.optimize,
+}))
+vi.mock('@genshin-optimizer/engine/optimizers/rotation', () => ({
+  allRotationEdits: { order: true, visits: true, attacks: true, actions: true },
+  erCostOf: () => () => 0,
+  kqmErPrices: async () => ({}),
+}))
+vi.mock('@genshin-optimizer/engine/optimizers/team', () => ({
   TeamOptCancelled: class extends Error {},
+}))
+vi.mock('@genshin-optimizer/engine/team', () => ({
+  teamOptMembers: () => [{ characterKey: 'KamisatoAyaka' }],
+  parseTiming: () => ({ edits: {} }),
+  parseFrameData: () => ({}),
 }))
 // (the timeline names its tracks from the sheets: not needed here)
 vi.mock('./buffs', () => ({

@@ -19,57 +19,17 @@ import type {
 import { defaultTeamOptKqm, initTeamOpt } from '@genshin-optimizer/gi/db'
 import { useDatabase, useDBMeta, useTeam } from '@genshin-optimizer/gi/db-ui'
 import { giCtaSx, giTokens } from '@genshin-optimizer/gi/theme'
-import type {
-  KqmBuild,
-  RotationEnergy,
-  RotationTemplate,
-  TeamData,
-  TeamDataOverrides,
-  TeamOptMember,
-  TeamOptRunRotation,
-} from '@genshin-optimizer/gi/ui'
-import {
-  actionFrameDefaults,
-  CharacterName,
-  calculateEnergyRecharge,
-  type FrameData,
-  HEXEREI_CHARACTERS,
-  isSacrificialWeapon,
-  KQM_COUNTED,
-  KQM_REPEATS,
-  kitModels,
-  kqmBurstEvery,
-  kqmLockedWeapon,
-  kqmMemberConstellation,
-  kqmSimGear,
-  parseFrameData,
-  parseTiming,
-  perRotation,
-  REACTION_NAMES,
-  type RotationMember,
-  replayTeamAttacks,
-  rotationAttacks,
-  rotationBuffDefaults,
-  type SimHit,
-  type SimTeam,
-  STEADY_COUNTED,
-  STEADY_REPEATS,
-  simTeamOf,
-  simulateWritten,
-  simulateWrittenAsync,
-  syncEnergyCalculator,
-  tabStartsWithoutEnergy,
-  teamBurstEvery,
-  teamOptMembers,
-  templatesForTeam,
-  trackedEnergyFromRotation,
-  type WrittenRotation,
-  withRotationEnergy,
-  writtenEnergy,
-  writtenKqmReplay,
-  writtenSeconds,
-  writtenWaits,
-} from '@genshin-optimizer/gi/ui'
+import type { TeamData } from '@genshin-optimizer/gi/ui'
+import type { RotationEnergy } from '@genshin-optimizer/engine/energy'
+import type { KqmBuild } from '@genshin-optimizer/engine/optimizers/kqm'
+import type { TeamOptRunRotation } from '@genshin-optimizer/engine/optimizers/team'
+import type { RotationTemplate } from '@genshin-optimizer/engine/sim'
+import type { TeamDataOverrides, TeamOptMember } from '@genshin-optimizer/engine/team'
+import { CharacterName } from '@genshin-optimizer/gi/ui'
+import { calculateEnergyRecharge, syncEnergyCalculator, trackedEnergyFromRotation, withRotationEnergy } from '@genshin-optimizer/engine/energy'
+import { kqmLockedWeapon, kqmMemberConstellation, kqmSimGear } from '@genshin-optimizer/engine/optimizers/kqm'
+import { actionFrameDefaults, type FrameData, HEXEREI_CHARACTERS, isSacrificialWeapon, kitModels, REACTION_NAMES, type RotationMember, rotationAttacks, rotationBuffDefaults, type SimHit, STEADY_COUNTED, STEADY_REPEATS, templatesForTeam } from '@genshin-optimizer/engine/sim'
+import { KQM_COUNTED, KQM_REPEATS, kqmBurstEvery, parseFrameData, parseTiming, perRotation, replayTeamAttacks, type SimTeam, simTeamOf, simulateWritten, simulateWrittenAsync, tabStartsWithoutEnergy, teamBurstEvery, teamOptMembers, type WrittenRotation, writtenEnergy, writtenKqmReplay, writtenSeconds, writtenWaits } from '@genshin-optimizer/engine/team'
 import type { UIData } from '@genshin-optimizer/gi/uidata'
 import AddIcon from '@mui/icons-material/Add'
 import CloseIcon from '@mui/icons-material/Close'
@@ -147,14 +107,7 @@ import {
 import type { TeamOptUpdate } from './useTeamOpt'
 import { kqmRotationUpdate, kqmRotationView } from './useTeamOpt'
 
-export {
-  kqmBurstEvery,
-  simulateWritten,
-  teamBurstEvery,
-  type WrittenRotation,
-  writtenSeconds,
-  writtenWaits,
-} from '@genshin-optimizer/gi/ui'
+export { kqmBurstEvery, simulateWritten, teamBurstEvery, type WrittenRotation, writtenSeconds, writtenWaits } from '@genshin-optimizer/engine/team'
 export { memberNamesOf }
 
 const storageKey = (teamId: string) => `teamOptRotationText_${teamId}`

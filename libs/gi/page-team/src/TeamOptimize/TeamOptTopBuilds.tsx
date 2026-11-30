@@ -5,15 +5,10 @@ import type {
   WeaponKey,
 } from '@genshin-optimizer/gi/consts'
 import { useDatabase } from '@genshin-optimizer/gi/db-ui'
-import type {
-  KqmSets,
-  KqmTeamOption,
-  TeamOptGearComparison,
-  TeamOptPick,
-  TeamOptPicks,
-  TeamOptResult,
-} from '@genshin-optimizer/gi/ui'
-import { teamOptSetKey } from '@genshin-optimizer/gi/ui'
+import type { KqmTeamOption } from '@genshin-optimizer/engine/optimizers/kqm'
+import type { TeamOptGearComparison, TeamOptPick, TeamOptPicks, TeamOptResult } from '@genshin-optimizer/engine/optimizers/team'
+import type { KqmSets } from '@genshin-optimizer/gi/solver'
+import { teamOptSetKey } from '@genshin-optimizer/engine/optimizers/team'
 import LeaderboardRoundedIcon from '@mui/icons-material/LeaderboardRounded'
 import StopRoundedIcon from '@mui/icons-material/StopRounded'
 import {

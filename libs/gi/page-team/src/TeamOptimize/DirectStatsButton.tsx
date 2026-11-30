@@ -4,11 +4,8 @@ import { useDatabase, useDBMeta } from '@genshin-optimizer/gi/db-ui'
 import { getCharEle } from '@genshin-optimizer/gi/stats'
 import { StatIcon } from '@genshin-optimizer/gi/svgicons'
 import { giCtaSx } from '@genshin-optimizer/gi/theme'
-import {
-  CharacterName,
-  statName,
-  type TeamOptMember,
-} from '@genshin-optimizer/gi/ui'
+import { CharacterName, statName } from '@genshin-optimizer/gi/ui'
+import { type TeamOptMember } from '@genshin-optimizer/engine/team'
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded'
 import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded'
 import TuneIcon from '@mui/icons-material/Tune'

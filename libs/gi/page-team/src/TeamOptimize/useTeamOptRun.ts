@@ -3,33 +3,12 @@ import type { ArtCharDatabase, TeamOpt } from '@genshin-optimizer/gi/db'
 import { initTeamOpt } from '@genshin-optimizer/gi/db'
 import { useDatabase, useDBMeta } from '@genshin-optimizer/gi/db-ui'
 import { nextPaint } from '@genshin-optimizer/gi/solver'
-import type {
-  BonusStats,
-  RunAttackState,
-  RunEnemy,
-  TeamOptGearComparison,
-  TeamOptMemberOptions,
-  TeamOptResult,
-  TeamOptSession,
-  TeamOptShortfall,
-  TeamOptStatus,
-  TeamOptStep,
-} from '@genshin-optimizer/gi/ui'
-import {
-  initStatus,
-  optimizeTeam,
-  runEnemyOf,
-  runTeamOpt,
-  startTeamOptWorker,
-  TeamOptCancelled,
-  TeamOptRequirementsUnmet,
-  TeamOptSetRulesUnmet,
-  TeamOptWorkerUnavailable,
-  teamOptMembers,
-  teamOptRotationForRun,
-  teamOptSolver,
-  useNumWorkers,
-} from '@genshin-optimizer/gi/ui'
+import type { RunEnemy } from '@genshin-optimizer/gi/ui'
+import type { TeamOptGearComparison, TeamOptMemberOptions, TeamOptResult, TeamOptSession, TeamOptShortfall, TeamOptStatus, TeamOptStep } from '@genshin-optimizer/engine/optimizers/team'
+import type { BonusStats, RunAttackState } from '@genshin-optimizer/engine/team'
+import { runEnemyOf, useNumWorkers } from '@genshin-optimizer/gi/ui'
+import { initStatus, optimizeTeam, runTeamOpt, startTeamOptWorker, TeamOptCancelled, TeamOptRequirementsUnmet, TeamOptSetRulesUnmet, TeamOptWorkerUnavailable, teamOptRotationForRun, teamOptSolver } from '@genshin-optimizer/engine/optimizers/team'
+import { teamOptMembers } from '@genshin-optimizer/engine/team'
 import {
   startTransition,
   useCallback,
@@ -44,8 +23,8 @@ import { playedRotationKey, teamRunRotationForRun } from './RotationWriter'
 import { sameBuildRoster, teamRoster, teamRunKey } from './runScope'
 import { inventoryRequirementsKey } from './useTeamOpt'
 
-export type { TeamOptStatus } from '@genshin-optimizer/gi/ui'
-export { initStatus, teamOptSolver } from '@genshin-optimizer/gi/ui'
+export type { TeamOptStatus } from '@genshin-optimizer/engine/optimizers/team'
+export { initStatus, teamOptSolver } from '@genshin-optimizer/engine/optimizers/team'
 
 export type TeamOptRunState =
   | { type: 'idle' }

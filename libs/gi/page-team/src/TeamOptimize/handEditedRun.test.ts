@@ -6,11 +6,11 @@
  * effects, investments) still play the written rotation.
  */
 import { SandboxStorage } from '@genshin-optimizer/common/database'
+import { teamOptMembers } from '@genshin-optimizer/engine/team'
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import type { LoadoutDatum, TeamOpt } from '@genshin-optimizer/gi/db'
 import { ArtCharDatabase, initTeamOpt } from '@genshin-optimizer/gi/db'
 import { getCharEle } from '@genshin-optimizer/gi/stats'
-import { teamOptMembers } from '@genshin-optimizer/gi/ui'
 import type { i18n } from 'i18next'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import {

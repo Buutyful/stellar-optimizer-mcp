@@ -1,0 +1,14 @@
+{
+  "name": "engine-sim",
+  "sourceRoot": "engine/packages/sim/src",
+  "projectType": "library",
+  "tags": ["scope:engine"],
+  "targets": {
+    "typecheck": {
+      "command": "node ../../tools/typecheck.mjs .",
+      "options": {
+        "cwd": "{projectRoot}"
+      }
+    }
+  }
+}

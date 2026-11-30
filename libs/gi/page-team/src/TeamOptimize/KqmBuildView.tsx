@@ -11,19 +11,10 @@ import type {
 import { allSubstatKeys } from '@genshin-optimizer/gi/consts'
 import { getArtSetStat } from '@genshin-optimizer/gi/stats'
 import { StatIcon } from '@genshin-optimizer/gi/svgicons'
-import type { KqmBuild } from '@genshin-optimizer/gi/ui'
-import {
-  ArtifactSetName,
-  ArtifactSetTooltip,
-  KQM_FIXED_ROLLS,
-  kqmArtifactStats,
-  kqmBuildRarity,
-  kqmChosenRolls,
-  kqmWeaponData,
-  quickTooltipProps,
-  statName,
-  WeaponName,
-} from '@genshin-optimizer/gi/ui'
+import type { KqmBuild } from '@genshin-optimizer/engine/optimizers/kqm'
+import { ArtifactSetName, ArtifactSetTooltip, quickTooltipProps, statName, WeaponName } from '@genshin-optimizer/gi/ui'
+import { kqmArtifactStats, kqmBuildRarity, kqmChosenRolls, kqmWeaponData } from '@genshin-optimizer/engine/optimizers/kqm'
+import { KQM_FIXED_ROLLS } from '@genshin-optimizer/gi/solver'
 import { getMainStatValue } from '@genshin-optimizer/gi/util'
 import type { TooltipProps } from '@mui/material'
 import { Box, Tooltip, Typography } from '@mui/material'

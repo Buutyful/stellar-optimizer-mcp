@@ -1,5 +1,5 @@
 import type { ArtCharDatabase } from '@genshin-optimizer/gi/db'
-import { teamOptMembers } from '@genshin-optimizer/gi/ui'
+import { teamOptMembers } from '@genshin-optimizer/engine/team'
 
 /**
  * What goes with a feedback message, for debugging (the sender can leave it out): the page (route,

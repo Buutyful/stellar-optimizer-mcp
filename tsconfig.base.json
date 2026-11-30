@@ -50,7 +50,26 @@
       ],
       "@genshin-optimizer/common/ui": ["./libs/common/ui/src/index.ts"],
       "@genshin-optimizer/common/util": ["./libs/common/util/src/index.ts"],
-      "@genshin-optimizer/engine/fight": ["./engine/packages/fight/src/index.ts"],
+      "@genshin-optimizer/engine/energy": [
+        "./engine/packages/energy/src/index.ts"
+      ],
+      "@genshin-optimizer/engine/optimizers/kqm": [
+        "./engine/packages/optimizers/kqm/src/index.ts"
+      ],
+      "@genshin-optimizer/engine/optimizers/rotation": [
+        "./engine/packages/optimizers/rotation/src/index.ts"
+      ],
+      "@genshin-optimizer/engine/optimizers/team": [
+        "./engine/packages/optimizers/team/src/index.ts"
+      ],
+      "@genshin-optimizer/engine/sim": ["./engine/packages/sim/src/index.ts"],
+      "@genshin-optimizer/engine/team": ["./engine/packages/team/src/index.ts"],
+      "@genshin-optimizer/engine/worker-env": [
+        "./engine/packages/worker-env/src/index.ts"
+      ],
+      "@genshin-optimizer/engine/fight": [
+        "./engine/packages/fight/src/index.ts"
+      ],
       "@genshin-optimizer/gi/art-scanner": [
         "./libs/gi/art-scanner/src/index.ts"
       ],

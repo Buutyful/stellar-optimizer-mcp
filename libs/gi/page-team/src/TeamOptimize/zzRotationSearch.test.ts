@@ -6,6 +6,22 @@
 //   TIMING=<json RotationTimingSettings> (absent: Steady DPS)
 import { readFileSync, writeFileSync } from 'node:fs'
 import { SandboxStorage } from '@genshin-optimizer/common/database'
+import {
+  calculateEnergyRecharge,
+  defaultEnergyCalculator,
+  withRotationEnergy,
+} from '@genshin-optimizer/engine/energy'
+import {
+  kqmSimGear,
+  kqmTeamOverrides,
+  optimizeTeamKqm,
+} from '@genshin-optimizer/engine/optimizers/kqm'
+import { evaluateTeamNodes } from '@genshin-optimizer/engine/optimizers/team'
+import { parseRotation } from '@genshin-optimizer/engine/sim'
+import {
+  teamOptMembers,
+  teamRotationNodes,
+} from '@genshin-optimizer/engine/team'
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import type { LoadoutDatum } from '@genshin-optimizer/gi/db'
 import {
@@ -13,18 +29,6 @@ import {
   defaultTeamOptKqm,
   initTeamOpt,
 } from '@genshin-optimizer/gi/db'
-import {
-  calculateEnergyRecharge,
-  defaultEnergyCalculator,
-  evaluateTeamNodes,
-  kqmSimGear,
-  kqmTeamOverrides,
-  optimizeTeamKqm,
-  parseRotation,
-  teamOptMembers,
-  teamRotationNodes,
-  withRotationEnergy,
-} from '@genshin-optimizer/gi/ui'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { kqmRotationReplay } from './RotationWriter'
 

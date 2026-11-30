@@ -11,13 +11,8 @@ import {
 } from '@genshin-optimizer/gi/consts'
 import { useDBMeta } from '@genshin-optimizer/gi/db-ui'
 import { getCharEle } from '@genshin-optimizer/gi/stats'
-import type {
-  ParsedRotation,
-  SimBuffOwner,
-  SimHit,
-  SimulationResult,
-  TeamData,
-} from '@genshin-optimizer/gi/ui'
+import type { TeamData } from '@genshin-optimizer/gi/ui'
+import type { ParsedRotation, SimBuffOwner, SimHit, SimulationResult } from '@genshin-optimizer/engine/sim'
 import {
   ArtifactSetName,
   CharacterName,

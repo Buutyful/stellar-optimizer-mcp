@@ -19,33 +19,12 @@ import { KeyMap } from '@genshin-optimizer/gi/keymap'
 import { getCharEle } from '@genshin-optimizer/gi/stats'
 import { StatIcon } from '@genshin-optimizer/gi/svgicons'
 import { giCtaSx, giTokens } from '@genshin-optimizer/gi/theme'
-import type {
-  RunEnemy,
-  TeamData,
-  TeamOptMember,
-  TeamOptResult,
-  TeamOptShortfall,
-} from '@genshin-optimizer/gi/ui'
-import {
-  ArtifactCardPico,
-  ArtifactDetails,
-  ArtifactSetName,
-  ArtifactSetTooltip,
-  ArtifactSlotName,
-  CharacterName,
-  calculateEnergyRecharge,
-  EnemyDefeatTime,
-  EnemySummary,
-  ExcludeIcon,
-  isCalcEnergyWeapon,
-  isFavonius,
-  resolveInfo,
-  sameRunEnemy,
-  statName,
-  teamEnergyNeeds,
-  WeaponDetails,
-  WeaponName,
-} from '@genshin-optimizer/gi/ui'
+import type { RunEnemy, TeamData } from '@genshin-optimizer/gi/ui'
+import type { TeamOptResult, TeamOptShortfall } from '@genshin-optimizer/engine/optimizers/team'
+import type { TeamOptMember } from '@genshin-optimizer/engine/team'
+import { ArtifactCardPico, ArtifactDetails, ArtifactSetName, ArtifactSetTooltip, ArtifactSlotName, CharacterName, EnemyDefeatTime, EnemySummary, ExcludeIcon, resolveInfo, sameRunEnemy, statName, WeaponDetails, WeaponName } from '@genshin-optimizer/gi/ui'
+import { calculateEnergyRecharge, isCalcEnergyWeapon, isFavonius } from '@genshin-optimizer/engine/energy'
+import { teamEnergyNeeds } from '@genshin-optimizer/engine/team'
 import type { CalcResult, UIData } from '@genshin-optimizer/gi/uidata'
 import {
   artDisplayValue,

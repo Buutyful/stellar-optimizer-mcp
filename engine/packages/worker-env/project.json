@@ -1,0 +1,14 @@
+{
+  "name": "engine-worker-env",
+  "sourceRoot": "engine/packages/worker-env/src",
+  "projectType": "library",
+  "tags": ["scope:engine"],
+  "targets": {
+    "typecheck": {
+      "command": "node ../../tools/typecheck.mjs .",
+      "options": {
+        "cwd": "{projectRoot}"
+      }
+    }
+  }
+}

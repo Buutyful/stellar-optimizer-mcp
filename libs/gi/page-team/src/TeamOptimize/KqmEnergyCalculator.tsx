@@ -7,27 +7,13 @@ import type {
 } from '@genshin-optimizer/gi/db'
 import { teamOptEnergyRotationFields } from '@genshin-optimizer/gi/db'
 import { useDBMeta } from '@genshin-optimizer/gi/db-ui'
-import type { TeamOptMember } from '@genshin-optimizer/gi/ui'
-import {
-  CharacterName,
-  calculateEnergyRecharge,
-  ENERGY_CALC_SOURCE,
-  ENERGY_HELP,
-  energyCalcData,
-  energyCalcWeapons,
-  energySkillConstellation,
-  energyWeaponPerBurst,
-  isCalcEnergyWeapon,
-  isFavonius,
-  kqmMemberConstellation,
-  kqmWeapons,
-  shortBurstOf,
-  timedEnergyStatus,
-  turretParticlesOf,
-  WeaponName,
-  weaponCalculatorImpact,
-  withFieldTime,
-} from '@genshin-optimizer/gi/ui'
+import type { TeamOptMember } from '@genshin-optimizer/engine/team'
+import { ENERGY_HELP } from './energyCalcHelp'
+import { CharacterName, WeaponName } from '@genshin-optimizer/gi/ui'
+import { calculateEnergyRecharge, energyCalcWeapons, energySkillConstellation, energyWeaponPerBurst, isCalcEnergyWeapon, isFavonius, shortBurstOf, timedEnergyStatus, turretParticlesOf, withFieldTime } from '@genshin-optimizer/engine/energy'
+import { kqmMemberConstellation, kqmWeapons } from '@genshin-optimizer/engine/optimizers/kqm'
+import { ENERGY_CALC_SOURCE, energyCalcData } from '@genshin-optimizer/engine/sim'
+import { weaponCalculatorImpact } from '@genshin-optimizer/engine/team'
 import AddIcon from '@mui/icons-material/Add'
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded'
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined'

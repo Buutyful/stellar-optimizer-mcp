@@ -1,11 +1,6 @@
 import { useDBMeta } from '@genshin-optimizer/gi/db-ui'
-import {
-  CharacterName,
-  enkaErrorMessage,
-  fetchEnkaShowcase,
-  readEnkaUid,
-  type TeamOptMember,
-} from '@genshin-optimizer/gi/ui'
+import { CharacterName, enkaErrorMessage, fetchEnkaShowcase, readEnkaUid } from '@genshin-optimizer/gi/ui'
+import { type TeamOptMember } from '@genshin-optimizer/engine/team'
 import DownloadRoundedIcon from '@mui/icons-material/DownloadRounded'
 import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded'
 import {

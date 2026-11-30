@@ -11,47 +11,18 @@ import { defaultTeamOptKqm } from '@genshin-optimizer/gi/db'
 import { useDatabase, useDBMeta, useTeam } from '@genshin-optimizer/gi/db-ui'
 import { getCharEle, getCharStat } from '@genshin-optimizer/gi/stats'
 import { giCtaSx, giTokens } from '@genshin-optimizer/gi/theme'
-import type {
-  ConsRotationHint,
-  ConsRotationSuggestion,
-  FoundConsRotation,
-  HitElement,
-  InvestmentChartData,
-  KqmBuild,
-  KqmResult,
-  SimGear,
-  TeamOptMember,
-  TeamOptResult,
-} from '@genshin-optimizer/gi/ui'
-import {
-  BETA_LABEL,
-  CardImageDialog,
-  CharacterName,
-  COMPARE_CHART_HEIGHT,
-  COMPARE_CHART_WIDTH,
-  constellationHintOf,
-  constellationRotationHints,
-  FPS,
-  findBestConstellationRotations,
-  isAutoAdaptableHint,
-  KEEP_BASE_ROTATION,
-  kqmCardFace,
-  kqmRotationSearchSetup,
-  kqmTalentLevel,
-  mergeMemberRotations,
-  parseRotation,
-  renderInvestmentChart,
-  rotationScorer,
-  safeName,
-  simulateRotation,
-  stepDiffSummary,
-  suggestConstellationRotations,
-  TeamOptCancelled,
-  teamOptBonusStats,
-  teamOptResultGear,
-  teamRotationSearchSetup,
-  WeaponName,
-} from '@genshin-optimizer/gi/ui'
+import type { InvestmentChartData } from '@genshin-optimizer/gi/ui'
+import type { KqmBuild, KqmResult } from '@genshin-optimizer/engine/optimizers/kqm'
+import type { ConsRotationHint, ConsRotationSuggestion, FoundConsRotation } from '@genshin-optimizer/engine/optimizers/rotation'
+import type { TeamOptResult } from '@genshin-optimizer/engine/optimizers/team'
+import type { HitElement, SimGear } from '@genshin-optimizer/engine/sim'
+import type { TeamOptMember } from '@genshin-optimizer/engine/team'
+import { BETA_LABEL, CardImageDialog, CharacterName, COMPARE_CHART_HEIGHT, COMPARE_CHART_WIDTH, kqmCardFace, renderInvestmentChart, safeName, WeaponName } from '@genshin-optimizer/gi/ui'
+import { kqmTalentLevel } from '@genshin-optimizer/engine/optimizers/kqm'
+import { constellationHintOf, constellationRotationHints, findBestConstellationRotations, isAutoAdaptableHint, KEEP_BASE_ROTATION, kqmRotationSearchSetup, mergeMemberRotations, rotationScorer, stepDiffSummary, suggestConstellationRotations, teamRotationSearchSetup } from '@genshin-optimizer/engine/optimizers/rotation'
+import { TeamOptCancelled, teamOptResultGear } from '@genshin-optimizer/engine/optimizers/team'
+import { FPS, parseRotation, simulateRotation } from '@genshin-optimizer/engine/sim'
+import { teamOptBonusStats } from '@genshin-optimizer/engine/team'
 import AutoAwesomeRoundedIcon from '@mui/icons-material/AutoAwesomeRounded'
 import ChevronRightRoundedIcon from '@mui/icons-material/ChevronRightRounded'
 import EditNoteRoundedIcon from '@mui/icons-material/EditNoteRounded'

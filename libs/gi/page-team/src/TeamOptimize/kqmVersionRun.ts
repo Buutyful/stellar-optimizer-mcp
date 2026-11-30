@@ -1,7 +1,7 @@
 import type { GenderKey } from '@genshin-optimizer/gi/consts'
 import type { ArtCharDatabase, TeamOpt } from '@genshin-optimizer/gi/db'
 import { defaultTeamOptKqm, initTeamOpt } from '@genshin-optimizer/gi/db'
-import { teamOptMembers } from '@genshin-optimizer/gi/ui'
+import { teamOptMembers } from '@genshin-optimizer/engine/team'
 import type { i18n } from 'i18next'
 import { useSyncExternalStore } from 'react'
 import { kqmEnergyUpdate, kqmRotationEnergyOf } from './kqmEnergy'

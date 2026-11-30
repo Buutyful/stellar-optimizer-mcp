@@ -1,0 +1,14 @@
+{
+  "name": "engine-optimizers-team",
+  "sourceRoot": "engine/packages/optimizers/team/src",
+  "projectType": "library",
+  "tags": ["scope:engine"],
+  "targets": {
+    "typecheck": {
+      "command": "node ../../../tools/typecheck.mjs .",
+      "options": {
+        "cwd": "{projectRoot}"
+      }
+    }
+  }
+}

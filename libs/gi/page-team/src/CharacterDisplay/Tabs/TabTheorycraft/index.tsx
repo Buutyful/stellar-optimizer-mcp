@@ -15,14 +15,8 @@ import {
 import { getCharStat } from '@genshin-optimizer/gi/stats'
 import { giCtaSx } from '@genshin-optimizer/gi/theme'
 import type { dataContextObj } from '@genshin-optimizer/gi/ui'
-import {
-  DataContext,
-  getTeamDataCalc,
-  initialBuildStatus,
-  optimizeNodesForScaling,
-  StatDisplayComponent,
-  teamOptMembers,
-} from '@genshin-optimizer/gi/ui'
+import { DataContext, getTeamDataCalc, initialBuildStatus, optimizeNodesForScaling, StatDisplayComponent } from '@genshin-optimizer/gi/ui'
+import { teamOptMembers } from '@genshin-optimizer/engine/team'
 import { getSubstatValue } from '@genshin-optimizer/gi/util'
 import {
   getBuildTcArtifactData,

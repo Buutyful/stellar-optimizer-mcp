@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 
+import { defaultEnergyCalculator } from '@genshin-optimizer/engine/energy'
+import type { TeamOptMember } from '@genshin-optimizer/engine/team'
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import type { TeamOptEnergyCalculator } from '@genshin-optimizer/gi/db'
-import type { TeamOptMember } from '@genshin-optimizer/gi/ui'
-import { defaultEnergyCalculator } from '@genshin-optimizer/gi/ui'
 import { createTheme, Drawer, ThemeProvider } from '@mui/material'
 import {
   cleanup,

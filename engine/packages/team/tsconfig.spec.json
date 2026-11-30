@@ -1,0 +1,7 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": ["vitest/globals", "vitest/importMeta", "node", "object-overrides"]
+  },
+  "include": ["src/**/*.ts"]
+}

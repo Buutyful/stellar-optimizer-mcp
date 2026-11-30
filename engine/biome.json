@@ -102,7 +102,12 @@
         }
       },
       "suspicious": {
-        "noConsole": "error",
+        "noConsole": {
+          "level": "error",
+          "options": {
+            "allow": ["warn", "error"]
+          }
+        },
         "noExplicitAny": "error",
         "noTsIgnore": "error",
         "noAssignInExpressions": "off",
@@ -133,6 +138,33 @@
         "rules": {
           "correctness": {
             "noNodejsModules": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": ["**/tests/**", "**/*.test.ts"],
+      "linter": {
+        "rules": {
+          "suspicious": {
+            "noConsole": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": [
+        "packages/sim/src/types.ts",
+        "packages/team/src/itemConditionals.ts",
+        "packages/optimizers/team/src/tests/gcsimCompare.test.ts",
+        "packages/team/src/tests/arlecchinoMasqueSheet.test.ts",
+        "packages/team/src/tests/citlaliC1Sheet.test.ts",
+        "packages/team/src/tests/cynoTogetherSheet.test.ts"
+      ],
+      "linter": {
+        "rules": {
+          "suspicious": {
+            "noExplicitAny": "off"
           }
         }
       }

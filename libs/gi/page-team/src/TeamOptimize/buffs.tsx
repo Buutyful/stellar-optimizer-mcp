@@ -27,21 +27,11 @@ import {
   resonanceSheets,
 } from '@genshin-optimizer/gi/sheets'
 import { getCharStat } from '@genshin-optimizer/gi/stats'
-import type {
-  BuffRef,
-  KqmResult,
-  TeamData,
-  TeamDataOverrides,
-} from '@genshin-optimizer/gi/ui'
-import {
-  buffRefKey,
-  getTeamDataWith,
-  resolveInfo,
-  teamConditionals,
-  teamOptBonusStats,
-  teamOptMembers,
-  teamRuleConditionals,
-} from '@genshin-optimizer/gi/ui'
+import type { TeamData } from '@genshin-optimizer/gi/ui'
+import type { KqmResult } from '@genshin-optimizer/engine/optimizers/kqm'
+import type { BuffRef, TeamDataOverrides } from '@genshin-optimizer/engine/team'
+import { resolveInfo } from '@genshin-optimizer/gi/ui'
+import { buffRefKey, getTeamDataWith, teamConditionals, teamOptBonusStats, teamOptMembers, teamRuleConditionals } from '@genshin-optimizer/engine/team'
 import type { UIData } from '@genshin-optimizer/gi/uidata'
 import { uiDataForTeam } from '@genshin-optimizer/gi/uidata'
 import { input } from '@genshin-optimizer/gi/wr'

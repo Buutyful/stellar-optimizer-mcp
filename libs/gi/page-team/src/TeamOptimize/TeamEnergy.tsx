@@ -13,20 +13,10 @@ import type {
 } from '@genshin-optimizer/gi/db'
 import { useDatabase, useDBMeta, useTeam } from '@genshin-optimizer/gi/db-ui'
 import { giCtaSx } from '@genshin-optimizer/gi/theme'
-import type { RotationEnergy, TeamOptMember } from '@genshin-optimizer/gi/ui'
-import {
-  canWield,
-  isCalcEnergyWeapon,
-  isFavonius,
-  isWeaponExcludedFor,
-  syncEnergyCalculator,
-  teamCalculatorEnergy,
-  teamCalculatorTargets,
-  teamEnergyAuto,
-  teamOptCurrentWeapons,
-  teamOptWeaponCandidates,
-  withRotationEnergy,
-} from '@genshin-optimizer/gi/ui'
+import type { RotationEnergy } from '@genshin-optimizer/engine/energy'
+import type { TeamOptMember } from '@genshin-optimizer/engine/team'
+import { isCalcEnergyWeapon, isFavonius, syncEnergyCalculator, withRotationEnergy } from '@genshin-optimizer/engine/energy'
+import { canWield, isWeaponExcludedFor, teamCalculatorEnergy, teamCalculatorTargets, teamEnergyAuto, teamOptCurrentWeapons, teamOptWeaponCandidates } from '@genshin-optimizer/engine/team'
 import CloseIcon from '@mui/icons-material/Close'
 import { Box, Button, Drawer, IconButton, Typography } from '@mui/material'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'

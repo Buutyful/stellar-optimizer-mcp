@@ -3,7 +3,8 @@ import { getUnitStr } from '@genshin-optimizer/common/util'
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import type { TeamOpt } from '@genshin-optimizer/gi/db'
 import { useDatabase, useDBMeta } from '@genshin-optimizer/gi/db-ui'
-import type { StatOption, TeamOptMember } from '@genshin-optimizer/gi/ui'
+import type { StatOption } from '@genshin-optimizer/gi/ui'
+import type { TeamOptMember } from '@genshin-optimizer/engine/team'
 import {
   CharacterName,
   StatKeyAutocomplete,

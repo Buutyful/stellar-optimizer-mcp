@@ -17,7 +17,7 @@ import {
 import type { TeamOpt } from '@genshin-optimizer/gi/db'
 import { useDatabase } from '@genshin-optimizer/gi/db-ui'
 import { SlotIcon } from '@genshin-optimizer/gi/svgicons'
-import type { TeamOptMember } from '@genshin-optimizer/gi/ui'
+import type { TeamOptMember } from '@genshin-optimizer/engine/team'
 import {
   ArtifactCardNano,
   ArtifactSetAutocomplete,

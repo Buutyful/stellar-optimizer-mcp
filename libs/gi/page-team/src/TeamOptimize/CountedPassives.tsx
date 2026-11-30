@@ -10,13 +10,10 @@ import { useDatabase } from '@genshin-optimizer/gi/db-ui'
 import type { DocumentConditional } from '@genshin-optimizer/gi/sheets'
 import { getWeaponSheet } from '@genshin-optimizer/gi/sheets'
 import { getCharEle } from '@genshin-optimizer/gi/stats'
-import type { KqmResult } from '@genshin-optimizer/gi/ui'
-import {
-  kqmRuleConditionals,
-  playedAttackStates,
-  quickTooltipProps,
-  WOLFS_GRAVESTONE,
-} from '@genshin-optimizer/gi/ui'
+import type { KqmResult } from '@genshin-optimizer/engine/optimizers/kqm'
+import { quickTooltipProps } from '@genshin-optimizer/gi/ui'
+import { kqmRuleConditionals } from '@genshin-optimizer/engine/optimizers/kqm'
+import { playedAttackStates, WOLFS_GRAVESTONE } from '@genshin-optimizer/engine/team'
 import { Box, Typography } from '@mui/material'
 import type { ReactNode } from 'react'
 import { useMemo } from 'react'

@@ -6,26 +6,10 @@ import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import type { ICachedWeapon, TeamOpt } from '@genshin-optimizer/gi/db'
 import { useDatabase, useDBMeta } from '@genshin-optimizer/gi/db-ui'
 import { preloadNamespaces } from '@genshin-optimizer/gi/i18n'
-import type {
-  KqmBuild,
-  KqmCatchUp,
-  KqmOption,
-  KqmRanking,
-  KqmResult,
-} from '@genshin-optimizer/gi/ui'
-import {
-  CharacterName,
-  compareTeamKqm,
-  KQM_SUBSTAT_ROLLS,
-  kqmBuildWorkers,
-  kqmLockedWeapon,
-  kqmSetsId,
-  kqmWeaponData,
-  quickTooltipProps,
-  statName,
-  WeaponName,
-  weaponSheetNs,
-} from '@genshin-optimizer/gi/ui'
+import type { KqmBuild, KqmCatchUp, KqmOption, KqmRanking, KqmResult } from '@genshin-optimizer/engine/optimizers/kqm'
+import { CharacterName, quickTooltipProps, statName, WeaponName, weaponSheetNs } from '@genshin-optimizer/gi/ui'
+import { compareTeamKqm, kqmBuildWorkers, kqmLockedWeapon, kqmSetsId, kqmWeaponData } from '@genshin-optimizer/engine/optimizers/kqm'
+import { KQM_SUBSTAT_ROLLS } from '@genshin-optimizer/gi/solver'
 import CheckIcon from '@mui/icons-material/Check'
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline'
 import ContentCopyIcon from '@mui/icons-material/ContentCopy'

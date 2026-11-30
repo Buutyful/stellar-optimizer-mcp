@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 
+import type { RotationScenario } from '@genshin-optimizer/engine/optimizers/rotation'
+import type { TeamOptResult } from '@genshin-optimizer/engine/optimizers/team'
 import { initTeamOpt } from '@genshin-optimizer/gi/db'
-import type { RotationScenario, TeamOptResult } from '@genshin-optimizer/gi/ui'
 import { createTheme, ThemeProvider } from '@mui/material'
 import {
   act,

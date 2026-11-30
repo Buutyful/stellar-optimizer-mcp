@@ -1,6 +1,6 @@
 import { allArtifactSetKeys, allWeaponKeys } from '@genshin-optimizer/gi/consts'
 import type { ArtCharDatabase, TeamOptKqm } from '@genshin-optimizer/gi/db'
-import { teamOptMembers } from '@genshin-optimizer/gi/ui'
+import { teamOptMembers } from '@genshin-optimizer/engine/team'
 import { enemyOfTeam } from '../Enemy/enemyScope'
 
 const GEAR_KEYS = new Set<string>([...allWeaponKeys, ...allArtifactSetKeys])

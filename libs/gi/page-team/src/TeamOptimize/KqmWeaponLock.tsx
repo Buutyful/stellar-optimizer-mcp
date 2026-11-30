@@ -10,16 +10,10 @@ import { useDBMeta } from '@genshin-optimizer/gi/db-ui'
 import { getCharWeaponType, getWeaponStat } from '@genshin-optimizer/gi/stats'
 import { StatIcon } from '@genshin-optimizer/gi/svgicons'
 import { giCtaSx } from '@genshin-optimizer/gi/theme'
-import type { KqmWeapon, TeamOptMember } from '@genshin-optimizer/gi/ui'
-import {
-  CharacterName,
-  KQM_ONE_COPY,
-  kqmExcludedWeapons,
-  kqmLockedWeapon,
-  kqmWeaponData,
-  kqmWeapons,
-  WeaponName,
-} from '@genshin-optimizer/gi/ui'
+import type { KqmWeapon } from '@genshin-optimizer/engine/optimizers/kqm'
+import type { TeamOptMember } from '@genshin-optimizer/engine/team'
+import { CharacterName, WeaponName } from '@genshin-optimizer/gi/ui'
+import { KQM_ONE_COPY, kqmExcludedWeapons, kqmLockedWeapon, kqmWeaponData, kqmWeapons } from '@genshin-optimizer/engine/optimizers/kqm'
 import ArrowDropDownIcon from '@mui/icons-material/ArrowDropDown'
 import CheckIcon from '@mui/icons-material/Check'
 import CloseIcon from '@mui/icons-material/Close'

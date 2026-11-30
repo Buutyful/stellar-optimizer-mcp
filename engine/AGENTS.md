@@ -57,7 +57,18 @@ uidata), `formulas` (the formula half of sheets), and `optimizers/{character,the
 - Names: files `camelCase.ts`; kits `<CharacterKey>.ts`; types and interfaces `PascalCase`;
   constants `UPPER_SNAKE_CASE` only for fixed game values; no abbreviations a reader has to
   guess.
-- No `console` calls, no default exports, no enums (use `as const` objects or unions).
+- No `console.log`, `info` or `debug` outside tests (env-gated report tests may print).
+  `console.warn`/`error` only where an unexpected error is caught and the run carries on.
+- No default exports, no enums (use `as const` objects or unions).
+
+## Known debt
+
+Shrink-only lists; a file leaves its list when it is fixed, and no file joins one:
+
+- `tools/file-size-baseline.json`: files over 800 lines.
+- The `noExplicitAny: off` override in `biome.json`: kit state is `any` in `sim/src/types.ts`
+  (to be typed per kit through a `defineKit` helper that infers it from `init`), and sheet
+  documents are read untyped in `team/src/itemConditionals.ts` (goes with the sheets split).
 
 ## Comments
 

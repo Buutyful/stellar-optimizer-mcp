@@ -1,17 +1,10 @@
 import type { CharacterKey, GenderKey } from '@genshin-optimizer/gi/consts'
 import type { ArtCharDatabase, TeamOpt } from '@genshin-optimizer/gi/db'
-import type {
-  InvestRotationMeta,
-  KqmBuild,
-  KqmResult,
-  TeamOptMember,
-  TeamOptResult,
-} from '@genshin-optimizer/gi/ui'
-import {
-  kqmInvestmentConcurrency,
-  playedAttackStates,
-  runInvestmentInPool,
-} from '@genshin-optimizer/gi/ui'
+import type { InvestRotationMeta, KqmBuild, KqmResult } from '@genshin-optimizer/engine/optimizers/kqm'
+import type { TeamOptResult } from '@genshin-optimizer/engine/optimizers/team'
+import type { TeamOptMember } from '@genshin-optimizer/engine/team'
+import { kqmInvestmentConcurrency, runInvestmentInPool } from '@genshin-optimizer/engine/optimizers/kqm'
+import { playedAttackStates } from '@genshin-optimizer/engine/team'
 import type { i18n } from 'i18next'
 import { kqmRunRotation } from './RotationWriter'
 

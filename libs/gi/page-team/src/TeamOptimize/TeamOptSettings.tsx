@@ -20,14 +20,10 @@ import {
   useTeamChar,
 } from '@genshin-optimizer/gi/db-ui'
 import { FlowerIcon, SlotIcon, StatIcon } from '@genshin-optimizer/gi/svgicons'
-import type { TeamData, TeamOptMember } from '@genshin-optimizer/gi/ui'
-import {
-  CharacterName,
-  DataContext,
-  resolveInfo,
-  statName,
-  teamEnergyAuto,
-} from '@genshin-optimizer/gi/ui'
+import type { TeamData } from '@genshin-optimizer/gi/ui'
+import type { TeamOptMember } from '@genshin-optimizer/engine/team'
+import { CharacterName, DataContext, resolveInfo, statName } from '@genshin-optimizer/gi/ui'
+import { teamEnergyAuto } from '@genshin-optimizer/engine/team'
 import type { CalcResult } from '@genshin-optimizer/gi/uidata'
 import AutoModeIcon from '@mui/icons-material/AutoMode'
 import ToggleOnOutlinedIcon from '@mui/icons-material/ToggleOnOutlined'
