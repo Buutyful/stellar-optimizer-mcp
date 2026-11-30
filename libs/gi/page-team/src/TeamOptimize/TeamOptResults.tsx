@@ -32,6 +32,8 @@ import type {
 } from '@genshin-optimizer/gi/ui'
 import {
   ArtifactCardPico,
+  ArtifactDetails,
+  ArtifactSlotName,
   ArtifactSetName,
   ArtifactSetTooltip,
   CharacterName,
@@ -87,6 +89,7 @@ import {
   Typography,
 } from '@mui/material'
 import type { SxProps, Theme } from '@mui/material/styles'
+import { visuallyHidden } from '@mui/utils'
 import type { ReactNode } from 'react'
 import {
   Fragment,
@@ -2374,6 +2377,9 @@ function MemberResult({
   const weapon = weaponId ? database.weapons.get(weaponId) : undefined
   const newWeapon =
     compare && optimized && !!weaponId && weaponId !== currentWeaponId
+  const equippedWeapon = newWeapon
+    ? database.weapons.get(currentWeaponId)
+    : undefined
   // none of the ticked weapons was free for it: it kept one that is not ticked
   const unticked = !!result.untickedWeapons?.includes(characterKey)
   /** What the team's energy weapons lowered its Energy Recharge requirement by */
@@ -2674,7 +2680,18 @@ function MemberResult({
           >
             {allArtifactSlotKeys.map((slotKey) => {
               const id = build[slotKey]
-              const isNew = compare && optimized && id !== artifactIds[slotKey]
+              const equippedId = artifactIds[slotKey]
+              const isNew = compare && optimized && id !== equippedId
+              const artifact = id ? database.arts.get(id) : undefined
+              const equippedArtifact =
+                isNew && equippedId ? database.arts.get(equippedId) : undefined
+              const item = (
+                <ArtifactCardPico
+                  artifactObj={artifact}
+                  slotKey={slotKey}
+                  disableTooltip={isNew}
+                />
+              )
               const excluded = !!id && excludedArts.has(id)
               const excludeLabel = excluded
                 ? t('teamOpt.result.include', 'Use it again')
@@ -2719,10 +2736,39 @@ function MemberResult({
                         transition: 'opacity .12s, filter .12s',
                       }}
                     >
-                      <ArtifactCardPico
-                        artifactObj={id ? database.arts.get(id) : undefined}
-                        slotKey={slotKey}
-                      />
+                      {isNew ? (
+                        <BootstrapTooltip
+                          placement="top"
+                          disableInteractive
+                          describeChild
+                          slotProps={comparisonTooltipProps}
+                          title={
+                            <EquipmentComparison
+                              equipped={
+                                equippedArtifact && (
+                                  <ArtifactDetails art={equippedArtifact} />
+                                )
+                              }
+                              optimized={
+                                artifact && <ArtifactDetails art={artifact} />
+                              }
+                            />
+                          }
+                        >
+                          <Box tabIndex={0} sx={focusSx}>
+                            <Box component="span" sx={visuallyHidden}>
+                              {t(
+                                'teamOpt.result.compareArtifact',
+                                'Compare artifact'
+                              )}{' '}
+                              <ArtifactSlotName slotKey={slotKey} />
+                            </Box>
+                            {item}
+                          </Box>
+                        </BootstrapTooltip>
+                      ) : (
+                        item
+                      )}
                     </Box>
                     {excluded && (
                       <Typography
@@ -2812,9 +2858,30 @@ function MemberResult({
               <BootstrapTooltip
                 placement="top"
                 disableInteractive
-                title={<WeaponDetails weapon={weapon} />}
+                describeChild={newWeapon}
+                slotProps={newWeapon ? comparisonTooltipProps : undefined}
+                title={
+                  newWeapon ? (
+                    <EquipmentComparison
+                      equipped={
+                        equippedWeapon && (
+                          <WeaponDetails weapon={equippedWeapon} />
+                        )
+                      }
+                      optimized={<WeaponDetails weapon={weapon} />}
+                    />
+                  ) : (
+                    <WeaponDetails weapon={weapon} />
+                  )
+                }
               >
                 <Box
+                  tabIndex={newWeapon ? 0 : undefined}
+                  aria-label={
+                    newWeapon
+                      ? t('teamOpt.result.compareWeapon', 'Compare weapons')
+                      : undefined
+                  }
                   sx={{
                     display: 'flex',
                     alignItems: 'center',
@@ -3087,6 +3154,52 @@ function DetailsToggle({
       />
     </ButtonBase>
   )
+}
+
+/** Reuse the usual item details for both sides of an equipment change. */
+function EquipmentComparison({
+  equipped,
+  optimized,
+}: {
+  equipped: ReactNode
+  optimized: ReactNode
+}) {
+  const { t } = useTranslation('page_team')
+  const columns = [
+    [t('teamOpt.result.equippedShort', 'Equipped'), equipped],
+    [t('teamOpt.result.optimized', 'Optimized'), optimized],
+  ] as const
+  return (
+    <Box
+      sx={{
+        width: 'min(664px, calc(100vw - 44px))',
+        display: 'grid',
+        gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+        gap: { xs: 1, sm: 2 },
+        p: 0.5,
+      }}
+    >
+      {columns.map(([name, item]) => (
+        <Box key={name} sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+          <Typography
+            variant="caption"
+            sx={{ fontWeight: 650, color: 'text.secondary' }}
+          >
+            {name}
+          </Typography>
+          {item ?? (
+            <Typography variant="body2" color="text.secondary">
+              {t('teamOpt.result.emptySlot', 'Empty slot')}
+            </Typography>
+          )}
+        </Box>
+      ))}
+    </Box>
+  )
+}
+
+const comparisonTooltipProps = {
+  tooltip: { sx: { maxWidth: 'calc(100vw - 24px)' } },
 }
 
 /**
