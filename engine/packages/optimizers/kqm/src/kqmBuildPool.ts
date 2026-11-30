@@ -8,9 +8,9 @@ import {
   type InvestResult,
   runInvestmentJob,
 } from './investment'
-import type { KqmBuilders } from './kqm'
 import type { KqmBuildSettings, KqmBuiltProblem } from './kqmBuild'
 import { buildKqmProblem } from './kqmBuild'
+import type { KqmBuilders } from './kqmTypes'
 
 /*
  * The KQM problems' builders (and parallel investment evaluators): a problem (`buildKqmProblem`)

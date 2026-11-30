@@ -7,28 +7,15 @@ import {
   upgradeConstellationModes,
   withRotationEnergy,
 } from '@genshin-optimizer/engine/energy'
-import type { TeamOptEvaluation } from '@genshin-optimizer/engine/optimizers/team'
 import {
   evaluateTeamNodes,
   TeamOptCancelled,
 } from '@genshin-optimizer/engine/optimizers/team'
-import type { SimGear } from '@genshin-optimizer/engine/sim'
-import {
-  HEXEREI_CHARACTERS,
-  isSacrificialWeapon,
-} from '@genshin-optimizer/engine/sim'
-import type {
-  KqmPlayed,
-  KqmReplayInput,
-  TeamDataOverrides,
-  TeamOptMember,
-} from '@genshin-optimizer/engine/team'
+import { isSacrificialWeapon } from '@genshin-optimizer/engine/sim'
+import type { KqmPlayed } from '@genshin-optimizer/engine/team'
 import {
   constValue,
-  itemConditionals,
-  memberCtx,
   playedAttackStates,
-  type RunAttackState,
   teamOptBonusStats,
   teamOptMembers,
   teamRotationNodes,
@@ -38,88 +25,76 @@ import {
 import type {
   ArtifactSetKey,
   CharacterKey,
-  ElementKey,
-  GenderKey,
-  MainStatKey,
-  SubstatKey,
   WeaponKey,
 } from '@genshin-optimizer/gi/consts'
-import {
-  allArtifactSetKeys,
-  allMainStatKeys,
-  allSubstatKeys,
-  allWeaponKeys,
-  signatureWeapons,
-} from '@genshin-optimizer/gi/consts'
-import type {
-  ArtCharDatabase,
-  ICachedWeapon,
-  StatFilters,
-  TeamOpt,
-  TeamOptAttack,
-  TeamOptKqm,
-} from '@genshin-optimizer/gi/db'
+import type { ICachedWeapon, StatFilters } from '@genshin-optimizer/gi/db'
 import { defaultTeamOptKqm } from '@genshin-optimizer/gi/db'
 import type { IConditionalValues } from '@genshin-optimizer/gi/sheets'
 import { getArtSheet, getWeaponSheet } from '@genshin-optimizer/gi/sheets'
 import type {
   KqmMains,
-  KqmMainValues,
-  KqmPiece,
-  KqmProblem,
-  KqmProblemSpec,
-  KqmRolls,
   KqmScore,
   KqmSetSearch,
   KqmSets,
   KqmSetTask,
-  KqmStandard,
 } from '@genshin-optimizer/gi/solver'
 import {
-  betterScore,
   cappedRolls,
   compareScores,
   DEFICIT_TOL,
-  KQM_FIXED_ROLLS,
-  KQM_ROLLS,
-  KQM_SUBSTAT_ROLLS,
   KQM_TIER_MODEL,
   KqmSearchCancelled,
-  kqmProblem,
-  kqmRarity,
-  kqmRollCaps,
-  kqmRollValue,
   kqmStandardOf,
-  kqmStatValues,
-  kqmTier,
-  kqmTierModelOf,
-  kqmWantedRolls,
   queueKqmSetTasks,
   releaseKqmWorkers,
   scoreOf,
   searchSet,
   yieldTask,
 } from '@genshin-optimizer/gi/solver'
-import {
-  getArtSetStat,
-  getCharEle,
-  getCharStat,
-  getCharWeaponType,
-  getWeaponStat,
-} from '@genshin-optimizer/gi/stats'
-import { getMainStatValue } from '@genshin-optimizer/gi/util'
+import { getWeaponStat } from '@genshin-optimizer/gi/stats'
 import type { Data } from '@genshin-optimizer/gi/wr'
-import { constant, percent } from '@genshin-optimizer/gi/wr'
 import {
-  buildKqmProblem,
-  type KqmBuildSettings,
-  type KqmBuiltProblem,
-} from './kqmBuild'
+  buildId,
+  estimateKqmCatchUp,
+  kqmArtData,
+  kqmMainValues,
+  kqmSetsId,
+  kqmValues,
+  pref,
+} from './kqmArtifacts'
+import { buildKqmProblem } from './kqmBuild'
 import {
-  KQM_ONE_COPY,
-  KQM_THREE_STARS,
-  kqmWeaponSource,
-} from './kqmWeaponSources'
+  kqmEnergyRequirement,
+  kqmMemberConstellation,
+  kqmMemberStandard,
+  kqmTalentLevel,
+} from './kqmSettings'
+import type { MemberSpace, Problem, Score } from './kqmSpace'
+import { better, compile, memberSpace, ticker } from './kqmSpace'
+import {
+  kqmEnergyRelief,
+  kqmOwnSettings,
+  kqmProblemAttacks,
+  kqmRuleConditionals,
+  kqmSimGear,
+  startBuild,
+} from './kqmTeam'
+import type {
+  KqmBuild,
+  KqmOption,
+  KqmRanking,
+  KqmResult,
+  KqmRunArgs,
+  KqmStep,
+  KqmWeapon,
+} from './kqmTypes'
+import { KQM_ONE_COPY } from './kqmWeaponSources'
+import {
+  kqmCompareRefinements,
+  kqmLockedWeapon,
+  kqmWeaponData,
+  kqmWeapons,
+} from './kqmWeapons'
 
 /*
  * KQM mode: every optimized member gets KQM Standards artifacts instead of the inventory's, and
@@ -131,1100 +106,21 @@ import {
  * one, more of its lines and upgrades on wanted stats at each (`KQM_TIERS`).
  */
 
-export type { KqmMains, KqmRolls, KqmSets } from '@genshin-optimizer/gi/solver'
-export {
-  KQM_FIXED_ROLLS,
-  KQM_FOUR_STAR_ROLLS_LESS,
-  KQM_ROLLS,
-  KQM_SUBSTAT_ROLLS,
-  kqmRollCaps,
-} from '@genshin-optimizer/gi/solver'
-
-/**
- * The standard (Wanderlust Invocation) 5★ characters: most players have a few of their
- * constellations, from lost 50/50s and the free constellation event
- */
-const STANDARD_FIVE_STARS: ReadonlySet<CharacterKey> = new Set([
-  'Jean',
-  'Diluc',
-  'Mona',
-  'Keqing',
-  'Qiqi',
-  'Tighnari',
-  'Dehya',
-  'YumemizukiMizuki',
-])
-/**
- * The limited 5★ characters of the free constellation event ("To Temper Thyself and Journey Far",
- * its Season 5 roster from Version 7.0): one constellation of one of them is free
- */
-const FREE_CONSTELLATION_FIVE_STARS: ReadonlySet<CharacterKey> = new Set([
-  'Klee',
-  'Albedo',
-  'Nilou',
-  'Baizhu',
-  'HuTao',
-  'YaeMiko',
-  'Xiao',
-  'KamisatoAyaka',
-  'Shenhe',
-  'Ganyu',
-  'Wanderer',
-  'Cyno',
-  'AratakiItto',
-  'SangonomiyaKokomi',
-  'KamisatoAyato',
-  'Yoimiya',
-  'Tartaglia',
-  'Eula',
-  'Lyney',
-  'Wriothesley',
-  'Navia',
-  'Xianyun',
-  'Chiori',
-  'Sigewinne',
-  'Clorinde',
-  'Emilie',
-])
-/**
- * The constellation a KQM build uses unless the team sets one, independent of the saved
- * character: 4★ C6; standard 5★ C2; the free constellation event's limited 5★ C1; other 5★ C0
- */
-export const kqmConstellation = (key: CharacterKey): 0 | 1 | 2 | 6 =>
-  getCharStat(key).rarity === 4
-    ? 6
-    : STANDARD_FIVE_STARS.has(key)
-      ? 2
-      : FREE_CONSTELLATION_FIVE_STARS.has(key)
-        ? 1
-        : 0
-/** The constellation a KQM build uses: the team's own choice, else the KQM standard */
-export const kqmMemberConstellation = (
-  key: CharacterKey,
-  kqm: Pick<TeamOptKqm, 'constellations'> | undefined
-): number => kqm?.constellations?.[key] ?? kqmConstellation(key)
-
-/** The members' talent levels: as set, else 10/10/10 (KQM Standards since 2026-11; 9 is the other choice) */
-export const KQM_TALENT_DEFAULT = 10
-export const kqmTalentLevel = (
-  kqm: Pick<TeamOptKqm, 'talents'> | undefined
-): 9 | 10 => kqm?.talents ?? KQM_TALENT_DEFAULT
-
-/**
- * Whether a result's builds were made for another artifact standard than `kqm` sets (a run saved
- * before the tiers: its higher standards placed rolls no set of artifacts can have)
- */
-export const kqmResultStandardChanged = (
-  result: Pick<KqmResult, 'builds' | 'optimized' | 'tiers'>,
-  kqm: Pick<TeamOptKqm, 'standard' | 'memberStandards'> | undefined
-) =>
-  result.optimized.some((ck) => {
-    const build = result.builds[ck]
-    if (!build) return false
-    const standard = kqmStandardOf(build.standard)
-    // (a tier's build from an older model: its rolls are not what the tier gives now)
-    if (standard !== 'kqms' && (result.tiers ?? 1) < kqmTierModelOf(standard))
-      return true
-    return standard !== kqmMemberStandard(ck, kqm)
-  })
-
-/** A member's artifact standard: its own when set per member, else the team's */
-export const kqmMemberStandard = (
-  key: CharacterKey,
-  kqm: Pick<TeamOptKqm, 'standard' | 'memberStandards'> | undefined
-): KqmStandard => kqmStandardOf(kqm?.memberStandards?.[key] ?? kqm?.standard)
-
-/** A valid total ER target: finite and at least 100%. */
-export const kqmHasEnergyRequirement = (value: unknown): value is number =>
-  typeof value === 'number' && Number.isFinite(value) && value >= 100
-
-/** A member's total ER target until one is set in KQM Setup: 100%, i.e. no requirement */
-export const KQM_ER_DEFAULT = 100
-/** A member's total ER target: the one set in KQM Setup, else `KQM_ER_DEFAULT` */
-export const kqmEnergyRequirement = (
-  kqm: Pick<TeamOptKqm, 'energyRecharge'> | undefined,
-  characterKey: CharacterKey
-): number => {
-  const value = kqm?.energyRecharge?.[characterKey]
-  return kqmHasEnergyRequirement(value) ? value : KQM_ER_DEFAULT
-}
-
-export const kqmSandsKeys = [
-  'atk_',
-  'hp_',
-  'def_',
-  'eleMas',
-  'enerRech_',
-] as const satisfies readonly MainStatKey[]
-export const kqmCircletKeys = [
-  'critRate_',
-  'critDMG_',
-  'atk_',
-  'hp_',
-  'def_',
-  'eleMas',
-  'heal_',
-] as const satisfies readonly MainStatKey[]
-const gobletBaseKeys = [
-  'atk_',
-  'hp_',
-  'def_',
-  'eleMas',
-  'physical_dmg_',
-] as const satisfies readonly MainStatKey[]
-export const kqmGobletKeys = (element: ElementKey): MainStatKey[] => [
-  `${element}_dmg_` as MainStatKey,
-  ...gobletBaseKeys,
-]
-
-export interface KqmWeapon {
-  key: WeaponKey
-  refinement: number
-}
-export interface KqmBuild {
-  weapon: KqmWeapon
-  sets: KqmSets
-  mains: KqmMains
-  rolls: KqmRolls
-  /** Its artifact standard (absent: KQMS) */
-  standard?: KqmStandard
-  /** A tier's five pieces (flower, plume, sands, goblet, circlet), as the search placed them */
-  layout?: KqmPiece[]
-}
-/** Another build for one member (the others at their best), and the team's damage with it */
-export interface KqmCatchUp {
-  status: 'matched' | 'tied' | 'limit'
-  /** Extra average rolls beyond the standard 20-roll budget; the original build is unchanged. */
-  rolls: KqmRolls
-  count: number
-  total: number
-  target: number
-}
-export interface KqmOption extends KqmBuild {
-  total: number
-  /** Its requirements are not met */
-  unmet: boolean
-  /**
-   * Estimated extra rolls to match the ranking's best (feasible) option: how far behind it this
-   * one is, in substat rolls (absent for the best, and for options that miss a requirement)
-   */
-  behind?: KqmCatchUp
-  /** The requirements it misses: their stat's path, what it reaches, what it needs */
-  shortfalls?: { path: string[]; value: number; min: number }[]
-  /**
-   * Teammates' builds searched again for it: its weapon changes their Energy Recharge
-   * requirement (Favonius particles, a weapon's energy), so their artifacts use the ER it frees or
-   * make up what it no longer gives. Its `total` is the team's with them.
-   */
-  team?: Partial<Record<CharacterKey, KqmBuild>>
-  /**
-   * Ranked for comparison only: its weapon at another refinement ticked for its group
-   * (`TeamOptKqm.compareRefinements`), never one the builds may take
-   */
-  compare?: true
-}
-export interface KqmRanking {
-  /** The best build with each set (or 2+2), the weapon the best one's */
-  sets: KqmOption[]
-  /** The best build with each weapon, the sets the best one's */
-  weapons: KqmOption[]
-}
-export interface KqmResult {
-  builds: Partial<Record<CharacterKey, KqmBuild>>
-  /** Snapshot of the constellations actually used, including kept members. */
-  constellations: Partial<Record<CharacterKey, number>>
-  /** Total ER percentages: user target, minimum after weapon energy adjustments, and actual. */
-  energyRecharge: Partial<
-    Record<CharacterKey, { target: number; minimum: number; value: number }>
-  >
-  /** The team with the builds (kept members: their own) */
-  after: TeamOptEvaluation
-  rankings: Partial<Record<CharacterKey, KqmRanking>>
-  /**
-   * Per member: the weapon and set effects counted as on by rule (`itemConditionals`) because
-   * the user never set them, for the member's weapon and sets
-   */
-  assumed: Partial<Record<CharacterKey, { path: string[]; value: string }[]>>
-  optimized: CharacterKey[]
-  rounds: number
-  /** The artifact tiers' model its builds were made with (`KQM_TIER_MODEL`; absent: the first) */
-  tiers?: number
-  /**
-   * The written rotation as it was played for these builds (`KqmRunArgs.replay`); absent: the
-   * team's attacks were used as they are (nothing written)
-   */
-  played?: KqmPlayed
-  /**
-   * A quick search's (not `TeamOptKqm.fullSearch`) per member: the weapons and sets left out after the first
-   * round, as far behind its best (not ranked)
-   */
-  screenedOut?: Partial<
-    Record<CharacterKey, { weapons: KqmWeapon[]; sets: ArtifactSetKey[] }>
-  >
-}
-/** A KQM run's progress */
-export interface KqmStep {
-  phase: 'search' | 'ranking'
-  round: number
-  maxRounds: number
-  /** Search: the member's place in the round; ranking: members ranked so far */
-  step: number
-  steps: number
-  /** The member being searched (ranking: the first one not ranked yet) */
-  characterKey: CharacterKey
-  /** A member's search: its weapons tried with its current artifacts, then the best few searched */
-  stage?: 'weapons' | 'artifacts'
-  /**
-   * Search: a round after the rankings found a better build than the rounds had (it is taken, and
-   * the others' builds are searched again around it)
-   */
-  improving?: boolean
-  /** The stage's progress (weapons tried, or searches done) */
-  done?: number
-  total?: number
-  /** The whole run's estimated progress (0 to 1; it never goes back) */
-  progress?: number
-  /** Builds tried so far (main stats and rolls placed for a weapon and sets) */
-  tried?: number
-}
-
-const mainValue = (key: MainStatKey) => getMainStatValue(key, 5, 20)
-const slotMains = (m: KqmMains): MainStatKey[] => [
-  'hp',
-  'atk',
-  m.sands,
-  m.goblet,
-  m.circlet,
-]
-/**
- * The 4★ sets KQM builds may use (KQMS: their pieces are 4★ artifacts: 0.8 of the substats, 2
- * fewer distributed rolls each, 4★ +16 main stats; a 4-piece bonus leaves one 5★ off-piece)
- */
-export const KQM_FOUR_STAR_SETS: readonly ArtifactSetKey[] = [
-  'Instructor',
-  'TheExile',
-]
-/**
- * Every 5★ +20 main stat's value (for the search kernel, which has no stat data), with the 4★
- * sets and a 4★ +16 main stat's values
- */
-let mainValuesTable: KqmMainValues | undefined
-const kqmMainValues = () =>
-  (mainValuesTable ??= {
-    ...(Object.fromEntries(
-      allMainStatKeys.map((k) => [k, mainValue(k)])
-    ) as KqmMainValues),
-    fourStarSets: KQM_FOUR_STAR_SETS,
-    fourStarMains: Object.fromEntries(
-      allMainStatKeys.map((k) => [k, getMainStatValue(k, 4, 16)])
-    ),
-  })
-/** KQMS for a build's artifact rarities (see `kqmRarity`): its substat scale and its rolls */
-export const kqmBuildRarity = (build: Pick<KqmBuild, 'sets'>) =>
-  kqmRarity(build.sets, kqmMainValues())
-
-/** One of a build's rolls of `key` (KQMS: its 4★ pieces' share in; a tier's rolls count it already) */
-export const kqmBuildRollValue = (
-  build: Pick<KqmBuild, 'sets' | 'standard'>,
-  key: SubstatKey
-) =>
-  kqmTier(build.standard)
-    ? kqmRollValue(key, build.standard)
-    : KQM_SUBSTAT_ROLLS[key] * kqmBuildRarity(build).subScale
-
-/**
- * Of a build's rolls, those placed where it wants them (KQMS: its distributed rolls; a tier: its
- * wanted lines and the upgrades on them, the rest being random)
- */
-export const kqmChosenRolls = (
-  build: Pick<KqmBuild, 'sets' | 'mains' | 'rolls' | 'standard' | 'layout'>
-): KqmRolls =>
-  kqmTier(build.standard)
-    ? kqmWantedRolls(
-        build.layout ?? [],
-        build.sets,
-        build.mains,
-        kqmMainValues(),
-        kqmStandardOf(build.standard)
-      )
-    : build.rolls
-
-/** A build's artifact stats, as the solver reads them (`dyn`: fractions for % stats) */
-export function kqmValues(
-  build: Pick<KqmBuild, 'sets' | 'mains' | 'rolls' | 'standard'>
-): Record<string, number> {
-  return kqmStatValues(build, kqmMainValues())
-}
-
-export interface KqmArtifactStat {
-  key: MainStatKey | SubstatKey
-  main: number
-  fixed: number
-  distributed: number
-  total: number
-  rolls: number
-}
-
-/**
- * Artifact contributions only, without character base stats, weapons or set bonuses. In a tier
- * there are no fixed rolls: every roll is in `distributed` (`rolls` of them, fractional).
- */
-export function kqmArtifactStats(
-  build: Pick<KqmBuild, 'mains' | 'rolls'> &
-    Partial<Pick<KqmBuild, 'sets' | 'standard'>>
-): KqmArtifactStat[] {
-  // (4★ sets: their pieces' main stats and the substats' scale, as the search counts them)
-  const sets = build.sets ?? {}
-  const { subScale } = kqmBuildRarity({ sets })
-  const tier = !!kqmTier(build.standard)
-  const fixedRolls = tier ? 0 : KQM_FIXED_ROLLS
-  const asBuilt = kqmStatValues(
-    { sets, mains: build.mains, rolls: {}, standard: build.standard },
-    kqmMainValues()
-  )
-  const keys = [
-    ...new Set<MainStatKey | SubstatKey>([
-      ...allSubstatKeys,
-      ...slotMains(build.mains),
-    ]),
-  ]
-  return keys
-    .map((key) => {
-      const mainCount = slotMains(build.mains).filter((k) => k === key).length
-      const sub = allSubstatKeys.includes(key as SubstatKey)
-      const rollValue = !sub
-        ? 0
-        : tier
-          ? kqmRollValue(key as SubstatKey, build.standard)
-          : KQM_SUBSTAT_ROLLS[key as SubstatKey] * subScale
-      // (its main stats: what the build has of it beyond its two fixed rolls)
-      const main = mainCount ? (asBuilt[key] ?? 0) - fixedRolls * rollValue : 0
-      const fixed = fixedRolls * rollValue
-      const rolls = build.rolls[key as SubstatKey] ?? 0
-      const distributed = rolls * rollValue
-      return {
-        key,
-        main,
-        fixed,
-        distributed,
-        total: main + fixed + distributed,
-        rolls,
-      }
-    })
-    .filter((stat) => stat.total > 0)
-}
-
-/**
- * Greedy damage-equivalent estimate, re-evaluated for each added roll and a fractional last roll.
- * It adds up to 20 hypothetical rolls beyond the artifact standard while respecting its per-stat
- * placement caps. The build, equipment, main stats, teammates and ER constraints remain fixed.
- */
-export function estimateKqmCatchUp(
-  build: KqmBuild,
-  target: number,
-  evaluate: (values: Record<string, number>) => {
-    total: number
-    valid: boolean
-  }
-): KqmCatchUp {
-  const values = kqmValues(build)
-  const rolls: KqmRolls = {}
-  const caps = kqmRollCaps(build.mains, build.standard)
-  // (a roll is worth what this build's rolls are: less with 4★ pieces)
-  const subRoll = (key: SubstatKey) => kqmBuildRollValue(build, key)
-  let { total, valid } = evaluate(values)
-  const tolerance = Math.max(1e-6, Math.abs(target) * 1e-9)
-  const result = (status: KqmCatchUp['status']): KqmCatchUp => ({
-    status,
-    rolls: { ...rolls },
-    count: Object.values(rolls).reduce((sum, n) => sum + (n ?? 0), 0),
-    total,
-    target,
-  })
-  if (!valid) return result('limit')
-  if (total + tolerance >= target) return result('tied')
-  for (let i = 0; i < KQM_ROLLS; i++) {
-    let chosen: SubstatKey | undefined
-    let chosenTotal = total
-    for (const key of allSubstatKeys) {
-      if ((build.rolls[key] ?? 0) + (rolls[key] ?? 0) + 1 > caps[key]) continue
-      values[key] += subRoll(key)
-      const candidate = evaluate(values)
-      values[key] -= subRoll(key)
-      if (candidate.valid && candidate.total > chosenTotal + tolerance * 0.01) {
-        chosen = key
-        chosenTotal = candidate.total
-      }
-    }
-    if (!chosen) return result('limit')
-    let added = 1
-    if (chosenTotal + tolerance >= target) {
-      let lo = 0
-      let hi = 1
-      for (let j = 0; j < 24; j++) {
-        const mid = (lo + hi) / 2
-        values[chosen] += mid * subRoll(chosen)
-        const candidate = evaluate(values)
-        values[chosen] -= mid * subRoll(chosen)
-        if (candidate.valid && candidate.total + tolerance >= target) hi = mid
-        else lo = mid
-      }
-      added = hi
-    }
-    rolls[chosen] = (rolls[chosen] ?? 0) + added
-    values[chosen] += added * subRoll(chosen)
-    ;({ total, valid } = evaluate(values))
-    if (valid && total + tolerance >= target) return result('matched')
-  }
-  return result('limit')
-}
-
-/** A build's artifacts as calculation data (what `getTeamDataWith` takes for a member) */
-export function kqmArtData(
-  build: Pick<KqmBuild, 'sets' | 'mains' | 'rolls' | 'standard'>
-): Data {
-  const values = kqmValues(build)
-  const art: Record<string, ReturnType<typeof constant>> = {}
-  const artSet: Record<string, ReturnType<typeof constant>> = {}
-  for (const [k, v] of Object.entries(values)) {
-    if (k in build.sets) artSet[k] = constant(v)
-    else art[k] = k.endsWith('_') ? percent(v) : constant(v)
-  }
-  return { art, artSet } as Data
-}
-
-export function kqmWeaponData(
-  weapon: KqmWeapon,
-  characterKey: CharacterKey
-): ICachedWeapon {
-  return {
-    id: `kqm:${weapon.key}`,
-    key: weapon.key,
-    level: 90,
-    ascension: 6,
-    refinement: weapon.refinement as ICachedWeapon['refinement'],
-    location: characterKey as ICachedWeapon['location'],
-    lock: false,
-  }
-}
-
-/** Weapons that are not in the game (Genshin Optimizer's April Fools catalyst): never offered */
-export const KQM_NOT_IN_GAME: readonly WeaponKey[] = ['QuantumCatalyst']
-
-const kqmOfType = (characterKey: CharacterKey) => {
-  const type = getCharWeaponType(characterKey)
-  return (allWeaponKeys as readonly WeaponKey[]).filter((key) => {
-    const stat = getWeaponStat(key)
-    return (
-      stat?.weaponType === type &&
-      !KQM_NOT_IN_GAME.includes(key) &&
-      ((stat?.rarity ?? 0) >= 4 || KQM_THREE_STARS.includes(key))
-    )
-  })
-}
-
-/**
- * The weapon a member's builds are locked to, if one of its type: its signature at the refinement
- * chosen (`TeamOptKqm.signature`), else `TeamOptKqm.lockedWeapons`'
- */
-export function kqmLockedWeapon(
-  characterKey: CharacterKey,
-  kqm: TeamOptKqm = defaultTeamOptKqm
-): KqmWeapon | undefined {
-  const sig = signatureWeapons[characterKey]
-  const sigRefinement = kqm.signature?.[characterKey]
-  if (sig && sigRefinement && kqmOfType(characterKey).includes(sig))
-    return { key: sig, refinement: sigRefinement }
-  const key = kqm.lockedWeapons?.[characterKey]
-  if (!key || !kqmOfType(characterKey).includes(key)) return undefined
-  return { key, refinement: kqmRefinement(key, kqm) }
-}
-
-/**
- * The weapons a member may get: every 4★ and 5★ of its type, plus the 3★ Harbinger of Dawn,
- * Slingshot and Thrilling Tales of Dragon Slayers (`KQM_THREE_STARS`), at the settings' refinement;
- * a locked member only its locked one. `all`: every weapon of its type, locked or not.
- */
-export function kqmWeapons(
-  characterKey: CharacterKey,
-  kqm: TeamOptKqm = defaultTeamOptKqm,
-  { all = false }: { all?: boolean } = {}
-): KqmWeapon[] {
-  const locked = !all && kqmLockedWeapon(characterKey, kqm)
-  if (locked) return [locked]
-  const ofType = kqmOfType(characterKey)
-  const excluded = kqmExcludedWeapons(kqm)
-  for (const [key, who] of Object.entries(kqm.excludedWeaponMembers ?? {}))
-    if (who?.includes(characterKey)) excluded.add(key as WeaponKey)
-  // (its signature left out: `TeamOptKqm.signature` 0)
-  const sig = signatureWeapons[characterKey]
-  if (sig && kqm.signature?.[characterKey] === 0) excluded.add(sig)
-  const allowed = ofType.filter((key) => !excluded.has(key))
-  return (
-    (all ? ofType : allowed)
-      // free weapons (and the 3★) first, then 4★ wish and shop ones, then 5★ standard, then 5★
-      // event wish
-      .sort((a, b) => weaponOrder(a) - weaponOrder(b))
-      .map((key) => ({ key, refinement: kqmRefinement(key, kqm) }))
-  )
-}
-
-const weaponOrder = (key: WeaponKey) => {
-  const group = kqmWeaponGroup(key)
-  return group === 'wish5'
-    ? 3
-    : group === 'standard5'
-      ? 2
-      : group === 'wish4'
-        ? 1
-        : 0
-}
-
-/**
- * The weapons KQM mode turns on and off together, each with its refinement setting: Battle Pass,
- * 4★ event wish (and Starglitter shop), 5★ standard wish, 5★ event wish. (The standard wish pool's
- * 4★, like the other free ones, are no group: on at R5.)
- */
-export type KqmWeaponGroup =
-  | 'bp'
-  | 'wish4'
-  | 'standard4'
-  | 'standard5'
-  | 'wish5'
-export function kqmWeaponGroup(key: WeaponKey): KqmWeaponGroup | undefined {
-  const source = kqmWeaponSource(key)
-  const five = getWeaponStat(key)?.rarity === 5
-  if (source === 'bp') return 'bp'
-  if (source === 'standard') return five ? 'standard5' : 'standard4'
-  if (source === 'gacha' || source === 'starglitter')
-    return five ? 'wish5' : 'wish4'
-  return undefined
-}
-/** The setting a group's refinement is */
-export const kqmGroupRefinementKey = {
-  bp: 'refinementBp',
-  wish4: 'refinement4',
-  standard4: 'refinementStandard4',
-  standard5: 'refinementStandard5',
-  wish5: 'refinement5',
-} as const satisfies Record<KqmWeaponGroup, keyof TeamOptKqm>
-/** A group's refinement setting (absent: the group's default) */
-function groupSetting(group: KqmWeaponGroup, kqm: TeamOptKqm): number {
-  switch (group) {
-    case 'bp':
-      return kqm.refinementBp ?? 1
-    case 'wish4':
-      return kqm.refinement4
-    case 'standard4':
-      return kqm.refinementStandard4 ?? 5
-    case 'standard5':
-      return kqm.refinementStandard5 ?? 1
-    case 'wish5':
-      return kqm.refinement5
-  }
-}
-/**
- * The refinement a group's weapons are built at among several ticked (one at least): the highest
- * (Battle Pass R1 with R5: built at R5, R1 compared)
- */
-export function kqmBuiltRefinement(ticked: readonly number[]): number {
-  return Math.max(...ticked)
-}
-/**
- * The refinement a group's weapons are built at: its setting, else the group's default; with
- * several ticked, the highest
- */
-export function kqmGroupRefinement(
-  group: KqmWeaponGroup,
-  kqm: TeamOptKqm = defaultTeamOptKqm
-): number {
-  const setting = groupSetting(group, kqm)
-  const ticked = kqm.compareRefinements?.[group]
-  return ticked?.length ? kqmBuiltRefinement([...ticked, setting]) : setting
-}
-/**
- * The refinements ticked for a group: the one its builds use (the highest), and any others its
- * weapons are ranked at too for comparison (`TeamOptKqm.compareRefinements`), lowest first
- */
-export function kqmGroupRefinements(
-  group: KqmWeaponGroup,
-  kqm: TeamOptKqm = defaultTeamOptKqm
-): number[] {
-  return [
-    ...new Set([
-      ...(kqm.compareRefinements?.[group] ?? []),
-      kqmGroupRefinement(group, kqm),
-    ]),
-  ].sort((a, b) => a - b)
-}
-/**
- * The refinements a weapon is ranked at besides the one it is built at: the others ticked for its
- * group (none when the weapon has a refinement of its own)
- */
-export function kqmCompareRefinements(
-  key: WeaponKey,
-  kqm: TeamOptKqm = defaultTeamOptKqm
-): number[] {
-  const group = kqmWeaponGroup(key)
-  if (!group || kqm.refinements?.[key]) return []
-  const built = kqmRefinement(key, kqm)
-  return kqmGroupRefinements(group, kqm).filter((r) => r !== built)
-}
-
-/**
- * The refinement a weapon is counted at: as set for it, else by where it comes from (forged,
- * event and fishing weapons R5; one-copy rewards R1), else its group's (Battle Pass, 4★ and 5★
- * standard-wish ones by default R1, R5, R1; event-wish ones the settings' 5★ / 4★ refinement)
- */
-export function kqmRefinement(
-  key: WeaponKey,
-  kqm: TeamOptKqm = defaultTeamOptKqm
-): number {
-  const own = kqm.refinements?.[key]
-  if (own) return own
-  switch (kqmWeaponSource(key)) {
-    case 'craft':
-    case 'event':
-    case 'fishing':
-      return 5
-    case 'quest':
-    case 'console':
-      return 1
-  }
-  const group = kqmWeaponGroup(key)
-  if (group) return kqmGroupRefinement(group, kqm)
-  return getWeaponStat(key)?.rarity === 5 ? kqm.refinement5 : kqm.refinement4
-}
-
-/**
- * The weapons KQM mode leaves out: as set, else the default: the event-wish and Starglitter-shop
- * ones, 4★ and 5★, and the standard wish pool's 5★ (in: forged, event, Battle Pass, fishing,
- * quests, Exaiphanes Blade, and the standard wish pool's 4★). A list saved before the standard wish pool was its own
- * (`weaponList` absent) had them off with the wish ones: they are on again (`onSinceList2`).
- */
-export function kqmExcludedWeapons(kqm: TeamOptKqm = defaultTeamOptKqm) {
-  const saved = kqm.excludedWeapons
-  if (!saved) return new Set<WeaponKey>(kqmDefaultExcludedWeapons())
-  return new Set<WeaponKey>(
-    (kqm.weaponList ?? 1) >= KQM_WEAPON_LIST
-      ? saved
-      : saved.filter((key) => !onSinceList2(key))
-  )
-}
-/** What a saved weapon list is written for (see `TeamOptKqm.weaponList`) */
-export const KQM_WEAPON_LIST = 2
-/**
- * On by default since list 2, off before with the wish weapons: the standard wish pool's 4★, and
- * Moonweaver's Dawn (a free copy from a world quest)
- */
-const onSinceList2 = (key: WeaponKey) =>
-  (kqmWeaponSource(key) === 'standard' && getWeaponStat(key)?.rarity === 4) ||
-  key === 'MoonweaversDawn'
-/** The groups left out by default (the Battle Pass's is in) */
-const offByDefault: readonly KqmWeaponGroup[] = ['wish4', 'standard5', 'wish5']
-export const kqmDefaultExcludedWeapons = () =>
-  (allWeaponKeys as readonly WeaponKey[]).filter((key) => {
-    const group = kqmWeaponGroup(key)
-    return (
-      (getWeaponStat(key)?.rarity ?? 0) >= 4 &&
-      !!group &&
-      offByDefault.includes(group)
-    )
-  })
-
-/** The artifact sets KQM builds are made of: every 5★ one, and the 4★ ones KQM guides use */
-export const kqmSets = (): ArtifactSetKey[] => [
-  ...fiveStarSets(),
-  ...KQM_FOUR_STAR_SETS.filter((k) =>
-    (allArtifactSetKeys as readonly string[]).includes(k)
-  ),
-]
-
-const fiveStarSets = () =>
-  (allArtifactSetKeys as readonly ArtifactSetKey[]).filter((k) =>
-    (getArtSetStat(k)?.rarities as readonly number[] | undefined)?.includes(5)
-  )
-
-/** Sets whose 2-piece is a plain, well-known stat: preferred as the name of a 2-piece bonus */
-const WELL_KNOWN_2PC: readonly string[] = [
-  'GladiatorsFinale',
-  'ShimenawasReminiscence',
-  'EmblemOfSeveredFate',
-  'NoblesseOblige',
-  'WanderersTroupe',
-  'GildedDreams',
-  'TenacityOfTheMillelith',
-  'VermillionHereafter',
-  'HuskOfOpulentDreams',
-  'HeartOfDepth',
-  'CrimsonWitchOfFlames',
-  'ThunderingFury',
-  'BlizzardStrayer',
-  'ViridescentVenerer',
-  'ArchaicPetra',
-  'DeepwoodMemories',
-  'MaidenBeloved',
-  'BloodstainedChivalry',
-  'PaleFlame',
-]
-const pref = (k: string) => {
-  const i = WELL_KNOWN_2PC.indexOf(k)
-  return i < 0 ? WELL_KNOWN_2PC.length : i
-}
-
-const mainsId = (m: KqmMains) => [m.sands, m.goblet, m.circlet].sort().join('+')
-export const kqmSetsId = (sets: KqmSets) =>
-  Object.entries(sets)
-    .filter(([, n]) => n)
-    .map(([k, n]) => `${k}:${n}`)
-    .sort()
-    .join('+')
-const buildId = (b: KqmBuild) =>
-  `${b.weapon.key}@${b.weapon.refinement}|${kqmSetsId(b.sets)}|${b.mains.sands},${b.mains.goblet},${b.mains.circlet},${b.mains.off ?? ''}|${JSON.stringify(Object.entries(b.rolls).sort())}`
-
-/** A member's compiled problem: for searches here, and as sent to the workers */
-interface Problem extends KqmProblem {
-  spec: KqmProblemSpec
-  /** Each requirement's stat path */
-  paths: string[][]
-}
-type Score = KqmScore
-const better = betterScore
-
-let problemCount = 0
-/** A built problem, compiled here and given its id (it goes to the search workers) */
-function compile(built: KqmBuiltProblem, standard: KqmStandard): Problem {
-  const { paths, ...rest } = built
-  // (the artifact standard goes with the spec to the search workers)
-  const spec: KqmProblemSpec = { id: `kqm${++problemCount}`, ...rest, standard }
-  return { ...kqmProblem(spec), spec, paths }
-}
-
-/** Yields to the page now and then, so a long search keeps it responsive */
-function ticker(isCancelled: () => boolean) {
-  let last = performance.now()
-  return async () => {
-    if (isCancelled()) throw new TeamOptCancelled()
-    if (performance.now() - last < 30) return
-    // (not a timer: a run left in a background tab goes on at full speed; a hidden page draws
-    // nothing, and its queued tasks wait long: no yield then)
-    if (globalThis.document?.visibilityState === 'hidden') {
-      last = performance.now()
-      return
-    }
-    await yieldTask()
-    last = performance.now()
-    if (isCancelled()) throw new TeamOptCancelled()
-  }
-}
-
-interface MemberSpace {
-  member: TeamOptMember
-  weapons: KqmWeapon[]
-  /** Sets allowed as 4 pieces */
-  four: ArtifactSetKey[]
-  /** Sets allowed as 2 pieces */
-  two: ArtifactSetKey[]
-  mains: KqmMains[]
-}
-
-/**
- * What KQM may give a member: KQM's weapons, KQM's artifact sets (its "artifact sets" chooser) and
- * every main stat KQM builds use. The member's own Optimize tab (its main stats, set exclusions and
- * stat filters) plays no part: none of it is on the KQM tab.
- */
-function memberSpace(member: TeamOptMember, kqm: TeamOptKqm): MemberSpace {
-  const { characterKey } = member
-  const sets = kqmSets().filter((k) => !kqm.excludedSets?.includes(k))
-  const goblet = kqmGobletKeys(getCharEle(characterKey))
-  const all: KqmMains[] = kqmSandsKeys.flatMap((s) =>
-    goblet.flatMap((g) =>
-      kqmCircletKeys.map((c) => ({ sands: s, goblet: g, circlet: c }))
-    )
-  )
-  return {
-    member,
-    weapons: kqmWeapons(characterKey, kqm),
-    four: sets,
-    two: sets,
-    mains: all.filter(
-      (m, i) => all.findIndex((o) => mainsId(o) === mainsId(m)) === i
-    ),
-  }
-}
-
-/**
- * Per member, how much less Energy Recharge it needs with the team's weapons: what KQM mode's
- * weapon window sets for each weapon (`TeamOptKqm.weaponEnergy`), added up over the team's
- * weapons. (Team optimize's settings for the user's own weapons play no part.)
- */
-export function kqmEnergyRelief(
-  weaponKeys: readonly WeaponKey[],
-  teamOpt: Pick<TeamOpt, 'kqm'>
-): Partial<Record<CharacterKey, number>> {
-  const relief: Partial<Record<CharacterKey, number>> = {}
-  for (const key of new Set(weaponKeys))
-    for (const [ck, v] of Object.entries(
-      teamOpt.kqm?.weaponEnergy?.[key] ?? {}
-    ) as [CharacterKey, number][])
-      relief[ck] = (relief[ck] ?? 0) + v
-  return relief
-}
-
-/**
- * What a KQM calculation takes instead of the team's own: none of the members' gear switches or
- * bonus stats (their builds' settings), and once KQM has its own (set up from the team's), its own
- * kit and team switches and enemy instead of the members' and the team's
- */
-export const kqmOwnSettings = (kqm: TeamOptKqm | undefined) => ({
-  ownBuild: false,
-  ...(kqm?.teamConditional
-    ? { ownKit: false, teamConditional: kqm.teamConditional }
-    : {}),
-  ...(kqm?.enemy ? { enemy: kqm.enemy.enemyOverride } : {}),
-})
-
-/**
- * Per optimized member, the weapon and set effects counted by rule where nobody set them (see
- * `itemConditionals`): from what it does in the rotation and the team's elements
- */
-export function kqmRuleConditionals(
-  database: ArtCharDatabase,
-  teamId: string,
-  teamOpt: Pick<TeamOpt, 'attacks' | 'rotationTime'>
-): Partial<Record<CharacterKey, ReturnType<typeof itemConditionals>>> {
-  return Object.fromEntries(
-    teamOptMembers(database, teamId).map((m) => {
-      const rules = itemConditionals(
-        memberCtx(database, teamId, m.characterKey, teamOpt, true),
-        {
-          weapons: kqmWeapons(m.characterKey, undefined, { all: true }).map(
-            (w) => w.key
-          ),
-        }
-      )
-      // a Hexerei member has done its Witch's Homework (kqmsim's default): its bonuses apply even
-      // alone, the Secret Rite effects with two or more (the sheets' tally)
-      if (HEXEREI_CHARACTERS.includes(m.characterKey))
-        rules.conditional[m.characterKey] = {
-          ...rules.conditional[m.characterKey],
-          lockHomework: 'on',
-        }
-      return [m.characterKey, rules]
-    })
-  )
-}
-
-/**
- * The calculation overrides of a KQM result's builds, as its run counts them: their weapons and
- * artifacts, level 90 at the result's constellations and the KQM talents, the gear effects on by
- * rule for the rotation it played, KQM mode's own passive switches and the extra buffs. What a
- * page reads one of its builds' attacks or stats with (never the members' own builds).
- */
-export function kqmTeamOverrides(
-  database: ArtCharDatabase,
-  teamId: string,
-  teamOpt: TeamOpt,
-  result: Pick<KqmResult, 'builds' | 'constellations' | 'played'>
-): TeamDataOverrides {
-  const kqm = teamOpt.kqm ?? defaultTeamOptKqm
-  const keys = teamOptMembers(database, teamId).map((m) => m.characterKey)
-  const talent = kqmTalentLevel(kqm)
-  const arts: NonNullable<TeamDataOverrides['arts']> = {}
-  const weapons: NonNullable<TeamDataOverrides['weapons']> = {}
-  const characters: NonNullable<TeamDataOverrides['characters']> = {}
-  for (const [ck, build] of Object.entries(result.builds) as [
-    CharacterKey,
-    KqmBuild,
-  ][]) {
-    arts[ck] = kqmArtData(build)
-    weapons[ck] = kqmWeaponData(build.weapon, ck)
-    characters[ck] = {
-      level: 90,
-      ascension: 6,
-      constellation:
-        result.constellations[ck] ?? kqmMemberConstellation(ck, kqm),
-      talent: { auto: talent, skill: talent, burst: talent },
-    }
-  }
-  const rules = kqmRuleConditionals(database, teamId, {
-    attacks: result.played?.attacks ?? teamOpt.attacks,
-    rotationTime: result.played ? undefined : teamOpt.rotationTime,
-  })
-  return {
-    arts,
-    weapons,
-    characters,
-    extraConditionals: Object.fromEntries(
-      Object.entries(rules).map(([ck, rule]) => [ck, rule!.conditional])
-    ) as NonNullable<TeamDataOverrides['extraConditionals']>,
-    conditionalOverrides: kqm.passives,
-    bonusStats: teamOptBonusStats(teamOpt, keys),
-    ...kqmOwnSettings(kqm),
-  }
-}
-
-/**
- * Where a member's search starts: the first allowed weapon, set and main stats, no placed rolls.
- * Only the KQM settings decide it (never the member's own gear), so a run's builds are the same
- * whatever the user has equipped.
- */
-function startBuild(space: MemberSpace, standard: KqmStandard): KqmBuild {
-  return {
-    weapon: space.weapons[0],
-    sets: space.four[0] ? { [space.four[0]]: 4 } : {},
-    mains: { ...space.mains[0] },
-    rolls: {},
-    ...(standard !== 'kqms' && { standard }),
-  }
-}
-
-type TeamOptBuffState = NonNullable<TeamOptAttack['states']>[number]
-const SET_KEYS: ReadonlySet<string> = new Set(allArtifactSetKeys)
-const WEAPON_KEYS: ReadonlySet<string> = new Set(allWeaponKeys)
-
-/**
- * A problem's attacks, where only `dyn`'s artifacts vary: a buff state or limit of a set or weapon
- * that no build in it can have (another member's set or weapon not on it, a weapon `dyn` does not
- * hold) counts nothing there (its sheet needs the pieces or the weapon), so it is dropped, and the
- * attacks it split are merged again. (A replay's candidate windows split them for every option.)
- * `dynSets`: the sets `dyn` may have in it (absent: any). An attack with a limit on some of its
- * hits is not merged: the limit would cover fewer of them.
- */
-export function kqmProblemAttacks(
-  attacks: TeamOpt['attacks'],
-  dyn: CharacterKey,
-  state: Partial<Record<CharacterKey, KqmBuild>>,
-  dynSets?: ReadonlySet<string>
-): TeamOpt['attacks'] {
-  const keep = (s: Pick<TeamOptBuffState, 'owner' | 'path'>) => {
-    if (s.owner === 'team') return true
-    const build = state[s.owner as CharacterKey]
-    const key = s.path[0]
-    if (!build || !key) return true
-    if (WEAPON_KEYS.has(key)) return build.weapon.key === key
-    if (SET_KEYS.has(key))
-      return s.owner === dyn
-        ? !dynSets || dynSets.has(key)
-        : !!build.sets[key as ArtifactSetKey]
-    return true
-  }
-  const prune = <T extends Pick<TeamOptBuffState, 'owner' | 'path'>>(
-    list: T[]
-  ) => list.filter(keep)
-  const out: TeamOpt['attacks'] = {}
-  for (const [ck, list] of Object.entries(attacks) as [
-    CharacterKey,
-    TeamOptAttack[] | undefined,
-  ][]) {
-    if (!list) continue
-    const merged = new Map<string, TeamOptAttack>()
-    for (const a of list) {
-      const next: TeamOptAttack = { ...a }
-      if (a.states) next.states = prune(a.states)
-      if (a.limits) next.limits = prune(a.limits)
-      if (a.reactionContributorStates)
-        next.reactionContributorStates = Object.fromEntries(
-          Object.entries(a.reactionContributorStates).map(([k, v]) => [
-            k,
-            v && prune(v),
-          ])
-        )
-      if (a.statSnapshots)
-        next.statSnapshots = a.statSnapshots.map((snap) => ({
-          ...snap,
-          states: prune(snap.states),
-        }))
-      const partial = next.limits?.some((l) => l.hits > 0 && l.hits < a.hits)
-      const id = partial
-        ? `#${merged.size}`
-        : JSON.stringify({ ...next, hits: 0 })
-      const same = merged.get(id)
-      if (same) same.hits += a.hits
-      else merged.set(id, next)
-    }
-    out[ck] = [...merged.values()]
-  }
-  return out
-}
-
-/** A team's equipment at a glance: one of `kqmTopTeams` */
-export interface KqmTeamOption {
-  /** The member whose weapon or sets differ from the run's (absent: the run's own builds) */
-  changed?: CharacterKey
-  /** Every optimized member's weapon and sets */
-  builds: Partial<Record<CharacterKey, Pick<KqmBuild, 'weapon' | 'sets'>>>
-  /** The team's damage per rotation */
-  total: number
-}
-
-/**
- * The run's team, then the best teams that change one member's weapon or sets (the others at
- * their best), by team damage: from the members' rankings, each a whole team's score. Options
- * that miss a requirement, or would give a one-copy weapon to a second member, are left out.
- */
-export function kqmTopTeams(result: KqmResult, count = 10): KqmTeamOption[] {
-  const own = Object.fromEntries(
-    result.optimized.flatMap((ck) => {
-      const b = result.builds[ck]
-      return b ? [[ck, { weapon: b.weapon, sets: b.sets }]] : []
-    })
-  ) as KqmTeamOption['builds']
-  const id = (b: Pick<KqmBuild, 'weapon' | 'sets'>) =>
-    `${b.weapon.key}@${b.weapon.refinement}|${kqmSetsId(b.sets)}`
-  const best = new Map<string, KqmTeamOption>()
-  for (const ck of result.optimized) {
-    const ranking = result.rankings[ck]
-    const current = own[ck]
-    if (!ranking || !current) continue
-    const taken = new Set(
-      Object.entries(own)
-        .filter(([k]) => k !== ck)
-        .map(([, b]) => b!.weapon.key)
-        .filter((key) => KQM_ONE_COPY.includes(key))
-    )
-    for (const option of [...ranking.sets, ...ranking.weapons]) {
-      if (option.unmet || option.compare || taken.has(option.weapon.key))
-        continue
-      if (id(option) === id(current)) continue
-      const key = `${ck}|${id(option)}`
-      const seen = best.get(key)
-      if (seen && seen.total >= option.total) continue
-      best.set(key, {
-        changed: ck,
-        builds: {
-          ...own,
-          [ck]: { weapon: option.weapon, sets: option.sets },
-        },
-        total: option.total,
-      })
-    }
-  }
-  return [
-    { builds: own, total: result.after.total },
-    ...[...best.values()]
-      .sort((a, b) => b.total - a.total)
-      .slice(0, Math.max(0, count - 1)),
-  ]
-}
-
-/** A build's weapon and sets as the rotation simulation plays them (set and weapon effects) */
-export const kqmSimGear = (build: KqmBuild): SimGear => ({
-  sets: { ...build.sets },
-  weapon: build.weapon.key,
-  refinement: build.weapon.refinement,
-})
-
 /**
  * A quick search's contenders per member after the first round (not `TeamOptKqm.fullSearch`): its best
  * screened weapons, 4-piece sets and 2-piece bonuses, besides what its build holds
  */
 const QUICK_WEAPONS = 8
+
 const QUICK_FOUR = 8
+
 const QUICK_TWO_CLASSES = 7
+
 /** …and any other within this share of the best screened total, up to `QUICK_MOST` */
 const QUICK_MARGIN = 0.06
+
 const QUICK_MOST = 12
+
 /**
  * Sets and weapons whose effects reach the team (their sheets' team buffs): worth little to a
  * member while a teammate's gives the same, so a quick search never leaves them out (a later round
@@ -1232,8 +128,11 @@ const QUICK_MOST = 12
  */
 const givesTeam = (sheet: unknown) =>
   !!(sheet as { data?: { teamBuff?: object } } | undefined)?.data?.teamBuff
+
 const teamSet = (k: string) => givesTeam(getArtSheet(k as ArtifactSetKey))
+
 const teamWeapon = (k: string) => givesTeam(getWeaponSheet(k as WeaponKey))
+
 /** The best `few`, and any other within `QUICK_MARGIN` of the best's total, up to `QUICK_MOST` */
 function contendersOf<T>(sorted: { item: T; score: KqmScore }[], few: number) {
   const best = sorted[0]?.score.total ?? 0
@@ -1247,136 +146,45 @@ function contendersOf<T>(sorted: { item: T; score: KqmScore }[], few: number) {
 
 /** Members' builds per team step (search breadth) */
 const WEAPONS_SEARCHED = 4
+
 const SETS_SEARCHED = 6
+
 const TWO_PIECE_CLASSES = 5
+
 /** Problems a run keeps compiled (the rounds' and rankings' for every weapon of the team fit) */
 const PROBLEMS_KEPT = 200
+
 /**
  * Times a ranked option better than its member's build is taken, and the rounds go on (passes stop
  * as soon as none is found; each takes the first kind found, so a Favonius and a ranked option
  * taken first still leave passes for a set handed to a teammate)
  */
 const ADOPT_PASSES = 4
+
 /**
  * A member's best ranked weapons and sets searched as pairs at the end (the rankings hold each
  * weapon with the build's sets and each set with the build's weapon: a pair that only wins
  * together is in neither)
  */
 const PAIR_WEAPONS = 5
+
 const PAIR_SETS = 5
+
 /** A Favonius holder's best other ranked weapons tried when its Favonius goes to a teammate */
 const HANDOFF_WEAPONS = 2
+
 /** Rounds after a ranked option is taken, at most */
 const ADOPT_ROUNDS = 2
+
 /**
  * A ranked weapon's option in a ranking's progress, as many sets' (its search, its teammates
  * searched again, its problem built on the page: a set's is one search in the workers)
  */
 const WEAPON_OPTION = 10
 
-/** Builds a run's problems away from the calling thread (`kqmBuildWorkers`) */
-export interface KqmProblemBuilder {
-  build(
-    teamId: string,
-    gender: GenderKey,
-    settings: KqmBuildSettings
-  ): Promise<KqmBuiltProblem | undefined>
-}
-export interface KqmBuilders {
-  builder(
-    database: ArtCharDatabase,
-    isCancelled: () => boolean
-  ): KqmProblemBuilder
-  release(afterMs: number): void
-}
-
-interface KqmRunArgs {
-  database: ArtCharDatabase
-  /** Where problems are built; absent or `inline`: in this thread */
-  builders?: KqmBuilders
-  teamId: string
-  gender: GenderKey
-  teamOpt: TeamOpt
-  onStep?: (step: KqmStep) => void | Promise<void>
-  isCancelled?: () => boolean
-  maxRounds?: number
-  /**
-   * The written rotation played for KQM builds (at the KQM constellations, with the builds' own
-   * weapons and sets; never the members' own gear): before the search with no gear, then again
-   * with the builds found, which are searched again while what it plays changes. Without it, or
-   * when it gives nothing, the team's attacks are used as they are.
-   */
-  replay?: (
-    input: KqmReplayInput
-  ) => KqmPlayed | undefined | Promise<KqmPlayed | undefined>
-  /**
-   * States every attack of the played rotation gets in this run (not saved with the rotation): e.g.
-   * Wolf's Gravestone's passive at its uptime against the team's enemy
-   */
-  attackStates?: readonly RunAttackState[]
-  /**
-   * The builds found so far, with their rankings, when a ranking finds a better build and the run
-   * goes on to take it: shown while the run improves on them (its result replaces them)
-   */
-  onEarly?: (result: KqmResult) => void
-  /**
-   * Another run's builds to start from (the same team at another constellation): its members'
-   * rounds only, from them (no warm-up, no rankings, no passes after them), a quick neighbour of
-   * that run. Its result has no rankings.
-   */
-  from?: Partial<Record<CharacterKey, KqmBuild>>
-  /**
-   * With `from`: the members searched again (one, or several), their weapons and sets kept (main
-   * stats and rolls refitted); the others keep their builds. Members at other constellations, for
-   * about one ranking row's work each.
-   */
-  only?: CharacterKey | readonly CharacterKey[]
-  /** Skip the full per-member weapon/set ranking sweep (`rankings` left empty): faster for scenario comparisons. */
-  skipRankings?: boolean
-  /** Keep the KQM worker pool warm after the run finishes (e.g. when running several scenarios back-to-back). */
-  keepWorkers?: boolean
-  /** Build problems & search inline in the current thread/worker (avoids spawning nested workers). */
-  inline?: boolean
-  /** With `from` + `only`: return the final refitted score & builds directly without rebuilding `finish()`. */
-  summaryOnly?: boolean
-  /** Override how many screened main-stat combinations are refined per set (default `MAINS_SEARCHED`). */
-  mainsSearched?: number
-  /** Pre-played rotation to reuse directly without calling `replay`. */
-  initialPlayed?: KqmPlayed
-  /**
-   * With `from` + `only`: baseline ER requirements (%) per member. Any non-raised teammate whose
-   * ER requirement shifts after the upgrade/replay is also refitted (fixed weapon & sets) so
-   * team-wide ER taxes (e.g. dropping Favonius for R1) and ER savings (e.g. battery constellations
-   * or extra Skill casts) are priced accurately into team DPS.
-   */
-  baseEr?: Partial<Record<CharacterKey, number>>
-  /** Optional screened-out weapons/sets from a base KQM run for unchanged teammates (only used when !fullSearch). */
-  seedScreenedOut?: KqmResult['screenedOut']
-  /**
-   * Per-member search space override when starting from `from` (used by fast scenario comparisons):
-   * - `'keep'`: keep the member's `from` build untouched (0 problems compiled)
-   * - `{ weapons, four, two, ... }`: restrict that member's search to these candidate weapons & sets
-   */
-  spaceLimits?: Partial<
-    Record<
-      CharacterKey,
-      | 'keep'
-      | {
-          weapons?: KqmWeapon[]
-          four?: ArtifactSetKey[]
-          two?: ArtifactSetKey[]
-          /** Also retain every allowed Favonius, calculator-energy, and team-buff weapon */
-          keepTeamEnergyWeapons?: boolean
-          /** Also retain every allowed ER-substat weapon (plus Emblem/Exile sets) */
-          keepErWeapons?: boolean
-          /** Also retain every allowed team-buffing artifact set */
-          keepTeamSets?: boolean
-        }
-    >
-  >
-}
 /** Times the rotation is played again for the builds found (each time they change it) */
 const REPLAYS = 2
+
 export const optimizeTeamKqm = (args: KqmRunArgs) => runKqm(args)
 
 /** A run's problems and finished set searches, for one way of playing the rotation */
@@ -1384,6 +192,7 @@ interface KqmWork {
   problems: Map<string, Promise<Problem | undefined>>
   searches: Map<string, KqmSetSearch | undefined>
 }
+
 /**
  * The latest run's work, for its inspector's comparisons (only one run's: problems are large): a
  * pick that plays the rotation as the run did builds none of the run's problems again, and
@@ -1391,13 +200,18 @@ interface KqmWork {
  * (`workKey`), the two latest at most.
  */
 let lastWork: { root: KqmResult; byPlayed: Map<string, KqmWork> } | undefined
+
 /** A comparison's result: the run it compares in */
 const rootOf = new WeakMap<KqmResult, KqmResult>()
+
 const WORK_PLAYS_KEPT = 2
+
 const playedKey = (p: KqmPlayed | undefined) =>
   p ? JSON.stringify([p.attacks, p.rotationTime]) : ''
+
 /** Workers are kept this long after a comparison (the next pick needs them again) */
 const COMPARE_WORKERS_KEPT_MS = 30_000
+
 /** Finished set searches kept for comparisons, per way of playing (small: a build and score) */
 const SEARCHES_KEPT = 6000
 

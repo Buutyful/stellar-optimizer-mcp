@@ -28,32 +28,30 @@ import { getCharWeaponType, getWeaponStat } from '@genshin-optimizer/gi/stats'
 import { getMainStatValue } from '@genshin-optimizer/gi/util'
 import { precompute } from '@genshin-optimizer/gi/wr'
 import { describe, expect, it } from 'vitest'
-import type { KqmBuild, KqmResult } from '../kqm'
+import { compareTeamKqm, optimizeTeamKqm } from '../kqm'
+import { kqmArtData, kqmBuildRarity, kqmSets, kqmValues } from '../kqmArtifacts'
 import {
-  compareTeamKqm,
-  kqmArtData,
-  kqmBuildRarity,
+  kqmConstellation,
+  kqmMemberConstellation,
+  kqmMemberStandard,
+  kqmResultStandardChanged,
+  kqmTalentLevel,
+} from '../kqmSettings'
+import { kqmTeamOverrides } from '../kqmTeam'
+import type { KqmBuild, KqmResult } from '../kqmTypes'
+import { KQM_THREE_STARS, kqmWeaponSource } from '../kqmWeaponSources'
+import {
   kqmBuiltRefinement,
   kqmCompareRefinements,
-  kqmConstellation,
   kqmDefaultExcludedWeapons,
   kqmExcludedWeapons,
   kqmGroupRefinements,
   kqmLockedWeapon,
-  kqmMemberConstellation,
-  kqmMemberStandard,
   kqmRefinement,
-  kqmResultStandardChanged,
-  kqmSets,
-  kqmTalentLevel,
-  kqmTeamOverrides,
-  kqmValues,
   kqmWeaponData,
   kqmWeaponGroup,
   kqmWeapons,
-  optimizeTeamKqm,
-} from '../kqm'
-import { KQM_THREE_STARS, kqmWeaponSource } from '../kqmWeaponSources'
+} from '../kqmWeapons'
 
 const ayaka: CharacterKey = 'KamisatoAyaka'
 const shenhe: CharacterKey = 'Shenhe'

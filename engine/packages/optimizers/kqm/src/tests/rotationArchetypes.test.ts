@@ -4,9 +4,9 @@ import {
   simulateRotation,
 } from '@genshin-optimizer/engine/sim'
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
+import { KQM_SUBSTAT_ROLLS, kqmRollCaps } from '@genshin-optimizer/gi/solver'
 import { getCharEle, getCharStat } from '@genshin-optimizer/gi/stats'
 import { describe, expect, it } from 'vitest'
-import { KQM_SUBSTAT_ROLLS, kqmRollCaps } from '../kqm'
 import coverageFixtures from './fixtures/priority-coverage/teams.json'
 import cryoTravelerFixtures from './fixtures/priority-cryo-traveler/teams.json'
 import freezeFixtures from './fixtures/priority-freeze/teams.json'

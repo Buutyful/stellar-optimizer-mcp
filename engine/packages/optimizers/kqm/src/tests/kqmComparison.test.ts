@@ -8,17 +8,16 @@ import type { LoadoutDatum } from '@genshin-optimizer/gi/db'
 import { ArtCharDatabase, initTeamOpt } from '@genshin-optimizer/gi/db'
 import { KQM_SUBSTAT_ROLLS, kqmRollCaps } from '@genshin-optimizer/gi/solver'
 import { describe, expect, it } from 'vitest'
-import type { KqmBuild, KqmResult } from '../kqm'
+import { compareTeamKqm, optimizeTeamKqm } from '../kqm'
 import {
-  compareTeamKqm,
   estimateKqmCatchUp,
   kqmArtifactStats,
   kqmSets,
   kqmSetsId,
   kqmValues,
-  kqmWeapons,
-  optimizeTeamKqm,
-} from '../kqm'
+} from '../kqmArtifacts'
+import type { KqmBuild, KqmResult } from '../kqmTypes'
+import { kqmWeapons } from '../kqmWeapons'
 
 const build: KqmBuild = {
   weapon: { key: 'AmenomaKageuchi', refinement: 5 },

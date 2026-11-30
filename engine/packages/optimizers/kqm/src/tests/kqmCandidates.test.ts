@@ -17,13 +17,10 @@ import type { LoadoutDatum, TeamOpt } from '@genshin-optimizer/gi/db'
 import { ArtCharDatabase, initTeamOpt } from '@genshin-optimizer/gi/db'
 import { getCharEle } from '@genshin-optimizer/gi/stats'
 import { describe, expect, it } from 'vitest'
-import type { KqmBuild } from '../kqm'
-import {
-  kqmProblemAttacks,
-  kqmSets,
-  kqmTopTeams,
-  optimizeTeamKqm,
-} from '../kqm'
+import { optimizeTeamKqm } from '../kqm'
+import { kqmSets } from '../kqmArtifacts'
+import { kqmProblemAttacks, kqmTopTeams } from '../kqmTeam'
+import type { KqmBuild } from '../kqmTypes'
 import { KQM_ONE_COPY } from '../kqmWeaponSources'
 
 const statePaths = (attacks: TeamOpt['attacks']) =>

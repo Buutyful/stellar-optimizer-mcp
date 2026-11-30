@@ -22,8 +22,9 @@ import type {
   SubstatKey,
 } from '@genshin-optimizer/gi/consts'
 import type { ArtCharDatabase, TeamOpt } from '@genshin-optimizer/gi/db'
-import type { KqmResult } from './kqm'
-import { kqmArtData, kqmTeamOverrides } from './kqm'
+import { kqmArtData } from './kqmArtifacts'
+import { kqmTeamOverrides } from './kqmTeam'
+import type { KqmResult } from './kqmTypes'
 
 /**
  * `teamSensitivity` for a KQM result (`runTeamOpt`: the settings it was run with): the rotation as

@@ -15,8 +15,8 @@ import { attackHitData } from '@genshin-optimizer/engine/team'
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import type { LoadoutDatum } from '@genshin-optimizer/gi/db'
 import { ArtCharDatabase, type TeamOptAttack } from '@genshin-optimizer/gi/db'
+import { KQM_SUBSTAT_ROLLS, kqmRollCaps } from '@genshin-optimizer/gi/solver'
 import { getCharStat } from '@genshin-optimizer/gi/stats'
-import { KQM_SUBSTAT_ROLLS, kqmRollCaps } from '../kqm'
 import fixtures from './fixtures/priority-missing-kits/teams.json'
 
 it('uses rolled damage at both thresholds and clips each Will outcome before taking its mean', () => {

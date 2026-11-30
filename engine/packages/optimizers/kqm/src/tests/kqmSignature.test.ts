@@ -3,7 +3,7 @@ import type { TeamOptKqm } from '@genshin-optimizer/gi/db'
 import { defaultTeamOptKqm } from '@genshin-optimizer/gi/db'
 import { getWeaponStat } from '@genshin-optimizer/gi/stats'
 import { describe, expect, it } from 'vitest'
-import { kqmLockedWeapon, kqmWeapons } from '../kqm'
+import { kqmLockedWeapon, kqmWeapons } from '../kqmWeapons'
 
 describe('signature weapons in KQM', () => {
   it('each one is a 5★ of its character’s weapon type, none twice', () => {

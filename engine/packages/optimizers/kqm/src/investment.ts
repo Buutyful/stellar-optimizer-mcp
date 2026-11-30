@@ -50,13 +50,10 @@ import type {
   TeamOpt,
 } from '@genshin-optimizer/gi/db'
 import { defaultTeamOptKqm } from '@genshin-optimizer/gi/db'
-import {
-  type KqmBuild,
-  kqmEnergyRelief,
-  kqmEnergyRequirement,
-  kqmMemberConstellation,
-  optimizeTeamKqm,
-} from './kqm'
+import { optimizeTeamKqm } from './kqm'
+import { kqmEnergyRequirement, kqmMemberConstellation } from './kqmSettings'
+import { kqmEnergyRelief } from './kqmTeam'
+import type { KqmBuild } from './kqmTypes'
 
 const SIM_WEAPONS = new Set<string>(WEAPON_MODULES.map((m) => m.weapon))
 /** Only kits whose rotation simulation actually branches on C3 or C5 */

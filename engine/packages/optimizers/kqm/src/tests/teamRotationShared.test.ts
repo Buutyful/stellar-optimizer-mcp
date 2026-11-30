@@ -23,8 +23,9 @@ import { getCharEle } from '@genshin-optimizer/gi/stats'
 import type { OptNode, ReadNode } from '@genshin-optimizer/gi/wr'
 import { forEachNodes, precompute } from '@genshin-optimizer/gi/wr'
 import { describe, expect, it } from 'vitest'
-import type { KqmBuild } from '../kqm'
-import { kqmArtData, kqmWeaponData, kqmWeapons } from '../kqm'
+import { kqmArtData } from '../kqmArtifacts'
+import type { KqmBuild } from '../kqmTypes'
+import { kqmWeaponData, kqmWeapons } from '../kqmWeapons'
 
 const teams: {
   name: string
