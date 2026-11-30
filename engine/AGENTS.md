@@ -89,10 +89,13 @@ Shrink-only lists; a file leaves its list when it is fixed, and no file joins on
   beyond a file's count; after fixing some, run `node tools/typecheck.mjs --update-baseline`
   (it refuses to grow the list).
 - Lint overrides in `biome.json`, each listing files: `noExplicitAny` (legacy files, three sheet
-  tests and `gcsimCompare.test.ts`), `noReExportAll` (legacy barrels), `noConsole` (legacy
-  logging), `noRestrictedImports` (`calc/uidata/src/uiData.ts` types its display formulas as
-  React nodes), `noUnusedPrivateClassMembers` (two solver files where Biome misses members read
-  through destructuring).
+  tests and `gcsimCompare.test.ts`), `noConsole` (legacy logging) and
+  `noUnusedPrivateClassMembers` (two solver files where Biome misses members read through
+  destructuring).
+- Single closures still too big to read at once, next in line to split as `gearEffects` was:
+  `simulateRotation` (sim/simulate.ts), `optimizeTeam` (optimizers/team/solve.ts), `runKqm`
+  (optimizers/kqm/kqm.ts) and `elementalReactions` (sim/reactions.ts, whose setup is one
+  740-line web of shared aura, Burning, Electro-Charged, Lunar and Dendro-core state).
 
 ## Comments
 
@@ -167,6 +170,11 @@ full suites are memory heavy.
 - Damage and timing fixtures record their source (game files, gcsim, kqmsim, or a KQM sheet)
   in the test name or the fixture.
 - Snapshots are not used for numbers; assert the values with an explicit tolerance.
+- Restructuring simulation code: `GEAR_OUT=<dir> npx vitest run src/tests/gearCharacterization.test.ts`
+  in `packages/sim` writes every hit and buff window of about 1,500 runs (six teams, each set and
+  weapon the gear code names, worn by each member and as candidates). Write it before and after
+  and compare the two directories: a pure restructuring leaves them byte-identical. Without
+  `GEAR_OUT` the test is skipped.
 
 ## Performance
 

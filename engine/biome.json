@@ -216,37 +216,6 @@
     },
     {
       "includes": [
-        "packages/calc/uidata/src/index.ts",
-        "packages/calc/wr-types/src/index.ts",
-        "packages/calc/wr/src/index.ts",
-        "packages/calc/wr/src/reaction/index.ts",
-        "packages/common/database/src/index.ts",
-        "packages/common/util/src/index.ts",
-        "packages/data/consts/src/index.ts",
-        "packages/data/stats/src/index.ts",
-        "packages/model/db/src/Database/index.ts",
-        "packages/model/db/src/index.ts",
-        "packages/model/good/src/index.ts",
-        "packages/model/schema/src/character/index.ts",
-        "packages/model/schema/src/index.ts",
-        "packages/model/schema/src/weapon/index.ts",
-        "packages/model/util/src/artifact/index.ts",
-        "packages/model/util/src/index.ts",
-        "packages/optimizers/character/src/GOSolver/index.ts",
-        "packages/optimizers/character/src/index.ts",
-        "packages/optimizers/character/src/kqm/index.ts",
-        "packages/optimizers/theorycraft/src/index.ts"
-      ],
-      "linter": {
-        "rules": {
-          "performance": {
-            "noReExportAll": "off"
-          }
-        }
-      }
-    },
-    {
-      "includes": [
         "packages/optimizers/character/src/GOSolver/bounds/linearUB.ts",
         "packages/optimizers/theorycraft/src/optimizeTc.ts"
       ],
@@ -254,16 +223,6 @@
         "rules": {
           "suspicious": {
             "noConsole": "off"
-          }
-        }
-      }
-    },
-    {
-      "includes": ["packages/calc/uidata/src/uiData.ts"],
-      "linter": {
-        "rules": {
-          "style": {
-            "noRestrictedImports": "off"
           }
         }
       }

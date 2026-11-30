@@ -2,7 +2,7 @@
   "calc/uidata": {
     "alias": "@genshin-optimizer/gi/uidata",
     "engine": ["calc/wr", "common/util", "data/consts", "data/keymap"],
-    "external": ["react"]
+    "external": []
   },
   "calc/wr": {
     "alias": "@genshin-optimizer/gi/wr",

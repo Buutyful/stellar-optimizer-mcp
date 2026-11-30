@@ -1,6 +1,6 @@
 # Stellar engine repo: extraction plan
 
-Status: approved 2026-11-30, in progress on branch `refactor/teamopt-engine` (from `origin/main` v1.57.1).
+Status: approved 2026-11-30. All eight stages done on branch `refactor/teamopt-engine` by 2026-12-01 (from `origin/main` v1.57.1; `origin/main` is now v1.58.0, 7b7bb81a). The split history (`git subtree split --prefix=engine`) checks, type-checks and tests on its own; the GitHub repo is not created yet. Next: the remaining large closures listed under Known debt in `engine/AGENTS.md`.
 Decisions: repo `stellar-engine`, git subtree, existing aliases kept, db moves with the engine.
 The engine's own rules live in `engine/AGENTS.md`; every change is logged in `engine/CHANGELOG.md`.
 

@@ -1,12 +1,50 @@
-export * from './lib/appStorage'
-export * from './lib/common'
-export * from './lib/Database'
-export * from './lib/DataEntryBase'
-export * from './lib/DataManagerBase'
-export * from './lib/DBCachedStorage'
-export * from './lib/DBLocalStorage'
-export * from './lib/DBStorage'
-export * from './lib/SandboxStorage'
-export * from './lib/test-utils'
-export * from './lib/util'
-export * from './lib/zodSchemas'
+export type {
+  AppStorageKind,
+  OpenAppStorageOptions,
+  OpenedAppStorage,
+} from './lib/appStorage'
+export {
+  clearAppStorage,
+  flushAppStorage,
+  getAppStorage,
+  getAppStorageKind,
+  MOVED_KEY,
+  openAppStorage,
+  StorageUnavailableError,
+  stopAppStorage,
+} from './lib/appStorage'
+export type { TriggerString } from './lib/common'
+export { Database } from './lib/Database'
+export { DataEntryBase } from './lib/DataEntryBase'
+export type { DataManagerCallback } from './lib/DataManagerBase'
+export { DataManagerBase } from './lib/DataManagerBase'
+export type { KVBackend, KVBatch } from './lib/DBCachedStorage'
+export { DBCachedStorage } from './lib/DBCachedStorage'
+export { DBLocalStorage } from './lib/DBLocalStorage'
+export type {
+  DBStorage,
+  DbIndexKey,
+  DbVersionKey,
+  StorageType,
+} from './lib/DBStorage'
+export { dbIndexKeys, dbVersionKeys } from './lib/DBStorage'
+export { SandboxStorage } from './lib/SandboxStorage'
+export { createMockStorage, createTestDBStorage } from './lib/test-utils'
+export { loadJsonOrB64GzipFromStorage } from './lib/util'
+export {
+  zodArray,
+  zodBoolean,
+  zodBoundedNumber,
+  zodClampedNumber,
+  zodEnum,
+  zodEnumWithDefault,
+  zodFilteredArray,
+  zodNumberRecord,
+  zodNumericLiteral,
+  zodNumericLiteralWithDefault,
+  zodObject,
+  zodObjectSchema,
+  zodString,
+  zodTypedRecord,
+  zodTypedRecordWith,
+} from './lib/zodSchemas'

@@ -31,24 +31,11 @@ import {
   resetData,
   uiInput,
 } from '@genshin-optimizer/gi/wr'
-import type { ReactNode } from 'react'
 
 /**
  * @deprecated
  * use CalcResult
  */
-interface NodeDisplay<V = number> {
-  /** Leave this here to make sure one can use `crawlObject` on hierarchy of `NodeDisplay` */
-  operation: true
-  info: Info
-  value: V
-  valueString: string
-  /** Whether the node fails the conditional test (`threshold_add`, `match`, etc.) or consists solely of empty nodes */
-  isEmpty: boolean
-  formula?: ReactNode
-  formulas: ReactNode[]
-}
-
 export type CalcResult<V = number> = {
   value: V
   meta: {
@@ -66,10 +53,6 @@ export class UIData {
 
   data: Data[]
   nodes = new Map<NumNode | StrNode, CalcResult<number | string | undefined>>()
-  processed = new Map<
-    NumNode | StrNode,
-    NodeDisplay<number | string | undefined>
-  >()
 
   display: any = undefined
   teamBuff: any = undefined
