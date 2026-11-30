@@ -89,9 +89,9 @@ describe('flat Energy from constellations and passives', () => {
       'Xiangling E -> Venti Q -> Xiangling Q -> Bennett E W8',
       members
     )
-    expect(energy.Xiangling).toBeCloseTo(15)
-    expect(energy.Bennett).toBeCloseTo(15)
-    expect(energy.Fischl).toBe(0)
+    expect(energy['Xiangling']).toBeCloseTo(15)
+    expect(energy['Bennett']).toBeCloseTo(15)
+    expect(energy['Fischl']).toBe(0)
   })
 
   it('Furina C4: 4 as the Salon hits, once per 5 s', () => {

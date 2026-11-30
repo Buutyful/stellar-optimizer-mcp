@@ -201,7 +201,9 @@ describe('Sea-Dyed Foam', () => {
     const low = damage(db, teamId, foam(1))
     expect(low).toBeGreaterThan(0)
     db.buildTcs.set(buildTcId, (tc) => {
-      tc.artifact.substats.stats = { hp: 30000 }
+      tc.artifact.substats.stats = {
+        hp: 30000,
+      } as typeof tc.artifact.substats.stats
     })
     const high = damage(db, teamId, foam(1))
     expect(high).toBeGreaterThan(low)
@@ -421,7 +423,9 @@ describe('rotation gear activation', () => {
     it('replays a weapon comparison without carrying over Sacrificial hits', () => {
       const database = new ArtCharDatabase(1, new SandboxStorage({}))
       const teamCharId = database.teamChars.new('Xingqiu')
-      const teamId = database.teams.new({ loadoutData: [{ teamCharId }] })
+      const teamId = database.teams.new({
+        loadoutData: [{ teamCharId } as LoadoutDatum],
+      })
       const options = {
         level: 90,
         ascension: 6,
@@ -464,8 +468,10 @@ describe('rotation gear activation', () => {
       const withFav = replay?.forWeapons?.({
         Xingqiu: database.weapons.get(fav),
       })
-      const hits = (result: typeof withSac) =>
-        (result?.attacks.Xingqiu ?? []).reduce(
+      const hits = (
+        result: { attacks?: NonNullable<typeof withSac>['attacks'] } | undefined
+      ) =>
+        (result?.attacks?.Xingqiu ?? []).reduce(
           (sum, attack) => sum + (attack.hits ?? 1),
           0
         )

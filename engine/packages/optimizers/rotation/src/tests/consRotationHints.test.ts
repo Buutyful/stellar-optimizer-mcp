@@ -13,6 +13,7 @@ import {
   writtenKqmReplay,
 } from '@genshin-optimizer/engine/team'
 import type { CharacterKey, WeaponKey } from '@genshin-optimizer/gi/consts'
+import { charKeyToLocCharKey } from '@genshin-optimizer/gi/consts'
 import type { LoadoutDatum, TeamOpt } from '@genshin-optimizer/gi/db'
 import { ArtCharDatabase, initTeamOpt } from '@genshin-optimizer/gi/db'
 import { describe, expect, it } from 'vitest'
@@ -46,7 +47,7 @@ function buildKqmDb(
       level: 90,
       ascension: 6,
       refinement: 5,
-      location: key,
+      location: charKeyToLocCharKey(key),
       lock: false,
     })
     const tcId = database.teamChars.new(key)

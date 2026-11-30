@@ -8,6 +8,7 @@ import {
   simulateRotation,
 } from '@genshin-optimizer/engine/sim'
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
+import type { LoadoutDatum } from '@genshin-optimizer/gi/db'
 import { ArtCharDatabase, type TeamOptAttack } from '@genshin-optimizer/gi/db'
 import { attackHitData } from '../objective'
 
@@ -179,7 +180,7 @@ it('retains Prune’s A4 source context while letting candidate source stats cha
     })
     return { teamCharId: db.teamChars.new(key) }
   })
-  const teamId = db.teams.new({ loadoutData })
+  const teamId = db.teams.new({ loadoutData: loadoutData as LoadoutDatum[] })
   const states = (stack: string): NonNullable<TeamOptAttack['states']> => [
     { owner: 'Prune', path: ['Prune', 'timeline'], value: 'on' },
     { owner: 'Prune', path: ['Prune', 'a4Rally'], value: 'on' },

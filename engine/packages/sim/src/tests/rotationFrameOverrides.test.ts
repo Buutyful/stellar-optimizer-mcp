@@ -106,7 +106,7 @@ describe('character frame data', () => {
     expect(sim.frames).toBeGreaterThan(base.frames)
   })
   it('uses an edited cancel into the next action', () => {
-    const into = base.actionData!.Zibai!.skill!.framesInto
+    const into = base.actionData!.Zibai!['skill']!.framesInto
     const sim = simulateRotation({
       rotation,
       members,

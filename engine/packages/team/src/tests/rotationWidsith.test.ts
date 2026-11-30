@@ -41,7 +41,7 @@ describe('The Widsith', () => {
         {
           weapon: { refinement: constant(5) },
           conditional: { TheWidsith: { Debut: constant(song) } },
-        } as Data,
+        } as unknown as Data,
       ]).get(premod[stat]).value
     expect(value('avg', 'atk_')).toBeCloseTo(1.2 / 3)
     expect(value('avg', 'pyro_dmg_')).toBeCloseTo(0.96 / 3)

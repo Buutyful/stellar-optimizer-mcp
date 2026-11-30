@@ -6,6 +6,7 @@ import {
   simulateRotation,
 } from '@genshin-optimizer/engine/sim'
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
+import type { LoadoutDatum } from '@genshin-optimizer/gi/db'
 import { ArtCharDatabase, type TeamOptAttack } from '@genshin-optimizer/gi/db'
 import { attackHitData } from '../objective'
 
@@ -186,7 +187,7 @@ it('restricts C6 Stellar Conduct CRIT DMG to Electro hits in the damage formula'
     })
     return { teamCharId: db.teamChars.new(key) }
   })
-  const teamId = db.teams.new({ loadoutData })
+  const teamId = db.teams.new({ loadoutData: loadoutData as LoadoutDatum[] })
   const damage = (characterKey: 'Sandrone' | 'Mitya', on: boolean) =>
     attackHitData(db, teamId, 'F', {
       characterKey,

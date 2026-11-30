@@ -125,7 +125,7 @@ describe('Leaf of Consciousness weapons', () => {
           { attacks: ['skill', 'normal'], auras, element, otherElements: 3 },
           { weapons: [weapon as never] }
         ).conditional as Record<string, Record<string, string>>
-      )[weapon]?.passive
+      )[weapon]?.['passive']
     // a Hydro wielder in a Cryo team (no Dendro): no Leaf
     expect(on('hydro', ['hydro', 'cryo'], 'SapwoodBlade')).toBeUndefined()
     expect(

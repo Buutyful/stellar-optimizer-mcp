@@ -8,6 +8,7 @@ import {
   simulateRotation,
 } from '@genshin-optimizer/engine/sim'
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
+import type { LoadoutDatum } from '@genshin-optimizer/gi/db'
 import { ArtCharDatabase, type TeamOptAttack } from '@genshin-optimizer/gi/db'
 import { attackHitData } from '../objective'
 
@@ -285,7 +286,7 @@ it('applies a captured Rosaria crit buff only to its intended recipient', () => 
     })
     return { teamCharId: db.teamChars.new(key) }
   })
-  const teamId = db.teams.new({ loadoutData })
+  const teamId = db.teams.new({ loadoutData: loadoutData as LoadoutDatum[] })
   const states = (a1: boolean): NonNullable<TeamOptAttack['states']> => [
     { owner: 'Rosaria', path: ['Rosaria', 'RosariaA4'], value: 'on' },
     { owner: 'Rosaria', path: ['Rosaria', 'RosariaA1'], value: a1 ? 'on' : '' },

@@ -234,6 +234,8 @@ function checkSources(packages, errors) {
     for (const file of pkg.files) {
       const where = toPosix(relative(ENGINE_ROOT, file))
       const lines = readFileSync(file, 'utf8').split('\n')
+      if (file.endsWith('.tsx'))
+        errors.push(`${where}: engine files are .ts (no JSX in the engine)`)
       lines.forEach((line, index) => {
         for (const [pattern, what] of FORBIDDEN_LINES)
           if (pattern.test(line)) errors.push(`${where}:${index + 1}: ${what}`)

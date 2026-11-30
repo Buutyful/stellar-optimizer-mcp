@@ -178,13 +178,13 @@ describe('rotation frame ordering', () => {
       element: 'geo',
       act(c) {
         c.atEnemy(20, (at) => {
-          times.enemy = at.now
+          times['enemy'] = at.now
         })
         c.atCharacter('Xilonen', 20, (at) => {
-          times.character = at.now
+          times['character'] = at.now
         })
         c.at(20, (at) => {
-          times.core = at.now
+          times['core'] = at.now
         })
         for (const t of [10, 12, 15])
           c.hit(t, {

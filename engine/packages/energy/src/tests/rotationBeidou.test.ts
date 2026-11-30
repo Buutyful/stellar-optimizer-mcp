@@ -58,8 +58,10 @@ describe('Beidou: Polaris stacks', () => {
         otherwise: [{ kind: 'normal', count: 2, text: 'N2' }],
       },
     ])
-    const warned = (text: string, members = beidou) =>
-      parseRotation(text, members).warnings
+    const warned = (
+      text: string,
+      members: Parameters<typeof parseRotation>[1] = beidou
+    ) => parseRotation(text, members).warnings
     expect(warned('Beidou E[stacks=1]')).toEqual([
       'Beidou: "E[stacks=1]": stacks come from holding, write hE[stacks=1] (played as a tap)',
     ])

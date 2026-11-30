@@ -9,6 +9,7 @@ import {
   teamOptBonusStats,
   teamOptMembers,
 } from '@genshin-optimizer/engine/team'
+import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import { ArtCharDatabase, defaultTeamOptKqm } from '@genshin-optimizer/gi/db'
 import { describe, expect, it } from 'vitest'
 import { optimizeTeamKqm } from '../kqm'
@@ -17,7 +18,7 @@ const file = process.env['KQM_DB']
 describe.skipIf(!file)('KQM mode on a real export', () => {
   it('runs', async () => {
     const db = new ArtCharDatabase(1, new SandboxStorage({}))
-    db.importGOOD(JSON.parse(readFileSync(file!, 'utf8')), false, false)
+    db.importGOOD(JSON.parse(readFileSync(file!, 'utf8')), false, false, false)
     const name = process.env['KQM_TEAM'] ?? 'Tsaritsa'
     const team = db.teams.values.find((t) => t.name === name)
     expect(team).toBeTruthy()
@@ -98,9 +99,9 @@ describe.skipIf(!file)('KQM mode on a real export', () => {
     )
     for (const [ck, b] of Object.entries(result!.builds)) {
       console.log(
-        `  ${ck}: ${b!.weapon.key} R${b!.weapon.refinement} ${JSON.stringify(b!.sets)} ${b!.mains.sands}/${b!.mains.goblet}/${b!.mains.circlet} ${JSON.stringify(b!.rolls)} member ${result!.after.members[ck as never]?.toFixed(0)} unmet ${JSON.stringify(result!.after.unmet[ck as never] ?? [])}`
+        `  ${ck}: ${b!.weapon.key} R${b!.weapon.refinement} ${JSON.stringify(b!.sets)} ${b!.mains.sands}/${b!.mains.goblet}/${b!.mains.circlet} ${JSON.stringify(b!.rolls)} member ${result!.after.members[ck as CharacterKey]?.toFixed(0)} unmet ${JSON.stringify(result!.after.unmet[ck as CharacterKey] ?? [])}`
       )
-      const r = result!.rankings[ck as never]
+      const r = result!.rankings[ck as CharacterKey]
       console.log(
         `    sets: ${r?.sets
           .slice(0, 5)

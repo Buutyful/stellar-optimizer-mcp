@@ -24,7 +24,10 @@ import type {
   SubstatKey,
   WeaponKey,
 } from '@genshin-optimizer/gi/consts'
-import { allArtifactSlotKeys } from '@genshin-optimizer/gi/consts'
+import {
+  allArtifactSlotKeys,
+  charKeyToLocCharKey,
+} from '@genshin-optimizer/gi/consts'
 import type {
   ICachedArtifact,
   LoadoutDatum,
@@ -118,7 +121,7 @@ function team(
       level: 90,
       ascension: 6,
       refinement: 1,
-      location: key,
+      location: charKeyToLocCharKey(key),
       lock: false,
     })
     teamCharIds[key] = database.teamChars.new(key, {})
@@ -141,7 +144,7 @@ function team(
       level: 20,
       rarity: 5,
       mainStatKey,
-      location: at,
+      location: at && charKeyToLocCharKey(at),
       lock: false,
       substats: fillerSubstats(mainStatKey),
     })
@@ -345,7 +348,8 @@ describe('hand-checked team: Fischl + Xiangling (Overloaded)', () => {
     const error = await run(database, teamId, teamOpt).catch(
       (e) => e as TeamOptRequirementsUnmet
     )
-    expect(error).toBeInstanceOf(TeamOptRequirementsUnmet)
+    if (!(error instanceof TeamOptRequirementsUnmet))
+      expect.fail('the run did not report its unmet requirements')
     const missed = error.shortfalls[xiangling]
     expect(missed).toHaveLength(1)
     expect(missed![0].path).toEqual(['basic', 'eleMas'])

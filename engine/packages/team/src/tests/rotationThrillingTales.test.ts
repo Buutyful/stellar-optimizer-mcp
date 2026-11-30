@@ -249,7 +249,7 @@ describe('Thrilling Tales on short rotations (< 20 s)', () => {
       itemConditionals(
         { attacks: ['skill'], auras: ['anemo'], rotationTime },
         { sets: [], weapons: ['ThrillingTalesOfDragonSlayers'] }
-      ).conditional?.ThrillingTalesOfDragonSlayers?.Heritage
+      ).conditional?.['ThrillingTalesOfDragonSlayers']?.Heritage
     expect(pick(undefined)).toBe('on')
     expect(pick(20)).toBe('on')
     expect(pick(18)).toBe('50')

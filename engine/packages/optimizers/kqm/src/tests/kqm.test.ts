@@ -9,7 +9,10 @@ import {
   teamRotationNodes,
 } from '@genshin-optimizer/engine/team'
 import type { CharacterKey, SubstatKey } from '@genshin-optimizer/gi/consts'
-import { allSubstatKeys } from '@genshin-optimizer/gi/consts'
+import {
+  allSubstatKeys,
+  charKeyToLocCharKey,
+} from '@genshin-optimizer/gi/consts'
 import type { LoadoutDatum, TeamOpt } from '@genshin-optimizer/gi/db'
 import {
   ArtCharDatabase,
@@ -78,7 +81,7 @@ function setup() {
       level: 90,
       ascension: 6,
       refinement: 1,
-      location: key,
+      location: charKeyToLocCharKey(key),
       lock: false,
     })
   }
@@ -760,7 +763,7 @@ describe('KQM Standards builds', () => {
     const { database, teamId, teamOpt } = setup()
     const first = (await run(database, teamId, teamOpt))!
     const assumed = first.assumed[ayaka] ?? []
-    if (!assumed.length) return
+    expect(assumed.length).toBeGreaterThan(0)
     // every effect counted by rule for her, turned off in KQM mode
     const passives: Record<string, Record<string, string>> = {}
     for (const { path } of assumed)
@@ -805,7 +808,7 @@ describe('KQM Standards builds', () => {
       kqm: { ...standard, talents: 9 },
     }))!
     const ten = (await run(database, teamId, { ...teamOpt, kqm: standard }))!
-    expect(kqmTalentLevel(standard)).toBe(10)
+    expect(kqmTalentLevel({ ...standard, talents: undefined })).toBe(10)
     expect(ten.after.total).toBeGreaterThan(nine.after.total * 1.03)
     // per member too: talents are every member's
     for (const k of [ayaka, shenhe])
@@ -875,7 +878,7 @@ describe('KQM Standards builds', () => {
     expect(chosen.constellations[ayaka]).toBe(3)
     expect(chosen.constellations[fischl]).toBe(6)
     expect(chosen.after.members[ayaka]).toBeGreaterThan(
-      standard.after.members[ayaka]
+      standard.after.members[ayaka]!
     )
     expect(database.chars.get(ayaka)?.constellation).toBe(1)
     expect(
@@ -898,7 +901,7 @@ describe('KQM Standards builds', () => {
     const settings = {
       ...teamOpt,
       kqm: {
-        talents: 10,
+        talents: 10 as const,
         energyRecharge: { ...baselineEr },
         refinement5: 1,
         refinement4: 5,

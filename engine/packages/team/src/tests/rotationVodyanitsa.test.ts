@@ -7,6 +7,7 @@ import {
   simulateRotation,
 } from '@genshin-optimizer/engine/sim'
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
+import type { LoadoutDatum } from '@genshin-optimizer/gi/db'
 import { ArtCharDatabase, type TeamOptAttack } from '@genshin-optimizer/gi/db'
 import { allStats } from '@genshin-optimizer/gi/stats'
 import { attackDamageOutcomes, attackHitData } from '../objective'
@@ -491,9 +492,9 @@ it('adds Song to the burst HP coefficient and caps managed elemental/Stellar fla
     })
   }
   const teamId = database.teams.new({
-    loadoutData: (['Vodyanitsa', 'Escoffier', 'Venti'] as const).map((m) => ({
-      teamCharId: database.teamChars.new(m),
-    })),
+    loadoutData: (['Vodyanitsa', 'Escoffier', 'Venti'] as const).map(
+      (m) => ({ teamCharId: database.teamChars.new(m) }) as LoadoutDatum
+    ),
   })
   const burst = (song: string) =>
     attackHitData(database, teamId, 'F', {

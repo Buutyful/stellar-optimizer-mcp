@@ -297,7 +297,7 @@ describe('Mistsplitter Reforged', () => {
               seen.push(
                 ctx
                   .snapshot('Kaeya')
-                  .states.find(
+                  .states?.find(
                     (s) =>
                       s.owner === 'Kaeya' &&
                       s.path.join('.') ===
@@ -627,7 +627,11 @@ describe('The Flute', () => {
 })
 
 describe('sheet fixes', () => {
-  const reads = (node: unknown, path: string, seen = new Set<unknown>()) => {
+  const reads = (
+    node: unknown,
+    path: string,
+    seen = new Set<unknown>()
+  ): boolean => {
     if (!node || typeof node !== 'object' || seen.has(node)) return false
     seen.add(node)
     const n = node as { operation?: string; path?: string[] }
@@ -726,10 +730,10 @@ describe('sheet fixes', () => {
     const display = getWeaponSheet('TheFlute').data.display?.[
       'weapon:TheFlute'
     ] as Record<string, unknown> | undefined
-    expect(display?.dmg).toBeDefined()
-    expect(display?.dmg_).toBeUndefined()
-    expect(reads(display?.dmg, 'total.atk')).toBe(true)
-    expect(reads(display?.dmg, 'premod.atk')).toBe(false)
+    expect(display?.['dmg']).toBeDefined()
+    expect(display?.['dmg_']).toBeUndefined()
+    expect(reads(display?.['dmg'], 'total.atk')).toBe(true)
+    expect(reads(display?.['dmg'], 'premod.atk')).toBe(false)
 
     const procAttack = {
       path: ['weapon:TheFlute', 'dmg'],

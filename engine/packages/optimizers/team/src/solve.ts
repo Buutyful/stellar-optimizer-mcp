@@ -503,6 +503,9 @@ export const allowedCounts = (rule: readonly number[] | undefined) =>
       ? [0, 1, 2, 3]
       : [0, 1, 2, 3, 4, 5]
 
+const allowedSetCounts = (exclusion: ArtSetExclusion, setKey: string) =>
+  allowedCounts(exclusion[setKey as keyof ArtSetExclusion])
+
 /**
  * Whether a build keeps to a member's set rules (its Optimize tab's set exclusions), as the solver
  * reads them: each set's piece count, and "rainbow" for the number of pieces whose set has one
@@ -516,8 +519,7 @@ export function meetsSetRules(
   for (const { setKey } of arts)
     counts.set(setKey, (counts.get(setKey) ?? 0) + 1)
   for (const [setKey, n] of counts)
-    if (!allowedCounts(exclusion[setKey as keyof ArtSetExclusion]).includes(n))
-      return false
+    if (!allowedSetCounts(exclusion, setKey).includes(n)) return false
   const singles = [...counts.values()].filter((n) => n === 1).length
   // (two 2-piece bonuses turned off: a full build with no 4 pieces of a set needs 2+ mixed pieces)
   if (
@@ -591,7 +593,7 @@ function wearableSets(
   }
   return [...slots]
     .filter(([setKey, has]) => {
-      const allowed = allowedCounts(exclusion[setKey as keyof ArtSetExclusion])
+      const allowed = allowedSetCounts(exclusion, setKey)
       return (
         (has.size >= 4 && allowed.includes(4)) ||
         (two &&
@@ -617,7 +619,7 @@ function wearablePairs(
     .filter(
       (key) =>
         slotsBySet.get(key)!.size >= 2 &&
-        allowedCounts(exclusion[key]).includes(2) &&
+        allowedSetCounts(exclusion, key).includes(2) &&
         !!getArtSheet(key)?.setEffects[2]
     )
     .sort()
@@ -3641,9 +3643,7 @@ export async function optimizeTeam({
         if (
           !set ||
           set === foundSets.get(ck) ||
-          !allowedCounts(
-            optConfigs[ck]!.artSetExclusion[set as keyof ArtSetExclusion]
-          ).includes(4)
+          !allowedSetCounts(optConfigs[ck]!.artSetExclusion, set).includes(4)
         )
           return undefined
         const ranked = sets.get(ck)?.find((choice) => choice.set === set)

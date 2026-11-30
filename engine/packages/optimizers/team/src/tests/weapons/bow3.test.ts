@@ -140,7 +140,7 @@ function sheetValue(
           Object.entries(conditional).map(([k, v]) => [k, constant(v)])
         ),
       },
-    } as Data,
+    } as unknown as Data,
   ]).get(premod[stat]).value
 }
 
@@ -531,7 +531,7 @@ describe('bow3 damage procs', () => {
         ascension: 6,
         constellation: 0,
         talent: { auto: 9, skill: 9, burst: 9 },
-      }
+      } as const
       db.chars.set('Fischl', { key: 'Fischl', ...character })
       const teamCharId = db.teamChars.new('Fischl', {})
       const buildTcId = db.buildTcs.new({

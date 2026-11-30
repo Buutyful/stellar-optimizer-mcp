@@ -121,7 +121,7 @@ describe('Natlan team queue and snapshot boundaries', () => {
       repeats: 1,
       keep: 'all',
     })
-    expect(out.waits[0]?.start).toBe(108)
+    expect(out.waits?.[0]?.start).toBe(108)
   })
 
   it('keeps Xilonen’s first crystallizing hit from gaining its own Scroll buff', () => {

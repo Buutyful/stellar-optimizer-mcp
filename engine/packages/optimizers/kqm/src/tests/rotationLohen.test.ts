@@ -12,6 +12,7 @@ import {
 } from '@genshin-optimizer/engine/sim'
 import { attackHitData } from '@genshin-optimizer/engine/team'
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
+import type { LoadoutDatum } from '@genshin-optimizer/gi/db'
 import { ArtCharDatabase, type TeamOptAttack } from '@genshin-optimizer/gi/db'
 import { getCharStat } from '@genshin-optimizer/gi/stats'
 import { KQM_SUBSTAT_ROLLS, kqmRollCaps } from '../kqm'
@@ -78,7 +79,9 @@ it('applies Will to talent scaling without multiplying flat damage additions', (
     lock: false,
   })
   const teamCharId = database.teamChars.new('Lohen')
-  const teamId = database.teams.new({ loadoutData: [{ teamCharId }] })
+  const teamId = database.teams.new({
+    loadoutData: [{ teamCharId } as LoadoutDatum],
+  })
   const hit = (talentMultiplier: number, flat = 0, will = '') =>
     attackHitData(database, teamId, 'F', {
       characterKey: 'Lohen',

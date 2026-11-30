@@ -541,11 +541,11 @@ describe('rules, for attacks entered without a rotation', () => {
     ).toBeUndefined()
   })
   it('Gilded Dreams: with another element to react with', () => {
-    expect(rule('GildedDreams', { ...base, otherElements: 2 })?.passive).toBe(
-      'on'
-    )
     expect(
-      rule('GildedDreams', { ...base, otherElements: 0 })?.passive
+      rule('GildedDreams', { ...base, otherElements: 2 })?.['passive']
+    ).toBe('on')
+    expect(
+      rule('GildedDreams', { ...base, otherElements: 0 })?.['passive']
     ).toBeUndefined()
   })
   it('Disenchantment: needs Cryo and Electro in the team', () => {

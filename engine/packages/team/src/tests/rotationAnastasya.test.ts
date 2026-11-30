@@ -420,7 +420,7 @@ describe('Anastasya: Lament for the Lost raises a new Stellar Vortex to Level 2'
 describe('Anastasya’s Cryo application (dump AttackAttenuation)', () => {
   const applied = (hits: ReturnType<typeof run>['hits']) => {
     const track = icdTracker()
-    return hits.map((h) => (track(h) ? 1 : 0))
+    return hits.map((h): number => (track(h) ? 1 : 0))
   }
   it('Blessing of Honor Normal Attacks: every other Cryo hit, the count reset after 2.5 s', () => {
     const sim = run('Anastasya hE N3 N3 N3 N3 N3 N3', ['Anastasya'])
@@ -436,9 +436,8 @@ describe('Anastasya’s Cryo application (dump AttackAttenuation)', () => {
     )
   })
   it('Palestar Edict: Doom stage 1: 2 of its 5 Cryo hits apply', () => {
-    const sim = run('Anastasya hE Q E', ['Anastasya'])
+    const sim = run('Anastasya hE Q N5 N5 W3 E E E W2', ['Anastasya'])
     const doom = sim.hits.filter((h) => h.path.join('.') === 'burst.doom1Dmg')
-    if (!doom.length) return
     expect(doom).toHaveLength(5)
     expect(applied(doom).reduce((a, b) => a + b, 0)).toBe(2)
   })

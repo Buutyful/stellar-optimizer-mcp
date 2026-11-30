@@ -141,7 +141,7 @@ describe('Exaiphanes Blade', () => {
               ExaiphanesBlade: { passive: constant(passive) },
             }),
           },
-        } as Data,
+        } as unknown as Data,
       ]).get(premod[stat]).value
     expect(value('critDMG_')).toBeCloseTo(0.42)
     expect(value('critDMG_', 'on')).toBeCloseTo(0.42)
@@ -298,8 +298,8 @@ describe('Aquila Favonia', () => {
           incHeal_: constant(0),
           healInc: constant(0),
         },
-      } as Data,
-    ]).get(display['weapon:AquilaFavonia'].heal).value
+      } as unknown as Data,
+    ]).get(display['weapon:AquilaFavonia']['heal']).value
     expect(heal).toBeCloseTo(1500)
   })
 })

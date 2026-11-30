@@ -95,7 +95,7 @@ describe('Heart of the Furnace', () => {
 describe('Heart of the Furnace by rule (attacks entered without a rotation)', () => {
   const on = (ctx: Parameters<typeof itemConditionals>[0]) =>
     itemConditionals(ctx, { sets: ['HeartOfTheFurnace'], weapons: [] })
-      .conditional?.HeartOfTheFurnace?.['4Stellar']
+      .conditional?.['HeartOfTheFurnace']?.['4Stellar']
   it('on only when the wearer deals Stellar DMG itself', () => {
     const team = { attacks: ['skill' as const], auras: ['electro', 'stellar'] }
     expect(on({ ...team, ownStellar: true })).toBe('on')

@@ -1,4 +1,5 @@
 import { SandboxStorage } from '@genshin-optimizer/common/database'
+import type { LoadoutDatum } from '@genshin-optimizer/gi/db'
 import { ArtCharDatabase } from '@genshin-optimizer/gi/db'
 import { describe, expect, it } from 'vitest'
 import { databaseSnapshot } from '../databaseSnapshot'
@@ -36,11 +37,14 @@ function makeDb() {
   const tcOther2 = db.teamChars.new('Zhongli')
   const team1 = db.teams.new({
     name: 'Active Team',
-    loadoutData: [{ teamCharId: tc1 }, { teamCharId: tc2 }],
+    loadoutData: [{ teamCharId: tc1 }, { teamCharId: tc2 }] as LoadoutDatum[],
   })
   const team2 = db.teams.new({
     name: 'Unrelated Huge Team',
-    loadoutData: [{ teamCharId: tcOther1 }, { teamCharId: tcOther2 }],
+    loadoutData: [
+      { teamCharId: tcOther1 },
+      { teamCharId: tcOther2 },
+    ] as LoadoutDatum[],
   })
   return { db, team1, team2, a1, aUnused }
 }

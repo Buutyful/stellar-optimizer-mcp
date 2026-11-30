@@ -1,5 +1,6 @@
 import { SandboxStorage } from '@genshin-optimizer/common/database'
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
+import { charKeyToLocCharKey } from '@genshin-optimizer/gi/consts'
 import type { LoadoutDatum } from '@genshin-optimizer/gi/db'
 import { ArtCharDatabase } from '@genshin-optimizer/gi/db'
 import { uiDataForTeam } from '@genshin-optimizer/gi/uidata'
@@ -28,7 +29,7 @@ function normalDmgInc(active: CharacterKey) {
       level: 90,
       ascension: 6,
       refinement: 1,
-      location: key,
+      location: charKeyToLocCharKey(key),
       lock: false,
     })
   }

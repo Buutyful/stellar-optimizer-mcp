@@ -242,7 +242,9 @@ const cases: Case[] = [
     extra: { constellations: { Mualani: 2 } },
     check: (sim) => {
       // each bite's version is the bite it plays
-      const bites = sim.actions.filter((a) => a.frameKey.startsWith('normal1@'))
+      const bites = sim.actions.filter((a) =>
+        a.frameKey?.startsWith('normal1@')
+      )
       const hits = sim.hits.filter((h) => h.label.startsWith("Sharky's"))
       expect(bites.map((a) => a.frameKey)).toEqual(
         hits.map((h) =>

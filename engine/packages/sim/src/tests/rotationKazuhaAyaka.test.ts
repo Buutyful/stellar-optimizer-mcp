@@ -38,7 +38,8 @@ describe('Freeze application and Kazuha burst timing', () => {
       kits: { KaedeharaKazuha: kit },
       repeats: 1,
       keep: 'all',
-      auraTrace: (a) => after.push({ label: a.label, cryo: a.after.cryo ?? 0 }),
+      auraTrace: (a) =>
+        after.push({ label: a.label, cryo: a.after['cryo'] ?? 0 }),
     })
     expect(after.map((a) => a.label)).toEqual([
       'Initial Cryo',

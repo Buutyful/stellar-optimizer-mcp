@@ -17,7 +17,10 @@ const cast = (frame: number, drainDelay?: number): TeamEnergyEvent => ({
   amount: 60,
   drainDelay,
 })
-const particles = (frame: number, amount: number): TeamEnergyEvent => ({
+const particles = (
+  frame: number,
+  amount: number
+): Extract<TeamEnergyEvent, { kind: 'particle' }> => ({
   kind: 'particle',
   frame,
   amount,

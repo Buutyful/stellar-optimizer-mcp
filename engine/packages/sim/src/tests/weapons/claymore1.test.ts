@@ -502,7 +502,7 @@ describe('Blazing Lionfang’s sheet', () => {
         { fields: { text?: { props?: { ns?: string } } }[] }
       >
     }
-    const cd = doc.states.on.fields.find((f) => f.text)
+    const cd = doc.states['on'].fields.find((f) => f.text)
     expect(cd?.text?.props?.ns).toBe('sheet_gen')
   })
 })

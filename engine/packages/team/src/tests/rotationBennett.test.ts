@@ -7,6 +7,7 @@ import {
   simulateRotation,
 } from '@genshin-optimizer/engine/sim'
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
+import type { LoadoutDatum } from '@genshin-optimizer/gi/db'
 import { ArtCharDatabase, type TeamOptAttack } from '@genshin-optimizer/gi/db'
 import { attackHitData } from '../objective'
 
@@ -140,7 +141,7 @@ it('composes a captured total ATK with Nicole’s earlier captured buff without 
     })
     return { teamCharId: db.teamChars.new(key) }
   })
-  const teamId = db.teams.new({ loadoutData })
+  const teamId = db.teams.new({ loadoutData: loadoutData as LoadoutDatum[] })
   const states = (a4: boolean): NonNullable<TeamOptAttack['states']> => [
     { owner: 'Nicole', path: ['Nicole', 'skillGraceActive'], value: 'on' },
     {

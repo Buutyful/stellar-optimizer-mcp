@@ -133,7 +133,10 @@ describe('particle catchers as the rotation plays (kqmsim)', () => {
       const energy = skillEnergy(filled(play(text)))
       for (const k of team)
         expect(
-          Math.abs(energy[k] / kqmsim[k] - 1),
+          Math.abs(
+            energy[k] / (kqmsim as Partial<Record<CharacterKey, number>>)[k]! -
+              1
+          ),
           `${k}: ${text}`
         ).toBeLessThan(0.05)
     }

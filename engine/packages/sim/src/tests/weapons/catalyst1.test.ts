@@ -179,8 +179,8 @@ describe("Tulaytullah's Remembrance", () => {
 /** The probe, its Normal Attack hit taking its stats when queued and landing 30 frames later */
 const queued: KitModel = {
   ...probe,
-  act(ctx, state, action) {
-    if (action.kind !== 'normal') return probe.act(ctx, state, action)
+  act(ctx, state, action, previous) {
+    if (action.kind !== 'normal') return probe.act(ctx, state, action, previous)
     ctx.hit(30, {
       path: ['normal', 'dmg'],
       tag: 'normal',

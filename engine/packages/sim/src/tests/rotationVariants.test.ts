@@ -42,7 +42,7 @@ describe('a mode or stance’s version of an action', () => {
       mode: 'Lunar Phase Shift',
     })
     const data = sim.actionData!.Zibai!
-    expect(data.skill.frames).toBe(52)
+    expect(data['skill'].frames).toBe(52)
     expect(data['skill@stride']).toMatchObject({
       action: { kind: 'skill', text: 'E' },
       variant: { key: 'stride' },

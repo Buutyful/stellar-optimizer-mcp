@@ -9,6 +9,7 @@ import {
   writtenKqmReplay,
 } from '@genshin-optimizer/engine/team'
 import type { CharacterKey, WeaponKey } from '@genshin-optimizer/gi/consts'
+import { charKeyToLocCharKey } from '@genshin-optimizer/gi/consts'
 import type { LoadoutDatum, TeamOpt } from '@genshin-optimizer/gi/db'
 import { ArtCharDatabase, initTeamOpt } from '@genshin-optimizer/gi/db'
 import { describe, expect, it } from 'vitest'
@@ -36,7 +37,7 @@ function buildTeamDb(
       level: 90,
       ascension: 6,
       refinement: 5,
-      location: key,
+      location: charKeyToLocCharKey(key),
       lock: false,
     })
     const tcId = database.teamChars.new(key)
@@ -101,7 +102,7 @@ function buildTeamDb(
 const erScoreOf = (b: {
   mains: { sands: string }
   rolls: Partial<Record<string, number>>
-}) => (b.mains.sands === 'enerRech_' ? 10 : 0) + (b.rolls.enerRech_ ?? 0)
+}) => (b.mains.sands === 'enerRech_' ? 10 : 0) + (b.rolls['enerRech_'] ?? 0)
 
 describe('Investment comparison ER accuracy (R1 & constellations)', () => {
   it('applies Furina C4 flat energy in KQM ER calculator and refits her artifacts for higher DPS', async () => {

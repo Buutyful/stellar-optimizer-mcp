@@ -831,7 +831,7 @@ describe('energy inputs: Skill uses whose cooldown has its own key or starts lat
     expect(usesByOption(energy, 'Jahoda')).toEqual({ Press: 1 })
     expect(usesByOption(energy, 'Xilonen')).toEqual({ Press: 1 })
     expect(
-      energy.members.Wanderer!.skillUses +
+      energy.members.Wanderer!.skillUses! +
         energy.members.Wanderer!.secondaryUses!
     ).toBe(1)
     // (Jahoda's particles come with the flask, at the drain: E E drains it early)

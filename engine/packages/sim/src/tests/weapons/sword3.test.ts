@@ -495,7 +495,11 @@ describe('The Dockhand’s Assistant', () => {
 
 describe('sheet fixes', () => {
   /** Whether a formula reads `path` anywhere inside it */
-  const reads = (node: unknown, path: string, seen = new Set<unknown>()) => {
+  const reads = (
+    node: unknown,
+    path: string,
+    seen = new Set<unknown>()
+  ): boolean => {
     if (!node || typeof node !== 'object' || seen.has(node)) return false
     seen.add(node)
     const n = node as { operation?: string; path?: string[] }
@@ -533,7 +537,7 @@ describe('sheet fixes', () => {
         getWeaponSheet('FinaleOfTheDeep').data.display?.[
           'weapon:FinaleOfTheDeep'
         ] as Record<string, unknown>
-      )?.bond_atk
+      )?.['bond_atk']
     )
     const cap = subscripts.find((s) => s.list?.includes(150))
     expect(cap).toBeTruthy()

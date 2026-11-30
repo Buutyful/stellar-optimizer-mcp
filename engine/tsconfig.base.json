@@ -11,6 +11,8 @@
     "exactOptionalPropertyTypes": false,
     "forceConsistentCasingInFileNames": true,
     "isolatedModules": true,
-    "allowJs": false
+    "allowJs": false,
+    "jsx": "react-jsx",
+    "jsxImportSource": "@emotion/react"
   }
 }

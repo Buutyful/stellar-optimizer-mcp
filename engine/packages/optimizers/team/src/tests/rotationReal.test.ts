@@ -23,7 +23,7 @@ const file = process.env['ROT_DB']
 describe.skipIf(!file)('rotation on a real export', () => {
   it('runs', () => {
     const db = new ArtCharDatabase(1, new SandboxStorage({}))
-    db.importGOOD(JSON.parse(readFileSync(file!, 'utf8')), false, false)
+    db.importGOOD(JSON.parse(readFileSync(file!, 'utf8')), false, false, false)
     const teamId = process.env['ROT_TEAM']!
     const teamOpt = db.teams.get(teamId)!.teamOpt!
     const members = teamOptMembers(db, teamId).map((m) => m.characterKey)

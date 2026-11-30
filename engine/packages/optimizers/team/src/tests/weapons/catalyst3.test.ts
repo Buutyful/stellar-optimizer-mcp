@@ -162,8 +162,8 @@ describe('Cashflow Supervision', () => {
         },
       }
     )
-    expect(seen.normal).toBeCloseTo(speed)
-    expect(seen.charged).toBe(0)
+    expect(seen['normal']).toBeCloseTo(speed)
+    expect(seen['charged']).toBe(0)
   })
 
   it('uses the holder clock for the ICD and duration', () => {
@@ -693,7 +693,7 @@ function build(weapon: string, refinement: number) {
     ascension: 6,
     constellation: 0,
     talent: { auto: 9, skill: 9, burst: 9 },
-  }
+  } as const
   db.chars.set('Lisa', { key: 'Lisa', ...character })
   const teamCharId = db.teamChars.new('Lisa', {})
   const buildTcId = db.buildTcs.new({

@@ -1,4 +1,5 @@
 import { signatureWeapons } from '@genshin-optimizer/gi/consts'
+import type { TeamOptKqm } from '@genshin-optimizer/gi/db'
 import { defaultTeamOptKqm } from '@genshin-optimizer/gi/db'
 import { getWeaponStat } from '@genshin-optimizer/gi/stats'
 import { describe, expect, it } from 'vitest'
@@ -12,8 +13,12 @@ describe('signature weapons in KQM', () => {
   })
   it('a member locked to its signature at the chosen refinement, or never given it', () => {
     // (every weapon on: the default list leaves the 5★ event wish ones out)
-    const all = { ...defaultTeamOptKqm, excludedWeapons: [], weaponList: 2 }
-    const kqm = { ...all, signature: { Furina: 3, Nahida: 0 } }
+    const all: TeamOptKqm = {
+      ...defaultTeamOptKqm,
+      excludedWeapons: [],
+      weaponList: 2,
+    }
+    const kqm: TeamOptKqm = { ...all, signature: { Furina: 3, Nahida: 0 } }
     expect(kqmLockedWeapon('Furina', kqm)).toEqual({
       key: 'SplendorOfTranquilWaters',
       refinement: 3,

@@ -118,11 +118,12 @@ describe('Gest of the Mighty Wolf', () => {
       [1, 0.3],
       [5, 0.62],
     ]) {
-      const context = (hexerei: number): Data => ({
-        weapon: { refinement: constant(r) },
-        tally: { hexerei: constant(hexerei) },
-        conditional: { GestOfTheMightyWolf: { stacks: constant('4') } },
-      })
+      const context = (hexerei: number) =>
+        ({
+          weapon: { refinement: constant(r) },
+          tally: { hexerei: constant(hexerei) },
+          conditional: { GestOfTheMightyWolf: { stacks: constant('4') } },
+        }) as unknown as Data
       expect(
         sheetStat('GestOfTheMightyWolf', 'all_dmg_', context(0))
       ).toBeCloseTo(expected)
