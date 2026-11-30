@@ -4,6 +4,12 @@ Every release of [Stellar Optimizer](https://gi-beta73.github.io/). The app show
 (home page, and the version in the footer). Generated from
 `libs/gi/ui/src/changelog/changelog.json` by `tools/site/release.mjs`: edit that file, not this one.
 
+## [v1.54.4](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.54.4) (2026-11-30)
+
+### Fixed
+
+- The KQM Theorycrafting rotation preview now uses locked weapons before the first run. When you lock a Sacrificial weapon, repeat Skills and cooldown waits reflect the reset chance at the selected refinement.
+
 ## [v1.54.3](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.54.3) (2026-11-29)
 
 ### Fixed
