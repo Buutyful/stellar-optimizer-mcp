@@ -1430,9 +1430,9 @@ export function gearEffects({
       fieldLog.push([t, to])
       if (ctx) pickUp(ctx)
       // Thrilling Tales of Dragon Slayers: the wielder's swap-out gives the incoming member
-      // its ATK for 10 s (hitlag-extended), once per 20 s (gcsim)
+      // its ATK for 10 s. The 20 s cooldown runs on the holder's clock (gcsim).
       const ttds = triedGear(from, 'ThrillingTalesOfDragonSlayers')
-      if (ctx && ttds && ready(`ttds.${from}`, t, 1200))
+      if (ctx && ttds && ready(`ttds.${from}`, ctx.characterFrame(from), 1200))
         ctx.buff(
           from,
           ['ThrillingTalesOfDragonSlayers', 'Heritage'],
