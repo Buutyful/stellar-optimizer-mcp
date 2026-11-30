@@ -8,8 +8,8 @@ import { NORMAL_START_DELAYS } from './normalDelays'
 import type { ParsedRotation, RotationAction } from './parse'
 import { parseRotation } from './parse'
 import { rotationRandom } from './random'
-import type { AuraTrace } from './reactions'
 import { elementalReactions } from './reactions'
+import type { AuraTrace } from './reactionTables'
 import type { HitlagEnd } from './rotationAttacks'
 import {
   extendHitlagEnd,

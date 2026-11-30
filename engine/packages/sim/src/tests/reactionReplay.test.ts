@@ -8,7 +8,7 @@ import {
 import { getCharEle } from '@genshin-optimizer/gi/stats'
 import { describe, expect, it } from 'vitest'
 import { parseRotation } from '../parse'
-import type { AuraTrace } from '../reactions'
+import type { AuraTrace } from '../reactionTables'
 import { simulateRotation } from '../simulate'
 import type { HitElement, KitModel } from '../types'
 import recordings from './fixtures/reaction-replay/recordings.json'

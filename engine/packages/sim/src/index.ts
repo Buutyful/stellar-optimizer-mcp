@@ -20,7 +20,8 @@ export type {
 } from './parse'
 export { memberSteps, parseRotation, swapRotationMembers } from './parse'
 export { actionVariants } from './parseActions'
-export { icdTracker, polestarBonus } from './reactions'
+export { icdTracker } from './reactionIcd'
+export { polestarBonus } from './reactionTables'
 export {
   lastRotation,
   REACTION_NAMES,

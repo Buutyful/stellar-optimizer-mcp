@@ -88,10 +88,14 @@ Shrink-only lists; a file leaves its list when it is fixed, and no file joins on
   tests and `gcsimCompare.test.ts`), `noConsole` (legacy logging) and
   `noUnusedPrivateClassMembers` (two solver files where Biome misses members read through
   destructuring).
-- Single closures still too big to read at once, next in line to split as `gearEffects` was:
-  `simulateRotation` (sim/simulate.ts), `optimizeTeam` (optimizers/team/solve.ts), `runKqm`
-  (optimizers/kqm/kqm.ts) and `elementalReactions` (sim/reactions.ts, whose setup is one
-  740-line web of shared aura, Burning, Electro-Charged, Lunar and Dendro-core state).
+- Single closures still too big to read at once, next in line to split as `gearEffects` and
+  `elementalReactions` were: `simulateRotation` (sim/simulate.ts), `optimizeTeam`
+  (optimizers/team/solve.ts, whose 990-line `sessionOf` reads 26 of its locals) and `runKqm`
+  (optimizers/kqm/kqm.ts). What worked for the two done: first move the part that touches no
+  mutable state into a factory whose type is inferred (`ReturnType`), then move each group of
+  `let`s with the functions that use them into its own factory that takes that core, exposing
+  getters or steps where the rest reads or writes them; the characterization run stays
+  byte-identical after each step.
 
 ## Comments
 
