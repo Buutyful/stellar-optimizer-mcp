@@ -14,7 +14,7 @@ export function git(...args) {
   return execFileSync('git', args, {
     cwd: ENGINE_ROOT,
     encoding: 'utf8',
-  }).trim()
+  }).trimEnd()
 }
 
 export function readChangelog() {

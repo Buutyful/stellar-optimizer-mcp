@@ -123,6 +123,19 @@ Every change adds one line at the top of `CHANGELOG.md`, in the same commit:
   commits. The split re-stamps them with `stamp --all`, which recomputes every id from the
   current repo's history.
 
+## Standalone repo
+
+The site holds the engine at `engine/`; the standalone history comes from it:
+
+```
+git subtree split --prefix=engine -b engine-split     in the site
+git clone -b engine-split <site> stellar-engine        once; later: git pull <site> engine-split
+yarn install && node tools/changelog.mjs stamp --all   then commit the re-stamped ids
+```
+
+Changes are made in the site's `engine/` and split again. Once the engine has its own remote,
+the site takes changes back with `git subtree pull --prefix=engine <remote> main`.
+
 `node tools/check.mjs` fails if:
 - a line is malformed or out of order;
 - an id does not match the commit that added its line;

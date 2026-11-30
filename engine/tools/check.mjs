@@ -285,9 +285,10 @@ function checkSources(packages, errors) {
 function changedFiles(range) {
   const output = range
     ? git('diff', '--name-only', range, '--', '.')
-    : git('status', '--porcelain', '--untracked-files=all', '--', '.')
-        .split('\n')
-        .map((line) => line.slice(3))
+    : git('status', '--porcelain', '-z', '--untracked-files=all', '--', '.')
+        .split('\0')
+        .filter((entry) => /^.. /.test(entry))
+        .map((entry) => entry.slice(3))
         .join('\n')
   return output
     .split('\n')
