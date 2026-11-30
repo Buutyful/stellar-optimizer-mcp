@@ -3172,7 +3172,6 @@ function EquipmentComparison({
   return (
     <Box
       sx={{
-        width: 'min(664px, calc(100vw - 44px))',
         display: 'grid',
         gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
         gap: { xs: 1, sm: 2 },
@@ -3199,7 +3198,14 @@ function EquipmentComparison({
 }
 
 const comparisonTooltipProps = {
-  tooltip: { sx: { maxWidth: 'calc(100vw - 24px)' } },
+  tooltip: {
+    // BootstrapTooltip caps its surface at 500px. Set the comparison width on that surface.
+    style: {
+      boxSizing: 'border-box',
+      width: 'min(688px, calc(100vw - 40px))',
+      maxWidth: 'none',
+    } as const,
+  },
 }
 
 /**
