@@ -1,6 +1,7 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import type { TeamOpt, TeamOptAttack } from './TeamOpt'
-import { initTeamOpt, validateTeamOpt } from './TeamOpt'
+import { initTeamOpt } from './TeamOpt'
+import { validateTeamOpt } from './teamOptSchema'
 
 /** What a team rotation export says it is: other JSON pasted by mistake is refused */
 export const TEAM_ROTATION_TYPE = 'StellarOptimizer.TeamRotation'

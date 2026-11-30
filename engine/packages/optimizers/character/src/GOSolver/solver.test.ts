@@ -21,17 +21,14 @@ import type {
   PlotData,
   SolverBuild,
 } from '../common.js'
-import {
-  artSetPerm,
-  computeFullArtRange,
-  filterArts,
-  filterFeasiblePerm,
-  mergePlot,
-} from '../common.js'
+import { filterArts, mergePlot } from '../common.js'
+import { computeFullArtRange } from '../ranges.js'
+import { artSetPerm, filterFeasiblePerm } from '../setPerm.js'
 import { testing as kernelTesting } from './kernel.js'
 import { solveLocal } from './local.js'
+import { insideBin, PlotStore } from './plotStore.js'
 import { preprocess } from './preprocess.js'
-import { insideBin, PlotStore, SolverWorker } from './SolverWorker.js'
+import { SolverWorker } from './SolverWorker.js'
 import { initialItems, plotConfigFor } from './schedule.js'
 
 /** Deterministic PRNG (mulberry32) */

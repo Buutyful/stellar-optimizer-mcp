@@ -11,7 +11,7 @@ import type {
 } from '../type.js'
 import { exclusionMasks } from './exclusion.js'
 import { GPUSolver } from './gpu.js'
-import { PlotStore } from './SolverWorker.js'
+import { PlotStore } from './plotStore.js'
 import {
   chunkSizeFor,
   insertTop,

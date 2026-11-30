@@ -3,7 +3,8 @@ import type { ArtifactSetKey } from '@genshin-optimizer/gi/consts'
 import { allArtifactSlotKeys } from '@genshin-optimizer/gi/consts'
 import type { ArtSetExclusion } from '@genshin-optimizer/gi/db'
 import type { ArtifactsBySlot, RequestFilter, SolverBuild } from '../common.js'
-import { artSetPerm, computeFullArtRange, computeNodeRange } from '../common.js'
+import { computeFullArtRange, computeNodeRange } from '../ranges.js'
+import { artSetPerm } from '../setPerm.js'
 import type { PlotConfig, Setup, WorkItem } from '../type.js'
 
 /** Each worker should get about this many chunks, for load balancing */

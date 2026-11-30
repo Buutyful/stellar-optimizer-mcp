@@ -8,7 +8,7 @@ import {
   threshold,
 } from '@genshin-optimizer/gi/wr'
 import type { ArtifactsBySlot, MinMax } from '../../common.js'
-import { computeFullArtRange, computeNodeRange } from '../../common.js'
+import { computeFullArtRange, computeNodeRange } from '../../ranges.js'
 import type { Linear } from './linearUB.js'
 
 /**

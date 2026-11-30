@@ -1,6 +1,6 @@
 import type { ArtifactSetKey } from '@genshin-optimizer/gi/consts'
 import type { ArtSetExclusion, ArtSetRuleKey } from '@genshin-optimizer/gi/db'
-import { exclusionToAllowed } from '../common.js'
+import { exclusionToAllowed } from '../setPerm.js'
 
 /**
  * The artifact-set rules of an `ArtSetExclusion` as bit masks, for checking one build at a time

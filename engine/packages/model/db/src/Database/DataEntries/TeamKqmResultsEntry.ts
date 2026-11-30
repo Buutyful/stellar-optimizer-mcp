@@ -1,6 +1,6 @@
 import type { ArtCharDatabase } from '../ArtCharDatabase'
 import { DataEntry } from '../DataEntry'
-import { validateTeamOpt } from '../DataManagers/TeamOpt'
+import { validateTeamOpt } from '../DataManagers/teamOptSchema'
 import type { PackedKqmRun } from './packKqmRun'
 import { isPackedKqmRun, packKqmRun, unpackKqmRun } from './packKqmRun'
 import type { TeamOptSavedSensitivity } from './TeamOptResultsEntry'

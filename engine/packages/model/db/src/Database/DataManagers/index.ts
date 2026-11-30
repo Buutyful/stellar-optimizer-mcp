@@ -112,8 +112,8 @@ import {
   initTeamOptAttack,
   TEAM_OPT_MAX_ATTACKS,
   teamOptEnergyRotationFields,
-  validateTeamOpt,
 } from './TeamOpt'
+import { validateTeamOpt } from './teamOptSchema'
 
 export type { RotationDocumentField } from './TeamDataManager'
 

@@ -11,16 +11,10 @@ export type {
   SolverBuild,
 } from './common.js'
 export {
-  artSetPerm,
-  computeFullArtRange,
-  computeNodeRange,
   countBuilds,
-  exclusionToAllowed,
   filterArts,
-  filterFeasiblePerm,
   mergeBuilds,
   mergePlot,
-  nodeRangeEvaluator,
   pruneAll,
   pruneArtRange,
   pruneExclusion,
@@ -96,5 +90,15 @@ export {
   scoreOf,
   searchSet,
 } from './kqm/index.js'
+export {
+  computeFullArtRange,
+  computeNodeRange,
+  nodeRangeEvaluator,
+} from './ranges.js'
+export {
+  artSetPerm,
+  exclusionToAllowed,
+  filterFeasiblePerm,
+} from './setPerm.js'
 
 export type { OptProblemInput }

@@ -7,11 +7,9 @@ export {
   prewarmSolver,
   setOptimizerGpuEnabled,
 } from './GOSolver.js'
-export {
-  type GPUSetRulesOverride,
-  GPUSolver,
-  setGpuPageVisible,
-} from './gpu.js'
+export { GPUSolver } from './gpu.js'
+export { setGpuPageVisible } from './gpuDevice.js'
+export type { GPUSetRulesOverride } from './gpuSetRules.js'
 export { solveLocal } from './local.js'
 export { preprocess } from './preprocess.js'
 export { nextPaint, yieldTask } from './yieldTask.js'

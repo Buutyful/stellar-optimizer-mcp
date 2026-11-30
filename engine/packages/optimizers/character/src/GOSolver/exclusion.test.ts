@@ -2,7 +2,8 @@ import type { ArtifactSetKey } from '@genshin-optimizer/gi/consts'
 import { allArtifactSlotKeys } from '@genshin-optimizer/gi/consts'
 import type { ArtSetExclusion } from '@genshin-optimizer/gi/db'
 import type { ArtifactBuildData, ArtifactsBySlot } from '../common.js'
-import { artSetPerm, filterArts } from '../common.js'
+import { filterArts } from '../common.js'
+import { artSetPerm } from '../setPerm.js'
 import { buildAllowed, exclusionMasks } from './exclusion.js'
 
 /** Deterministic PRNG (mulberry32) */

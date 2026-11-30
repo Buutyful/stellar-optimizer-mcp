@@ -1,36 +1,34 @@
-import {
-  assertUnreachable,
-  objKeyMap,
-  objMap,
-  range,
-} from '@genshin-optimizer/common/util'
-import {
-  type ArtifactSetKey,
-  type ArtifactSlotKey,
-  allArtifactSlotKeys,
-} from '@genshin-optimizer/gi/consts'
+import { assertUnreachable, objKeyMap } from '@genshin-optimizer/common/util'
 import type {
-  ArtSetExclusion,
-  ArtSetExclusionKey,
-} from '@genshin-optimizer/gi/db'
+  ArtifactSetKey,
+  ArtifactSlotKey,
+} from '@genshin-optimizer/gi/consts'
+import { allArtifactSlotKeys } from '@genshin-optimizer/gi/consts'
+import type { ArtSetExclusion } from '@genshin-optimizer/gi/db'
 import type { OptNode } from '@genshin-optimizer/gi/wr'
 import {
-  allOperations,
   constant,
   dynRead,
-  forEachNodes,
   mapFormulas,
   max,
   min,
   sum,
   threshold,
 } from '@genshin-optimizer/gi/wr'
+import {
+  addArtRange,
+  affineEvaluator,
+  computeArtRange,
+  computeNodeRange,
+  nodeRangeEvaluator,
+} from './ranges.js'
 
 type MicropassOperation =
   | 'reaffine'
   | 'pruneArtRange'
   | 'pruneNodeRange'
   | 'pruneOrder'
+
 export function pruneAll(
   nodes: OptNode[],
   minimum: number[],
@@ -245,6 +243,7 @@ function reaffine(
       for (const [key, baseValue] of offsets) values[key] -= baseValue
   return result
 }
+
 /**
  * Remove artifacts that cannot be in top `numTop` builds.
  *
@@ -312,6 +311,7 @@ function pruneOrder(
   })
   return progress ? { base: arts.base, values } : arts
 }
+
 /** Remove artifacts that cannot reach `minimum` in any build */
 export function pruneArtRange(
   nodes: OptNode[],
@@ -362,6 +362,7 @@ export function pruneArtRange(
   }
   return wrap.arts
 }
+
 function pruneNodeRange(nodes: OptNode[], arts: ArtifactsBySlot): OptNode[] {
   const baseRange = Object.fromEntries(
     Object.entries(arts.base).map(([key, x]) => [key, { min: x, max: x }])
@@ -419,297 +420,6 @@ function pruneNodeRange(nodes: OptNode[], arts: ArtifactsBySlot): OptNode[] {
     (f) => f
   )
 }
-function addArtRange(ranges: DynMinMax[]): DynMinMax {
-  const result: DynMinMax = {}
-  ranges.forEach((range) => {
-    Object.entries(range).forEach(([key, value]) => {
-      if (result[key]) {
-        result[key].min += value.min
-        result[key].max += value.max
-      } else result[key] = { ...value }
-    })
-  })
-  return result
-}
-function computeArtRange(arts: ArtifactBuildData[]): DynMinMax {
-  const result: DynMinMax = {}
-  if (arts.length) {
-    Object.keys(arts[0].values)
-      .filter((key) => arts.every((art) => art.values[key]))
-      .forEach(
-        (key) =>
-          (result[key] = { min: arts[0].values[key], max: arts[0].values[key] })
-      )
-    arts.forEach(({ values }) => {
-      for (const [key, value] of Object.entries(values)) {
-        // Some artifacts lack `key` (i.e., 0), so the range must include 0
-        if (!result[key])
-          result[key] = { min: Math.min(0, value), max: Math.max(0, value) }
-        else {
-          if (result[key].max < value) result[key].max = value
-          if (result[key].min > value) result[key].min = value
-        }
-      }
-    })
-  }
-  return result
-}
-export function computeFullArtRange(arts: ArtifactsBySlot): DynMinMax {
-  const baseRange = Object.fromEntries(
-    Object.entries(arts.base).map(([key, x]) => [key, { min: x, max: x }])
-  )
-  return addArtRange([
-    baseRange,
-    ...Object.values(arts.values).map((values) => computeArtRange(values)),
-  ])
-}
-export function computeNodeRange(
-  nodes: OptNode[],
-  reads: DynMinMax
-): Map<OptNode, MinMax> {
-  const range = new Map<OptNode, MinMax>()
-
-  forEachNodes(
-    nodes,
-    (_) => {},
-    (f) =>
-      range.set(
-        f,
-        nodeRange(
-          f,
-          f.operands.map((op) => range.get(op)!),
-          reads
-        )
-      )
-  )
-  return range
-}
-/**
- * `computeNodeRange` for many `reads` (one per artifact...): the nodes are walked once, then each
- * call only evaluates them in order. Returns the ranges of `nodes` themselves.
- */
-export function nodeRangeEvaluator(
-  nodes: OptNode[]
-): (reads: DynMinMax) => MinMax[] {
-  const order: OptNode[] = []
-  const index = new Map<OptNode, number>()
-  forEachNodes(
-    nodes,
-    (_) => {},
-    (f) => {
-      if (index.has(f)) return
-      index.set(f, order.length)
-      order.push(f)
-    }
-  )
-  // Straight-line code, the same arithmetic as `nodeRange` (each operation as `allOperations`
-  // and `computeMinMax` do it, operands in the same order): bit-identical ranges, without a
-  // walk, an array or an object per node and artifact
-  const consts: number[] = []
-  const lines: string[] = []
-  const L = (n: OptNode) => `L[${index.get(n)}]`
-  const H = (n: OptNode) => `H[${index.get(n)}]`
-  order.forEach((f, i) => {
-    const ops = f.operands as OptNode[]
-    const l = `L[${i}]`,
-      h = `H[${i}]`
-    const { operation } = f
-    switch (operation) {
-      case 'read': {
-        if (f.path[0] !== 'dyn')
-          throw new Error(`Found non-dyn path ${f.path} while computing range`)
-        lines.push(
-          `r = reads[${JSON.stringify(f.path[1])}]; if (r === undefined || r === null) { ${l} = 0; ${h} = 0 } else { ${l} = r.min; ${h} = r.max }`
-        )
-        break
-      }
-      case 'const':
-        consts.push(f.value)
-        lines.push(`${l} = C[${consts.length - 1}]; ${h} = ${l}`)
-        break
-      case 'add':
-        lines.push(
-          `${l} = 0 + ${ops.map(L).join(' + ')}; ${h} = 0 + ${ops.map(H).join(' + ')}`
-        )
-        break
-      case 'min':
-      case 'max':
-        lines.push(
-          `${l} = Math.${operation}(${ops.map(L).join(', ')}); ${h} = Math.${operation}(${ops.map(H).join(', ')})`
-        )
-        break
-      case 'res':
-        lines.push(`${l} = RES([${H(ops[0])}]); ${h} = RES([${L(ops[0])}])`)
-        break
-      case 'mul': {
-        // (reduce without a seed: one operand is its own range)
-        lines.push(`a = ${L(ops[0])}; b = ${H(ops[0])}`)
-        for (const op of ops.slice(1))
-          lines.push(
-            `p = a * ${L(op)}; q = a * ${H(op)}; s = b * ${L(op)}; t = b * ${H(op)}; a = Math.min(p, q, s, t); b = Math.max(p, q, s, t)`
-          )
-        lines.push(`${l} = a; ${h} = b`)
-        break
-      }
-      case 'threshold': {
-        const [v, t, pass, fail] = ops
-        lines.push(
-          `if (${L(v)} >= ${H(t)}) { ${l} = ${L(pass)}; ${h} = ${H(pass)} } else if (${H(v)} < ${L(t)}) { ${l} = ${L(fail)}; ${h} = ${H(fail)} } else { ${h} = Math.max(${H(pass)}, ${H(fail)}); ${l} = Math.min(${L(pass)}, ${L(fail)}) }`
-        )
-        break
-      }
-      case 'sum_frac': {
-        const [x, c] = ops
-        lines.push(
-          `a = ${L(x)} + ${L(c)}; b = ${H(x)} + ${H(c)}; if (a <= 0 && b >= 0) { if (${L(x)} <= 0 && ${H(x)} >= 0) { ${l} = NaN; ${h} = NaN } else { ${l} = -Infinity; ${h} = Infinity } } else { p = ${L(x)} / a; q = ${L(x)} / b; s = ${H(x)} / a; t = ${H(x)} / b; ${h} = Math.max(p, q, s, t); ${l} = Math.min(p, q, s, t) }`
-        )
-        break
-      }
-      default:
-        assertUnreachable(operation)
-    }
-  })
-  const roots = nodes.map((node) => index.get(node)!)
-  const body = `let r, a, b, p, q, s, t;\n${lines.join('\n')}\nreturn [${roots.map((i) => `{ min: L[${i}], max: H[${i}] }`).join(', ')}]`
-  // (compiled like the kernel: from the formula's own nodes)
-  const run = new Function('reads', 'L', 'H', 'C', 'RES', body) as (
-    reads: DynMinMax,
-    L: Float64Array,
-    H: Float64Array,
-    C: number[],
-    RES: (x: number[]) => number
-  ) => MinMax[]
-  const lo = new Float64Array(order.length),
-    hi = new Float64Array(order.length)
-  return (reads) => run(reads, lo, hi, consts, allOperations.res)
-}
-/** The range of node `f`, given its operands' ranges */
-function nodeRange(f: OptNode, operands: MinMax[], reads: DynMinMax): MinMax {
-  const { operation } = f
-  let current: MinMax
-  switch (operation) {
-    case 'read':
-      if (f.path[0] !== 'dyn')
-        throw new Error(`Found non-dyn path ${f.path} while computing range`)
-      current = reads[f.path[1]] ?? { min: 0, max: 0 }
-      break
-    case 'const':
-      current = computeMinMax([f.value])
-      break
-    case 'add':
-    case 'min':
-    case 'max':
-      current = {
-        min: allOperations[operation](operands.map((x) => x.min)),
-        max: allOperations[operation](operands.map((x) => x.max)),
-      }
-      break
-    case 'res':
-      current = {
-        min: allOperations[operation]([operands[0].max]),
-        max: allOperations[operation]([operands[0].min]),
-      }
-      break
-    case 'mul':
-      current = operands.reduce((accu, current) =>
-        computeMinMax([
-          accu.min * current.min,
-          accu.min * current.max,
-          accu.max * current.min,
-          accu.max * current.max,
-        ])
-      )
-      break
-    case 'threshold':
-      if (operands[0].min >= operands[1].max) current = operands[2]
-      else if (operands[0].max < operands[1].min) current = operands[3]
-      else current = computeMinMax([], [operands[2], operands[3]])
-      break
-    case 'sum_frac': {
-      const [x, c] = operands,
-        sum = { min: x.min + c.min, max: x.max + c.max }
-      if (sum.min <= 0 && sum.max >= 0)
-        current =
-          x.min <= 0 && x.max >= 0
-            ? { min: Number.NaN, max: Number.NaN }
-            : {
-                min: Number.NEGATIVE_INFINITY,
-                max: Number.POSITIVE_INFINITY,
-              }
-      else
-        current = computeMinMax([
-          x.min / sum.min,
-          x.min / sum.max,
-          x.max / sum.min,
-          x.max / sum.max,
-        ])
-      break
-    }
-    default:
-      assertUnreachable(operation)
-  }
-  return current
-}
-/**
- * The values of affine `nodes` (reads, constants, sums and products) for one artifact's stats,
- * exactly as `constantFold` computes them (the same operations, in the same order); a missing
- * stat counts as its read's empty accumulation (0 for a sum). The nodes are walked once.
- */
-function affineEvaluator(nodes: OptNode[]): (stat: DynStat) => number[] {
-  const order: OptNode[] = []
-  const index = new Map<OptNode, number>()
-  forEachNodes(
-    nodes,
-    (_) => {},
-    (f) => {
-      if (index.has(f)) return
-      index.set(f, order.length)
-      order.push(f)
-    }
-  )
-  const operands = order.map((f) => f.operands.map((op) => index.get(op)!))
-  const roots = nodes.map((node) => index.get(node)!)
-  return (stat) => {
-    const values: number[] = new Array(order.length)
-    for (let i = 0; i < order.length; i++) {
-      const f = order[i]
-      switch (f.operation) {
-        case 'const':
-          values[i] = f.value
-          break
-        case 'read': {
-          const key = f.path[1]
-          // biome-ignore lint/suspicious/noPrototypeBuiltins: `Object.hasOwn` is not in this lib target
-          const own = Object.prototype.hasOwnProperty.call(stat, key)
-          values[i] =
-            f.path[0] === 'dyn' && own
-              ? stat[key]
-              : f.accu === undefined
-                ? Number.NaN
-                : allOperations[f.accu]([])
-          break
-        }
-        case 'add':
-        case 'mul':
-          values[i] = allOperations[f.operation](
-            operands[i].map((j) => values[j])
-          )
-          break
-        default:
-          throw new Error(`Unexpected ${f.operation} node in an affine one`)
-      }
-    }
-    return roots.map((i) => values[i])
-  }
-}
-function computeMinMax(
-  values: readonly number[],
-  minMaxes: readonly MinMax[] = []
-): MinMax {
-  const max = Math.max(...values, ...minMaxes.map((x) => x.max))
-  const min = Math.min(...values, ...minMaxes.map((x) => x.min))
-  return { min, max }
-}
 
 export function filterArts(
   arts: ArtifactsBySlot,
@@ -740,6 +450,7 @@ export function mergeBuilds(
     .sort((a, b) => b.value - a.value)
     .slice(0, maxNum)
 }
+
 /**
  * Keep the best build per plot bin, using at most `maxCount` bins.
  *
@@ -782,281 +493,6 @@ export function countBuilds(arts: ArtifactsBySlot): number {
   )
 }
 
-export function* filterFeasiblePerm(
-  filters: Iterable<RequestFilter>,
-  _artSets: ArtifactsBySlot
-): Iterable<RequestFilter> {
-  const artSets = objMap(
-    _artSets.values,
-    (values) => new Set(values.map((v) => v.set))
-  )
-  filter_loop: for (const filter of filters) {
-    for (const [slot, f] of Object.entries(filter)) {
-      const available = artSets[slot]!
-      switch (f.kind) {
-        case 'required':
-          if ([...f.sets].every((s) => !available.has(s))) continue filter_loop
-          break
-        case 'exclude':
-          if ([...available].every((s) => f.sets.has(s!))) continue filter_loop
-          break
-        case 'id':
-          break
-      }
-    }
-    yield filter
-  }
-}
-export function exclusionToAllowed(
-  exclusion: number[] | undefined
-): Set<number> {
-  return new Set(
-    exclusion?.includes(2)
-      ? exclusion.includes(4)
-        ? [0, 1]
-        : [0, 1, 4, 5]
-      : exclusion?.includes(4)
-        ? [0, 1, 2, 3]
-        : [0, 1, 2, 3, 4, 5]
-  )
-}
-/**
- * A *disjoint* set of `RequestFilter` satisfying the exclusion rules.
- *
- * With `available` (the sets each slot has artifacts of), branches that would put a set in a
- * slot without artifacts of it are cut as they are generated: the result is that of
- * `filterFeasiblePerm` on the full set, without enumerating (and dropping) the rest, which can
- * be millions of filters when many sets are limited to one piece.
- */
-export function* artSetPerm(
-  exclusion: ArtSetExclusion,
-  artSets: Set<ArtifactSetKey>,
-  available?: Partial<Record<ArtifactSlotKey, Set<ArtifactSetKey | undefined>>>
-): Iterable<RequestFilter> {
-  /**
-   * This generation algorithm is separated into two parts:
-   * - "Shape" generation
-   *   - It first generates all build "shapes", e.g., AABBC, ABBCD
-   *   - It then filters the generated shapes according to the rainbow exclusion, e.g., removes ABBCD if excluding 3 rainbows
-   *   - It then merges the remaining shapes into wildcards, e.g. AABAA + AABAB + AABAC => AABA*
-   * - Shape filling
-   *   - From the given shapes, it tries to fill in all non-rainbow slots, e.g., slots A and B of AABBC, with actual artifacts
-   *   - It then fills the rainbow slots, e.g., slot C of AABBC while ensuring the exclusion rule of each sets
-   */
-  const allowedRainbows = exclusionToAllowed(exclusion.rainbow)
-  // (with no set at 4 pieces: two 2-piece bonuses turned off leave only 2 or more mixed pieces)
-  const fourlessRainbows = exclusion.twoTwo?.length
-    ? new Set([...allowedRainbows].filter((n) => n >= 2))
-    : allowedRainbows
-  let shapes: number[][] = []
-  function populateShapes(
-    current: number[],
-    list: Set<number>,
-    rainbows: number[]
-  ) {
-    if (current.length === 5) {
-      const most = Math.max(
-        ...current.map((g) => current.filter((h) => h === g).length)
-      )
-      if ((most >= 4 ? allowedRainbows : fourlessRainbows).has(rainbows.length))
-        shapes.push(current)
-      return
-    }
-    for (const i of list)
-      populateShapes(
-        [...current, i],
-        list,
-        rainbows.filter((j) => j !== i)
-      )
-    populateShapes(
-      [...current, current.length],
-      new Set([...list, current.length]),
-      [...rainbows, current.length]
-    )
-  }
-  populateShapes([0], new Set([0]), [0])
-  function indexOfShape(shape: number[], replacing: number) {
-    if (range(replacing + 1, 4).some((i) => shape[i] !== 5)) return undefined
-    shape = [...shape]
-    shape[replacing] = 5
-    return shape.reduce((a, b) => a * 6 + b, 0)
-  }
-  for (let replacing = 4; replacing >= 0; replacing--) {
-    const required: Map<number, number> = new Map()
-    for (const shape of shapes) {
-      const id = indexOfShape(shape, replacing)
-      if (id === undefined) continue
-      required.set(
-        id,
-        (required.get(id) ?? new Set(shape.slice(0, replacing)).size + 1) - 1
-      )
-    }
-    for (const [id, remaining] of required.entries()) {
-      if (remaining === 0) {
-        const shape = [
-          ...shapes.find((shape) => indexOfShape(shape, replacing) === id)!,
-        ]
-        shape[replacing] = 5
-        shapes = shapes.filter((shape) => indexOfShape(shape, replacing) !== id)
-        shapes.push(shape)
-      }
-    }
-  }
-
-  // Shapes are now calculated and merged, proceed to fill in the sets
-
-  const noFilter = { kind: 'exclude' as const, sets: new Set<ArtifactSetKey>() }
-  const result: RequestFilter = objKeyMap(allArtifactSlotKeys, (_) => noFilter)
-
-  const counts = {
-    ...objMap(exclusion as Record<ArtSetExclusionKey, (2 | 4)[]>, (_) => 0),
-    ...objKeyMap([...artSets], () => 0),
-  }
-  const allowedCounts = objMap(
-    exclusion as Record<ArtSetExclusionKey, (2 | 4)[]>,
-    exclusionToAllowed
-  )
-  // Allowed piece counts as bit masks (bit `n`: `n` pieces allowed), for the sets with a rule
-  const ruled = [...artSets].filter(
-    (set) => allowedCounts[set as ArtSetExclusionKey]
-  )
-  const allowedMask: Partial<Record<ArtifactSetKey, number>> = {}
-  for (const set of ruled)
-    allowedMask[set] = [...allowedCounts[set as ArtSetExclusionKey]!].reduce(
-      (mask, n) => mask | (1 << n),
-      0
-    )
-  // One (immutable) filter object per set and per excluded list, shared by every yielded filter:
-  // there can be millions of them, and consumers dedupe slot filters by identity.
-  const requiredOf: Partial<
-    Record<ArtifactSetKey, { kind: 'required'; sets: Set<ArtifactSetKey> }>
-  > = {}
-  const required1 = (set: ArtifactSetKey) =>
-    (requiredOf[set] ??= { kind: 'required', sets: new Set([set]) })
-  const excludeOf = new Map<
-    string,
-    { kind: 'exclude'; sets: Set<ArtifactSetKey> }
-  >()
-  const excludeFilter = (sets: Set<ArtifactSetKey>) => {
-    const key = [...sets].sort().join(',')
-    let f = excludeOf.get(key)
-    if (!f) excludeOf.set(key, (f = { kind: 'exclude', sets }))
-    return f
-  }
-  /** Whether every slot (index) of `slots` has artifacts of `set` */
-  const fits = (slots: number[], set: ArtifactSetKey) =>
-    !available ||
-    slots.every((j) => available[allArtifactSlotKeys[j]]?.has(set) ?? false)
-
-  function* check(shape: number[]) {
-    const used: Set<ArtifactSetKey> = new Set(),
-      rainbows: number[] = []
-    let groupped: number[][] = []
-    for (const i of shape) {
-      groupped.push([])
-      if (i === 5) rainbows.push(groupped.length - 1)
-      else groupped[i].push(groupped.length - 1)
-    }
-    groupped = groupped
-      .filter((v) => v.length)
-      .sort((a, b) => b.length - a.length)
-    let usableRainbows = rainbows.length
-
-    // Inception.. because js doesn't like functions inside a for-loop
-    function* check(i: number): IterableIterator<RequestFilter> {
-      if (i === groupped.length) return yield* check_free(0)
-
-      for (const set of artSets) {
-        if (used.has(set)) continue
-        if (!fits(groupped[i], set)) continue
-        const length = groupped[i].length,
-          allowedSet = allowedCounts[set as ArtSetExclusionKey]
-        let requiredRainbows = 0
-
-        if (allowedSet && !allowedSet.has(length)) {
-          // Look ahead and see if we have enough rainbows to fill to the next `allowedSet` if we use the current set
-          requiredRainbows =
-            (range(length + 1, 5).find((l) => allowedSet.has(l)) ?? 6) - length
-          if (requiredRainbows > usableRainbows) continue // Not enough rainbows. Next..
-        }
-
-        used.add(set)
-        counts[set] = groupped[i].length
-        groupped[i].forEach(
-          (j) => (result[allArtifactSlotKeys[j]] = required1(set))
-        )
-        usableRainbows -= requiredRainbows
-
-        yield* check(i + 1)
-
-        usableRainbows += requiredRainbows
-        counts[set] = 0
-        used.delete(set)
-      }
-    }
-    // We separate filling rainbow slots from groupped slots because it has an entirely
-    // different set of rules regarding what can be filled and what states to be kept.
-    function* check_free(i: number): IterableIterator<RequestFilter> {
-      const remaining = rainbows.length - i,
-        isolated: ArtifactSetKey[] = [],
-        missing: ArtifactSetKey[] = [],
-        rejected: ArtifactSetKey[] = []
-      let required = 0
-      for (const set of ruled) {
-        const mask = allowedMask[set]!,
-          count = counts[set]
-        // no allowed count within count+1..count+remaining
-        if (((mask >> (count + 1)) & ((1 << remaining) - 1)) === 0)
-          rejected.push(set)
-        else if (!(mask & (1 << count))) {
-          let next = count + 1
-          while (!(mask & (1 << next))) next++
-          required += next - count
-          missing.push(set)
-          // some count within count..count+remaining not allowed
-        } else if ((~mask >> count) & ((1 << (remaining + 1)) - 1))
-          isolated.push(set)
-      }
-      if (required > remaining) return
-      if (i === rainbows.length) {
-        yield { ...result }
-        return
-      }
-      const slot = [rainbows[i]]
-      if (required === remaining) {
-        for (const set of missing) {
-          if (!fits(slot, set)) continue
-          counts[set]++
-          result[allArtifactSlotKeys[rainbows[i]]] = required1(set)
-          yield* check_free(i + 1)
-          counts[set]--
-        }
-        return
-      }
-      for (const set of [...isolated, ...missing]) {
-        if (!fits(slot, set)) continue
-        counts[set]++
-        result[allArtifactSlotKeys[rainbows[i]]] = required1(set)
-        yield* check_free(i + 1)
-        counts[set]--
-      }
-      const excluded = new Set([...missing, ...rejected, ...isolated])
-      // some set the slot has must be left
-      if (
-        available &&
-        [...(available[allArtifactSlotKeys[rainbows[i]]] ?? [])].every((set) =>
-          excluded.has(set!)
-        )
-      )
-        return
-      result[allArtifactSlotKeys[rainbows[i]]] = excludeFilter(excluded)
-      yield* check_free(i + 1)
-    }
-    yield* check(0)
-  }
-  for (const shape of shapes) yield* check(shape)
-}
-
 export type RequestFilter = Record<
   ArtifactSlotKey,
   | { kind: 'required'; sets: Set<ArtifactSetKey> }
@@ -1065,17 +501,20 @@ export type RequestFilter = Record<
 >
 
 export type DynStat = { [key in string]: number }
+
 export type ArtifactBuildData = {
   id: string
   set?: ArtifactSetKey
   values: DynStat
 }
+
 export type ArtifactsBySlot = {
   base: DynStat
   values: Record<ArtifactSlotKey, ArtifactBuildData[]>
 }
 
 export type PlotData = Partial<Record<number, SolverBuild>>
+
 export interface SolverBuild {
   value: number
   plot?: number
@@ -1083,4 +522,5 @@ export interface SolverBuild {
 }
 
 export type DynMinMax = { [key in string]: MinMax }
+
 export type MinMax = { min: number; max: number }

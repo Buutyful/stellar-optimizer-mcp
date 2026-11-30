@@ -4,7 +4,8 @@ import { ArtCharDatabase } from '../ArtCharDatabase'
 import type { IGO } from '../exim'
 import van from '../Van_2025-07-16_19-59-13.json'
 import type { TeamOpt } from './TeamOpt'
-import { initTeamOpt, validateTeamOpt } from './TeamOpt'
+import { initTeamOpt } from './TeamOpt'
+import { validateTeamOpt } from './teamOptSchema'
 
 /** A team's fields (`id` is the cache's), as before Team Optimize */
 const teamKeys = [

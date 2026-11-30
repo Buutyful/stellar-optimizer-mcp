@@ -32,7 +32,7 @@ import {
   teamEquipmentUndoSchema,
 } from './TeamEquipmentUndo'
 import type { TeamOpt } from './TeamOpt'
-import { validateTeamOpt } from './TeamOpt'
+import { validateTeamOpt } from './teamOptSchema'
 
 /** Serialized JSON of previously validated (frozen) `TeamOpt` objects so unrelated team edits skip re-parsing. */
 const teamOptJsonCache = new WeakMap<TeamOpt, string>()

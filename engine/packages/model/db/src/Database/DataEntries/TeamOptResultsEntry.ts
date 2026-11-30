@@ -2,7 +2,7 @@ import type { ArtCharDatabase } from '../ArtCharDatabase'
 import { DataEntry } from '../DataEntry'
 import type { Team } from '../DataManagers/TeamDataManager'
 import type { TeamOpt } from '../DataManagers/TeamOpt'
-import { validateTeamOpt } from '../DataManagers/TeamOpt'
+import { validateTeamOpt } from '../DataManagers/teamOptSchema'
 
 /**
  * A team's last Team Optimize result, kept across reloads. The result's shape belongs to the
