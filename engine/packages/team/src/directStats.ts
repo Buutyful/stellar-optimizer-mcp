@@ -1,10 +1,10 @@
+import { charData } from '@genshin-optimizer/engine/formulas'
 import type {
   ArtCharDatabase,
   BuildTc,
   DirectStatKey,
   DirectStats,
 } from '@genshin-optimizer/gi/db'
-import { getCharDataBundle } from '@genshin-optimizer/gi/sheets'
 import { uiDataForTeam } from '@genshin-optimizer/gi/uidata'
 import {
   getBuildTcArtifactData,
@@ -36,8 +36,8 @@ export function calibrateDirectStats(
   // A stat contribution may affect another total (for example, HP can contribute to ATK).
   // Recompute the neutral sheet after applying each round of corrections.
   for (let pass = 0; pass <= entries.length; pass++) {
-    const bundle = getCharDataBundle(
-      database,
+    const sheetData = charData(
+      database.gender,
       false,
       0,
       {
@@ -54,9 +54,9 @@ export function calibrateDirectStats(
       weapon,
       getBuildTcArtifactData(arts)
     )
-    if (!bundle) return undefined
+    if (!sheetData) return undefined
     const data = uiDataForTeam(
-      { [characterKey]: bundle.data },
+      { [characterKey]: sheetData },
       database.gender,
       characterKey
     )[characterKey]?.target

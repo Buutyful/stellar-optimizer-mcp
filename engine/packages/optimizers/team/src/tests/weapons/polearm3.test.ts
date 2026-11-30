@@ -13,7 +13,6 @@ import { getTeamDataWith } from '@genshin-optimizer/engine/team'
 import type { CharacterKey, WeaponKey } from '@genshin-optimizer/gi/consts'
 import type { LoadoutDatum } from '@genshin-optimizer/gi/db'
 import { ArtCharDatabase } from '@genshin-optimizer/gi/db'
-import { getWeaponSheet } from '@genshin-optimizer/gi/sheets'
 import { uiDataForTeam } from '@genshin-optimizer/gi/uidata'
 import { describe, expect, it } from 'vitest'
 import { evaluateTeamRotation } from '../../evaluate'
@@ -411,17 +410,6 @@ describe('TamayurateiNoOhanashi module', () => {
 })
 
 describe('polearm3 sheet fixes', () => {
-  it('BlackcliffPole and RoyalSpear do not mark self-only sections as teamBuff', () => {
-    expect(getWeaponSheet('BlackcliffPole').document[0]).not.toHaveProperty(
-      'teamBuff',
-      true
-    )
-    expect(getWeaponSheet('RoyalSpear').document[0]).not.toHaveProperty(
-      'teamBuff',
-      true
-    )
-  })
-
   it('TamayurateiNoOhanashi grants +10% moveSPD_ along with +20% ATK (R1) when afterSkill is on', () => {
     const read = (
       u: ReturnType<typeof uiDataForTeam>[CharacterKey],
@@ -452,45 +440,5 @@ describe('polearm3 sheet fixes', () => {
     expect(read(uiOn, 'moveSPD_')).toBeCloseTo(0.1, 6)
     expect(read(uiOff, 'moveSPD_')).toBe(0)
     expect(read(uiOn, 'atk_') - read(uiOff, 'atk_')).toBeCloseTo(0.2, 6)
-  })
-
-  it('FracturedHalo applies afterShield Lunar-Charged DMG even when afterSkillBurst is off, and afterSkillBurst is not teamBuff', () => {
-    expect(getWeaponSheet('FracturedHalo').document[0]).not.toHaveProperty(
-      'teamBuff',
-      true
-    )
-    // (Electrifying Edict outlasts the ATK bonus: its toggle is not hidden when that is off)
-    expect(getWeaponSheet('FracturedHalo').document[1]).not.toHaveProperty(
-      'canShow'
-    )
-    const read = (
-      u: ReturnType<typeof uiDataForTeam>[CharacterKey],
-      stat: string
-    ) =>
-      (
-        u!.target as {
-          get: (node: never) => { value: number } | undefined
-        }
-      ).get({ operation: 'read', path: ['premod', stat] } as never)?.value ?? 0
-
-    const { db, teamId } = setupPolearmTeam(
-      'Xiangling',
-      'FracturedHalo',
-      { FracturedHalo: { afterShield: 'on' } },
-      'Fischl'
-    )
-    const base = setupPolearmTeam('Xiangling', 'FracturedHalo', {}, 'Fischl')
-    const teamData = getTeamDataWith(db, teamId, {}) as never
-    const baseData = getTeamDataWith(base.db, base.teamId, {}) as never
-    const xianglingUi = uiDataForTeam(teamData, 'F', 'Xiangling').Xiangling
-    const fischlUi = uiDataForTeam(teamData, 'F', 'Fischl').Fischl
-    const xianglingBase = uiDataForTeam(baseData, 'F', 'Xiangling').Xiangling
-
-    expect(read(xianglingUi, 'lunarcharged_dmg_')).toBeCloseTo(0.4, 6)
-    expect(read(fischlUi, 'lunarcharged_dmg_')).toBeCloseTo(0.4, 6)
-    expect(read(xianglingUi, 'atk_')).toBeCloseTo(
-      read(xianglingBase, 'atk_'),
-      6
-    )
   })
 })

@@ -1,8 +1,4 @@
 {
-  "worker-env": {
-    "engine": [],
-    "external": []
-  },
   "fight": {
     "engine": [],
     "external": ["@genshin-optimizer/gi/consts", "@genshin-optimizer/gi/db"],
@@ -10,6 +6,7 @@
   },
   "sim": {
     "engine": [],
+    "testEngine": ["formulas"],
     "external": [
       "@genshin-optimizer/gi/consts",
       "@genshin-optimizer/gi/db",
@@ -18,7 +15,6 @@
     ],
     "testExternal": [
       "@genshin-optimizer/common/database",
-      "@genshin-optimizer/gi/sheets",
       "@genshin-optimizer/gi/uidata",
       "@genshin-optimizer/gi/wr",
       "node:fs",
@@ -36,13 +32,12 @@
     "testExternal": ["vitest"]
   },
   "team": {
-    "engine": ["energy", "fight", "sim"],
+    "engine": ["energy", "fight", "formulas", "sim"],
     "external": [
       "@genshin-optimizer/common/util",
       "@genshin-optimizer/gi/consts",
       "@genshin-optimizer/gi/db",
       "@genshin-optimizer/gi/good",
-      "@genshin-optimizer/gi/sheets",
       "@genshin-optimizer/gi/solver",
       "@genshin-optimizer/gi/stats",
       "@genshin-optimizer/gi/uidata",
@@ -52,14 +47,13 @@
     "testExternal": ["@genshin-optimizer/common/database", "vitest"]
   },
   "optimizers/team": {
-    "engine": ["energy", "sim", "team", "worker-env"],
+    "engine": ["energy", "formulas", "sim", "team"],
     "external": [
       "@genshin-optimizer/common/database",
       "@genshin-optimizer/common/util",
       "@genshin-optimizer/gi/consts",
       "@genshin-optimizer/gi/db",
       "@genshin-optimizer/gi/keymap",
-      "@genshin-optimizer/gi/sheets",
       "@genshin-optimizer/gi/solver",
       "@genshin-optimizer/gi/solver-tc",
       "@genshin-optimizer/gi/uidata",
@@ -69,13 +63,12 @@
     "testExternal": ["@genshin-optimizer/gi/stats", "node:fs", "vitest"]
   },
   "optimizers/kqm": {
-    "engine": ["energy", "optimizers/team", "sim", "team", "worker-env"],
+    "engine": ["energy", "formulas", "optimizers/team", "sim", "team"],
     "external": [
       "@genshin-optimizer/common/database",
       "@genshin-optimizer/common/util",
       "@genshin-optimizer/gi/consts",
       "@genshin-optimizer/gi/db",
-      "@genshin-optimizer/gi/sheets",
       "@genshin-optimizer/gi/solver",
       "@genshin-optimizer/gi/stats",
       "@genshin-optimizer/gi/util",
@@ -84,14 +77,7 @@
     "testExternal": ["node:fs", "vitest"]
   },
   "optimizers/rotation": {
-    "engine": [
-      "energy",
-      "optimizers/kqm",
-      "optimizers/team",
-      "sim",
-      "team",
-      "worker-env"
-    ],
+    "engine": ["energy", "optimizers/kqm", "optimizers/team", "sim", "team"],
     "external": [
       "@genshin-optimizer/common/database",
       "@genshin-optimizer/gi/consts",
@@ -99,6 +85,20 @@
       "@genshin-optimizer/gi/solver",
       "@genshin-optimizer/gi/stats",
       "@genshin-optimizer/gi/wr"
+    ],
+    "testExternal": ["vitest"]
+  },
+  "formulas": {
+    "engine": [],
+    "external": [
+      "@genshin-optimizer/common/util",
+      "@genshin-optimizer/gi/consts",
+      "@genshin-optimizer/gi/db",
+      "@genshin-optimizer/gi/keymap",
+      "@genshin-optimizer/gi/stats",
+      "@genshin-optimizer/gi/uidata",
+      "@genshin-optimizer/gi/wr",
+      "@genshin-optimizer/gi/wr-types"
     ],
     "testExternal": ["vitest"]
   }

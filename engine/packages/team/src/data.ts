@@ -6,6 +6,8 @@ import {
   notEmpty,
   objPathValue,
 } from '@genshin-optimizer/common/util'
+import type { IConditionalValues } from '@genshin-optimizer/engine/formulas'
+import { charData } from '@genshin-optimizer/engine/formulas'
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import { allArtifactSetKeys, allWeaponKeys } from '@genshin-optimizer/gi/consts'
 import type {
@@ -17,8 +19,6 @@ import type {
   TeamOptBuffOwner,
 } from '@genshin-optimizer/gi/db'
 import type { ICharacter } from '@genshin-optimizer/gi/good'
-import type { IConditionalValues } from '@genshin-optimizer/gi/sheets'
-import { getCharDataBundle } from '@genshin-optimizer/gi/sheets'
 import type { Data, StrNode } from '@genshin-optimizer/gi/wr'
 import {
   constant,
@@ -250,8 +250,8 @@ export function getTeamDataWith(
       ),
       excluded.filter((e) => e.owner === characterKey).map((e) => e.path)
     )
-    const bundle = getCharDataBundle(
-      database,
+    const sheetData = charData(
+      database.gender,
       false,
       mainStatAssumptionLevel,
       {
@@ -275,7 +275,7 @@ export function getTeamDataWith(
       weapons[characterKey] ?? database.teams.getLoadoutWeapon(loadoutDatum),
       memberArts
     )
-    if (bundle) teamData[characterKey] = bundle.data
+    if (sheetData) teamData[characterKey] = sheetData
   }
   return teamData
 }
@@ -443,8 +443,8 @@ export function getTeamDataSelect(
         layeredAssignment(universal, path, distinct[0])
         switched.push({ path, node })
       }
-    const bundle = getCharDataBundle(
-      database,
+    const sheetData = charData(
+      database.gender,
       false,
       mainStatAssumptionLevel,
       {
@@ -469,16 +469,16 @@ export function getTeamDataSelect(
       weapons[characterKey] ?? database.teams.getLoadoutWeapon(loadoutDatum),
       memberArts
     )
-    if (!bundle) continue
+    if (!sheetData) continue
     if (switched.length) {
       // (the character's own data: after its artifacts', before its weapon's)
-      const own = bundle.data[Array.isArray(memberArts) ? memberArts.length : 1]
+      const own = sheetData[Array.isArray(memberArts) ? memberArts.length : 1]
       if (!own?.['conditional'])
         throw new Error('No conditional data to switch')
       for (const { path, node } of switched)
         layeredAssignment(own, ['conditional', ...path], node)
     }
-    teamData[characterKey] = bundle.data
+    teamData[characterKey] = sheetData
   }
   const values = new Map(contextKeys.map((key, c) => [key, switches[c]]))
   return { teamData, values: (key) => values.get(key) }

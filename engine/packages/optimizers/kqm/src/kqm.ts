@@ -8,6 +8,11 @@ import {
   withRotationEnergy,
 } from '@genshin-optimizer/engine/energy'
 import {
+  artifactData,
+  type IConditionalValues,
+  weaponData,
+} from '@genshin-optimizer/engine/formulas'
+import {
   evaluateTeamNodes,
   TeamOptCancelled,
 } from '@genshin-optimizer/engine/optimizers/team'
@@ -29,8 +34,6 @@ import type {
 } from '@genshin-optimizer/gi/consts'
 import type { ICachedWeapon, StatFilters } from '@genshin-optimizer/gi/db'
 import { defaultTeamOptKqm } from '@genshin-optimizer/gi/db'
-import type { IConditionalValues } from '@genshin-optimizer/gi/sheets'
-import { getArtSheet, getWeaponSheet } from '@genshin-optimizer/gi/sheets'
 import type {
   KqmMains,
   KqmScore,
@@ -126,12 +129,9 @@ const QUICK_MOST = 12
  * member while a teammate's gives the same, so a quick search never leaves them out (a later round
  * may hand one over)
  */
-const givesTeam = (sheet: unknown) =>
-  !!(sheet as { data?: { teamBuff?: object } } | undefined)?.data?.teamBuff
+const teamSet = (k: string) => !!artifactData(k as ArtifactSetKey)?.teamBuff
 
-const teamSet = (k: string) => givesTeam(getArtSheet(k as ArtifactSetKey))
-
-const teamWeapon = (k: string) => givesTeam(getWeaponSheet(k as WeaponKey))
+const teamWeapon = (k: string) => !!weaponData(k as WeaponKey)?.teamBuff
 
 /** The best `few`, and any other within `QUICK_MARGIN` of the best's total, up to `QUICK_MOST` */
 function contendersOf<T>(sorted: { item: T; score: KqmScore }[], few: number) {

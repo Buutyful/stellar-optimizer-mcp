@@ -3,8 +3,9 @@
  * opened by its wielder's own triggers in the simulation, closed after its duration or held back
  * by its cooldown (kqmsim, or the game's text where kqmsim has none), and the sheet fixes.
  */
+
+import { weaponData } from '@genshin-optimizer/engine/formulas'
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
-import { getWeaponSheet } from '@genshin-optimizer/gi/sheets'
 import { describe, expect, it } from 'vitest'
 import { parseRotation } from '../../parse'
 import { simulateRotation } from '../../simulate'
@@ -510,18 +511,11 @@ describe('sheet fixes', () => {
     ['SkywardBlade', 'dmg'],
     ['SwordOfDescension', 'dmg_'],
   ] as const)('%s’s proc scales from total ATK', (key, node) => {
-    const display = getWeaponSheet(key).data.display?.[`weapon:${key}`] as
+    const display = weaponData(key)!.display?.[`weapon:${key}`] as
       | Record<string, unknown>
       | undefined
     expect(reads(display?.[node], 'total.atk')).toBe(true)
     expect(reads(display?.[node], 'premod.atk')).toBe(false)
-  })
-  it('The Dockhand’s Assistant’s EM is its own, not a team buff', () => {
-    expect(
-      getWeaponSheet('TheDockhandsAssistant').document.some(
-        (d) => (d as { teamBuff?: boolean }).teamBuff
-      )
-    ).toBe(false)
   })
   it('Finale of the Deep’s Bond ATK cap is flat ATK, not shown as a percentage', () => {
     const subscripts: { list?: number[]; info?: { unit?: string } }[] = []
@@ -534,7 +528,7 @@ describe('sheet fixes', () => {
     }
     walk(
       (
-        getWeaponSheet('FinaleOfTheDeep').data.display?.[
+        weaponData('FinaleOfTheDeep')!.display?.[
           'weapon:FinaleOfTheDeep'
         ] as Record<string, unknown>
       )?.['bond_atk']

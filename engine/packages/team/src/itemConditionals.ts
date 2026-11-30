@@ -1,10 +1,11 @@
+import type { ConditionalDoc } from '@genshin-optimizer/engine/formulas'
+import { conditionalCatalog } from '@genshin-optimizer/engine/formulas'
 import {
   type ArtifactSetKey,
   allArtifactSetKeys,
   allWeaponKeys,
   type WeaponKey,
 } from '@genshin-optimizer/gi/consts'
-import { getArtSheet, getWeaponSheet } from '@genshin-optimizer/gi/sheets'
 
 /**
  * What a character does, to decide which weapon and set effects it triggers itself (used where
@@ -74,22 +75,6 @@ function dendroReactor(ctx: ItemConditionalCtx) {
   return ctx.element === 'dendro'
     ? partners.some((e) => ctx.auras.includes(e))
     : partners.includes(ctx.element) && ctx.auras.includes('dendro')
-}
-
-type Doc = {
-  path?: string[]
-  name?: unknown
-  states?: Record<string, unknown>
-}
-
-/** i18n key of a conditional's label, e.g. "charOffField" or "hitOp.skill" */
-function nameKey(name: unknown): string {
-  const n = name as { props?: { key18?: string; i18nKey?: string } }
-  return (
-    n?.props?.key18 ??
-    n?.props?.i18nKey ??
-    (typeof name === 'string' ? name : '')
-  )
 }
 
 /**
@@ -403,12 +388,12 @@ const OVERRIDES: Partial<
 
 function choose(
   itemKey: string,
-  doc: Doc,
+  doc: ConditionalDoc,
   ctx: ItemConditionalCtx
-): [string[], string] | undefined {
+): [readonly string[], string] | undefined {
   if (!doc.path || !doc.states) return undefined
-  const states = Object.keys(doc.states)
-  const cond = nameKey(doc.name)
+  const { states } = doc
+  const cond = doc.name
   const condKey = doc.path[doc.path.length - 1]
   const override = OVERRIDES[itemKey]?.(ctx, condKey)
   if (override === null) return undefined
@@ -449,10 +434,18 @@ function choose(
   return [doc.path, states[states.length - 1]]
 }
 
-function setPath(obj: Record<string, any>, path: string[], value: string) {
-  let o = obj
-  for (const p of path.slice(0, -1)) o = o[p] ??= {}
-  o[path[path.length - 1]] = value
+type ItemConditionalValues = Record<string, Record<string, string>>
+
+function setPath(
+  values: ItemConditionalValues,
+  path: readonly string[],
+  value: string
+) {
+  const [itemKey, condKey, ...rest] = path
+  if (itemKey === undefined || condKey === undefined || rest.length)
+    throw new Error(`conditional path ${path.join('.')} is not item.condition`)
+  values[itemKey] ??= {}
+  values[itemKey][condKey] = value
 }
 
 /**
@@ -469,24 +462,24 @@ export function itemConditionals(
     weapons?: readonly WeaponKey[]
   } = {}
 ) {
-  const conditional: Record<string, any> = {}
+  const conditional: ItemConditionalValues = {}
   const picked: { path: string[]; value: string }[] = []
-  const add = (itemKey: string, docs: Doc[] | undefined) => {
+  const add = (
+    itemKey: string,
+    docs: readonly ConditionalDoc[] | undefined
+  ) => {
     for (const d of docs ?? []) {
       const c = choose(itemKey, d, ctx)
       if (!c) continue
       setPath(conditional, c[0], c[1])
-      picked.push({ path: c[0], value: c[1] })
+      picked.push({ path: [...c[0]], value: c[1] })
     }
   }
   for (const k of sets) {
-    const s = getArtSheet(k) as any
-    add(k, s?.setEffectDocument?.(2))
-    add(k, s?.setEffectDocument?.(4))
+    const docs = conditionalCatalog.artifacts[k]?.docs
+    add(k, docs?.[2])
+    add(k, docs?.[4])
   }
-  for (const w of weapons) {
-    const s = getWeaponSheet(w) as any
-    add(w, s?.document)
-  }
+  for (const w of weapons) add(w, conditionalCatalog.weapons[w])
   return { conditional, picked }
 }

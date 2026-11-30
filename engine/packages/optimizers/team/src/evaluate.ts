@@ -1,3 +1,4 @@
+import type { IConditionalValues } from '@genshin-optimizer/engine/formulas'
 import type {
   BonusStats,
   CharacterOverride,
@@ -16,7 +17,6 @@ import type {
   StatFilters,
   TeamOpt,
 } from '@genshin-optimizer/gi/db'
-import type { IConditionalValues } from '@genshin-optimizer/gi/sheets'
 import { getMainStatValue } from '@genshin-optimizer/gi/util'
 import type { Data, OptNode } from '@genshin-optimizer/gi/wr'
 import { precompute } from '@genshin-optimizer/gi/wr'

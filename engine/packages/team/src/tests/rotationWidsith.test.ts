@@ -4,11 +4,11 @@
  * of each, only in those 10 s.
  */
 import { SandboxStorage } from '@genshin-optimizer/common/database'
+import { weaponData } from '@genshin-optimizer/engine/formulas'
 import type { KitModel } from '@genshin-optimizer/engine/sim'
 import { parseRotation, simulateRotation } from '@genshin-optimizer/engine/sim'
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import { ArtCharDatabase, type LoadoutDatum } from '@genshin-optimizer/gi/db'
-import { getWeaponSheet } from '@genshin-optimizer/gi/sheets'
 import { computeUIData, uiDataForTeam } from '@genshin-optimizer/gi/uidata'
 import type { Data, NumNode } from '@genshin-optimizer/gi/wr'
 import { constant } from '@genshin-optimizer/gi/wr'
@@ -34,8 +34,10 @@ const kit = (characterKey: CharacterKey, frames: number): KitModel => ({
 
 describe('The Widsith', () => {
   it('averages its three songs: a third of each, in full for the one picked', () => {
-    const premod = (getWeaponSheet('TheWidsith') as unknown as { data: Data })
-      .data.premod as Record<string, NumNode>
+    const premod = { data: weaponData('TheWidsith')! }.data.premod as Record<
+      string,
+      NumNode
+    >
     const value = (song: string, stat: string) =>
       computeUIData([
         {

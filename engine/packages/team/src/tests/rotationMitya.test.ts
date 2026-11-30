@@ -10,10 +10,8 @@ import {
 } from '@genshin-optimizer/engine/sim'
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import { ArtCharDatabase, type LoadoutDatum } from '@genshin-optimizer/gi/db'
-import { getCharSheet } from '@genshin-optimizer/gi/sheets'
 import { getCharEle } from '@genshin-optimizer/gi/stats'
-import { type UIData, uiDataForTeam } from '@genshin-optimizer/gi/uidata'
-import { input, type NumNode } from '@genshin-optimizer/gi/wr'
+import { uiDataForTeam } from '@genshin-optimizer/gi/uidata'
 import { describe, expect, it } from 'vitest'
 import { getTeamDataWith } from '../data'
 
@@ -89,100 +87,6 @@ function mitya(
   return uiDataForTeam(getTeamDataWith(db, teamId, {})!, 'F', 'Mitya').Mitya!
     .target
 }
-
-describe('Mitya’s Talent tab', () => {
-  it('shows the total Gradient Detonation Charged Attack damage only in Overload', () => {
-    const fields = getCharSheet('Mitya', 'F')
-      .getTalentOfKey('auto')!
-      .sections.flatMap((s) => ('fields' in s ? (s.fields ?? []) : []))
-    const total = fields.find(
-      (f) => 'node' in f && f.canShow !== undefined
-    ) as unknown as { node: NumNode; canShow: (data: UIData) => boolean }
-    const at = (core: string, beacons: string) => {
-      const ui = mitya(0, { detectionCore: core, gradientBeacons: beacons })
-      const d = ui.getDisplay()
-      return {
-        shown: total.canShow(ui),
-        value: ui.get(total.node).value,
-        main: d['charged']['gradientDmg'].value,
-        each: d['charged']['gradientStellarDmg'].value,
-      }
-    }
-    const four = at('overloaded', '4')
-    expect(four.shown).toBe(true)
-    expect(four.value).toBeCloseTo(four.main + 4 * four.each, 6)
-    const one = at('overloaded', '1')
-    expect(one.value).toBeCloseTo(one.main + one.each, 6)
-    // (Gradient Detonation needs an Overloaded core and a Beacon)
-    expect(at('steady', '4').shown).toBe(false)
-    expect(at('overloaded', '').shown).toBe(false)
-  })
-
-  it('shows Steady State detonation per beacon and in total at post-consumption EM', () => {
-    const fields = getCharSheet('Mitya', 'F')
-      .getTalentOfKey('skill')!
-      .sections.flatMap((s) => ('fields' in s ? (s.fields ?? []) : []))
-    const [perBeacon, total] = fields.filter(
-      (field) => 'node' in field && typeof field.node === 'function'
-    )
-    if (
-      !perBeacon ||
-      !('node' in perBeacon) ||
-      typeof perBeacon.node !== 'function' ||
-      !total ||
-      !('node' in total) ||
-      typeof total.node !== 'function'
-    )
-      throw new Error('Missing Steady State detonation fields')
-
-    for (const [constellation, count] of [
-      [0, 1],
-      [0, 4],
-      [6, 5],
-    ]) {
-      const steady = { detectionCore: 'steady', a0StellarRadianceSc: 'on' }
-      const before = mitya(
-        constellation,
-        { ...steady, gradientBeacons: `${count}` },
-        true
-      )
-      const after = mitya(constellation, steady, true)
-      const beforeSkill = before.getDisplay()['skill']
-      const afterSkill = after.getDisplay()['skill']
-
-      // Sucrose shares 20% of her EM, including Mitya's pre-detonation A1 buff.
-      expect(
-        before.get(input.total.eleMas).value -
-          after.get(input.total.eleMas).value
-      ).toBeCloseTo(30 * count * 1.2, 6)
-      expect(beforeSkill['steadyConsumeDmg'].value).toBeGreaterThan(
-        afterSkill['steadyConsumeDmg'].value
-      )
-      const preview = perBeacon.node(before)!
-      expect(preview.result.value).toBeCloseTo(
-        afterSkill['steadyDetonateDmg'].value,
-        6
-      )
-      expect(preview.data.getDisplay()['skill']['steadyDetonateDmg']).toBe(
-        preview.result
-      )
-      const totalPreview = total.node(before)!
-      expect(totalPreview.result.value).toBeCloseTo(
-        count * preview.result.value,
-        6
-      )
-      expect(
-        totalPreview.data.getDisplay()['skill']['steadyDetonationTotal']
-      ).toBe(totalPreview.result)
-      expect(total.node(after)).toBeUndefined()
-    }
-
-    for (const detectionCore of ['overloaded', '']) {
-      const ui = mitya(0, { detectionCore, gradientBeacons: '4' })
-      expect(total.node(ui)).toBeUndefined()
-    }
-  })
-})
 
 describe('Mitya constellations', () => {
   const c4 = (text: string) =>

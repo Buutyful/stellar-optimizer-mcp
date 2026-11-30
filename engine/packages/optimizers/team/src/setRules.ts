@@ -1,3 +1,4 @@
+import { conditionalCatalog } from '@genshin-optimizer/engine/formulas'
 import type {
   ArtifactSetKey,
   ArtifactSlotKey,
@@ -5,7 +6,6 @@ import type {
 } from '@genshin-optimizer/gi/consts'
 import { allArtifactSetKeys, allWeaponKeys } from '@genshin-optimizer/gi/consts'
 import type { ArtSetExclusion, ICachedArtifact } from '@genshin-optimizer/gi/db'
-import { getArtSheet } from '@genshin-optimizer/gi/sheets'
 import type { TeamOptSetPair } from './solveTypes'
 
 /** The piece counts set exclusion `rule` allows (as the solver reads it: 2 = 2–3 pieces, 4 = 4–5) */
@@ -53,9 +53,7 @@ export const WEAPON_KEYS = new Set<string>(allWeaponKeys)
 
 /** Whether a set's `count`-piece effect has a state of its own (a switch) */
 const hasSetConditional = (setKey: string, count: SetNum) =>
-  !!getArtSheet(setKey as ArtifactSetKey)
-    ?.setEffectDocument(count)
-    ?.some((doc) => 'states' in doc)
+  !!conditionalCatalog.artifacts[setKey as ArtifactSetKey]?.docs[count]?.length
 
 /**
  * The sets `arts` have pieces of in four slots, their 4-piece allowed by `exclusion`; with `two`,
@@ -100,7 +98,9 @@ export function wearablePairs(
       (key) =>
         slotsBySet.get(key)!.size >= 2 &&
         allowedSetCounts(exclusion, key).includes(2) &&
-        !!getArtSheet(key)?.setEffects[2]
+        !!conditionalCatalog.artifacts[key as ArtifactSetKey]?.setNums.includes(
+          2
+        )
     )
     .sort()
   const pairs: TeamOptSetPair[] = []

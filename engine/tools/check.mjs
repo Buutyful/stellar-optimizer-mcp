@@ -109,7 +109,7 @@ function checkDependencies(packages, errors) {
       errors.push(`${pkg.name}: missing from tools/allowed-deps.json`)
       continue
     }
-    for (const dep of rules.engine ?? [])
+    for (const dep of [...(rules.engine ?? []), ...(rules.testEngine ?? [])])
       if (!packages.some((other) => other.name === dep))
         errors.push(
           `${pkg.name}: allowed engine dependency ${dep} does not exist`
@@ -119,6 +119,10 @@ function checkDependencies(packages, errors) {
       const external = [
         ...(rules.external ?? []),
         ...(isTest ? (rules.testExternal ?? []) : []),
+      ]
+      const engineDeps = [
+        ...(rules.engine ?? []),
+        ...(isTest ? (rules.testEngine ?? []) : []),
       ]
       const edges = []
       for (const { specifier, typeOnly } of importsOf(file)) {
@@ -136,7 +140,7 @@ function checkDependencies(packages, errors) {
           if (!target) errors.push(`${where}: unknown package ${specifier}`)
           else if (target === pkg)
             errors.push(`${where}: imports its own package by alias`)
-          else if (!(rules.engine ?? []).includes(target.name))
+          else if (!engineDeps.includes(target.name))
             errors.push(`${where}: ${pkg.name} may not import ${target.name}`)
           else if (!typeOnly) edges.push(join(target.dir, 'src', 'index.ts'))
           continue

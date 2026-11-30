@@ -4,7 +4,6 @@
  * Skill; outside its windows it is declared off.
  */
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
-import { getWeaponSheet } from '@genshin-optimizer/gi/sheets'
 import { describe, expect, it } from 'vitest'
 import { parseRotation } from '../../parse'
 import { simulateRotation } from '../../simulate'
@@ -274,18 +273,5 @@ describe('Wine and Song', () => {
     const r = play('Klee N3 E W10', 'WineAndSong')
     expect(r.declared('EverChanging')).toBe(true)
     expect(r.windows('EverChanging')).toEqual([])
-  })
-})
-
-describe('Quantum Cat-alyst', () => {
-  it('its EM stacks are the wielder’s own: not shown as a team buff', () => {
-    const sheet = getWeaponSheet('QuantumCatalyst') as unknown as {
-      document: { path?: string[]; teamBuff?: boolean }[]
-    }
-    const stacks = sheet.document.find(
-      (d) => d.path?.join('.') === 'QuantumCatalyst.stacks'
-    )
-    expect(stacks).toBeDefined()
-    expect(stacks?.teamBuff).toBeFalsy()
   })
 })

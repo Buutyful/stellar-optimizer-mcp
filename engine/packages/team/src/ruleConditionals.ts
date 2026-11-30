@@ -1,7 +1,7 @@
+import type { IConditionalValues } from '@genshin-optimizer/engine/formulas'
 import { energyCalcData } from '@genshin-optimizer/engine/sim'
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import type { ArtCharDatabase, TeamOpt } from '@genshin-optimizer/gi/db'
-import type { IConditionalValues } from '@genshin-optimizer/gi/sheets'
 import { getCharEle, getCharStat } from '@genshin-optimizer/gi/stats'
 import type { ItemConditionalCtx } from './itemConditionals'
 import { isStellarAttackPath, itemConditionals } from './itemConditionals'

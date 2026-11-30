@@ -1,4 +1,3 @@
-import '@genshin-optimizer/engine/worker-env'
 import { SandboxStorage } from '@genshin-optimizer/common/database'
 import {
   teamOptMembers,

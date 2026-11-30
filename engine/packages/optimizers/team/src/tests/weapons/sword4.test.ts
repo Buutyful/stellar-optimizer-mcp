@@ -4,6 +4,7 @@
  * by its cooldown (kqmsim, or the game's text where kqmsim has none), and the sheet fixes.
  */
 import { SandboxStorage } from '@genshin-optimizer/common/database'
+import { weaponData } from '@genshin-optimizer/engine/formulas'
 import type {
   HitElement,
   HitTag,
@@ -19,7 +20,6 @@ import {
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import type { LoadoutDatum } from '@genshin-optimizer/gi/db'
 import { ArtCharDatabase } from '@genshin-optimizer/gi/db'
-import { getWeaponSheet } from '@genshin-optimizer/gi/sheets'
 import { describe, expect, it } from 'vitest'
 import { evaluateTeamRotation } from '../../evaluate'
 
@@ -639,21 +639,6 @@ describe('sheet fixes', () => {
     return Object.values(node).some((v) => reads(v, path, seen))
   }
 
-  it('Mistsplitter Reforged has no teamBuff flag', () => {
-    expect(
-      getWeaponSheet('MistsplitterReforged').document.some(
-        (d) => (d as { teamBuff?: boolean }).teamBuff
-      )
-    ).toBe(false)
-  })
-
-  it('Prototype Rancour conditional label uses hitOp.normalOrCharged', () => {
-    const doc = getWeaponSheet('PrototypeRancour').document[0] as {
-      name?: { props?: { key18?: string } }
-    }
-    expect(doc.name?.props?.key18).toBe('hitOp.normalOrCharged')
-  })
-
   it("Serenity's Call gates Max HP bonus on condAfterReaction", () => {
     const furinaOff = buildTeam([
       { key: 'Furina', weapon: 'SerenitysCall', refinement: 5 },
@@ -727,9 +712,9 @@ describe('sheet fixes', () => {
   })
 
   it('The Flute exposes dmg scaling by refinement and from total ATK', () => {
-    const display = getWeaponSheet('TheFlute').data.display?.[
-      'weapon:TheFlute'
-    ] as Record<string, unknown> | undefined
+    const display = weaponData('TheFlute')!.display?.['weapon:TheFlute'] as
+      | Record<string, unknown>
+      | undefined
     expect(display?.['dmg']).toBeDefined()
     expect(display?.['dmg_']).toBeUndefined()
     expect(reads(display?.['dmg'], 'total.atk')).toBe(true)

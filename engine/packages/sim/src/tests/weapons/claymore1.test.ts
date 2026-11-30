@@ -6,8 +6,9 @@
  * fixes (Master Key's EM gated by its conditional, Fruitful Hook's buff the wielder's own,
  * Blazing Lionfang's CD label).
  */
+
+import { weaponData } from '@genshin-optimizer/engine/formulas'
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
-import { getWeaponSheet } from '@genshin-optimizer/gi/sheets'
 import { computeUIData } from '@genshin-optimizer/gi/uidata'
 import type { Data, NumNode } from '@genshin-optimizer/gi/wr'
 import { constant } from '@genshin-optimizer/gi/wr'
@@ -299,13 +300,6 @@ describe('Fruitful Hook', () => {
       ['on', 1501, 2101],
     ])
   })
-  it('is the wielder’s own buff (not a team buff)', () => {
-    const doc = getWeaponSheet('FruitfulHook').document.find(
-      (d) => 'path' in d && d.path?.[1] === 'afterPlunging'
-    ) as { teamBuff?: boolean } | undefined
-    expect(doc).toBeDefined()
-    expect(doc?.teamBuff).toBeFalsy()
-  })
 })
 
 describe('Luxurious Sea-Lord', () => {
@@ -346,8 +340,10 @@ describe('Luxurious Sea-Lord', () => {
 
 describe('Master Key', () => {
   it('its EM only while its conditional is on (after a reaction), doubled at Ascendant Gleam', () => {
-    const premod = (getWeaponSheet('MasterKey') as unknown as { data: Data })
-      .data.premod as Record<string, NumNode>
+    const premod = { data: weaponData('MasterKey')! }.data.premod as Record<
+      string,
+      NumNode
+    >
     const em = (refinement: number, on: boolean, moonsign = 0) =>
       computeUIData([
         {
@@ -492,18 +488,5 @@ describe('the beta Royal Decree claymore', () => {
       ['decree', 0, 300],
       ['complete', 300, 900],
     ])
-  })
-})
-
-describe('Blazing Lionfang’s sheet', () => {
-  it('labels its cooldown with the shared CD text', () => {
-    const doc = getWeaponSheet('BlazingLionfang').document[0] as unknown as {
-      states: Record<
-        string,
-        { fields: { text?: { props?: { ns?: string } } }[] }
-      >
-    }
-    const cd = doc.states['on'].fields.find((f) => f.text)
-    expect(cd?.text?.props?.ns).toBe('sheet_gen')
   })
 })

@@ -1,4 +1,5 @@
 import { SandboxStorage } from '@genshin-optimizer/common/database'
+import { weaponData } from '@genshin-optimizer/engine/formulas'
 import type { HitTag, KitModel, SimHit } from '@genshin-optimizer/engine/sim'
 import {
   parseRotation,
@@ -8,7 +9,6 @@ import {
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import type { LoadoutDatum } from '@genshin-optimizer/gi/db'
 import { ArtCharDatabase } from '@genshin-optimizer/gi/db'
-import { getWeaponSheet } from '@genshin-optimizer/gi/sheets'
 import { computeUIData } from '@genshin-optimizer/gi/uidata'
 import { constant, type Data, type NumNode } from '@genshin-optimizer/gi/wr'
 import { describe, expect, it } from 'vitest'
@@ -128,8 +128,10 @@ function sheetValue(
   owner = 'Fischl',
   active = owner
 ) {
-  const premod = (getWeaponSheet(weapon as never) as unknown as { data: Data })
-    .data.premod as Record<string, NumNode>
+  const premod = { data: weaponData(weapon as never)! }.data.premod as Record<
+    string,
+    NumNode
+  >
   return computeUIData([
     {
       charKey: constant(owner),

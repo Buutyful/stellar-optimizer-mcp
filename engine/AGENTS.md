@@ -12,18 +12,18 @@ know goes here. What changed goes in `CHANGELOG.md`.
 
 | Package | Alias | Holds |
 | --- | --- | --- |
+| `packages/formulas` | `@genshin-optimizer/engine/formulas` | The formula half of every character, weapon and set sheet, reactions and resonance; the conditional catalog (guide: `packages/formulas/AGENTS.md`) |
 | `packages/sim` | `@genshin-optimizer/engine/sim` | Rotation text parser, simulator, reactions, ICD, character kits, weapon and set procs, templates (kit guide: `packages/sim/AGENTS.md`) |
 | `packages/energy` | `@genshin-optimizer/engine/energy` | Energy recharge calculator (ERC rules), particle data, energy timeline |
 | `packages/fight` | `@genshin-optimizer/engine/fight` | Stygian bosses, enemy presets, fight-time model |
 | `packages/team` | `@genshin-optimizer/engine/team` | Team members and their calc data, item and rule conditionals, weapon candidates, the written rotation played on a team, rotation damage nodes |
 | `packages/optimizers/team` | `@genshin-optimizer/engine/optimizers/team` | Team optimize: gear search, prefilter, runs, workers, sensitivity, result display data |
 | `packages/optimizers/kqm` | `@genshin-optimizer/engine/optimizers/kqm` | KQM standard builds, investment, weapon sources, build workers |
-| `packages/worker-env` | `@genshin-optimizer/engine/worker-env` | Dev-only worker setup every worker entry imports first; goes away once no engine module loads JSX |
 | `packages/optimizers/rotation` | `@genshin-optimizer/engine/optimizers/rotation` | Rotation search, burst scenarios, constellation rotation hints |
 
 Packages that will move here from the site's `libs/`: `common` (util, database, pipeline),
 `data` (consts, stats, keymap, dm), `model` (good, schema, util, db), `calc` (wr-types, wr,
-uidata), `formulas` (the formula half of sheets), and `optimizers/{character,theorycraft,upgrade}`
+uidata), and `optimizers/{character,theorycraft,upgrade}`
 (solver, solver-tc, upopt). Until they move, packages import them from the site by their
 `@genshin-optimizer/gi/*` and `@genshin-optimizer/common/*` aliases. Progress is tracked in
 `CHANGELOG.md`.
@@ -31,11 +31,13 @@ uidata), `formulas` (the formula half of sheets), and `optimizers/{character,the
 ## Dependency rules
 
 1. A package imports only the packages listed for it in `tools/allowed-deps.json`, through their
-   aliases. Never use a relative path into another package.
+   aliases (`engine`, `external`; tests may also use `testEngine` and `testExternal`). Never use
+   a relative path into another package.
 2. No import cycles, between packages or between files. `node tools/check.mjs` fails on both.
 3. The engine never imports UI: no `react`, `@mui/*`, `@emotion/*`, `i18next`, or site UI
    libraries (`gi/ui`, `gi/page-*`, `gi/db-ui`, `common/ui`, `gi/svgicons`, `gi/i18n`,
-   `gi/assets`). Biome blocks these.
+   `gi/assets`), and not the site's sheet documents (`gi/sheets`): formula data comes from
+   `formulas`. Biome blocks these. No engine module, worker included, loads a `.tsx` file.
 4. Adding an npm dependency or a new allowed import needs a reason in the changelog entry.
    Prefer a small local function over a library.
 5. A package's public API is the explicit export list in its `src/index.ts`. Export only what
@@ -66,10 +68,7 @@ uidata), `formulas` (the formula half of sheets), and `optimizers/{character,the
 Shrink-only lists; a file leaves its list when it is fixed, and no file joins one:
 
 - `tools/file-size-baseline.json`: files over 800 lines.
-- `jsx` in `tsconfig.base.json`: only so the site's sheets (.tsx) compile while the engine is
-  type-checked through them; goes with the sheets split. Engine files are never `.tsx`.
-- The `noExplicitAny: off` override in `biome.json`: sheet documents are read untyped in
-  `team/src/itemConditionals.ts` (goes with the sheets split), and three sheet tests and
+- The `noExplicitAny: off` override in `biome.json`: three sheet tests and
   `gcsimCompare.test.ts` read untyped sheet or fixture data.
 
 ## Comments

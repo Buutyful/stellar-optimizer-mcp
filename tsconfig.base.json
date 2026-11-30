@@ -64,8 +64,8 @@
       ],
       "@genshin-optimizer/engine/sim": ["./engine/packages/sim/src/index.ts"],
       "@genshin-optimizer/engine/team": ["./engine/packages/team/src/index.ts"],
-      "@genshin-optimizer/engine/worker-env": [
-        "./engine/packages/worker-env/src/index.ts"
+      "@genshin-optimizer/engine/formulas": [
+        "./engine/packages/formulas/src/index.ts"
       ],
       "@genshin-optimizer/engine/fight": [
         "./engine/packages/fight/src/index.ts"

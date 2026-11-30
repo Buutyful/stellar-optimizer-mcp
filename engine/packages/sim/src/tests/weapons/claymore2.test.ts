@@ -1,5 +1,5 @@
+import { weaponData } from '@genshin-optimizer/engine/formulas'
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
-import { getWeaponSheet } from '@genshin-optimizer/gi/sheets'
 import { computeUIData } from '@genshin-optimizer/gi/uidata'
 import { constant, type Data, type NumNode } from '@genshin-optimizer/gi/wr'
 import { describe, expect, it } from 'vitest'
@@ -102,8 +102,7 @@ const states = (
 ) => times.map((t) => state(sim, `${t}`, weapon, cond))
 
 function sheetStat(weapon: string, stat: string, context: Data) {
-  const data = (getWeaponSheet(weapon as never) as unknown as { data: Data })
-    .data
+  const data = { data: weaponData(weapon as never)! }.data
   return computeUIData([context]).get(
     (data.premod as Record<string, NumNode>)[stat]
   ).value

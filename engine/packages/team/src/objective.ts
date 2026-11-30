@@ -1,3 +1,4 @@
+import type { IConditionalValues } from '@genshin-optimizer/engine/formulas'
 import type { CharacterKey, GenderKey } from '@genshin-optimizer/gi/consts'
 import type {
   ArtCharDatabase,
@@ -7,7 +8,6 @@ import type {
   TeamOpt,
   TeamOptAttack,
 } from '@genshin-optimizer/gi/db'
-import type { IConditionalValues } from '@genshin-optimizer/gi/sheets'
 import type { Data, NumNode, OptNode } from '@genshin-optimizer/gi/wr'
 import {
   constant,

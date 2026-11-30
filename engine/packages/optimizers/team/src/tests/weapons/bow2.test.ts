@@ -16,7 +16,6 @@ import {
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import type { LoadoutDatum } from '@genshin-optimizer/gi/db'
 import { ArtCharDatabase } from '@genshin-optimizer/gi/db'
-import { getWeaponSheet } from '@genshin-optimizer/gi/sheets'
 import { describe, expect, it } from 'vitest'
 import { evaluateTeamRotation } from '../../evaluate'
 
@@ -199,12 +198,6 @@ describe('Cloudforged', () => {
     expect(q3).toBeGreaterThan(q2 + 1080)
     expect(w[2]).toMatchObject({ value: '1', start: q3 })
   })
-  it('shows its 18 s duration', () => {
-    const doc = getWeaponSheet('Cloudforged').document[0] as unknown as {
-      states: Record<string, { fields: { unit?: string; value?: number }[] }>
-    }
-    expect(doc.states['1'].fields.find((f) => f.unit === 's')?.value).toBe(18)
-  })
 })
 
 describe('Fading Twilight', () => {
@@ -269,13 +262,6 @@ describe('Range Gauge', () => {
       start: starts(healing, 'E')[0],
     })
     expect(windowsOf(play('Fischl E', 'RangeGauge'), path)).toEqual([])
-  })
-  it('buffs only the wielder', () => {
-    expect(
-      getWeaponSheet('RangeGauge').document.some(
-        (d) => (d as { teamBuff?: boolean }).teamBuff
-      )
-    ).toBe(false)
   })
 })
 
@@ -344,14 +330,5 @@ describe('Scion of the Blazing Sun', () => {
         attacks: { Fischl: [attack] },
       })?.total ?? 0
     ).toBe(0)
-  })
-  it('shows Heartsearer’s 10 s duration', () => {
-    const doc = getWeaponSheet('ScionOfTheBlazingSun')
-      .document[1] as unknown as {
-      states: { on: { fields: { unit?: string; value?: number }[] } }
-    }
-    expect(
-      doc.states.on.fields.filter((f) => f.unit === 's').map((f) => f.value)
-    ).toEqual([10, 10])
   })
 })

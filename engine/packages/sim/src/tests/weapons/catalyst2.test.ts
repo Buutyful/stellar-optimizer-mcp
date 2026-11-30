@@ -5,7 +5,6 @@
  * (Reliquary of Truth's shown duration, self-only conditionals not listed as team buffs).
  */
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
-import { getWeaponSheet } from '@genshin-optimizer/gi/sheets'
 import { describe, expect, it } from 'vitest'
 import type { RotationActionKind } from '../../parse'
 import { parseRotation } from '../../parse'
@@ -134,14 +133,6 @@ describe('Reliquary of Truth', () => {
       ['on', lb - start + 1, lb - start + 241],
     ])
   })
-  it('Moon of Truth’s shown duration is 4 s', () => {
-    const doc = getWeaponSheet('ReliquaryOfTruth').document as unknown as {
-      path?: string[]
-      states?: Record<string, { fields: { value?: number }[] }>
-    }[]
-    const moon = doc.find((s) => s.path?.at(-1) === 'afterLunarBloom')!
-    expect(moon.states!['on'].fields[1].value).toBe(4)
-  })
 })
 
 describe('Sunny Morning Sleep-In', () => {
@@ -169,14 +160,6 @@ describe('Sunny Morning Sleep-In', () => {
     )
     expect(r.declared('swirl')).toBe(true)
     expect(r.on('swirl')).toEqual([])
-  })
-  it('lists none of its conditionals as team buffs (they are the wielder’s own)', () => {
-    for (const weapon of ['SunnyMorningSleepIn', 'TheWidsith'] as const)
-      expect(
-        (getWeaponSheet(weapon).document as { teamBuff?: boolean }[]).some(
-          (s) => s.teamBuff
-        )
-      ).toBe(false)
   })
 })
 

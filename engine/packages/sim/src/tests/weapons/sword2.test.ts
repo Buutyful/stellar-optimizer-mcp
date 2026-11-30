@@ -3,8 +3,9 @@
  * Foliar Incision, Uraku Misugiri, Moonweaver's Dawn, Sturdy Bone and Wolf-Fang (as kqmsim), and
  * the sheet fixes of Exaiphanes Blade (permanent CRIT DMG) and Aquila Favonia (total ATK heal).
  */
+
+import { weaponData } from '@genshin-optimizer/engine/formulas'
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
-import { getWeaponSheet } from '@genshin-optimizer/gi/sheets'
 import { computeUIData } from '@genshin-optimizer/gi/uidata'
 import type { Data, NumNode } from '@genshin-optimizer/gi/wr'
 import { constant } from '@genshin-optimizer/gi/wr'
@@ -123,9 +124,8 @@ describe('Exaiphanes Blade', () => {
     expect(w).toHaveLength(2)
   })
   it('keeps its CRIT DMG without the after-hit bonus; the ATK still needs it', () => {
-    const premod = (
-      getWeaponSheet('ExaiphanesBlade') as unknown as { data: Data }
-    ).data.premod as Record<string, NumNode>
+    const premod = { data: weaponData('ExaiphanesBlade')! }.data
+      .premod as Record<string, NumNode>
     const resonances = Object.fromEntries(
       ['anemo', 'geo', 'electro', 'dendro', 'hydro', 'pyro', 'cryo'].map(
         (e) => [`traveler${e}`, constant('on')]
@@ -287,9 +287,8 @@ describe('Wolf-Fang', () => {
 
 describe('Aquila Favonia', () => {
   it('heals from total ATK with the Healing Bonus', () => {
-    const display = (
-      getWeaponSheet('AquilaFavonia') as unknown as { data: Data }
-    ).data.display as Record<string, Record<string, NumNode>>
+    const display = { data: weaponData('AquilaFavonia')! }.data
+      .display as Record<string, Record<string, NumNode>>
     const heal = computeUIData([
       {
         weapon: { key: constant('AquilaFavonia'), refinement: constant(1) },
