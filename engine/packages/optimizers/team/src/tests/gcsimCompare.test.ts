@@ -24,7 +24,7 @@ import { ArtCharDatabase } from '@genshin-optimizer/gi/db'
 import { getCharEle } from '@genshin-optimizer/gi/stats'
 import { uiDataForTeam } from '@genshin-optimizer/gi/uidata'
 import { describe, expect, it } from 'vitest'
-import { evaluateTeamRotation } from '../solve'
+import { evaluateTeamRotation } from '../evaluate'
 
 type Converted = {
   key: CharacterKey

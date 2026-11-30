@@ -22,7 +22,7 @@ import type { TeamOptAttack, TeamOptBuffState } from '@genshin-optimizer/gi/db'
 import { ArtCharDatabase } from '@genshin-optimizer/gi/db'
 import { input } from '@genshin-optimizer/gi/wr'
 import { describe, expect, it } from 'vitest'
-import { evaluateTeamRotation } from '../../solve'
+import { evaluateTeamRotation } from '../../evaluate'
 
 type KitHit = Omit<SimHit, 't' | 'characterKey' | 'onField'>
 type Plan = { frames: number; hits?: [number, KitHit][] }

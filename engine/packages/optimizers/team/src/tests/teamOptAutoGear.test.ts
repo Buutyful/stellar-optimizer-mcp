@@ -4,7 +4,7 @@ import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import type { LoadoutDatum } from '@genshin-optimizer/gi/db'
 import { ArtCharDatabase } from '@genshin-optimizer/gi/db'
 import { describe, expect, it } from 'vitest'
-import { evaluateTeamNodes } from '../solve'
+import { evaluateTeamNodes } from '../evaluate'
 
 const MEMBERS: CharacterKey[] = ['Mitya', 'Alyosha', 'Anastasya', 'Escoffier']
 

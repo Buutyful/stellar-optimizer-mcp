@@ -2,7 +2,7 @@ import type { TeamOptMember } from '@genshin-optimizer/engine/team'
 import type { ICachedArtifact, OptConfig } from '@genshin-optimizer/gi/db'
 import { initTeamOpt } from '@genshin-optimizer/gi/db'
 import { describe, expect, it } from 'vitest'
-import { teamOptPool } from '../solve'
+import { teamOptPool } from '../teamState'
 
 const art = (id: string, location = '') =>
   ({

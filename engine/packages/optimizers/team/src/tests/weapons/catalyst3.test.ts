@@ -14,7 +14,7 @@ import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import type { LoadoutDatum, TeamOptAttack } from '@genshin-optimizer/gi/db'
 import { ArtCharDatabase } from '@genshin-optimizer/gi/db'
 import { describe, expect, it } from 'vitest'
-import { evaluateTeamRotation } from '../../solve'
+import { evaluateTeamRotation } from '../../evaluate'
 
 type Options = Parameters<typeof simulateRotation>[0]
 type Sim = ReturnType<typeof simulateRotation>

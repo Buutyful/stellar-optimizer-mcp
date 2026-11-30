@@ -18,8 +18,9 @@ import {
   preprocess,
 } from '@genshin-optimizer/gi/solver'
 import { compactArtifacts } from '@genshin-optimizer/gi/solver-tc'
-import type { TeamOptSetRanker, TeamOptSolver, TeamOptStep } from './solve'
-import { TEAM_GPU_MIN_TOTAL, TeamOptCancelled } from './solve'
+import { TEAM_GPU_MIN_TOTAL } from './solve'
+import type { TeamOptSetRanker, TeamOptSolver, TeamOptStep } from './solveTypes'
+import { TeamOptCancelled } from './solveTypes'
 
 /** The live counters of the solver of the current step */
 export type TeamOptStatus = {

@@ -8,12 +8,12 @@ import type {
   TeamOptMemberOptions,
   TeamOptResult,
   TeamOptShortfall,
-} from './solve'
+} from './solveTypes'
 import {
   TeamOptCancelled,
   TeamOptRequirementsUnmet,
   TeamOptSetRulesUnmet,
-} from './solve'
+} from './solveTypes'
 
 export type TeamOptWorkerRequest = TeamOptRunJob & {
   dbIndex: ArtCharDatabase['dbIndex']

@@ -12,7 +12,7 @@ import {
   TeamOptCancelled,
   TeamOptRequirementsUnmet,
   TeamOptSetRulesUnmet,
-} from '../solve'
+} from '../solveTypes'
 
 class StubWorker {
   static current: StubWorker

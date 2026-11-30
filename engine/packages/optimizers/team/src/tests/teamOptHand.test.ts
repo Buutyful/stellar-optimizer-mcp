@@ -38,14 +38,11 @@ import { ArtCharDatabase, initTeamOpt } from '@genshin-optimizer/gi/db'
 import { transformativeReactionLevelMultipliers } from '@genshin-optimizer/gi/keymap'
 import type { OptNode } from '@genshin-optimizer/gi/wr'
 import { precompute } from '@genshin-optimizer/gi/wr'
+import { evaluateTeamRotation, teamOptArtValues } from '../evaluate'
 import { teamSensitivity } from '../sensitivity'
-import type { TeamOptResult, TeamOptSolver } from '../solve'
-import {
-  evaluateTeamRotation,
-  optimizeTeam,
-  TeamOptRequirementsUnmet,
-  teamOptArtValues,
-} from '../solve'
+import { optimizeTeam } from '../solve'
+import type { TeamOptResult, TeamOptSolver } from '../solveTypes'
+import { TeamOptRequirementsUnmet } from '../solveTypes'
 
 const LEVEL_90 = 1446.8535
 const OVERLOADED = 2.75

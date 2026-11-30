@@ -15,7 +15,7 @@ import { KeyMap } from '@genshin-optimizer/gi/keymap'
 import type { CalcResult, UIData } from '@genshin-optimizer/gi/uidata'
 import { uiDataForTeam } from '@genshin-optimizer/gi/uidata'
 import { uiInput } from '@genshin-optimizer/gi/wr'
-import type { TeamOptResult } from './solve'
+import type { TeamOptResult } from './solveTypes'
 
 /**
  * The artifacts and weapons of a Team Optimize result, per member (TC builds are kept as they

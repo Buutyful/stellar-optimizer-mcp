@@ -1,8 +1,7 @@
 import { notEmpty, objKeyMap } from '@genshin-optimizer/common/util'
-import type { SimGear } from '@genshin-optimizer/engine/sim'
 import type {
   BonusStats,
-  CharacterOverride,
+  RunAttackState,
   TeamOptMember,
 } from '@genshin-optimizer/engine/team'
 import {
@@ -12,7 +11,6 @@ import {
   hasEnergyRequirement,
   isErFilter,
   isWeaponExcludedFor,
-  type RunAttackState,
   teamEnergyNeeds,
   teamOptBonusStats,
   teamOptMembers,
@@ -27,37 +25,24 @@ import type {
   ArtifactSlotKey,
   CharacterKey,
   GenderKey,
-  SetNum,
 } from '@genshin-optimizer/gi/consts'
-import {
-  allArtifactSetKeys,
-  allArtifactSlotKeys,
-  allWeaponKeys,
-  artMaxLevel,
-} from '@genshin-optimizer/gi/consts'
+import { allArtifactSlotKeys } from '@genshin-optimizer/gi/consts'
 import type {
   ArtCharDatabase,
-  ArtSetExclusion,
   ICachedArtifact,
   ICachedWeapon,
   OptConfig,
   StatFilters,
   TeamOpt,
-  TeamOptEnergyCalculator,
 } from '@genshin-optimizer/gi/db'
 import { withForcedSet } from '@genshin-optimizer/gi/db'
-import {
-  getArtSheet,
-  type IConditionalValues,
-} from '@genshin-optimizer/gi/sheets'
 import type { DynMinMax } from '@genshin-optimizer/gi/solver'
 import {
   nodeRangeEvaluator,
   optimizerGpuSupported,
   yieldTask,
 } from '@genshin-optimizer/gi/solver'
-import { getMainStatValue } from '@genshin-optimizer/gi/util'
-import type { Data, OptNode } from '@genshin-optimizer/gi/wr'
+import type { OptNode } from '@genshin-optimizer/gi/wr'
 import {
   constant,
   dynRead,
@@ -67,738 +52,89 @@ import {
   sum,
 } from '@genshin-optimizer/gi/wr'
 import {
-  climbFrom,
-  fastSeedBuild,
-  type PrefilterProblem,
-  quickPool,
-  seedBuild,
-} from './prefilter'
-import type { TeamOptRunRotation } from './runTeam'
+  evaluateNodes,
+  evaluateTeamRotation,
+  teamOptArtValues,
+} from './evaluate'
+import type { PrefilterProblem } from './prefilter'
+import { climbFrom, fastSeedBuild, quickPool, seedBuild } from './prefilter'
+import {
+  allowedSetCounts,
+  meetsSetRules,
+  SET_KEYS,
+  WEAPON_KEYS,
+  wearablePairs,
+  wearableSets,
+} from './setRules'
+import {
+  hash53,
+  PROBLEM_MEMO_SIZE,
+  problemMemo,
+  SOLVE_MEMO_SIZE,
+  solveKey,
+  solveMemo,
+} from './solveMemo'
+import type {
+  TeamOptAlternative,
+  TeamOptBuilds,
+  TeamOptEvaluation,
+  TeamOptGearComparison,
+  TeamOptMemberOptions,
+  TeamOptOption,
+  TeamOptPick,
+  TeamOptPickView,
+  TeamOptResult,
+  TeamOptSession,
+  TeamOptSetChoice,
+  TeamOptSetPair,
+  TeamOptSetRanker,
+  TeamOptShortfall,
+  TeamOptSolveInput,
+  TeamOptSolver,
+  TeamOptStep,
+} from './solveTypes'
+import {
+  TeamOptCancelled,
+  TeamOptRequirementsUnmet,
+  TeamOptSetRulesUnmet,
+  teamOptSetKey,
+} from './solveTypes'
+import type { TeamState } from './teamState'
+import {
+  beatOf,
+  buildsOf,
+  bySlot,
+  copyState,
+  MIN_GAIN,
+  teamOptPool,
+} from './teamState'
 
-/** What the optimizer of one member is given: the rest of the team is fixed */
-export interface TeamOptSolveInput {
-  /** Alternative builds are searched while the user can interact with the result. */
-  background?: boolean
-  characterKey: CharacterKey
-  arts: ICachedArtifact[]
-  /** The team's rotation damage, as a function of the member's artifacts */
-  objective: OptNode
-  constraints: { value: OptNode; min: number }[]
-  exclusion: ArtSetExclusion
-  mainStatAssumptionLevel: number
-  /** How many builds to find, best first (default 1): the next ones come in `more` */
-  topN?: number
-  /** Told, after the search, how much of the space it went through */
-  onWork?: (work: { tested: number; total: number }) => void
-}
-/** Reusable GPU set ranker for one `(member, weapon)`: evaluates 4pc sets and 2pc+2pc pairs on one compiled pipeline. */
-export interface TeamOptSetRanker {
-  solveSet: (
-    arts: readonly ICachedArtifact[],
-    required: readonly string[],
-    minCount: 2 | 4
-  ) => Promise<
-    { value: number; artifactIds: string[] } | undefined | 'fallback'
-  >
-  solveMixed: (
-    arts: readonly ICachedArtifact[],
-    forbidPairs: readonly (readonly [string, string])[]
-  ) => Promise<
-    { value: number; artifactIds: string[] } | undefined | 'fallback'
-  >
-  destroy: () => void
-}
-
-/** The best build for `input` (with `topN`, the next ones in `more`), if any meets its constraints */
-export type TeamOptSolver = ((input: TeamOptSolveInput) => Promise<
-  | {
-      value: number
-      artifactIds: string[]
-      more?: { value: number; artifactIds: string[] }[]
-    }
-  | undefined
->) & {
-  createSetRanker?: (input: {
-    arts: ICachedArtifact[]
-    objective: OptNode
-    constraints: { value: OptNode; min: number }[]
-    exclusion: ArtSetExclusion
-    mainStatAssumptionLevel: number
-    background?: boolean
-  }) => Promise<TeamOptSetRanker | undefined>
-}
-
-export interface TeamOptStep {
-  round: number
-  maxRounds: number
-  /** Position of `characterKey` among the members being optimized */
-  step: number
-  steps: number
-  characterKey: CharacterKey
-  /** The weapon being tried, when weapons are optimized too (1-based, of `weapons`) */
-  weapon?: number
-  weapons?: number
-  /**
-   * While weighing an energy weapon: the member re-optimized with the Energy Recharge
-   * requirement the weapon gives it
-   */
-  energyFor?: CharacterKey
-  /** Trying exchanges with the other members (see `optimizeTeam`) */
-  exchange?: boolean
-  /** Finding the next best team builds (`TeamOpt.topN`), once the best one is found */
-  alternatives?: boolean
-}
-
-export type TeamOptBuilds = Partial<
-  Record<CharacterKey, Record<ArtifactSlotKey, string | undefined>>
->
-
-export interface TeamOptEvaluation {
-  /** The rotation's damage */
-  total: number
-  /** Per member, the damage of its own attacks */
-  members: Partial<Record<CharacterKey, number>>
-  /** Per member, each attack's damage per rotation */
-  attacks: Partial<Record<CharacterKey, number[]>>
-  /** Per member, the indices of its constraints that are not met */
-  unmet: Partial<Record<CharacterKey, number[]>>
-  /** Per member, its requirements that are not met: what they need, and what the build reaches */
-  shortfalls?: Partial<Record<CharacterKey, TeamOptShortfall[]>>
-}
-
-/** A requirement a build does not meet (in the stat's own unit: a fraction for percentages) */
-export interface TeamOptShortfall {
-  /** Its stat's path in the member's data (as in its Optimize tab's requirements) */
-  path: string[]
-  /** What the build reaches */
-  value: number
-  /** What it needs */
-  min: number
-}
-
-/** Another team build: the best one with one member's artifacts changed */
-export interface TeamOptAlternative {
-  builds: TeamOptBuilds
-  after: TeamOptEvaluation
-  /** The member whose artifacts differ from the best build's */
-  changed: CharacterKey
-}
-
-export interface TeamOptResult {
-  builds: TeamOptBuilds
-  /** Each member's weapon (its current one unless weapons are optimized) */
-  weapons: Partial<Record<CharacterKey, string>>
-  before: TeamOptEvaluation
-  after: TeamOptEvaluation
-  /** Rounds run (each round optimizes every member once) */
-  rounds: number
-  /** The members that were optimized, in order */
-  optimized: CharacterKey[]
-  /**
-   * Per member with an Energy Recharge requirement: how much the team's energy weapons lower it
-   * (percent points), and which weapons
-   */
-  energy?: Partial<
-    Record<CharacterKey, { relief: number; weaponIds: string[] }>
-  >
-  /**
-   * Optimized members left with a weapon that is not ticked in the weapon chooser: none of the
-   * ticked ones was free for them, so they kept theirs
-   */
-  untickedWeapons?: CharacterKey[]
-  /**
-   * Optimized members whose own build (before the run) breaks their set rules: they could not keep
-   * it, which can leave the team below where it started
-   */
-  startBreaksSetRules?: CharacterKey[]
-  /**
-   * Optimized members whose own weapon (before the run) is not ticked in the weapon chooser while
-   * a ticked one was free for them: they could not keep it, which can leave the team below where it
-   * started
-   */
-  startUntickedWeapons?: CharacterKey[]
-  /**
-   * The next best team builds (`TeamOpt.topN` − 1 at most), best first: each one is this build
-   * with one member's artifacts changed (its next best ones, the others as they are), the
-   * weapons the same
-   */
-  alternatives?: TeamOptAlternative[]
-  /** The states every attack got in the run (`optimizeTeam`'s `attackStates`): its damage has them */
-  attackStates?: RunAttackState[]
-  /**
-   * The attacks the run played, when it played the written rotation itself (`teamOptRunGear`: the
-   * sets and weapons it tried timed in it); its damage is per these. Absent: the team's own.
-   */
-  attacks?: TeamOpt['attacks']
-  /** The written rotation's average length with the result's weapons. */
-  rotationTime?: number
-  /** The reference rotation time when evaluating the equipped gear separately. */
-  beforeRotationTime?: number
-  /** Energy calculator inputs replayed for the displayed gear. */
-  refreshedEnergyCalculator?: TeamOptEnergyCalculator
-  /** Saved with weapon-dependent rotations so the equipment inspector can replay them. */
-  writtenRotation?: TeamOptRunRotation
-  /** Each optimized member's other builds: with each weapon it may take, in each set it may wear */
-  options?: Partial<Record<CharacterKey, TeamOptMemberOptions>>
-  /** Members whose weapon rankings finished, including those with no alternatives. */
-  rankedMembers?: CharacterKey[]
-  /** All member rankings and coordinated gear comparisons finished. */
-  rankingsComplete?: boolean
-  rankingBonusStats?: Partial<Record<CharacterKey, BonusStats>>
-  gearComparisons?: TeamOptGearComparison[]
-}
-
-type TeamOptSetPair = readonly [ArtifactSetKey, ArtifactSetKey]
-
-export interface TeamOptSetChoice {
-  /** Four or more pieces of one set. */
-  set?: string
-  /** Two distinct 2-piece bonuses. */
-  setPair?: TeamOptSetPair
-}
-
-export const teamOptSetKey = ({ set, setPair }: TeamOptSetChoice) =>
-  setPair?.join('+') ?? set ?? ''
-
-/** A coordinated alternative scored with one feasible, shared inventory. */
-export interface TeamOptGearComparison extends TeamOptPickView {
-  changed: CharacterKey[]
-}
-
-/** A member's best build with another weapon or in another set, the rest of the team as found */
-export interface TeamOptOption extends TeamOptSetChoice {
-  weaponId: string
-  /** None: no build with this weapon meets the member's requirements */
-  artifactIds?: Record<ArtifactSlotKey, string | undefined>
-  /** The team's damage as the run ranks builds (`TeamOptMemberOptions.best`: the result's) */
-  value: number
-  /** It leaves another member's requirement unmet */
-  unmet?: true
-}
-export interface TeamOptMemberOptions {
-  /** The result's own value, as the options are ranked */
-  best: number
-  /** Best first */
-  weapons: TeamOptOption[]
-  /** Best first */
-  sets: TeamOptOption[]
-}
-
-/** A member's equipment picked by hand: a weapon and an optional set combination. */
-export interface TeamOptPick extends TeamOptSetChoice {
-  weaponId: string
-}
-export type TeamOptPicks = Partial<Record<CharacterKey, TeamOptPick>>
-/** The team with picks: its builds, weapons and damage as shown */
-export interface TeamOptPickView {
-  builds: TeamOptBuilds
-  weapons: Partial<Record<CharacterKey, string>>
-  after: TeamOptEvaluation
-  attacks?: TeamOpt['attacks']
-  rotationTime?: number
-  /**
-   * The members whose Energy Recharge requirement the picks change (an energy weapon picked or
-   * taken away): the run's, and now; their artifacts were searched again for it
-   */
-  teammatesEr?: { characterKey: CharacterKey; from: number; to: number }[]
-}
-/** A run's team to try other equipment on (`optimizeTeam`'s `onSession`) */
-export interface TeamOptSession {
-  /** The run's team value, as options are ranked */
-  best: number
-  /**
-   * The team with `picks` (each made in turn on the one before: every member not picked as the
-   * run found it, its artifacts searched again for a pick); its figures given to `onFigures` as
-   * soon as known, then `characterKey`'s rankings under its pick
-   */
-  pick(
-    picks: TeamOptPicks,
-    characterKey: CharacterKey,
-    options?: {
-      onFigures?: (view: TeamOptPickView) => void
-      isCancelled?: () => boolean
-    }
-  ): Promise<(TeamOptPickView & { rankings: TeamOptMemberOptions }) | undefined>
-  /** A member's rankings in `s` under `pick`: each weapon (with the pick's set), each set (with its weapon) */
-  rankings(
-    s: {
-      builds: TeamOptBuilds
-      weaponIds: Partial<Record<CharacterKey, string>>
-    },
-    characterKey: CharacterKey,
-    pick: TeamOptPick,
-    isCancelled?: () => boolean,
-    scope?: 'sets' | 'weapons'
-  ): Promise<TeamOptMemberOptions | undefined>
-}
-
-export class TeamOptCancelled extends Error {
-  constructor() {
-    super('Team optimization cancelled')
-  }
-}
-
-/**
- * No team build meets every optimized member's minimums (their Optimize tab's requirements, the ER
- * calculator's): per member, each one it misses, with the most a build of the artifacts and weapons
- * it may use can reach (`value`)
- */
-export class TeamOptRequirementsUnmet extends Error {
-  constructor(
-    readonly shortfalls: Partial<Record<CharacterKey, TeamOptShortfall[]>>
-  ) {
-    super(
-      `No build of the artifacts they may use meets the minimums of ${Object.keys(shortfalls).join(', ')}`
-    )
-  }
-}
-
-/**
- * No team build keeps every optimized member's set rules (their Optimize tab's set exclusions):
- * `characterKeys` are the members left outside them, even with the pieces the others hold
- */
-export class TeamOptSetRulesUnmet extends Error {
-  constructor(readonly characterKeys: CharacterKey[]) {
-    super(
-      `No build of the artifacts they may use keeps to the allowed sets of ${characterKeys.join(', ')}`
-    )
-  }
-}
-
-/** An artifact's stats as the solver sees them (see `compactArtifacts`) */
-export function teamOptArtValues(
-  art: ICachedArtifact,
-  mainStatAssumptionLevel: number
-): Record<string, number> {
-  const values: Record<string, number> = {
-    [art.setKey]: 1,
-    [art.mainStatKey]: getMainStatValue(
-      art.mainStatKey,
-      art.rarity,
-      Math.max(
-        Math.min(mainStatAssumptionLevel, artMaxLevel[art.rarity]),
-        art.level
-      )
-    ),
-  }
-  for (const { key, accurateValue } of art.substats)
-    if (key)
-      values[key] = key.endsWith('_') ? accurateValue / 100 : accurateValue
-  return values
-}
-
-function evaluateNodes(
-  nodes: OptNode[],
-  arts: ICachedArtifact[],
-  mainStatAssumptionLevel: number
-) {
-  const compute = precompute(nodes, {}, (r) => r.path[1], arts.length)
-  return compute(
-    arts.map((art) => ({
-      values: teamOptArtValues(art, mainStatAssumptionLevel),
-    })) as never
-  )
-}
-
-/** The rotation's damage with the given builds (missing members: their loadout's build) */
-export function evaluateTeamRotation(
-  database: ArtCharDatabase,
-  teamId: string,
-  gender: GenderKey,
-  {
-    arts,
-    attacks,
-    mainStatAssumptionLevel = 0,
-    statFilters = {},
-    weapons,
-    extraConditionals,
-    onField,
-    bonusStats,
-    characters,
-    conditionalOverrides,
-    enemyOverride,
-  }: {
-    /** Builds of the members: real artifacts or data (missing: their loadout's) */
-    arts: Partial<Record<CharacterKey, ICachedArtifact[] | Data>>
-    attacks: TeamOpt['attacks']
-    mainStatAssumptionLevel?: number
-    statFilters?: Partial<Record<CharacterKey, StatFilters>>
-    weapons?: Partial<Record<CharacterKey, ICachedWeapon>>
-    extraConditionals?: Partial<Record<CharacterKey, IConditionalValues>>
-    /** Who is on the field, unless an attack says otherwise (default: the first member) */
-    onField?: CharacterKey
-    /** Extra bonus stats per member (`teamOptBonusStats`) */
-    bonusStats?: Partial<Record<CharacterKey, BonusStats>>
-    /** Members with another level, ascension or talent levels */
-    characters?: Partial<Record<CharacterKey, CharacterOverride>>
-    /** Conditionals over the members' own (`TeamDataOverrides.conditionalOverrides`) */
-    conditionalOverrides?: Partial<
-      Record<CharacterKey, Record<string, Record<string, string>>>
-    >
-    /** The enemy's stats over the team's own (another RES, as a boss's fight changes it) */
-    enemyOverride?: Partial<Record<string, number>>
-  }
-): TeamOptEvaluation | undefined {
-  const nodes = teamRotationNodes(database, teamId, gender, {
-    conditionalOverrides,
-    arts,
-    attacks,
-    mainStatAssumptionLevel,
-    statFilters,
-    weapons,
-    extraConditionals,
-    onField,
-    bonusStats,
-    characters,
-    enemyOverride,
-  })
-  if (!nodes) return undefined
-  return evaluateTeamNodes(database, teamId, attacks, nodes)
-}
-
-/** `evaluateTeamRotation` from the team's formulas already built (`teamRotationNodes`) */
-export function evaluateTeamNodes(
-  database: ArtCharDatabase,
-  teamId: string,
-  attacks: TeamOpt['attacks'],
-  nodes: NonNullable<ReturnType<typeof teamRotationNodes>>
-): TeamOptEvaluation {
-  const result: TeamOptEvaluation = {
-    total: 0,
-    members: {},
-    attacks: {},
-    unmet: {},
-  }
-  for (const { characterKey } of teamOptMembers(database, teamId)) {
-    result.members[characterKey] = 0
-    result.attacks[characterKey] = (attacks[characterKey] ?? []).map(() => 0)
-  }
-  for (const { characterKey, attack, node } of nodes.terms) {
-    const value = constValue(node) || 0
-    result.total += value
-    result.members[characterKey] = (result.members[characterKey] ?? 0) + value
-    const perAttack = (result.attacks[characterKey] ??= [])
-    perAttack[attack] = (perAttack[attack] ?? 0) + value
-  }
-  for (const { characterKey, index, path, value, min } of nodes.constraints) {
-    const reached = constValue(value)
-    if (reached >= min) continue
-    ;(result.unmet[characterKey] ??= []).push(index)
-    ;((result.shortfalls ??= {})[characterKey] ??= []).push({
-      path,
-      value: reached,
-      min,
-    })
-  }
-  return result
-}
-
-/** The piece counts set exclusion `rule` allows (as the solver reads it: 2 = 2–3 pieces, 4 = 4–5) */
-export const allowedCounts = (rule: readonly number[] | undefined) =>
-  rule?.includes(2)
-    ? rule.includes(4)
-      ? [0, 1]
-      : [0, 1, 4, 5]
-    : rule?.includes(4)
-      ? [0, 1, 2, 3]
-      : [0, 1, 2, 3, 4, 5]
-
-const allowedSetCounts = (exclusion: ArtSetExclusion, setKey: string) =>
-  allowedCounts(exclusion[setKey as keyof ArtSetExclusion])
-
-/**
- * Whether a build keeps to a member's set rules (its Optimize tab's set exclusions), as the solver
- * reads them: each set's piece count, and "rainbow" for the number of pieces whose set has one
- */
-export function meetsSetRules(
-  arts: readonly Pick<ICachedArtifact, 'setKey'>[],
-  exclusion: ArtSetExclusion | undefined
-): boolean {
-  if (!exclusion || !Object.keys(exclusion).length) return true
-  const counts = new Map<string, number>()
-  for (const { setKey } of arts)
-    counts.set(setKey, (counts.get(setKey) ?? 0) + 1)
-  for (const [setKey, n] of counts)
-    if (!allowedSetCounts(exclusion, setKey).includes(n)) return false
-  const singles = [...counts.values()].filter((n) => n === 1).length
-  // (two 2-piece bonuses turned off: a full build with no 4 pieces of a set needs 2+ mixed pieces)
-  if (
-    exclusion.twoTwo?.length &&
-    arts.length === 5 &&
-    Math.max(...counts.values()) < 4 &&
-    singles < 2
-  )
-    return false
-  return allowedCounts(exclusion.rainbow).includes(singles)
-}
-
-/**
- * The artifacts a member may use: the team's settings and the member's own optimizer filters
- * (main stats, excluded artifacts), without the ones `taken` by other members.
- */
-export function teamOptPool(
-  arts: readonly ICachedArtifact[],
-  member: TeamOptMember,
-  optConfig: OptConfig,
-  teamOpt: TeamOpt,
-  teamLocations: ReadonlySet<string>,
-  taken: ReadonlySet<string>
-): ICachedArtifact[] {
-  // (characters outside the team whose artifacts are not taken)
-  const notFrom = new Set<string>(teamOpt.excludedLocations ?? [])
-  return arts.filter((art) => {
-    if (taken.has(art.id)) return false
-    if (art.level < teamOpt.levelLow || art.level > teamOpt.levelHigh)
-      return false
-    const mainStats = (
-      optConfig.mainStatKeys as Partial<Record<ArtifactSlotKey, string[]>>
-    )[art.slotKey]
-    if (mainStats?.length && !mainStats.includes(art.mainStatKey)) return false
-    if (teamOpt.excludedArts?.includes(art.id)) return false
-    if (!teamOpt.useExcludedArts && optConfig.artExclusion.includes(art.id))
-      return false
-    if (
-      art.location &&
-      art.location !== member.location &&
-      !teamLocations.has(art.location) &&
-      (!teamOpt.useOtherChars || notFrom.has(art.location))
-    )
-      return false
-    return true
-  })
-}
-
-const SET_KEYS = new Set<string>(allArtifactSetKeys)
-const WEAPON_KEYS = new Set<string>(allWeaponKeys)
-
-/** Whether a set's `count`-piece effect has a state of its own (a switch) */
-const hasSetConditional = (setKey: string, count: SetNum) =>
-  !!getArtSheet(setKey as ArtifactSetKey)
-    ?.setEffectDocument(count)
-    ?.some((doc) => 'states' in doc)
-
-/**
- * The sets `arts` have pieces of in four slots, their 4-piece allowed by `exclusion`; with `two`,
- * also those in two slots whose 2-piece effect has a switch
- */
-function wearableSets(
-  arts: readonly ICachedArtifact[],
-  exclusion: ArtSetExclusion,
-  two = false
-): string[] {
-  const slots = new Map<string, Set<ArtifactSlotKey>>()
-  for (const art of arts) {
-    const has = slots.get(art.setKey) ?? new Set()
-    slots.set(art.setKey, has.add(art.slotKey))
-  }
-  return [...slots]
-    .filter(([setKey, has]) => {
-      const allowed = allowedSetCounts(exclusion, setKey)
-      return (
-        (has.size >= 4 && allowed.includes(4)) ||
-        (two &&
-          has.size >= 2 &&
-          allowed.includes(2) &&
-          hasSetConditional(setKey, 2))
-      )
-    })
-    .map(([setKey]) => setKey)
-}
-
-/** The two distinct bonuses these pieces can fit into four different slots. */
-function wearablePairs(
-  arts: readonly ICachedArtifact[],
-  exclusion: ArtSetExclusion
-): TeamOptSetPair[] {
-  const slotsBySet = new Map<ArtifactSetKey, Set<ArtifactSlotKey>>()
-  for (const { setKey, slotKey } of arts) {
-    const slots = slotsBySet.get(setKey) ?? new Set<ArtifactSlotKey>()
-    slotsBySet.set(setKey, slots.add(slotKey))
-  }
-  const sets = [...slotsBySet.keys()]
-    .filter(
-      (key) =>
-        slotsBySet.get(key)!.size >= 2 &&
-        allowedSetCounts(exclusion, key).includes(2) &&
-        !!getArtSheet(key)?.setEffects[2]
-    )
-    .sort()
-  const pairs: TeamOptSetPair[] = []
-  for (const [i, a] of sets.entries())
-    for (const b of sets.slice(i + 1))
-      if (new Set([...slotsBySet.get(a)!, ...slotsBySet.get(b)!]).size >= 4)
-        pairs.push([a, b])
-  return pairs
-}
-
-/**
- * The members' sim gear for a run's play of the rotation: with, for each member it optimizes, the
- * sets its pool can wear four of (or two, for a 2-piece effect with a switch) within its set rules,
- * and the weapons it may take when weapons are optimized, as candidates (`SimGear.candidates`).
- * Their effects are then timed by the rotation for every build tried, as on the KQM tab, instead of
- * following the member's switches.
- */
-export function teamOptRunGear(
-  database: ArtCharDatabase,
-  teamId: string,
-  teamOpt: TeamOpt,
-  gear: Partial<Record<CharacterKey, SimGear>>
-): Partial<Record<CharacterKey, SimGear>> {
-  const members = teamOptMembers(database, teamId)
-  const teamLocations = new Set(members.map((m) => m.location as string))
-  const arts = database.arts.values
-  const next = { ...gear }
-  for (const member of members) {
-    const ck = member.characterKey
-    const optConfig = database.optConfigs.get(member.teamChar.optConfigId)
-    if (member.isTc || teamOpt.keep.includes(ck) || !optConfig) continue
-    const sets = wearableSets(
-      teamOptPool(arts, member, optConfig, teamOpt, teamLocations, new Set()),
-      optConfig.artSetExclusion,
-      true
-    )
-    const weapons = teamOpt.optimizeWeapons
-      ? [
-          ...new Set(
-            teamOptWeaponCandidates(
-              database,
-              member,
-              member.weaponId,
-              teamOpt,
-              teamLocations,
-              new Set()
-            ).map((w) => w.key)
-          ),
-        ]
-      : []
-    next[ck] = { ...gear[ck], candidates: { sets, weapons } }
-  }
-  return next
-}
-
-const bySlot = (
-  database: ArtCharDatabase,
-  artifactIds: readonly string[]
-): Record<ArtifactSlotKey, string | undefined> =>
-  objKeyMap(allArtifactSlotKeys, (slotKey) =>
-    artifactIds.find((id) => database.arts.get(id)?.slotKey === slotKey)
-  )
-
-/** How many builds `arts` make (one piece per slot that has any) */
-const buildsOf = (arts: readonly ICachedArtifact[]) => {
-  const perSlot = new Map<string, number>()
-  for (const art of arts)
-    perSlot.set(art.slotKey, (perSlot.get(art.slotKey) ?? 0) + 1)
-  return [...perSlot.values()].reduce((a, b) => a * b, 1)
-}
-
-/** A better build must beat the current one by more than this (relative) */
-const MIN_GAIN = 1e-6
-const beatOf = (floor: number) =>
-  Number.isFinite(floor)
-    ? floor + Math.abs(floor) * MIN_GAIN
-    : Number.NEGATIVE_INFINITY
-
-/** The team's builds and weapons, at some point of the search */
-interface TeamState {
-  builds: TeamOptBuilds
-  weaponIds: Partial<Record<CharacterKey, string>>
-  lockedPairs?: Partial<Record<CharacterKey, TeamOptSetPair>>
-}
-const copyState = ({
-  builds,
-  weaponIds,
-  lockedPairs,
-}: TeamState): TeamState => ({
-  builds: Object.fromEntries(
-    Object.entries(builds).map(([key, build]) => [key, { ...build }])
-  ) as TeamOptBuilds,
-  weaponIds: { ...weaponIds },
-  lockedPairs,
-})
-
-/**
- * Builds for the whole team at once: the rotation's damage (every member's attacks, with every
- * buff the members give each other) is maximized, and no artifact goes to two members.
- *
- * Members are optimized one at a time, the others staying fixed (the biggest damage dealer
- * first), with the team's damage as the target: a support whose set or stats buff the others
- * picks what helps the team most, not what makes its own hits biggest. Rounds repeat until no
- * member's build changes (or `maxRounds`), as a member's best build depends on the others'.
- *
- * Once the members' own steps settle, exchanges between members are tried too (a member's step
- * does not take what a settled member holds): a member re-optimized with the others' pieces, and
- * two members swapping the pieces of a slot or their weapons, kept when the team gains.
- *
- * An energy weapon (`TeamOpt.weaponEnergy`) lowers the whole team's Energy Recharge requirements:
- * when a member's weapon would change another member's requirement, that member is re-optimized
- * with it before the weapon is judged, so the weapon is worth what the team gains (or loses).
- */
-/** A 53-bit string hash (cyrb53): fingerprints of formulas and artifact pools */
-function hash53(text: string): string {
-  let h1 = 0xdeadbeef
-  let h2 = 0x41c6ce57
-  for (let i = 0; i < text.length; i++) {
-    const c = text.charCodeAt(i)
-    h1 = Math.imul(h1 ^ c, 2654435761)
-    h2 = Math.imul(h2 ^ c, 1597334677)
-  }
-  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507)
-  h1 ^= Math.imul(h2 ^ (h2 >>> 13), 3266489909)
-  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507)
-  h2 ^= Math.imul(h1 ^ (h1 >>> 13), 3266489909)
-  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36)
-}
-const nodePrints = new WeakMap<OptNode, string>()
-/** A formula's fingerprint: equal formulas (same operations, constants and reads) print the same */
-function nodePrint(node: OptNode): string {
-  let print = nodePrints.get(node)
-  if (print) return print
-  switch (node.operation) {
-    case 'const':
-      print = `c${node.value}`
-      break
-    case 'read':
-      print = `r${node.path.join('.')}`
-      break
-    default:
-      print = hash53(
-        `${node.operation}(${(node.operands as OptNode[]).map(nodePrint).join(',')})`
-      )
-  }
-  nodePrints.set(node, print)
-  return print
-}
-/**
- * Solves already done: the best build of a problem (its top 1, whatever floor it was searched
- * with), or a value its best is proven to be below (a search that found nothing above a floor).
- * Kept across runs: re-running after a small change, most members' problems are the same.
- */
-const solveMemo = new Map<
-  string,
-  { best?: { value: number; artifactIds: string[] }; below?: number }
->()
-const SOLVE_MEMO_SIZE = 400
 /**
  * Quick narrows a member's search only above this many builds: smaller ones are fast as they
  * are on the GPU (a few billion builds a second), slow on the CPU (a team's formula: ~2 million)
  */
 const QUICK_FROM_BUILDS = 5e9
+
 const QUICK_FROM_BUILDS_BG = 5e8
+
 const QUICK_FROM_BUILDS_CPU = 1e8
+
 /** Team Optimize's searches go to the GPU from this many builds (`GOSolver`'s `gpuMinTotal`) */
 export const TEAM_GPU_MIN_TOTAL = 2_000_000
+
 /**
  * On huge GPU searches (e.g. Full search with 200M-20B+ builds), run a ~5-15 ms greedy climb
  * (`seedBuild`) first to establish a tight floor near the optimum: this lets GPU prefix pruning
  * skip >90% of prefixes and prevents Pass 0 candidate overflows that trigger a full Pass 1 sweep.
  */
 const GPU_SEED_FROM_BUILDS = 2e8
+
 /**
  * A member's weapons solved at once, on the GPU: each solve mostly waits (its worker preparing the
  * problem, the browser compiling its shader), so the next ones overlap that instead of queuing
  */
 const PARALLEL_SOLVES = 3
+
 /**
  * Quick searches a member's weapon in full when a climb with it from the member's build (one slot
  * changed at a time) reaches within this share of the best weapon's climb, or ranks among the
@@ -806,68 +142,22 @@ const PARALLEL_SOLVES = 3
  * they are)
  */
 const SCREEN_SHARE = 0.05
+
 const SCREEN_KEEP = 3
+
 /** Rank this many distinct mixed pairs without searching every pair separately. */
 const MIXED_SET_RANKS = 3
+
 export const teamOptScreen = { fromBuilds: 1e8, fromBuildsCpu: 1e5 }
+
 /** Let other tasks run between heavy steps on the page thread (workers are already off-thread). */
 let lastTurn = 0
+
 async function yieldBetweenSteps() {
   if (typeof document === 'undefined') return
   if (performance.now() - lastTurn < 40) return
   await yieldTask()
   lastTurn = performance.now()
-}
-
-const PROBLEM_MEMO_SIZE = 1024
-const problemMemo = new Map<
-  string,
-  | {
-      objective: OptNode
-      constraints: { value: OptNode; min: number; path: string[] }[]
-      unmetOthers: Set<CharacterKey>
-    }
-  | undefined
->()
-
-/** Forgets every solve and compiled problem cached across runs (tests; or clean benchmarks). */
-export function clearTeamOptSolveMemo() {
-  solveMemo.clear()
-  problemMemo.clear()
-}
-/**
- * `input` without its floors (constraints on the objective itself, `objective ≥ x`): what a
- * problem is, whatever it must beat. And the highest of those floors.
- */
-function solveKey(input: TeamOptSolveInput): { key: string; floor: number } {
-  let floor = Number.NEGATIVE_INFINITY
-  const constraints: string[] = []
-  for (const { value, min } of input.constraints)
-    if (value === input.objective) floor = Math.max(floor, min)
-    else constraints.push(`${nodePrint(value)}>=${min}`)
-  const arts = input.arts
-    .map((a) =>
-      [
-        a.id,
-        a.setKey,
-        a.slotKey,
-        a.rarity,
-        a.level,
-        a.mainStatKey,
-        ...a.substats.map((sub) => `${sub.key}:${sub.value}`),
-      ].join('|')
-    )
-    .sort()
-    .join(';')
-  const key = [
-    input.characterKey,
-    nodePrint(input.objective),
-    constraints.sort().join(','),
-    hash53(arts),
-    JSON.stringify(input.exclusion),
-    input.mainStatAssumptionLevel,
-  ].join('#')
-  return { key, floor }
 }
 
 export async function optimizeTeam({

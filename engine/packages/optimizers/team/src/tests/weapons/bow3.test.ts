@@ -12,7 +12,7 @@ import { getWeaponSheet } from '@genshin-optimizer/gi/sheets'
 import { computeUIData } from '@genshin-optimizer/gi/uidata'
 import { constant, type Data, type NumNode } from '@genshin-optimizer/gi/wr'
 import { describe, expect, it } from 'vitest'
-import { evaluateTeamRotation } from '../../solve'
+import { evaluateTeamRotation } from '../../evaluate'
 
 type Event = Partial<SimHit> & { t: number; label: string }
 const probe = (t: number): Event => ({

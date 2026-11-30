@@ -17,7 +17,7 @@ import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import { ArtCharDatabase } from '@genshin-optimizer/gi/db'
 import { getCharEle } from '@genshin-optimizer/gi/stats'
 import { describe, it } from 'vitest'
-import { evaluateTeamRotation } from '../solve'
+import { evaluateTeamRotation } from '../evaluate'
 
 const file = process.env['ROT_DB']
 describe.skipIf(!file)('rotation on a real export', () => {

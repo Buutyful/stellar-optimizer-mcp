@@ -30,15 +30,15 @@ import type {
 } from '@genshin-optimizer/gi/db'
 import { nextPaint } from '@genshin-optimizer/gi/solver'
 import { teamOptResultGear } from './display'
+import { evaluateTeamRotation } from './evaluate'
 import { type TeamOptStatus, teamOptSolver } from './runSolver'
-import {
-  evaluateTeamRotation,
-  optimizeTeam,
-  type TeamOptGearComparison,
-  type TeamOptMemberOptions,
-  type TeamOptResult,
-  teamOptRunGear,
-} from './solve'
+import { optimizeTeam } from './solve'
+import type {
+  TeamOptGearComparison,
+  TeamOptMemberOptions,
+  TeamOptResult,
+} from './solveTypes'
+import { teamOptRunGear } from './teamState'
 
 const ROTATION_CALCULATION_CACHE_CHARS = 4_000_000
 

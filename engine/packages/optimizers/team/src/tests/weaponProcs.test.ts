@@ -12,7 +12,7 @@ import {
 import type { LoadoutDatum } from '@genshin-optimizer/gi/db'
 import { ArtCharDatabase } from '@genshin-optimizer/gi/db'
 import { describe, expect, it } from 'vitest'
-import { evaluateTeamRotation } from '../solve'
+import { evaluateTeamRotation } from '../evaluate'
 
 function fischl(weapon: string) {
   const db = new ArtCharDatabase(1, new SandboxStorage({}))

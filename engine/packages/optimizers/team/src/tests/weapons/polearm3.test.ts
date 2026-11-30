@@ -16,7 +16,7 @@ import { ArtCharDatabase } from '@genshin-optimizer/gi/db'
 import { getWeaponSheet } from '@genshin-optimizer/gi/sheets'
 import { uiDataForTeam } from '@genshin-optimizer/gi/uidata'
 import { describe, expect, it } from 'vitest'
-import { evaluateTeamRotation } from '../../solve'
+import { evaluateTeamRotation } from '../../evaluate'
 
 function setupPolearmTeam(
   char: CharacterKey,

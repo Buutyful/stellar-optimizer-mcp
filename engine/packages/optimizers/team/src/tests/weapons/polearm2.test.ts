@@ -21,7 +21,7 @@ import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import type { LoadoutDatum } from '@genshin-optimizer/gi/db'
 import { ArtCharDatabase } from '@genshin-optimizer/gi/db'
 import { describe, expect, it } from 'vitest'
-import { evaluateTeamRotation } from '../../solve'
+import { evaluateTeamRotation } from '../../evaluate'
 
 type KitHit = Omit<SimHit, 't' | 'characterKey' | 'onField'>
 type Plan = { frames: number; hits?: [number, KitHit][] }

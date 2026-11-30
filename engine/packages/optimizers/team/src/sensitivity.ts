@@ -29,8 +29,8 @@ import type {
 import type { RollSize } from '@genshin-optimizer/gi/util'
 import { getSubstatValue } from '@genshin-optimizer/gi/util'
 import { constant, optimize, precompute, sum } from '@genshin-optimizer/gi/wr'
-import type { TeamOptResult } from './solve'
-import { evaluateTeamRotation, teamOptArtValues } from './solve'
+import { evaluateTeamRotation, teamOptArtValues } from './evaluate'
+import type { TeamOptResult } from './solveTypes'
 
 /** The substats whose extra roll is valued */
 export const sensitivitySubstats: readonly SubstatKey[] = [

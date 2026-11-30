@@ -22,7 +22,7 @@ import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import type { LoadoutDatum } from '@genshin-optimizer/gi/db'
 import { ArtCharDatabase } from '@genshin-optimizer/gi/db'
 import { describe, expect, it } from 'vitest'
-import { evaluateTeamRotation } from '../../solve'
+import { evaluateTeamRotation } from '../../evaluate'
 
 type Script = Partial<Record<RotationActionKind, (ctx: SimContext) => void>>
 /** A test kit: each action takes `frames` (by kind) and runs its script */

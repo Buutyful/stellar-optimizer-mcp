@@ -7,6 +7,11 @@ export {
   teamOptResultGear,
   teamOptUIData,
 } from './display'
+export {
+  evaluateTeamNodes,
+  evaluateTeamRotation,
+  teamOptArtValues,
+} from './evaluate'
 export type { TeamOptWorkerReply } from './runClient'
 export {
   disposeTeamOptWorkerPool,
@@ -29,6 +34,9 @@ export {
   sensitivityTalents,
   teamSensitivity,
 } from './sensitivity'
+export { meetsSetRules } from './setRules'
+export { optimizeTeam, teamOptScreen } from './solve'
+export { clearTeamOptSolveMemo } from './solveMemo'
 export type {
   TeamOptEvaluation,
   TeamOptGearComparison,
@@ -43,19 +51,11 @@ export type {
   TeamOptShortfall,
   TeamOptSolver,
   TeamOptStep,
-} from './solve'
+} from './solveTypes'
 export {
-  clearTeamOptSolveMemo,
-  evaluateTeamNodes,
-  evaluateTeamRotation,
-  meetsSetRules,
-  optimizeTeam,
   TeamOptCancelled,
   TeamOptRequirementsUnmet,
   TeamOptSetRulesUnmet,
-  teamOptArtValues,
-  teamOptPool,
-  teamOptRunGear,
-  teamOptScreen,
   teamOptSetKey,
-} from './solve'
+} from './solveTypes'
+export { teamOptPool, teamOptRunGear } from './teamState'

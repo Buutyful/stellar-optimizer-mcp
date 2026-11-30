@@ -5,7 +5,7 @@ import { prewarmSolver, setGpuPageVisible } from '@genshin-optimizer/gi/solver'
 import type { TeamOptWorkerMessage, TeamOptWorkerReply } from './runClient'
 import { initStatus } from './runSolver'
 import { runTeamOpt } from './runTeam'
-import { TeamOptRequirementsUnmet, TeamOptSetRulesUnmet } from './solve'
+import { TeamOptRequirementsUnmet, TeamOptSetRulesUnmet } from './solveTypes'
 
 const post = (reply: TeamOptWorkerReply) => self.postMessage(reply)
 
