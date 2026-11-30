@@ -193,9 +193,10 @@ declare module '@mui/material/SvgIcon' {
 
 /**
  * Design tokens of the GI frontend — "Teyvat archive".
- * Graphite surfaces, parchment text and one gold accent. Element colours stay the data colours; the
- * gold is for interactive chrome (actions, the active nav item, focus). Everything else is quiet so
- * numbers, art and element colours carry the screen.
+ * Graphite surfaces and parchment text, the accent parchment too (the page's main action is solid
+ * parchment on ink). Element colours stay the data colours. Everything else is quiet so numbers,
+ * art and element colours carry the screen. Until 2026-11-30 the accent was gold (#d3bc8e): the
+ * `gold*` names are kept for the components written against it.
  */
 /**
  * Surfaces ("graphite"): a flat near-black page and nav (ink; `glow` is the top of the page's radial
@@ -219,7 +220,7 @@ const surface = {
 
 const ink = surface.ink
 const parchment = '#ece5d8'
-const gold = '#d3bc8e'
+const gold = parchment
 export const giTokens = {
   ink,
   inkDeep: surface.inkDeep,
@@ -230,8 +231,8 @@ export const giTokens = {
   parchment,
   parchmentMuted: 'rgba(236, 229, 216, 0.64)',
   gold,
-  goldLight: '#e6d5b1',
-  goldDark: '#a99260',
+  goldLight: '#fbf8f2',
+  goldDark: '#bdb6aa',
   /** kept for components written against the first token set */
   starlight: gold,
   hairline: 'rgba(236, 229, 216, 0.08)',
@@ -254,9 +255,15 @@ export const giTokens = {
 /** The one solid button per screen (the page's main action); every other button is tonal. */
 export const giCtaSx = {
   backgroundColor: gold,
-  color: '#17181f',
+  color: '#121214',
   boxShadow: 'none',
+  transition:
+    'background-color 150ms ease, box-shadow 150ms ease, color 150ms ease, transform 150ms cubic-bezier(.2, .7, .2, 1)',
   '&:hover': { backgroundColor: giTokens.goldLight, boxShadow: 'none' },
+  '&:active': { transform: 'scale(.98)' },
+  '@media (prefers-reduced-motion: reduce)': {
+    '&:active': { transform: 'none' },
+  },
 } as const
 
 const augment = (main: string, name: string, extra?: Partial<PaletteColor>) =>
@@ -276,7 +283,7 @@ const elementTheme = createTheme({
     primary: augment(gold, 'primary', {
       light: giTokens.goldLight,
       dark: giTokens.goldDark,
-      contrastText: '#17181f',
+      contrastText: '#121214',
     }),
     secondary: augment(surface.muted, 'secondary', { contrastText: parchment }),
     success: augment('#5aae8b', 'success'),
@@ -417,7 +424,10 @@ const elementTheme = createTheme({
 })
 
 const { hairline, hairlineStrong } = giTokens
-const focusRing = { outline: `2px solid ${gold}`, outlineOffset: 2 }
+const focusRing = {
+  outline: `2px solid ${alpha(gold, 0.8)}`,
+  outlineOffset: 2,
+}
 
 /**
  * Contained buttons are tonal: a soft tint of their colour with the colour as text, instead of a
@@ -473,7 +483,7 @@ const components: ThemeOptions['components'] = {
         fontVariantNumeric: 'tabular-nums',
         fontFamily: giTokens.fontFamily,
       },
-      '::selection': { backgroundColor: alpha(gold, 0.32) },
+      '::selection': { backgroundColor: alpha(gold, 0.24) },
       '*': {
         scrollbarWidth: 'thin',
         scrollbarColor: `${alpha(parchment, 0.18)} transparent`,
@@ -620,8 +630,8 @@ const components: ThemeOptions['components'] = {
       root: {
         borderRadius: 6,
         marginInline: 4,
-        '&.Mui-selected': { backgroundColor: alpha(gold, 0.14) },
-        '&.Mui-selected:hover': { backgroundColor: alpha(gold, 0.2) },
+        '&.Mui-selected': { backgroundColor: alpha(gold, 0.1) },
+        '&.Mui-selected:hover': { backgroundColor: alpha(gold, 0.15) },
       },
     },
   },

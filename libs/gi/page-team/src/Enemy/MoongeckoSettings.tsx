@@ -12,7 +12,14 @@ import type { ReactNode } from 'react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { PARTY_HEALERS } from '../TeamOptimize/fightTeam'
-import { focusSx, numSx, quickSx, tokens, type } from '../TeamOptimize/ui'
+import {
+  focusSx,
+  numSx,
+  quickSx,
+  Segmented,
+  tokens,
+  type,
+} from '../TeamOptimize/ui'
 import { useSetEnemy } from './enemyScope'
 
 /** A ward kept past its 35 s, as set: the most it can be given */
@@ -146,10 +153,13 @@ export function MoongeckoSettings({
 function Row({
   label,
   hint,
+  inline,
   children,
 }: {
   label: string
   hint?: string
+  /** Beside another row (no label column to line up with) */
+  inline?: boolean
   children: ReactNode
 }) {
   return (
@@ -162,7 +172,15 @@ function Row({
         rowGap: 0.5,
       }}
     >
-      <Typography sx={{ ...type.label, minWidth: 108 }}>{label}</Typography>
+      <Typography
+        sx={{
+          ...type.label,
+          minWidth: inline ? 0 : 108,
+          mr: inline ? 0.25 : 0,
+        }}
+      >
+        {label}
+      </Typography>
       {children}
       {hint && (
         <Typography sx={{ ...type.label, fontWeight: 400, ...numSx }}>
@@ -271,13 +289,14 @@ function Toggle({
         fontSize: 12.5,
         fontWeight: on ? 650 : 500,
         color: on ? 'text.primary' : 'text.secondary',
-        bgcolor: on ? alpha(giTokens.gold, 0.16) : 'transparent',
-        boxShadow: `inset 0 0 0 1px ${on ? alpha(giTokens.gold, 0.55) : giTokens.hairline}`,
+        bgcolor: on ? alpha(giTokens.parchment, 0.12) : 'transparent',
+        boxShadow: `inset 0 0 0 1px ${on ? alpha(giTokens.parchment, 0.32) : giTokens.hairline}`,
         ...quickSx,
         ...focusSx,
         '&:hover': {
-          bgcolor: on ? alpha(giTokens.gold, 0.22) : giTokens.panelHover,
+          bgcolor: on ? alpha(giTokens.parchment, 0.16) : giTokens.panelHover,
         },
+        '&:active': { transform: 'scale(.97)' },
       }}
     >
       {children}
@@ -293,10 +312,12 @@ export function FreezeSetting({
   teamId,
   team,
   disabled,
+  inline,
 }: {
   teamId: string
   team: Team
   disabled?: boolean
+  inline?: boolean
 }) {
   const { t } = useTranslation('page_team')
   const setEnemy = useSetEnemy(teamId)
@@ -308,13 +329,25 @@ export function FreezeSetting({
       else enemy.freezeImmune = value
     })
   return (
-    <Row label={t('enemy.freeze', 'Frozen')}>
-      <Toggle on={!immune} disabled={disabled} onClick={() => set(false)}>
-        {t('enemy.freezable', 'Can be frozen')}
-      </Toggle>
-      <Toggle on={immune} disabled={disabled} onClick={() => set(true)}>
-        {t('enemy.freezeImmune', 'Can’t be frozen')}
-      </Toggle>
+    <Row label={t('enemy.freeze', 'Frozen')} inline={inline}>
+      <Segmented
+        size="small"
+        value={immune ? 'immune' : 'freezable'}
+        onChange={(v) => set(v === 'immune')}
+        aria-label={t('enemy.freeze', 'Frozen')}
+        options={[
+          {
+            value: 'freezable',
+            label: t('enemy.freezable', 'Can be frozen'),
+            disabled,
+          },
+          {
+            value: 'immune',
+            label: t('enemy.freezeImmune', 'Immune to freeze'),
+            disabled,
+          },
+        ]}
+      />
     </Row>
   )
 }
@@ -324,10 +357,12 @@ export function StartEnergySetting({
   teamId,
   team,
   disabled,
+  inline,
 }: {
   teamId: string
   team: Team
   disabled?: boolean
+  inline?: boolean
 }) {
   const { t } = useTranslation('page_team')
   const setEnemy = useSetEnemy(teamId)
@@ -338,6 +373,7 @@ export function StartEnergySetting({
     })
   return (
     <Row
+      inline={inline}
       label={t('enemy.startEnergy', 'Energy at the start')}
       hint={
         full
@@ -348,12 +384,24 @@ export function StartEnergySetting({
             )
       }
     >
-      <Toggle on={!full} disabled={disabled} onClick={() => set(false)}>
-        {t('enemy.startEnergyZero', '0 Energy')}
-      </Toggle>
-      <Toggle on={full} disabled={disabled} onClick={() => set(true)}>
-        {t('enemy.startEnergyFull', 'Full')}
-      </Toggle>
+      <Segmented
+        size="small"
+        value={full ? 'full' : 'empty'}
+        onChange={(v) => set(v === 'full')}
+        aria-label={t('enemy.startEnergy', 'Energy at the start')}
+        options={[
+          {
+            value: 'empty',
+            label: t('enemy.startEnergyZero', 'Empty'),
+            disabled,
+          },
+          {
+            value: 'full',
+            label: t('enemy.startEnergyFull', 'Full'),
+            disabled,
+          },
+        ]}
+      />
     </Row>
   )
 }

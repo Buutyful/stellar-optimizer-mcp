@@ -5,6 +5,7 @@ import type {
   WeaponKey,
 } from '@genshin-optimizer/gi/consts'
 import { useDatabase, useDBMeta } from '@genshin-optimizer/gi/db-ui'
+import { giCtaSx, giTokens } from '@genshin-optimizer/gi/theme'
 import type {
   KqmSets,
   TeamOptMemberOptions,
@@ -17,7 +18,10 @@ import type {
   TeamOptSetChoice,
 } from '@genshin-optimizer/gi/ui'
 import {
+  bentoTileSx,
   CharacterName,
+  MemberArt,
+  TILE,
   teamOptSetKey,
   WeaponName,
 } from '@genshin-optimizer/gi/ui'
@@ -45,11 +49,9 @@ import {
   compactFieldSx,
   RankList,
   type RankOption,
-  RankTabs,
   WeaponLabel,
 } from './KqmComparison'
-import { MemberAvatar } from './MemberAvatar'
-import { insetSx, numSx, quickSx, tokens, type } from './ui'
+import { capsLabelSx, numSx, quickSx, tokens, type } from './ui'
 
 /** Per result: a pick set's team and each member's rankings under it */
 const worked = new WeakMap<
@@ -135,7 +137,6 @@ export function TeamOptInspector({
         : worked.get(result)?.get(key)?.rankings
   )
   const [pending, setPending] = useState<'figures' | 'rankings'>()
-  const [category, setCategory] = useState(0)
 
   // (the page's figures follow in the background: the inspector answers first)
   const show = useCallback(
@@ -249,7 +250,6 @@ export function TeamOptInspector({
       option.setPair?.every((key) => found.sets[key] === 2)
     )
   const sets = withFoundBuild(setRows, represented ? undefined : found)
-  const list = category === 0 ? weapons : sets
   const busy = !!pending || (!rankings && optionsRunning)
   const changed = !!picks[characterKey]
   const weaponIds = [
@@ -265,7 +265,16 @@ export function TeamOptInspector({
     (preview ?? view ?? result).after.shortfalls?.[characterKey] ?? []
   const shownTime = preview?.rotationTime ?? rotationTime
   const equipment = (
-    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+    <Box
+      sx={{
+        display: 'grid',
+        gap: 1.25,
+        gridTemplateColumns: 'minmax(0, 1fr)',
+        '@container (min-width: 520px)': {
+          gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+        },
+      }}
+    >
       <TextField
         select
         size="small"
@@ -320,40 +329,175 @@ export function TeamOptInspector({
     </Box>
   )
 
+  /** A ranking: each row is the team with that weapon (or set) on this member */
+  const column = (kind: 'weapons' | 'sets') => {
+    const options = kind === 'weapons' ? weapons : sets
+    return (
+      <Box
+        component="section"
+        aria-label={
+          kind === 'weapons'
+            ? t('teamOpt.kqm.rankWeapons', 'Weapons')
+            : t('teamOpt.kqm.rankSets', 'Artifact sets')
+        }
+        sx={{ ...bentoTileSx, p: { xs: 1.25, sm: 1.5 }, minWidth: 0 }}
+      >
+        <Box
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 0.5,
+            minHeight: 32,
+            px: 0.5,
+            mb: 0.5,
+          }}
+        >
+          <Typography component="h4" sx={capsLabelSx}>
+            {kind === 'weapons'
+              ? t('teamOpt.kqm.rankWeapons', 'Weapons')
+              : t('teamOpt.kqm.rankSets', 'Artifact sets')}
+          </Typography>
+          {kind === 'weapons' && (
+            <InfoTooltipInline
+              title={t(
+                'teamOpt.inspect.compareTip',
+                'Choose a set to re-rank weapons, or a weapon to re-rank sets. Its artifacts are searched again from your inventory. Teammates keep the builds from this run.'
+              )}
+            />
+          )}
+          <Box sx={{ flex: 1 }} />
+          {options.length > 0 && (
+            <CopyRankingButton
+              options={options}
+              kind={kind}
+              rotationTime={rotationTime}
+            />
+          )}
+        </Box>
+        {/* (a thin line while the rankings update) */}
+        <Box sx={{ height: 2, mb: 0.5 }}>
+          {busy && (
+            <LinearProgress
+              aria-label={t(
+                'teamOpt.kqm.updatingRankings',
+                'Updating rankings'
+              )}
+              sx={{ height: 2, borderRadius: 1 }}
+            />
+          )}
+        </Box>
+        {!options.length && !busy ? (
+          <Typography sx={{ ...type.label, fontWeight: 400, px: 0.5, py: 1.5 }}>
+            {kind === 'weapons'
+              ? t(
+                  'teamOpt.inspect.noWeapons',
+                  'No other weapons were compared in this run: tick more in the run’s weapons.'
+                )
+              : t(
+                  'teamOpt.inspect.noSets',
+                  'No other artifact sets were compared in this run.'
+                )}
+          </Typography>
+        ) : (
+          <Box sx={{ opacity: busy ? 0.55 : 1, transition: 'opacity .18s' }}>
+            <RankList
+              options={options}
+              rotationTime={rotationTime}
+              selected={(o) =>
+                kind === 'weapons'
+                  ? o.option.weaponId === pick.weaponId
+                  : teamOptSetKey(o.option) === teamOptSetKey(pick)
+              }
+              onSelect={(o) =>
+                choose(
+                  kind === 'weapons'
+                    ? { ...pick, weaponId: o.option.weaponId }
+                    : {
+                        weaponId: pick.weaponId,
+                        set: o.option.set,
+                        setPair: o.option.setPair,
+                      }
+                )
+              }
+              disabled={false}
+              label={(o) => {
+                const weapon = database.weapons.get(o.option.weaponId)
+                return kind === 'weapons' && weapon ? (
+                  <WeaponLabel weapon={weapon} />
+                ) : (
+                  <SetLines sets={o.sets} tooltipPlacement="left" />
+                )
+              }}
+            />
+          </Box>
+        )}
+      </Box>
+    )
+  }
+
   return (
     <Box
       component="section"
       aria-label={t('teamOpt.kqm.compareEquipment', 'Compare equipment')}
-      sx={{ scrollMarginTop: 88 }}
+      sx={{
+        scrollMarginTop: 88,
+        containerType: 'inline-size',
+        display: 'grid',
+        gap: 1.5,
+      }}
     >
+      {/* the member: its art, the team's damage with the pick, and the pick (weapon, set) */}
       <Box
         sx={{
-          display: 'grid',
-          gap: { xs: 2, lg: 2.5 },
-          alignItems: 'start',
-          gridTemplateColumns: {
-            xs: 'minmax(0, 1fr)',
-            lg: 'minmax(300px, 0.85fr) minmax(0, 1.55fr)',
-          },
+          ...bentoTileSx,
+          overflow: 'hidden',
+          containerType: 'inline-size',
+          p: { xs: 1.5, sm: 2 },
+          // (dimmed until the pick's build is found)
+          opacity: pending === 'figures' ? 0.6 : 1,
+          transition: 'opacity .18s',
         }}
       >
-        {/* the inspector: this member's build with the chosen weapon and set */}
+        <MemberArt
+          characterKey={characterKey}
+          zoom={1.05}
+          anchorX={0.86}
+          anchorY={0.42}
+          sizes="(max-width: 700px) 380px, 1400px"
+        />
+        <Box
+          aria-hidden
+          sx={{
+            position: 'absolute',
+            inset: 0,
+            pointerEvents: 'none',
+            background: `linear-gradient(90deg, ${TILE} 0%, ${alpha(TILE, 0.94)} 52%, ${alpha(TILE, 0.55)} 78%, ${alpha(TILE, 0.3)} 100%)`,
+          }}
+        />
         <Box
           sx={{
-            ...insetSx,
-            p: { xs: 1.5, sm: 2 },
-            minWidth: 0,
-            // (dimmed until the pick's build is found)
-            opacity: pending === 'figures' ? 0.6 : 1,
-            transition: 'opacity .18s',
+            position: 'relative',
+            display: 'grid',
+            gap: 2,
+            alignItems: 'center',
+            '@container (min-width: 760px)': {
+              gridTemplateColumns: 'minmax(220px, .8fr) minmax(0, 1.6fr)',
+              columnGap: 3,
+              pr: '14%',
+            },
           }}
         >
-          <Box
-            sx={{ display: 'flex', alignItems: 'center', gap: 1.25, mb: 1.75 }}
-          >
-            <MemberAvatar characterKey={characterKey} size={40} />
+          <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1 }}>
             <Box sx={{ flex: 1, minWidth: 0 }}>
-              <Typography component="h3" noWrap sx={type.title}>
+              <Typography
+                component="h3"
+                noWrap
+                sx={{
+                  fontSize: 18,
+                  fontWeight: 700,
+                  letterSpacing: '-0.015em',
+                }}
+              >
                 <CharacterName characterKey={characterKey} gender={gender} />
               </Typography>
               <Box
@@ -362,9 +506,18 @@ export function TeamOptInspector({
                   alignItems: 'baseline',
                   flexWrap: 'wrap',
                   columnGap: 0.75,
+                  mt: 0.25,
                 }}
               >
-                <Typography sx={type.stat}>
+                <Typography
+                  sx={{
+                    fontSize: 24,
+                    fontWeight: 700,
+                    letterSpacing: '-0.03em',
+                    lineHeight: 1.15,
+                    ...numSx,
+                  }}
+                >
                   {formatRateFull(preview?.after.total ?? total, shownTime)}
                 </Typography>
                 <Typography sx={{ ...type.label, fontSize: 12 }}>
@@ -403,321 +556,207 @@ export function TeamOptInspector({
             )}
           </Box>
           {equipment}
-          {!!view?.teammatesEr?.length && (
-            <Tooltip
-              arrow
-              title={t(
-                'teamOpt.kqm.teammatesErHelp',
-                'The Energy Recharge the teammates need with this pick, and before it: its energy (Favonius particles, a weapon’s or set’s energy) changes theirs, and their artifacts are searched again'
-              )}
-            >
-              <Box
-                sx={{
-                  mt: 1.5,
-                  cursor: 'help',
-                  width: 'fit-content',
-                  maxWidth: '100%',
-                }}
-              >
-                <Typography
-                  sx={{
-                    fontSize: 12.5,
-                    fontWeight: 500,
-                    color: 'text.secondary',
-                  }}
-                >
-                  {t('teamOpt.kqm.teammatesEr', 'Teammates’ ER required')}
-                </Typography>
-                {view.teammatesEr.map(({ characterKey: ck, from, to }) => (
-                  <Box
-                    key={ck}
-                    sx={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      gap: 1,
-                      color: 'text.secondary',
-                      fontSize: 12.5,
-                      lineHeight: 1.7,
-                    }}
-                  >
-                    <Box component="span" sx={{ minWidth: 0 }}>
-                      <CharacterName characterKey={ck} gender={gender} />
-                    </Box>
-                    <Box component="span" sx={{ ...numSx, flexShrink: 0 }}>
-                      {from.toFixed(1)}% →{' '}
-                      <Box
-                        component="span"
-                        sx={{
-                          fontWeight: 600,
-                          color: to < from ? 'success.main' : 'warning.main',
-                        }}
-                      >
-                        {to.toFixed(1)}%
-                      </Box>
-                    </Box>
-                  </Box>
-                ))}
-              </Box>
-            </Tooltip>
-          )}
-          {!!shortfalls.length && (
-            <Typography
+        </Box>
+        {!!view?.teammatesEr?.length && (
+          <Tooltip
+            arrow
+            title={t(
+              'teamOpt.kqm.teammatesErHelp',
+              'The Energy Recharge the teammates need with this pick, and before it: its energy (Favonius particles, a weapon’s or set’s energy) changes theirs, and their artifacts are searched again'
+            )}
+          >
+            <Box
               sx={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 0.5,
-                color: 'warning.main',
-                fontSize: 12.5,
+                position: 'relative',
                 mt: 1.5,
+                cursor: 'help',
+                display: 'flex',
+                flexWrap: 'wrap',
+                columnGap: 2,
+                rowGap: 0.25,
+                alignItems: 'baseline',
+                width: 'fit-content',
+                maxWidth: '100%',
               }}
             >
-              <WarningAmberRoundedIcon sx={{ fontSize: 16 }} />
-              {t('teamOpt.kqm.requirementsUnmet', 'Requirements unmet')}
-            </Typography>
-          )}
-        </Box>
-        {/* the rankings: each row is the team with that weapon (or set) on this member */}
-        <Box sx={{ minWidth: 0 }} aria-busy={busy}>
-          <Box
+              <Typography
+                sx={{
+                  fontSize: 12.5,
+                  fontWeight: 500,
+                  color: 'text.secondary',
+                }}
+              >
+                {t('teamOpt.kqm.teammatesEr', 'Teammates’ ER required')}
+              </Typography>
+              {view.teammatesEr.map(({ characterKey: ck, from, to }) => (
+                <Box
+                  key={ck}
+                  sx={{
+                    display: 'flex',
+                    gap: 0.75,
+                    color: 'text.secondary',
+                    fontSize: 12.5,
+                    ...numSx,
+                  }}
+                >
+                  <CharacterName characterKey={ck} gender={gender} />
+                  <span>
+                    {from.toFixed(1)}% →{' '}
+                    <Box
+                      component="span"
+                      sx={{
+                        fontWeight: 600,
+                        color: to < from ? 'success.main' : 'warning.main',
+                      }}
+                    >
+                      {to.toFixed(1)}%
+                    </Box>
+                  </span>
+                </Box>
+              ))}
+            </Box>
+          </Tooltip>
+        )}
+        {!!shortfalls.length && (
+          <Typography
             sx={{
+              position: 'relative',
               display: 'flex',
               alignItems: 'center',
               gap: 0.5,
-              mb: 0.75,
+              color: 'warning.main',
+              fontSize: 12.5,
+              mt: 1.5,
             }}
           >
-            <RankTabs
-              value={category}
-              onChange={setCategory}
-              characterKey={characterKey}
-              label={t('teamOpt.kqm.rankings', 'Equipment rankings')}
-            />
-            <InfoTooltipInline
-              title={t(
-                'teamOpt.inspect.compareTip',
-                'Choose a set to re-rank weapons, or a weapon to re-rank sets. Its artifacts are searched again from your inventory. Teammates keep the builds from this run.'
-              )}
-            />
-            <Box sx={{ flex: 1 }} />
-            {list.length > 0 && (
-              <CopyRankingButton
-                options={list}
-                kind={category === 0 ? 'weapons' : 'sets'}
-                rotationTime={rotationTime}
+            <WarningAmberRoundedIcon sx={{ fontSize: 16 }} />
+            {t('teamOpt.kqm.requirementsUnmet', 'Requirements unmet')}
+          </Typography>
+        )}
+      </Box>
+
+      {/* the rankings: weapons and sets side by side (one under the other when narrow) */}
+      {rankings ? (
+        <Box
+          aria-busy={busy}
+          sx={{
+            display: 'grid',
+            gap: 1.5,
+            alignItems: 'start',
+            '@container (min-width: 900px)': {
+              gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+            },
+          }}
+        >
+          {column('weapons')}
+          {column('sets')}
+        </Box>
+      ) : (
+        <Box
+          aria-busy={busy}
+          sx={{
+            ...bentoTileSx,
+            minHeight: 120,
+            px: { xs: 2, sm: 2.5 },
+            py: 2.25,
+            display: 'flex',
+            flexDirection: { xs: 'column', sm: 'row' },
+            alignItems: { xs: 'flex-start', sm: 'center' },
+            justifyContent: 'space-between',
+            gap: 2,
+            backgroundImage: `radial-gradient(420px 180px at 0% 0%, ${alpha(giTokens.parchment, 0.06)}, transparent 70%)`,
+          }}
+        >
+          {busy ? (
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+              <CircularProgress
+                size={20}
+                thickness={4.5}
+                sx={{ color: 'text.primary', flexShrink: 0 }}
               />
-            )}
-          </Box>
-          {/* (a thin line while existing rankings update; its space is kept when a list is shown) */}
-          {!!rankings && (
-            <Box sx={{ height: 2, mb: 0.5 }}>
-              {busy && (
-                <LinearProgress
-                  aria-label={t(
-                    'teamOpt.kqm.updatingRankings',
-                    'Updating rankings'
-                  )}
-                  sx={{ height: 2, borderRadius: 1 }}
-                />
-              )}
-            </Box>
-          )}
-          <Box
-            role="tabpanel"
-            id={`kqm-${characterKey}-ranking`}
-            aria-labelledby={`kqm-${characterKey}-${category === 0 ? 'weapons' : 'sets'}`}
-            sx={{
-              opacity: busy && rankings ? 0.55 : 1,
-              transition: 'opacity .18s',
-            }}
-          >
-            {!rankings && !busy && onRank ? (
-              <Box
-                sx={{
-                  ...insetSx,
-                  borderColor: tokens.hairlineStrong,
-                  minHeight: 136,
-                  px: { xs: 2, sm: 2.5 },
-                  py: 2.25,
-                  display: 'flex',
-                  flexDirection: { xs: 'column', sm: 'row' },
-                  alignItems: { xs: 'flex-start', sm: 'center' },
-                  justifyContent: 'space-between',
-                  gap: 2,
-                  backgroundImage: `radial-gradient(420px 180px at 0% 0%, ${alpha(tokens.gold, 0.08)}, transparent 70%)`,
-                }}
-              >
-                <Box
-                  sx={{
-                    display: 'flex',
-                    alignItems: 'flex-start',
-                    gap: 1.5,
-                    minWidth: 0,
-                  }}
-                >
-                  <Box
-                    aria-hidden
-                    sx={{
-                      width: 36,
-                      height: 36,
-                      borderRadius: 2,
-                      flexShrink: 0,
-                      display: 'grid',
-                      placeItems: 'center',
-                      color: tokens.gold,
-                      bgcolor: alpha(tokens.gold, 0.1),
-                      border: `1px solid ${alpha(tokens.gold, 0.24)}`,
-                    }}
-                  >
-                    <LeaderboardRoundedIcon sx={{ fontSize: 19 }} />
-                  </Box>
-                  <Box sx={{ minWidth: 0 }}>
-                    <Typography
-                      sx={{
-                        fontSize: 14.5,
-                        fontWeight: 650,
-                        letterSpacing: '-0.005em',
-                        lineHeight: 1.3,
-                      }}
-                    >
-                      {t(
-                        'teamOpt.inspect.rankTitle',
-                        'Rank weapons & artifact sets'
-                      )}
-                    </Typography>
-                    <Typography
-                      sx={{
-                        ...type.label,
-                        mt: 0.4,
-                        lineHeight: 1.45,
-                        maxWidth: 420,
-                      }}
-                    >
-                      {t(
-                        'teamOpt.inspect.rankBody',
-                        'Compare alternative weapons and artifact sets from your inventory while teammates keep their builds.'
-                      )}
-                    </Typography>
-                  </Box>
-                </Box>
-                <Box
-                  sx={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    flexWrap: 'wrap',
-                    gap: 1.25,
-                    flexShrink: 0,
-                  }}
-                >
-                  <AutoRankToggle />
-                  <Button
-                    size="small"
-                    onClick={onRank}
-                    startIcon={<LeaderboardRoundedIcon sx={{ fontSize: 16 }} />}
-                    sx={{
-                      flexShrink: 0,
-                      px: 1.75,
-                      py: 0.75,
-                      borderRadius: tokens.radius.control,
-                      fontSize: 13,
-                      fontWeight: 600,
-                      textTransform: 'none',
-                      color: tokens.gold,
-                      bgcolor: alpha(tokens.gold, 0.12),
-                      border: `1px solid ${alpha(tokens.gold, 0.38)}`,
-                      ...quickSx,
-                      '&:hover': {
-                        bgcolor: alpha(tokens.gold, 0.2),
-                        borderColor: alpha(tokens.gold, 0.65),
-                      },
-                    }}
-                  >
-                    {t('teamOpt.result.rankEquipment', 'Rank equipment')}
-                  </Button>
-                </Box>
-              </Box>
-            ) : !rankings && busy ? (
-              <Box
-                sx={{
-                  ...insetSx,
-                  borderColor: tokens.hairlineStrong,
-                  minHeight: 136,
-                  px: { xs: 2, sm: 2.5 },
-                  py: 2.25,
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 1.5,
-                }}
-              >
-                <CircularProgress
-                  size={20}
-                  thickness={4.5}
-                  sx={{ color: tokens.gold, flexShrink: 0 }}
-                />
-                <Box sx={{ minWidth: 0 }}>
-                  <Typography sx={{ fontSize: 14, fontWeight: 600 }}>
-                    {t('teamOpt.kqm.updatingRankings', 'Updating rankings')}
-                  </Typography>
-                  <Typography sx={{ ...type.label, mt: 0.25 }}>
-                    {t(
-                      'teamOpt.inspect.rankingWait',
-                      'Searching alternative weapons and artifact sets from your inventory…'
-                    )}
-                  </Typography>
-                </Box>
-              </Box>
-            ) : !rankings ? (
-              <Box
-                sx={{
-                  ...insetSx,
-                  minHeight: 136,
-                  px: { xs: 2, sm: 2.5 },
-                  py: 2.25,
-                  display: 'flex',
-                  alignItems: 'center',
-                }}
-              >
-                <Typography sx={type.label}>
+              <Box sx={{ minWidth: 0 }}>
+                <Typography sx={{ fontSize: 14, fontWeight: 600 }}>
+                  {t('teamOpt.kqm.updatingRankings', 'Updating rankings')}
+                </Typography>
+                <Typography sx={{ ...type.label, mt: 0.25 }}>
                   {t(
-                    'teamOpt.inspect.rankStale',
-                    'Run Team optimize again to rank equipment for these settings.'
+                    'teamOpt.inspect.rankingWait',
+                    'Searching alternative weapons and artifact sets from your inventory…'
                   )}
                 </Typography>
               </Box>
-            ) : (
-              <RankList
-                key={category}
-                options={list}
-                rotationTime={rotationTime}
-                selected={(o) =>
-                  category === 0
-                    ? o.option.weaponId === pick.weaponId
-                    : teamOptSetKey(o.option) === teamOptSetKey(pick)
-                }
-                onSelect={(o) =>
-                  choose(
-                    category === 0
-                      ? { ...pick, weaponId: o.option.weaponId }
-                      : {
-                          weaponId: pick.weaponId,
-                          set: o.option.set,
-                          setPair: o.option.setPair,
-                        }
-                  )
-                }
-                disabled={false}
-                label={(o) => {
-                  const weapon = database.weapons.get(o.option.weaponId)
-                  return category === 0 && weapon ? (
-                    <WeaponLabel weapon={weapon} />
-                  ) : (
-                    <SetLines sets={o.sets} tooltipPlacement="left" />
-                  )
+            </Box>
+          ) : onRank ? (
+            <>
+              <Box sx={{ minWidth: 0 }}>
+                <Typography component="span" sx={capsLabelSx}>
+                  {t('teamOpt.kqm.rankings', 'Equipment rankings')}
+                </Typography>
+                <Typography
+                  sx={{
+                    mt: 0.5,
+                    fontSize: 17,
+                    fontWeight: 700,
+                    letterSpacing: '-0.01em',
+                  }}
+                >
+                  {t(
+                    'teamOpt.inspect.rankTitle',
+                    'Rank weapons & artifact sets'
+                  )}
+                </Typography>
+                <Typography
+                  sx={{
+                    ...type.label,
+                    mt: 0.5,
+                    lineHeight: 1.45,
+                    maxWidth: 460,
+                  }}
+                >
+                  {t(
+                    'teamOpt.inspect.rankBody',
+                    'Compare alternative weapons and artifact sets from your inventory while teammates keep their builds.'
+                  )}
+                </Typography>
+              </Box>
+              <Box
+                sx={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: 1.25,
+                  flexShrink: 0,
                 }}
-              />
-            )}
-          </Box>
+              >
+                <AutoRankToggle />
+                <Button
+                  size="small"
+                  variant="contained"
+                  onClick={onRank}
+                  startIcon={<LeaderboardRoundedIcon sx={{ fontSize: 16 }} />}
+                  sx={{
+                    ...giCtaSx,
+                    flexShrink: 0,
+                    minHeight: 34,
+                    px: 1.75,
+                    borderRadius: tokens.radius.control,
+                    fontSize: 13,
+                  }}
+                >
+                  {t('teamOpt.result.rankEquipment', 'Rank equipment')}
+                </Button>
+              </Box>
+            </>
+          ) : (
+            <Typography sx={type.label}>
+              {t(
+                'teamOpt.inspect.rankStale',
+                'Run Team optimize again to rank equipment for these settings.'
+              )}
+            </Typography>
+          )}
         </Box>
-      </Box>
+      )}
     </Box>
   )
 }
