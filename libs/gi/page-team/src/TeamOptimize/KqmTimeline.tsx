@@ -422,7 +422,7 @@ export function KqmTimeline({
             h.characterKey === characterKey &&
             h.t >= start &&
             h.t < nextOwn &&
-            h.path[0] === talent &&
+            (h.talent ?? h.path[0]) === talent &&
             mapping.hitAttacks.has(h)
         )
       : []
