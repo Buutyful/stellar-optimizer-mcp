@@ -336,6 +336,7 @@ export async function runTeamOpt(
           ? {
               ...result,
               attacks: result.attacks ?? attacks,
+              rotationTime: result.rotationTime ?? rotation?.base.rotationTime,
               writtenRotation: job.rotation,
             }
           : result

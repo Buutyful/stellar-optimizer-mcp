@@ -46,6 +46,7 @@ import {
   optimizeTeam,
   partTerms,
   recalculateTeamOpt,
+  runInvestmentJob,
   runTeamOpt,
   statGains,
   TeamOptRequirementsUnmet,
@@ -272,6 +273,76 @@ describe('recalculate displayed team gear', () => {
       })
     ).toThrow('A weapon in these builds is missing')
   })
+})
+
+it('uses the same recorded rotation for inventory DPS and investments', async () => {
+  const { database, teamId, ids } = setup()
+  const teamOpt = {
+    ...initTeamOpt(),
+    rotationTime: 12,
+    attacks: { [ayaka]: [attack(['skill', 'press'], 1)] },
+    optimizeWeapons: false,
+  }
+  const rotation = {
+    text: 'Shenhe E -> Ayaka E W15',
+    opener: '',
+    timing: { edits: {} },
+    frameData: {},
+    names: [
+      { characterKey: ayaka, name: 'Ayaka' },
+      { characterKey: shenhe, name: 'Shenhe' },
+    ],
+  }
+  const from = {
+    builds: { [ayaka]: ids.crit, [shenhe]: ids.atk },
+    weapons: {},
+    optimized: [ayaka, shenhe],
+  }
+  const onResult = vi.fn()
+  await runTeamOpt(
+    database,
+    {
+      teamId,
+      gender: 'F',
+      teamOpt,
+      rotation,
+      rankFrom: from,
+      ranking: false,
+      lowImpact: true,
+      maxWorkers: 1,
+    },
+    initStatus(),
+    { onResult, onOptions: vi.fn() }
+  )
+  const result: TeamOptResult = onResult.mock.calls[0][0]
+  expect(result.rotationTime).toBeGreaterThan(15)
+  expect(result.writtenRotation).toEqual(rotation)
+  const job = {
+    mode: 'inventory' as const,
+    teamId,
+    gender: 'F' as const,
+    teamOpt: { ...teamOpt, attacks: result.attacks! },
+    result,
+    rotation: { ...rotation, text: 'Shenhe E -> Ayaka E W25' },
+    cons: { [ayaka]: 1 },
+  }
+  const upgrade = await runInvestmentJob(database, job)
+  expect(upgrade?.seconds).toBe(result.rotationTime)
+
+  const custom = await runInvestmentJob(database, {
+    ...job,
+    text: job.rotation.text,
+  })
+  expect(custom?.seconds).toBeGreaterThan(25)
+  const manual = await runInvestmentJob(database, {
+    ...job,
+    result: {
+      ...result,
+      writtenRotation: undefined,
+      rotationTime: teamOpt.rotationTime,
+    },
+  })
+  expect(manual?.seconds).toBe(teamOpt.rotationTime)
 })
 
 /** The value the app shows for `path` of `characterKey`, computed the regular way */

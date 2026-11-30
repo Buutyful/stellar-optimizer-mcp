@@ -892,8 +892,8 @@ export function teamRunRotation(
 
 /**
  * `teamRunRotation` for a Team optimize run and its recalculation: none when the attacks were
- * changed by hand since the rotation was played (the run takes them as they are). What-ifs (timed
- * set effects, investments) still play the written rotation.
+ * changed by hand since the rotation was played (the run takes them as they are). Timed set
+ * previews and explicit investment rotation variants can still use the written rotation.
  */
 export function teamRunRotationForRun(
   database: Database,
