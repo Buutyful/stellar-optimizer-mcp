@@ -63,3 +63,16 @@ export function enkaStatDraft(
     incompleteSets: skipped.some(({ item }) => item === 'artifact'),
   }
 }
+
+export function enkaTeamStatDrafts(
+  showcase: EnkaShowcase,
+  members: readonly { teamCharId: string; characterKey: CharacterKey }[]
+) {
+  return members.map(({ teamCharId, characterKey }) => ({
+    teamCharId,
+    characterKey,
+    result: enkaStatDraft(showcase, characterKey),
+  }))
+}
+
+export type EnkaTeamStatDrafts = ReturnType<typeof enkaTeamStatDrafts>

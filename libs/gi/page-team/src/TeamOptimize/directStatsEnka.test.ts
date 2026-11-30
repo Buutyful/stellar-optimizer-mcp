@@ -1,6 +1,6 @@
 import type { EnkaAvatar } from '@genshin-optimizer/gi/good'
 import { describe, expect, it } from 'vitest'
-import { enkaStatDraft } from './directStatsEnka'
+import { enkaStatDraft, enkaTeamStatDrafts } from './directStatsEnka'
 
 const ayato: EnkaAvatar = {
   avatarId: 10000066,
@@ -119,5 +119,22 @@ describe('team stat import from Enka', () => {
         'KamisatoAyato'
       )
     ).toEqual({ error: 'missingWeapon' })
+  })
+  it('matches the team by character and reports unavailable members independently', () => {
+    const result = enkaTeamStatDrafts(
+      { avatarInfoList: [ayato, { avatarId: 10000021 }] },
+      [
+        { teamCharId: 'amber', characterKey: 'Amber' },
+        { teamCharId: 'ganyu', characterKey: 'Ganyu' },
+        { teamCharId: 'ayato', characterKey: 'KamisatoAyato' },
+        { teamCharId: 'bennett', characterKey: 'Bennett' },
+      ]
+    )
+    expect(result).toMatchObject([
+      { teamCharId: 'amber', result: { error: 'missingStats' } },
+      { teamCharId: 'ganyu', result: { error: 'missingCharacter' } },
+      { teamCharId: 'ayato', result: { totals: { atk: 1800 } } },
+      { teamCharId: 'bennett', result: { error: 'missingCharacter' } },
+    ])
   })
 })

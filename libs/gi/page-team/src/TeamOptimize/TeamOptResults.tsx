@@ -33,9 +33,9 @@ import type {
 import {
   ArtifactCardPico,
   ArtifactDetails,
-  ArtifactSlotName,
   ArtifactSetName,
   ArtifactSetTooltip,
+  ArtifactSlotName,
   CharacterName,
   calculateEnergyRecharge,
   EnemyDefeatTime,
@@ -3315,10 +3315,12 @@ export function WeaponThumb({
   weapon,
   highlight,
   size = 44,
+  showRefinement = true,
 }: {
   weapon: ICachedWeapon
   highlight: boolean
   size?: number
+  showRefinement?: boolean
 }) {
   const { rarity } = getWeaponStat(weapon.key)
   return (
@@ -3344,7 +3346,7 @@ export function WeaponThumb({
         alt=""
         sx={{ width: '100%', height: '100%', display: 'block' }}
       />
-      {weaponHasRefinement(weapon.key) && (
+      {showRefinement && weaponHasRefinement(weapon.key) && (
         <Typography
           component="span"
           sx={{
