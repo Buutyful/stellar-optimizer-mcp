@@ -39,6 +39,7 @@ import {
   KQM_REPEATS,
   kitModels,
   kqmBurstEvery,
+  kqmLockedWeapon,
   kqmMemberConstellation,
   kqmSimGear,
   parseFrameData,
@@ -688,8 +689,7 @@ export function memberNamesOf(
 export function useSimTeam(
   members: TeamOptMember[],
   /**
-   * KQM theorycrafting's settings: the rotation is then played at its constellations, with none
-   * of the members' own weapons or sets (it never uses their builds)
+   * KQM theorycrafting's settings: its constellations and weapon locks before it has builds.
    */
   kqm?: TeamOptKqm,
   /**
@@ -725,7 +725,11 @@ export function simTeamFor(
     gear: Object.fromEntries(
       own.members.flatMap((k) => {
         const build = kqmBuilds?.[k]
-        return build ? [[k, kqmSimGear(build)]] : []
+        if (build) return [[k, kqmSimGear(build)]]
+        const locked = kqmLockedWeapon(k, kqm)
+        return locked
+          ? [[k, { weapon: locked.key, refinement: locked.refinement }]]
+          : []
       })
     ),
   }
@@ -1221,9 +1225,7 @@ export function useRotationWriter({
   /** The team's data: the names of what the timeline follows */
   teamData?: TeamData
   /**
-   * KQM theorycrafting's settings, on its tab: the rotation is previewed at its constellations
-   * without the members' own gear, and the timeline shows no damage or stats (those are the
-   * members' own builds')
+   * KQM theorycrafting's settings for the preview, including its constellations and weapon locks.
    */
   kqm?: TeamOptKqm
   /** With KQM: the shown result's builds, whose weapon and set effects the preview plays */
