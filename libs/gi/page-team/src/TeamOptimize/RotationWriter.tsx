@@ -3887,7 +3887,12 @@ export function WriterQuickRow({
         })}
       />
       {quickTokens.map((tok) => (
-        <Tooltip key={tok.key} arrow title={tip(tok.label)}>
+        <Tooltip
+          key={tok.key}
+          arrow
+          describeChild={!!tok.caption}
+          title={tip(tok.label)}
+        >
           <ButtonBase
             onClick={() => onInsert(tok.text)}
             onMouseDown={keepFocus}
@@ -3909,7 +3914,7 @@ export function WriterQuickRow({
                 sx={{ width: 5, height: 5, borderRadius: '50%' }}
               />
             )}
-            {tok.text}
+            {tok.caption ?? tok.text}
           </ButtonBase>
         </Tooltip>
       ))}

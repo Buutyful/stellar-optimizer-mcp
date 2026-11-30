@@ -24,6 +24,7 @@ import type { CharacterKey } from '@genshin-optimizer/gi/consts'
  *   D       dash                             J    jump
  *   4[N5 CD] / 4N5CD  a group written once with how many times (1 to 20)
  *   W1.5    wait 1.5 s (W90f: 90 frames; Mualani in her blessing walks on Sharky meanwhile)
+ *   OUT0.8  Mizuki stays outside Dreamdrifter cloud range for 0.8 s (OUT48f: 48 frames)
  *   WK / WK11f  walk (gcsim's walk: 1 frame by default; Tartaglia's next Skill is his walking one)
  *   E? / Q?  only when ready (left out, not waited for, when it is not: "Sucrose N1 E? D")
  *   [Q EEE]?/[N3 N3 N3]  a group played only when its first Skill or Burst is ready, the
@@ -65,6 +66,8 @@ export interface RotationAction {
   from?: number
   /** Wait: a walk ("WK", gcsim's walk), not idle time */
   walk?: boolean
+  /** Wait: Mizuki moves beyond Dreamdrifter cloud range for this duration (OUT0.8). */
+  outOfRange?: true
   /** Used only when ready ("E?", "Q?"): left out, not waited for, when it is not */
   optional?: boolean
   /** An optional action's alternative ("Q?/N3", "E?/N2 CA"): played instead when it is not ready */
@@ -530,6 +533,7 @@ function parseActions(
       return SKILL_BURST_ALT.test(word) ? word : word.split('/')[0]
     })
     .join(' ')
+  const rangeWord = /\s*out(?![a-z])([^\s]*)/iy
   const token =
     /\s*(?:(w)\s*((?:k\s*)?[\d.]+f?|k)|(h|t)?(e)(\?)?|(q)(\?)?|(n)\s*([1-6](?:-[1-6])?)|(ca|c)(\d+)?(f)?(?:\[\s*(?:((?:beams|bullets)\s*=\s*\d+)|(cancel|early_cancel\s*=\s*1)|(weakspot(?:\s*=\s*1)?))\s*\])?|([hl])?(p)(\[\s*collision(?:\s*=\s*([\d.]+))?\s*\])?|(d)(\?)?|(j))/iy
   let i = 0
@@ -542,6 +546,25 @@ function parseActions(
     if (sw) {
       actions.push({ kind: 'swap', text: sw[1] })
       i = swapWord.lastIndex
+      continue
+    }
+    rangeWord.lastIndex = i
+    const range = rangeWord.exec(s)
+    if (range) {
+      i = rangeWord.lastIndex
+      const text = range[0].trim()
+      const length = /^(\d+(?:\.\d+)?|\.\d+)(f)?$/i.exec(range[1])
+      const count = length ? Number(length[1]) / (length[2] ? 60 : 1) : 0
+      const frames = Math.round(count * 60)
+      if (characterKey !== 'YumemizukiMizuki')
+        warnings.push(
+          `${who}: "${text}" is only used in Mizuki's rotation (skipped)`
+        )
+      else if (!Number.isFinite(frames) || frames < 1)
+        warnings.push(
+          `${who}: "${text}" needs a duration, such as OUT0.8 or OUT48f (skipped)`
+        )
+      else actions.push({ kind: 'wait', count, outOfRange: true, text })
       continue
     }
     token.lastIndex = i
@@ -1125,7 +1148,7 @@ export function rotationSpans(
           to: w.from + played.length,
           kind: problems.length
             ? 'unknown'
-            : /^w\s*[\d.]+f?$/i.test(played)
+            : /^(?:w|out)\s*[\d.]+f?$/i.test(played)
               ? 'wait'
               : 'action',
         })

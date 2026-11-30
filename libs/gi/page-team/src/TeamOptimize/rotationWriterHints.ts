@@ -8,6 +8,7 @@ export interface WriterQuickToken {
   text: string
   key: string
   label: string
+  caption?: string
   /** Set on kit-specific chips so the UI can colour their dot by the member's lane */
   characterKey?: CharacterKey
 }
@@ -242,6 +243,20 @@ export function teamQuickTokens(
   }
 
   // Kit-specific shortcuts for characters actually in this team
+  if (has('YumemizukiMizuki'))
+    tokens.push({
+      text: 'W0.8 OUT0.8',
+      key: 'mizukiOutOfRange',
+      characterKey: 'YumemizukiMizuki',
+      caption: t(
+        'teamOpt.writer.token.mizukiOutOfRange',
+        'Mizuki out of range'
+      ),
+      label: t(
+        'teamOpt.writer.token.mizukiOutOfRangeTip',
+        'Insert after Mizuki’s Skill (E). Wait 0.8 s, then spend 0.8 s outside cloud range to delay the next cloud. Adjust the times to fit your rotation.'
+      ),
+    })
   if (has('Beidou'))
     tokens.push({
       text: 'hE[stacks=1]',
@@ -376,6 +391,25 @@ export function teamSyntaxRows(
   const secondName = names[1]?.name ?? firstName
 
   const teamRows: WriterSyntaxRow[] = []
+  if (has('YumemizukiMizuki'))
+    teamRows.push(
+      {
+        code: 'E W0.8 OUT0.8 W7.4',
+        characterKey: 'YumemizukiMizuki',
+        meaning: t(
+          'teamOpt.writer.syntax.mizukiOutOfRange',
+          'Mizuki’s pull-out tech. After E and a short wait, move out of cloud range for 0.8 s and return. A cloud due during OUT waits until she returns. OUT48f is the same duration in frames.'
+        ),
+      },
+      {
+        code: 'E W0.8 OUT0.8 W4.5 Q W0.5',
+        characterKey: 'YumemizukiMizuki',
+        meaning: t(
+          'teamOpt.writer.syntax.mizukiOutOfRangeBurst',
+          'Timed Burst variant. If Q Swirls after Revelation is ready, it can enhance the 11th cloud while it is in flight. Check the timing and Cryo aura in your team’s timeline.'
+        ),
+      }
+    )
   if (holdMembers.length) {
     teamRows.push({
       code: 'hE',

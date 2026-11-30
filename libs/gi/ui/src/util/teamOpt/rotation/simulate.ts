@@ -117,6 +117,8 @@ export interface SimulationResult {
     optional?: true
     /** A written wait: what the member is still doing in it (its kit's `waitDuring`) */
     during?: string
+    /** A written interval outside Mizuki’s Dreamdrifter cloud range. */
+    outOfRange?: true
   }[]
   /** The kept rotation's written waits (W1.5), in the same form as `actions` */
   waits?: SimulationResult['actions']
@@ -1693,11 +1695,17 @@ export function simulateRotation({
         frames,
         index: own ? i : undefined,
         ...(opener && !alternative && { openerIndex: i }),
+        ...(action.outOfRange && { outOfRange: true }),
         defaultFrames,
       })
       const during = kit.waitDuring?.(states.get(characterKey), now)
       if (during) waits[waits.length - 1].during = during
-      kit.onWait?.(ctxAt(now, characterKey), states.get(characterKey), frames)
+      kit.onWait?.(
+        ctxAt(now, characterKey),
+        states.get(characterKey),
+        frames,
+        action
+      )
       now += frames
       return
     }

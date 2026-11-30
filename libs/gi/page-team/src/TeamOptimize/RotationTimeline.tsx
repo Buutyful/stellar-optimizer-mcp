@@ -1035,8 +1035,13 @@ export const RotationTimeline = memo(function RotationTimeline({
                           index !== undefined && index === selected
                         const isEdited =
                           index !== undefined && edited.has(index)
+                        const rangeLabel = a.outOfRange
+                          ? t('teamOpt.timing.kind.outOfRange', 'Out of range')
+                          : undefined
                         const name = a.wait
-                          ? (a.during ?? t('teamOpt.timing.kind.wait', 'Wait'))
+                          ? (rangeLabel ??
+                            a.during ??
+                            t('teamOpt.timing.kind.wait', 'Wait'))
                           : action
                             ? (a.variant?.label ?? actionName(t, action))
                             : t('teamOpt.timing.entry', 'Entry (automatic)')
@@ -1150,7 +1155,11 @@ export const RotationTimeline = memo(function RotationTimeline({
                                 }
                               }}
                             >
-                              {a.during ? `${a.during} ${a.text}` : a.text}
+                              {rangeLabel
+                                ? 'OUT'
+                                : a.during
+                                  ? `${a.during} ${a.text}`
+                                  : a.text}
                             </ButtonBase>
                           </Tooltip>
                         )
