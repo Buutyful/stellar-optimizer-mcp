@@ -3,8 +3,11 @@
 Newest first. One line per change: `- <local time with offset> · <commit> · <scope>: <summary>`.
 See AGENTS.md for the rules.
 
-- 2026-12-01 01:06 +05:30 · pending · optimizers/kqm: kqm.ts (3,576 lines) split into kqmTypes, kqmSettings, kqmArtifacts, kqmWeapons, kqmSpace and kqmTeam; kqm.ts keeps the search (runKqm); it no longer passes gi/solver's roll constants and types through, and uses gi/db's TeamOptBuffState instead of its own copy
-- 2026-12-01 01:06 +05:30 · pending · engine: Biome's unused-import fix is a safe fix, so biome check --write removes unused imports
+- 2026-12-01 01:09 +05:30 · pending · sim: parse.ts (1,295 lines) split into rotationMembers, parseActions, rotationWords, rotationSpans and everyNth; parse.ts keeps parseRotation and the steps (287 lines)
+- 2026-12-01 01:09 +05:30 · pending · team: objective.ts (1,244 lines) split into attackSegments, teamSources and teamRotationHits; objective.ts keeps the rotation nodes and damage (413 lines)
+- 2026-12-01 01:09 +05:30 · pending · optimizers/rotation: rotationSearch.ts's edit vocabulary moved to rotationEdits (rotationSearch.ts 411 lines); the curated constellation hints moved to curatedConsHints (consRotationHints.ts 617 lines)
+- 2026-12-01 01:06 +05:30 · da833f0d · optimizers/kqm: kqm.ts (3,576 lines) split into kqmTypes, kqmSettings, kqmArtifacts, kqmWeapons, kqmSpace and kqmTeam; kqm.ts keeps the search (runKqm); it no longer passes gi/solver's roll constants and types through, and uses gi/db's TeamOptBuffState instead of its own copy
+- 2026-12-01 01:06 +05:30 · da833f0d · engine: Biome's unused-import fix is a safe fix, so biome check --write removes unused imports
 - 2026-12-01 01:01 +05:30 · 56a1ceeb · optimizers/team: solve.ts (3,943 lines) split: result and session types (solveTypes), rotation evaluation (evaluate), artifact-set rules (setRules), gear and state helpers (teamState), solve memo and keys (solveMemo); optimizeTeam stays in solve.ts (3,186 lines) until its closures get a run context
 - 2026-12-01 00:57 +05:30 · 7b6e58d4 · fight: stygianFights.ts (2,381 lines) split into fightTypes, cycles, the shared fightModel and one file per boss under bosses/; stygianFights.ts keeps the registry and entry points (205 lines)
 - 2026-12-01 00:54 +05:30 · 2e19324a · sim: kit state is typed: KitModel<S> takes it from the kit's init, its callbacks are method signatures, and every kit is written as defineKit(Ellipsis) (131 kits, 7 test probes); no any is left in sim, and Mavuika's file is one line longer from the wrapper

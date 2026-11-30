@@ -8,7 +8,7 @@ import {
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import type { LoadoutDatum } from '@genshin-optimizer/gi/db'
 import { ArtCharDatabase, type TeamOptAttack } from '@genshin-optimizer/gi/db'
-import { attackHitData } from '../objective'
+import { attackHitData } from '../teamRotationHits'
 
 const state = (hit: SimHit | undefined, name: string) =>
   hit?.states?.find((s) => s.owner === 'Valeriy' && s.path[1] === name)?.value

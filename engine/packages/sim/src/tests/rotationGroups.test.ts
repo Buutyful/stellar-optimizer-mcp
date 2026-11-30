@@ -5,12 +5,10 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import { getCharEle } from '@genshin-optimizer/gi/stats'
 import { describe, expect, it } from 'vitest'
-import {
-  everyNthBursts,
-  parseRotation,
-  rotationSpans,
-  rotationWords,
-} from '../parse'
+import { everyNthBursts } from '../everyNth'
+import { parseRotation } from '../parse'
+import { rotationSpans } from '../rotationSpans'
+import { rotationWords } from '../rotationWords'
 import { simulateRotation } from '../simulate'
 
 const yae: CharacterKey[] = ['YaeMiko']

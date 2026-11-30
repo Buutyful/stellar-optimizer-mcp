@@ -1,5 +1,6 @@
 export { Cooldowns } from './cooldowns'
 export { ENERGY_CALC_SOURCE, energyCalcData } from './energyCalcData'
+export { everyNthBursts } from './everyNth'
 export { isFrostbreathReaction } from './frostbreath'
 export { GEAR_KEYS, rotationWeaponKey } from './gearEffects'
 export { annulusHitChance, diskIntersection } from './geometry'
@@ -14,21 +15,15 @@ export type {
   RotationAction,
   RotationActionKind,
   RotationMember,
-  RotationSpan,
   RotationStep,
-  RotationWordStep,
 } from './parse'
-export {
-  actionVariants,
-  everyNthBursts,
-  memberSteps,
-  parseRotation,
-  rotationSpans,
-  rotationWords,
-  swapRotationMembers,
-  wordsRotationText,
-} from './parse'
+export { memberSteps, parseRotation, swapRotationMembers } from './parse'
+export { actionVariants } from './parseActions'
 export { icdTracker, polestarBonus } from './reactions'
+export type { RotationSpan } from './rotationSpans'
+export { rotationSpans } from './rotationSpans'
+export type { RotationWordStep } from './rotationWords'
+export { rotationWords, wordsRotationText } from './rotationWords'
 export { isSacrificialWeapon } from './sacrificial'
 export type {
   ActionFrameEdit,

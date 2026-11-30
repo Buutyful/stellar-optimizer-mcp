@@ -1,3 +1,4 @@
+export { attackSegments } from './attackSegments'
 export type { CharacterOverride, TeamDataOverrides } from './data'
 export { getTeamDataWith, teamConditionals } from './data'
 export type { Snapshot, SnapshotScope } from './databaseSnapshot'
@@ -20,16 +21,11 @@ export {
   teamOptBonusStats,
   teamOptMembers,
 } from './members'
-export type { RotationDamageCache, TeamOptHit } from './objective'
+export type { RotationDamageCache } from './objective'
 export {
-  attackDamageOutcomes,
-  attackHitData,
-  attackSegments,
   constValue,
   rotationDamage,
   teamRotationEngine,
-  teamRotationHits,
-  teamRotationHitsAsync,
   teamRotationNodes,
 } from './objective'
 export { rotationCalculation } from './rotationCalculation'
@@ -40,6 +36,13 @@ export {
 } from './ruleConditionals'
 export { tabStartsWithoutEnergy } from './teamEnemy'
 export { replayTeamAttacks, writtenTeamReplay } from './teamReplay'
+export type { TeamOptHit } from './teamRotationHits'
+export {
+  attackDamageOutcomes,
+  attackHitData,
+  teamRotationHits,
+  teamRotationHitsAsync,
+} from './teamRotationHits'
 export type { WeaponCalculatorImpact } from './weapons'
 export {
   canAssignTeamWeapons,

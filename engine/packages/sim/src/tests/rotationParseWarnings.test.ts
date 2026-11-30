@@ -1,6 +1,7 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import { describe, expect, it } from 'vitest'
-import { parseRotation, rotationSpans } from '../parse'
+import { parseRotation } from '../parse'
+import { rotationSpans } from '../rotationSpans'
 
 const team = (entries: [CharacterKey, string][]) =>
   entries.map(([characterKey, name]) => ({ characterKey, name }))

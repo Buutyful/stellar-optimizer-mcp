@@ -18,13 +18,15 @@ import type { LoadoutDatum, TeamOpt } from '@genshin-optimizer/gi/db'
 import { ArtCharDatabase, initTeamOpt } from '@genshin-optimizer/gi/db'
 import { describe, expect, it } from 'vitest'
 import {
-  constellationHintOf,
-  constellationRotationHints,
-  isAutoAdaptableHint,
   mergeMemberRotations,
   stepDiffSummary,
   suggestConstellationRotations,
 } from '../consRotationHints'
+import {
+  constellationHintOf,
+  constellationRotationHints,
+  isAutoAdaptableHint,
+} from '../curatedConsHints'
 
 function buildKqmDb(
   membersSpec: readonly [CharacterKey, WeaponKey][],

@@ -23,11 +23,8 @@ import type { LoadoutDatum } from '@genshin-optimizer/gi/db'
 import { ArtCharDatabase } from '@genshin-optimizer/gi/db'
 import { getCharEle } from '@genshin-optimizer/gi/stats'
 import { describe, expect, it } from 'vitest'
-import type { RotationScore, RotationSearchProgress } from '../rotationSearch'
 import {
   allRotationEdits,
-  candidateRank,
-  energyFits,
   fieldAttacks,
   holdsSkill,
   mainMember,
@@ -35,9 +32,10 @@ import {
   rotationEdits,
   rotationGuard,
   rotationVocabulary,
-  searchRotations,
   stepOrders,
-} from '../rotationSearch'
+} from '../rotationEdits'
+import type { RotationScore, RotationSearchProgress } from '../rotationSearch'
+import { candidateRank, energyFits, searchRotations } from '../rotationSearch'
 import { erCostOf } from '../rotationSearchEr'
 import { jitterSwapOffsets } from '../rotationSearchPool'
 

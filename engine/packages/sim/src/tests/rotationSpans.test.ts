@@ -1,6 +1,6 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import { describe, expect, it } from 'vitest'
-import { rotationSpans } from '../parse'
+import { rotationSpans } from '../rotationSpans'
 
 const members = (
   [

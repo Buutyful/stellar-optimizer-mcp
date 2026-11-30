@@ -1,7 +1,8 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import { getCharEle } from '@genshin-optimizer/gi/stats'
 import { describe, expect, it } from 'vitest'
-import { parseRotation, rotationSpans } from '../parse'
+import { parseRotation } from '../parse'
+import { rotationSpans } from '../rotationSpans'
 import { simulateRotation } from '../simulate'
 
 const names = (keys: CharacterKey[]) =>

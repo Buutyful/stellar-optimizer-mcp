@@ -1,6 +1,7 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import { describe, expect, it } from 'vitest'
-import { everyNthBursts, parseRotation } from '../parse'
+import { everyNthBursts } from '../everyNth'
+import { parseRotation } from '../parse'
 import { simulateRotation } from '../simulate'
 
 const members: CharacterKey[] = ['Ineffa', 'Columbina', 'Sucrose', 'Flins']

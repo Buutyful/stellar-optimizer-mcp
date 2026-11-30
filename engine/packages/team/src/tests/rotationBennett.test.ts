@@ -9,7 +9,7 @@ import {
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import type { LoadoutDatum } from '@genshin-optimizer/gi/db'
 import { ArtCharDatabase, type TeamOptAttack } from '@genshin-optimizer/gi/db'
-import { attackHitData } from '../objective'
+import { attackHitData } from '../teamRotationHits'
 
 it('grants Bennett’s buff and C6 infusion on field ticks, then retains the recipient’s buff after swapping', () => {
   const members: CharacterKey[] = ['Bennett', 'Keqing']

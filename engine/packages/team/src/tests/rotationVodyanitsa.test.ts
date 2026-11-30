@@ -10,7 +10,7 @@ import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import type { LoadoutDatum } from '@genshin-optimizer/gi/db'
 import { ArtCharDatabase, type TeamOptAttack } from '@genshin-optimizer/gi/db'
 import { allStats } from '@genshin-optimizer/gi/stats'
-import { attackDamageOutcomes, attackHitData } from '../objective'
+import { attackDamageOutcomes, attackHitData } from '../teamRotationHits'
 
 function run(
   members: CharacterKey[],

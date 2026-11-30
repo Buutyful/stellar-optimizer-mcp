@@ -4,7 +4,7 @@ import type { ArtCharDatabase } from '@genshin-optimizer/gi/db'
 import { uiDataForTeam } from '@genshin-optimizer/gi/uidata'
 import { read } from '@genshin-optimizer/gi/wr'
 import { getTeamDataWith, type TeamDataOverrides } from './data'
-import { attackDamageOutcomes } from './objective'
+import { attackDamageOutcomes } from './teamRotationHits'
 
 /**
  * Team calculations kept for reuse, the most recently read: each is a whole team's data, and a

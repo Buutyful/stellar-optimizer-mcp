@@ -10,7 +10,7 @@ import {
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import type { LoadoutDatum } from '@genshin-optimizer/gi/db'
 import { ArtCharDatabase, type TeamOptAttack } from '@genshin-optimizer/gi/db'
-import { attackHitData } from '../objective'
+import { attackHitData } from '../teamRotationHits'
 
 const run = (
   text: string,
