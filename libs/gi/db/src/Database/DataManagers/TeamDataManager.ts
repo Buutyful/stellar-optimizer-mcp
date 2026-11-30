@@ -155,6 +155,8 @@ export interface Team {
   importedFrom?: {
     name?: string
     url?: string
+    /** The original source’s benchmark DPS. */
+    referenceDps?: number
     /** The characters the player did not have: the import added them (not theirs until built) */
     added?: CharacterKey[]
   }
@@ -385,12 +387,16 @@ export class TeamDataManager extends DataManager<
         typeof v === 'string' && v.length <= max ? v : undefined
       const name = text(importedFrom.name, 60)
       const url = text(importedFrom.url, 500)
+      const dps = importedFrom.referenceDps
       const added = Array.isArray(importedFrom.added)
         ? importedFrom.added.filter((k) => allCharacterKeys.includes(k))
         : []
       validated.importedFrom = {
         ...(name ? { name } : {}),
         ...(url?.startsWith('https://') ? { url } : {}),
+        ...(typeof dps === 'number' && Number.isFinite(dps) && dps > 0
+          ? { referenceDps: dps }
+          : {}),
         ...(added.length ? { added } : {}),
       }
     }

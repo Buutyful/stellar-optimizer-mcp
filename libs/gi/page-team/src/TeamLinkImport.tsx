@@ -321,7 +321,11 @@ function TeamPreview({
               {Math.round(dps).toLocaleString()}
             </Typography>
             <Typography sx={{ ...type.label, fontSize: 12 }}>
-              {t('teamLink.reference', 'DPS, their result')}
+              {sourceName
+                ? t('teamLink.referenceNamed', '{{source}} reference DPS', {
+                    source: sourceName,
+                  })
+                : t('teamLink.referenceDps', 'Source reference DPS')}
             </Typography>
           </Box>
         ) : null}
@@ -358,6 +362,14 @@ function TeamPreview({
             />
           )}
           <Facts team={team} />
+          {!!dps && (
+            <Typography variant="body2" color="text.secondary">
+              {t(
+                'teamLink.referenceHint',
+                'Team Optimize simulates the imported builds and rotation. Its DPS can differ from the source benchmark.'
+              )}
+            </Typography>
+          )}
         </>
       )}
       {problems.length > 0 && <Problems problems={problems} />}

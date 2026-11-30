@@ -414,6 +414,7 @@ const copiedKey = (teamId: string) => `teamOptRotationCopied_${teamId}`
 const timingKey = (teamId: string) => `teamOptRotationTiming_${teamId}`
 /** A fingerprint of the attacks the written rotation was last played into (hand edits change them) */
 const playedKey = (teamId: string) => `teamOptRotationPlayed_${teamId}`
+const timedGearPrintPrefix = 'timed-gear:'
 const prints = new WeakMap<object, string>()
 function attacksPrint(attacks: unknown) {
   // (saved attacks are replaced, not changed, when edited: one print per list)
@@ -428,6 +429,10 @@ function attacksPrint(attacks: unknown) {
   if (attacks && typeof attacks === 'object') prints.set(attacks, print)
   return print
 }
+function matchesAttacksPrint(played: string, attacks: unknown) {
+  const fingerprint = attacksPrint(attacks)
+  return played === fingerprint || played === timedGearPrintPrefix + fingerprint
+}
 /** A tab's attacks were changed by hand since its written rotation was played into them */
 function editedByHand(database: Database, teamId: string, kqm?: boolean) {
   const rid = rotationIdOf(teamId, kqm)
@@ -436,7 +441,7 @@ function editedByHand(database: Database, teamId: string, kqm?: boolean) {
   const played = readStored(database, playedKey(rid))
   return (
     played !== null &&
-    played !== attacksPrint(scopeAttacks(database, teamId, kqm))
+    !matchesAttacksPrint(played, scopeAttacks(database, teamId, kqm))
   )
 }
 /**
@@ -471,7 +476,7 @@ export function useEditedByHand(teamId: string, kqm?: boolean) {
       !!text?.trim() &&
       !manual &&
       played !== null &&
-      played !== attacksPrint(attacks ?? {}),
+      !matchesAttacksPrint(played, attacks ?? {}),
     [text, manual, played, attacks]
   )
 }
@@ -1129,15 +1134,17 @@ export function applyWritten({
       layeredAssignment(values, [m.characterKey, 'lockHomework'], 'on')
       teamChar.conditional = values
     })
-  const attacks = perRotation(
-    rotationAttacks(sim, (owner, path) => {
-      const d = defaults.find(
-        (x) => x.owner === owner && x.path.join('.') === path.join('.')
+  const attacks = kqm
+    ? perRotation(
+        rotationAttacks(sim, (owner, path) => {
+          const d = defaults.find(
+            (x) => x.owner === owner && x.path.join('.') === path.join('.')
+          )
+          return d ? d.value : own(owner, path)
+        }),
+        rotations
       )
-      return d ? d.value : own(owner, path)
-    }),
-    rotations
-  )
+    : result.attacks
   const seconds = sim.frames / 60 / rotations
   const unsupported = sim.unsupported
   const update = (o: TeamOpt) => {
@@ -1156,7 +1163,11 @@ export function applyWritten({
   writeStored(database, frameDataKey, JSON.stringify(frameData))
   writeStored(database, consKey(rid), JSON.stringify(constellations))
   const after = attacksNow()
-  writeStored(database, playedKey(rid), attacksPrint(after))
+  writeStored(
+    database,
+    playedKey(rid),
+    (kqm ? '' : timedGearPrintPrefix) + attacksPrint(after)
+  )
   return {
     ...snapshot,
     kqm: !!kqm,
@@ -1240,7 +1251,7 @@ export function useRotationWriter({
   /** A rotation search's button beside the rotation box, from its text (it may replace it) */
   searchButton?: SearchButton
 }) {
-  const { t } = useTranslation('page_team')
+  const { t, i18n } = useTranslation('page_team')
   const database = useDatabase()
   // (whether the writer is open: kept apart from the page, so opening it draws the writer alone)
   const openStore = useMemo(() => writerOpenStore(), [])
@@ -1271,6 +1282,24 @@ export function useRotationWriter({
     const key = consKey(rid)
     if (!appliedText.trim()) return
     const stored = readStored(database, key)
+    // Replay older imports once, provided the saved attack list has never been edited.
+    const legacyImport = () => {
+      if (isKqm || !database.teams.get(teamId)?.importedFrom) return false
+      const played = readStored(database, playedKey(rid))
+      return (
+        !!played &&
+        !played.startsWith(timedGearPrintPrefix) &&
+        readStored(database, manualAttacksKey(rid)) !== '1' &&
+        !editedByHand(database, teamId)
+      )
+    }
+    if (legacyImport()) {
+      const id = setTimeout(() => {
+        if (legacyImport())
+          applySavedRotation(database, teamId, { i18n, gender })
+      }, 0)
+      return () => clearTimeout(id)
+    }
     // (one used before this was kept: taken as used at these constellations)
     if (stored === null) {
       writeStored(database, key, consSig)

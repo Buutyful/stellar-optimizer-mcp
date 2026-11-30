@@ -1,4 +1,9 @@
-import type { CharacterKey, WeaponKey } from '@genshin-optimizer/gi/consts'
+import {
+  allArtifactSetKeys,
+  allWeaponKeys,
+  type CharacterKey,
+  type WeaponKey,
+} from '@genshin-optimizer/gi/consts'
 import {
   getCharEle,
   getCharWeaponType,
@@ -16,6 +21,11 @@ import type {
 } from './types'
 import { weaponEffects } from './weaponEffects'
 import { WEAPON_MODULES } from './weapons'
+
+export const GEAR_KEYS = new Set<string>([
+  ...allWeaponKeys,
+  ...allArtifactSetKeys,
+])
 
 // Timed-only effects run for every candidate. Custom effects can inspect what is worn,
 // and damage procs only run for the equipped weapon.

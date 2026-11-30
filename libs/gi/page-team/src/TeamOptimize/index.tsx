@@ -430,7 +430,10 @@ export default function TeamBuildWorkspace({
       member.isTc &&
       database.buildTcs.get(member.loadoutDatum.buildTcId)?.directStats
   )
-  const evaluateDirect = hasDirectStats && (!poolSize || !optimizable.length)
+  const calculateSelected =
+    (hasDirectStats && (!poolSize || !optimizable.length)) ||
+    (!!team?.importedFrom && members.every((member) => member.isTc))
+  const importReference = team?.importedFrom?.referenceDps
   const [runDialog, setRunDialog] = useState(false)
   const startedHere = useRef<{ previous?: number; scroll: number }>()
   useEffect(() => setRunDialog(false), [mode])
@@ -1066,7 +1069,7 @@ export default function TeamBuildWorkspace({
     return () => cancelAnimationFrame(frame)
   }, [mode, resultTime, teamId, rotationOpen])
 
-  const startInventoryRun = (useSelectedBuilds = evaluateDirect) => {
+  const startInventoryRun = (useSelectedBuilds = calculateSelected) => {
     startedHere.current = {
       previous: resultTime,
       scroll: window.scrollY,
@@ -1074,7 +1077,7 @@ export default function TeamBuildWorkspace({
     void run(lowHp?.states, fightBuffs, useSelectedBuilds)
   }
   const openInventoryRun = () => {
-    if (evaluateDirect) startInventoryRun()
+    if (calculateSelected) startInventoryRun()
     else setRunDialog(true)
   }
 
@@ -1251,6 +1254,30 @@ export default function TeamBuildWorkspace({
             />
           )}
         </Box>
+        {mode === 'inventory' && !!importReference && (
+          <Typography
+            variant="body2"
+            color="text.secondary"
+            sx={{ ...numSx, mt: 0.75 }}
+          >
+            {team?.importedFrom?.name
+              ? t(
+                  'teamLink.headerReferenceNamed',
+                  '{{source}} reference · {{dps}} DPS',
+                  {
+                    source: team.importedFrom.name,
+                    dps: Math.round(importReference).toLocaleString(),
+                  }
+                )
+              : t(
+                  'teamLink.headerReference',
+                  'Source reference · {{dps}} DPS',
+                  {
+                    dps: Math.round(importReference).toLocaleString(),
+                  }
+                )}
+          </Typography>
+        )}
         {writer.element}
         {mode === 'kqm' && showStart && (
           <Box
@@ -1927,7 +1954,7 @@ export default function TeamBuildWorkspace({
           attackCount={attackCount}
           optimizable={optimizable}
           ownGear={ownGear}
-          evaluateDirect={evaluateDirect}
+          calculateSelected={calculateSelected}
           onRun={openInventoryRun}
           onBuilds={(own) =>
             own
@@ -2386,7 +2413,7 @@ function RunBar({
   attackCount,
   optimizable,
   ownGear,
-  evaluateDirect,
+  calculateSelected,
   onBuilds,
   onRun,
   onCancel,
@@ -2404,7 +2431,7 @@ function RunBar({
     missing: CharacterKey[]
     onOwn: CharacterKey[]
   }
-  evaluateDirect: boolean
+  calculateSelected: boolean
   /** An imported team: its builds (false) or the player's own (true) */
   onBuilds: (own: boolean) => void
   /** Opens the run's dialog (it starts the run) */
@@ -2432,7 +2459,7 @@ function RunBar({
       : undefined
   const blocked = !attackCount
     ? t('teamOpt.run.noAttacks', 'Add the rotation’s attacks first.')
-    : tcCount === members.length && !imported && !evaluateDirect
+    : tcCount === members.length && !imported && !calculateSelected
       ? t(
           'teamOpt.run.allTc',
           'Every member uses a TC build, which Team optimize keeps as it is. Switch members to their equipped builds, or use KQM Theorycrafting.'
@@ -2455,7 +2482,7 @@ function RunBar({
         : undefined
   // every member switched off: the button still opens Optimize team, where they are switched on
   const allOff =
-    !blocked && !evaluateDirect && !optimizable.length
+    !blocked && !calculateSelected && !optimizable.length
       ? t(
           'teamOpt.run.allSwitchedOff',
           'Every member is switched off: turn members on in Optimize gear.'
@@ -2563,13 +2590,13 @@ function RunBar({
               }}
             >
               {blocked ??
-                (evaluateDirect
+                ownGearNote ??
+                (calculateSelected
                   ? t(
                       'teamOpt.directStats.runNote',
                       'Uses the team’s selected builds.'
                     )
                   : undefined) ??
-                ownGearNote ??
                 allOff ??
                 t('teamOpt.run.toOptimize', {
                   defaultValue: '{{count}} of {{total}} to optimize',
@@ -2603,7 +2630,7 @@ function RunBar({
             !blocked && giCtaSx,
           ]}
         >
-          {evaluateDirect
+          {calculateSelected
             ? t('teamOpt.directStats.run', 'Calculate DPS')
             : t('teamOpt.run.gear', 'Optimize gear')}
         </Button>

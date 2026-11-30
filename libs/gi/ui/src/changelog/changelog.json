@@ -1,5 +1,17 @@
 [
   {
+    "version": "1.56.2",
+    "date": "2026-11-30",
+    "improved": [
+      "Imported teams show the source’s benchmark DPS separately from Team Optimize’s calculation. When every member uses a fixed build, Calculate DPS runs those builds directly."
+    ],
+    "fixed": [
+      "Imported rotations respect timed weapon and artifact buffs from the first preview, so Calculate DPS agrees when the builds and settings stay the same.",
+      "Danica’s fifth Will to Purge now lands before Maid: Cleaner and her Burst enhancement end.",
+      "Qiqi’s coordinated attacks and Stellar team buff now use the separate 17-second window. The Herald’s regular swipes and healing still use their 15-second duration."
+    ]
+  },
+  {
     "version": "1.56.1",
     "date": "2026-11-30"
   },

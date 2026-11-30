@@ -310,6 +310,7 @@ describe('team links', () => {
     })
     expect(database.teams.get(teamId)!.importedFrom).toEqual({
       name: 'Example calcs',
+      referenceDps: 41234,
       url: 'https://example.com/raiden#national',
       added: ['Bennett', 'Xingqiu', 'Xiangling'],
     })

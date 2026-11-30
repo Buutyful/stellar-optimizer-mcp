@@ -3,7 +3,7 @@ import type { TeamOptAttack } from '@genshin-optimizer/gi/db'
 import { getCharStat } from '@genshin-optimizer/gi/stats'
 import type { InputPremodKey } from '@genshin-optimizer/gi/wr-types'
 import { Cooldowns } from './cooldowns'
-import { gearEffects } from './gearEffects'
+import { GEAR_KEYS, gearEffects } from './gearEffects'
 import { Health } from './health'
 import { kitFramesInto, kitModels } from './kits/index'
 import { NORMAL_START_DELAYS } from './normalDelays'
@@ -2556,10 +2556,9 @@ function buffStates(
   }
   const windowsOf = byKey(sim.buffWindows)
   const countedOf = byKey(sim.countedBuffs)
+  const offOnly = keys.map((key) => windowsOf.get(key)?.every((w) => w.offOnly))
   const blank = refs.map(
-    (ref, r) =>
-      !!windowsOf.get(keys[r])?.every((w) => w.offOnly) &&
-      !current?.(ref.owner, ref.path)
+    (ref, r) => offOnly[r] && !current?.(ref.owner, ref.path)
   )
   const lateWindows = sim.buffWindows.filter((w) => w.late && w.end > w.start)
   /** The buffs with a window written after the fact (`SimBuffWindow.late`) on at `t` */
@@ -2613,7 +2612,7 @@ function buffStates(
     }
     return keys.map((key) => by.get(key) ?? '')
   }
-  return { refs, keys, stateAt, valuesFrom, lateAt }
+  return { refs, keys, stateAt, valuesFrom, lateAt, offOnly }
 }
 
 /**
@@ -2675,7 +2674,9 @@ export function rotationAttacks(
    * Filled with each hit's attack (its member's attack at `index`), for a simulation without
    * samples: what a timeline reads a hit's damage from
    */
-  hitAttacks?: Map<SimHit, { characterKey: CharacterKey; index: number }>
+  hitAttacks?: Map<SimHit, { characterKey: CharacterKey; index: number }>,
+  /** Keep simulated gear states independent of defaults derived from the attack list. */
+  explicitGear = false
 ): Partial<Record<CharacterKey, TeamOptAttack[]>> {
   if (sim.samples) {
     // A buff that exists only in one sample must still be explicitly off in
@@ -2695,7 +2696,7 @@ export function rotationAttacks(
     >()
     for (const { probability, result } of sim.samples)
       for (const [member, attacks] of Object.entries(
-        rotationAttacks(result, current, refs)
+        rotationAttacks(result, current, refs, undefined, explicitGear)
       ))
         for (const attack of attacks) {
           const key = JSON.stringify([member, { ...attack, hits: undefined }])
@@ -2712,7 +2713,7 @@ export function rotationAttacks(
       (out[member] ??= []).push(attack)
     return out
   }
-  const { refs, keys, stateAt, valuesFrom, lateAt } = buffStates(
+  const { refs, keys, stateAt, valuesFrom, lateAt, offOnly } = buffStates(
     sim,
     declared,
     current
@@ -2728,6 +2729,9 @@ export function rotationAttacks(
       sources: SimHit[]
     }
   >()
+  const explicit = refs.map(
+    (ref, i) => explicitGear && !offOnly[i] && GEAR_KEYS.has(ref.path[0])
+  )
   const add = (hit: SimHit, states: string[], w: number, source: SimHit) => {
     const contributorStates = hit.contributors?.length
       ? Object.fromEntries(
@@ -2947,12 +2951,12 @@ export function rotationAttacks(
         : hit.label,
     }
     const on = refs.flatMap((ref, i) =>
-      states[i] && current(ref.owner, ref.path) !== states[i]
+      states[i] && (explicit[i] || current(ref.owner, ref.path) !== states[i])
         ? [{ owner: ref.owner, path: ref.path, value: states[i] }]
         : []
     )
     const off = refs.flatMap((ref, i) =>
-      !states[i] && current(ref.owner, ref.path)
+      !states[i] && (explicit[i] || current(ref.owner, ref.path))
         ? [{ owner: ref.owner, path: ref.path, hits: 0 }]
         : []
     )

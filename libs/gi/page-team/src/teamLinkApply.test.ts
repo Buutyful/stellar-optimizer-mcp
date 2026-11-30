@@ -5,10 +5,15 @@ import type { TeamLinkJson } from '@genshin-optimizer/gi/ui'
 import {
   evaluateTeamRotation,
   readTeamLink,
+  recalculateTeamOpt,
   teamOptMembers,
 } from '@genshin-optimizer/gi/ui'
 import { describe, expect, it } from 'vitest'
-import { kqmRotationId, writtenRotationOf } from './TeamOptimize/RotationWriter'
+import {
+  kqmRotationId,
+  teamRunRotationForRun,
+  writtenRotationOf,
+} from './TeamOptimize/RotationWriter'
 import { importTeamFromLink } from './teamLinkApply'
 
 const i18n = { t: (k: string) => k.split(':').pop() } as never
@@ -20,6 +25,7 @@ const link: TeamLinkJson = {
   teams: [
     {
       name: 'Raiden National',
+      reference: { dps: 41234, rotationSeconds: 21.3 },
       members: [
         {
           character: 'RaidenShogun',
@@ -83,6 +89,10 @@ describe('a team link imported', () => {
       source: { name: 'Example calcs' },
     })
     const saved = database.teams.get(teamId)!
+    expect(saved.importedFrom).toMatchObject({
+      name: 'Example calcs',
+      referenceDps: 41234,
+    })
     // the rotation, written and played: every member attacks, on Team optimize and on KQM
     expect(writtenRotationOf(database, teamId).text).toBe(
       link.teams[0].rotation!.text
@@ -113,6 +123,36 @@ describe('a team link imported', () => {
       onField: saved.teamOpt!.onField,
     })!.total
     expect(total).toBeGreaterThan(100_000)
+    expect(
+      saved.teamOpt!.attacks.RaidenShogun?.some((attack) =>
+        attack.states?.some(
+          ({ path, value }) =>
+            path.join('.') === 'NoblesseOblige.set4' && value === 'on'
+        )
+      )
+    ).toBe(true)
+    expect(
+      saved.teamOpt!.attacks.Xingqiu?.some((attack) =>
+        attack.limits?.some(
+          ({ path, hits }) =>
+            path.join('.') === 'NoblesseOblige.set4' && hits === 0
+        )
+      )
+    ).toBe(true)
+    const replay = recalculateTeamOpt(
+      database,
+      {
+        teamId,
+        gender: 'F',
+        teamOpt: saved.teamOpt!,
+        rotation: teamRunRotationForRun(database, 'F', i18n, teamId),
+        maxWorkers: 1,
+        lowImpact: true,
+      },
+      { builds: {}, weapons: {}, optimized: [] }
+    )
+    expect(replay.rotationTime).toBe(saved.teamOpt!.rotationTime)
+    expect(replay.after.total).toBeCloseTo(total)
     // the player's own characters were not touched (the builds carry their own levels)
     expect(database.chars.get('RaidenShogun')?.constellation ?? 0).toBe(0)
   })

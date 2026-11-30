@@ -981,6 +981,7 @@ export function createTeamFromLink(
   if (source?.name) importedFrom.name = source.name
   if (team.url ?? source?.url) importedFrom.url = team.url ?? source?.url
   if (added.length) importedFrom.added = added
+  if (team.reference?.dps) importedFrom.referenceDps = team.reference.dps
   return database.teams.new({
     name: team.name,
     description,

@@ -4,6 +4,18 @@ Every release of [Stellar Optimizer](https://gi-beta73.github.io/). The app show
 (home page, and the version in the footer). Generated from
 `libs/gi/ui/src/changelog/changelog.json` by `tools/site/release.mjs`: edit that file, not this one.
 
+## [v1.56.2](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.56.2) (2026-11-30)
+
+### Improved
+
+- Imported teams show the source’s benchmark DPS separately from Team Optimize’s calculation. When every member uses a fixed build, Calculate DPS runs those builds directly.
+
+### Fixed
+
+- Imported rotations respect timed weapon and artifact buffs from the first preview, so Calculate DPS agrees when the builds and settings stay the same.
+- Danica’s fifth Will to Purge now lands before Maid: Cleaner and her Burst enhancement end.
+- Qiqi’s coordinated attacks and Stellar team buff now use the separate 17-second window. The Herald’s regular swipes and healing still use their 15-second duration.
+
 ## [v1.56.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.56.0) (2026-11-30)
 
 ### New
