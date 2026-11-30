@@ -111,6 +111,7 @@ import type { TeamBuff } from './buffs'
 import { useTeamBuffs } from './buffs'
 import { FrameDataPanel } from './FrameDataPanel'
 import { MemberAvatar } from './MemberAvatar'
+import { memberNamesOf } from './memberNames'
 import { RotationCode } from './RotationCode'
 import {
   starterRotation,
@@ -154,6 +155,7 @@ export {
   writtenSeconds,
   writtenWaits,
 } from '@genshin-optimizer/gi/ui'
+export { memberNamesOf }
 
 const storageKey = (teamId: string) => `teamOptRotationText_${teamId}`
 const manualAttacksKey = (teamId: string) =>
@@ -280,19 +282,17 @@ export function setWrittenRotation(
   rid: string,
   { text, opener, timing }: { text: string; opener: string; timing?: string }
 ) {
-  for (const key of [
-    draftKey,
-    openerDraftKey,
-    manualAttacksKey,
-    playedKey,
-    consKey,
-    copiedKey,
-  ])
-    writeStored(database, key(rid), null)
-  writeStored(database, storageKey(rid), text)
-  writeStored(database, openerKey(rid), opener || null)
-  if (timing !== undefined)
-    writeStored(database, timingKey(rid), timing || null)
+  writeStored(database, draftKey(rid), null)
+  writeStored(database, openerDraftKey(rid), null)
+  database.teams.setRotationFields(rid, {
+    UseAttacks: null,
+    Played: null,
+    Cons: null,
+    Copied: null,
+    Text: text,
+    Opener: opener || null,
+    ...(timing !== undefined ? { Timing: timing || null } : {}),
+  })
 }
 /** A tab's saved rotation settings as stored: its text, opener and timing (JSON) */
 export function writtenRotationOf(database: Database, rid: string) {
@@ -315,15 +315,54 @@ function tabBurstEvery(database: Database, teamId: string, kqm?: boolean) {
   return kqm ? kqmBurstEvery(teamOpt?.kqm) : teamBurstEvery(teamOpt)
 }
 
+type SavedRotationSettings = {
+  kqm?: boolean
+  i18n: i18n
+  gender: GenderKey
+}
+
 export function applySavedRotation(
   database: Database,
   teamId: string,
-  { kqm, i18n, gender }: { kqm?: boolean; i18n: i18n; gender: GenderKey }
+  settings: SavedRotationSettings
 ): boolean {
+  const playback = savedRotationPlayback(database, teamId, settings)
+  if (!playback) return false
+  let result: WrittenRotation | undefined
+  try {
+    result = simulateWritten(playback.options)
+  } catch {
+    return false
+  }
+  return playback.apply(result)
+}
+
+/** Play the same saved rotation while yielding between sampled timelines. */
+export async function applySavedRotationAsync(
+  database: Database,
+  teamId: string,
+  settings: SavedRotationSettings
+): Promise<boolean> {
+  const playback = savedRotationPlayback(database, teamId, settings)
+  if (!playback) return false
+  let result: WrittenRotation | undefined
+  try {
+    result = await simulateWrittenAsync(playback.options, () => false)
+  } catch {
+    return false
+  }
+  return playback.apply(result)
+}
+
+function savedRotationPlayback(
+  database: Database,
+  teamId: string,
+  { kqm, i18n, gender }: SavedRotationSettings
+) {
   const rid = rotationIdOf(teamId, kqm)
   const { text, opener } = writtenRotationOf(database, rid)
   if (!text.trim() || readStored(database, manualAttacksKey(rid)) === '1')
-    return false
+    return undefined
   const timing = parseTiming(readStored(database, timingKey(rid)))
   const frameData = parseFrameData(readStored(database, frameDataKey))
   const members = teamOptMembers(database, teamId)
@@ -334,9 +373,8 @@ export function applySavedRotation(
       ? (database.teams.get(teamId)?.teamOpt?.kqm ?? defaultTeamOptKqm)
       : undefined
   )
-  let result: WrittenRotation | undefined
-  try {
-    result = simulateWritten({
+  return {
+    options: {
       kqm,
       text,
       opener,
@@ -348,34 +386,37 @@ export function applySavedRotation(
       database,
       teamId,
       gender,
-      openerWarning: (warning) => warning,
+      openerWarning: (warning: string) => warning,
       burstEvery: tabBurstEvery(database, teamId, kqm),
-    })
-  } catch {
-    return false
+      // KQM builds its attack list once in applyWritten, against its saved buff defaults.
+      timelineOnly: kqm,
+    },
+    apply(result: WrittenRotation | undefined) {
+      if (!result?.sim) return false
+      const setStored = (update: TeamOptUpdate) =>
+        database.teams.set(teamId, (t) => {
+          const draft = structuredClone(t.teamOpt ?? initTeamOpt())
+          t.teamOpt = update(draft) ?? draft
+        })
+      applyWritten({
+        database,
+        teamId,
+        members,
+        setTeamOpt: kqm
+          ? (update) => setStored(kqmRotationUpdate(update))
+          : setStored,
+        result,
+        text,
+        opener,
+        timing,
+        frameData,
+        kqm,
+        constellations: team.constellations,
+        recordUndo: false,
+      })
+      return true
+    },
   }
-  if (!result?.sim) return false
-  const setStored = (update: TeamOptUpdate) =>
-    database.teams.set(teamId, (t) => {
-      const draft = structuredClone(t.teamOpt ?? initTeamOpt())
-      t.teamOpt = update(draft) ?? draft
-    })
-  applyWritten({
-    database,
-    teamId,
-    members,
-    setTeamOpt: kqm
-      ? (update) => setStored(kqmRotationUpdate(update))
-      : setStored,
-    result,
-    text,
-    opener,
-    timing,
-    frameData,
-    kqm,
-    constellations: team.constellations,
-  })
-  return true
 }
 /** Both tabs hold the same rotation: the same written text, opener and timing, or the same attacks */
 export function useSameRotations(teamId: string) {
@@ -676,20 +717,6 @@ export function useMemberNames(members: TeamOptMember[]) {
     [rosterKey, gender, i18n]
   )
 }
-/** `useMemberNames` outside a page */
-export function memberNamesOf(
-  members: readonly { characterKey: CharacterKey }[],
-  i18n: i18n,
-  gender: GenderKey
-): RotationMember[] {
-  return members.map(({ characterKey }) => ({
-    characterKey,
-    name: i18n.t(
-      `charNames_gen:${charKeyToLocGenderedCharKey(characterKey, gender)}`
-    ),
-  }))
-}
-
 /** The team as the simulation sees it (constellations, elements, the members' sets) */
 export function useSimTeam(
   members: TeamOptMember[],
@@ -1047,6 +1074,7 @@ export function applyWritten({
   frameData,
   kqm,
   constellations,
+  recordUndo = true,
 }: {
   database: Database
   teamId: string
@@ -1064,6 +1092,8 @@ export function applyWritten({
   kqm?: boolean
   /** The constellations it was played at (a change plays it again: `useRotationWriter`) */
   constellations: Partial<Record<CharacterKey, number>>
+  /** Saved replays have no undo UI. */
+  recordUndo?: boolean
 }): WriterUndo | undefined {
   const rid = rotationIdOf(teamId, kqm)
   const attacksNow = () => scopeAttacks(database, teamId, kqm)
@@ -1074,32 +1104,34 @@ export function applyWritten({
   if (!sim || !own) return undefined
   const keys = members.map((m) => m.characterKey)
   const before = database.teams.get(teamId)
-  const snapshot = {
-    teamOpt: before?.teamOpt ? structuredClone(before.teamOpt) : undefined,
-    teamConditional: structuredClone(before?.conditional ?? {}),
-    charConditionals: Object.fromEntries(
-      members.map((m) => [
-        m.teamCharId,
-        structuredClone(
-          database.teamChars.get(m.teamCharId)?.conditional ?? {}
+  const snapshot = recordUndo
+    ? {
+        teamOpt: before?.teamOpt ? structuredClone(before.teamOpt) : undefined,
+        teamConditional: structuredClone(before?.conditional ?? {}),
+        charConditionals: Object.fromEntries(
+          members.map((m) => [
+            m.teamCharId,
+            structuredClone(
+              database.teamChars.get(m.teamCharId)?.conditional ?? {}
+            ),
+          ])
         ),
-      ])
-    ),
-    storage: Object.fromEntries(
-      [
-        storageKey(rid),
-        manualAttacksKey(rid),
-        draftKey(rid),
-        openerKey(rid),
-        timingKey(rid),
-        consKey(rid),
-        playedKey(rid),
-        frameDataKey,
-      ].map((k) => [k, readStored(database, k)])
-    ),
-    replaced: Object.values(attacksNow()).some((a) => !!a?.length),
-    handEdits: editedByHand(database, teamId, kqm),
-  }
+        storage: Object.fromEntries(
+          [
+            storageKey(rid),
+            manualAttacksKey(rid),
+            draftKey(rid),
+            openerKey(rid),
+            timingKey(rid),
+            consKey(rid),
+            playedKey(rid),
+            frameDataKey,
+          ].map((k) => [k, readStored(database, k)])
+        ),
+        replaced: Object.values(attacksNow()).some((a) => !!a?.length),
+        handEdits: editedByHand(database, teamId, kqm),
+      }
+    : undefined
   // The KQM tab's own switches take the buffs the rotation times (at the state they are in for
   // most hits), so it lists them on; the attacks outside them turn them off. Team optimize leaves
   // the team's and members' switches as they are: its attacks carry what the rotation times, and
@@ -1154,25 +1186,25 @@ export function applyWritten({
   }
   // (the setter is the tab's: on the KQM tab it changes KQM's rotation, `kqmRotationUpdate`)
   setTeamOpt(update)
-  writeStored(database, storageKey(rid), text)
-  writeStored(database, manualAttacksKey(rid), null)
   writeStored(database, draftKey(rid), null)
-  writeStored(database, openerKey(rid), opener)
   writeStored(database, openerDraftKey(rid), null)
-  writeStored(database, timingKey(rid), JSON.stringify(timing))
-  writeStored(database, frameDataKey, JSON.stringify(frameData))
-  writeStored(database, consKey(rid), JSON.stringify(constellations))
   const after = attacksNow()
-  writeStored(
-    database,
-    playedKey(rid),
-    (kqm ? '' : timedGearPrintPrefix) + attacksPrint(after)
+  database.teams.setRotationFields(rid, {
+    Text: text,
+    UseAttacks: null,
+    Opener: opener,
+    Timing: JSON.stringify(timing),
+    Cons: JSON.stringify(constellations),
+    Played: (kqm ? '' : timedGearPrintPrefix) + attacksPrint(after),
+  })
+  writeStored(database, frameDataKey, JSON.stringify(frameData))
+  return (
+    snapshot && {
+      ...snapshot,
+      kqm: !!kqm,
+      after: JSON.stringify(after),
+    }
   )
-  return {
-    ...snapshot,
-    kqm: !!kqm,
-    after: JSON.stringify(after),
-  }
 }
 
 /** A tab's attacks as saved: Team optimize's, or the KQM tab's own (`kqmRotationView`) */

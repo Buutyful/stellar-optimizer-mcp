@@ -2732,6 +2732,11 @@ export function rotationAttacks(
   const explicit = refs.map(
     (ref, i) => explicitGear && !offOnly[i] && GEAR_KEYS.has(ref.path[0])
   )
+  // The saved baseline is fixed for this conversion. Resolve it once per buff,
+  // since a lookup can read the team database and evaluate gear rules.
+  const defaults = refs.map((ref, i) =>
+    explicit[i] ? undefined : current(ref.owner, ref.path)
+  )
   const add = (hit: SimHit, states: string[], w: number, source: SimHit) => {
     const contributorStates = hit.contributors?.length
       ? Object.fromEntries(
@@ -2951,12 +2956,12 @@ export function rotationAttacks(
         : hit.label,
     }
     const on = refs.flatMap((ref, i) =>
-      states[i] && (explicit[i] || current(ref.owner, ref.path) !== states[i])
+      states[i] && (explicit[i] || defaults[i] !== states[i])
         ? [{ owner: ref.owner, path: ref.path, value: states[i] }]
         : []
     )
     const off = refs.flatMap((ref, i) =>
-      !states[i] && (explicit[i] || current(ref.owner, ref.path))
+      !states[i] && (explicit[i] || defaults[i])
         ? [{ owner: ref.owner, path: ref.path, hits: 0 }]
         : []
     )

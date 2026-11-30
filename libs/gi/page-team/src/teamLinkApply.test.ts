@@ -84,10 +84,10 @@ const link: TeamLinkJson = {
 }
 
 describe('a team link imported', () => {
-  it('plays its rotation on both tabs, with its builds and constellations', () => {
+  it('plays its rotation on both tabs, with its builds and constellations', async () => {
     const database = new ArtCharDatabase(1, new SandboxStorage({}))
     const [{ team }] = readTeamLink(link).teams
-    const teamId = importTeamFromLink(database, team!, {
+    const teamId = await importTeamFromLink(database, team!, {
       i18n,
       gender: 'F',
       buildName: 'From Example calcs',
@@ -167,7 +167,7 @@ describe('a team link imported', () => {
   it.each([
     false,
     true,
-  ])('plays both tabs with explicit freeze immunity %s and exact swap frames', (freezeImmune) => {
+  ])('plays both tabs with explicit freeze immunity %s and exact swap frames', async (freezeImmune) => {
     const db = new ArtCharDatabase(1, new SandboxStorage({}))
     const data: TeamLinkJson = {
       format: 'stellar-team',
@@ -191,7 +191,7 @@ describe('a team link imported', () => {
     }
     const read = readTeamLink(data).teams[0]
     expect(read.problems).toEqual([])
-    const id = importTeamFromLink(db, read.team!, {
+    const id = await importTeamFromLink(db, read.team!, {
       i18n,
       gender: 'F',
       buildName: 'Import',
