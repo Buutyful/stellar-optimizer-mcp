@@ -4,6 +4,25 @@ Every release of [Stellar Optimizer](https://gi-beta73.github.io/). The app show
 (home page, and the version in the footer). Generated from
 `libs/gi/ui/src/changelog/changelog.json` by `tools/site/release.mjs`: edit that file, not this one.
 
+## [v1.56.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.56.0) (2026-11-30)
+
+### New
+
+- Enter full character stats directly in Team Optimize to calculate rotation DPS without adding individual artifacts. Each team member has a tab, and you can review and apply several builds together.
+- Import from Enka in the team stat editor. One UID loads the matching characters from your showcase, including their stats, talents, weapons, and artifact sets. You can also import only the selected member.
+
+### Improved
+
+- Team Optimize comparison tooltips show the equipped and optimized items side by side.
+- The team stat editor uses the searchable weapon picker from KQM Theorycrafting. Weapon level, refinement, and set pieces are easier to edit on smaller screens.
+
+### Fixed
+
+- Pasted rotations now play spreadsheet shorthand such as 2(N1CE) and (Q/N3C)E. The writer, timeline, and rotation search read the same actions.
+- Team Optimize investment comparisons now use the played rotation when evaluating upgrades with inventory gear.
+- The Thrilling Tales of Dragon Slayers cooldown now accounts for hitlag on its wielder.
+- Manual substat entry in Theorycrafting is easier to use on mobile.
+
 ## [v1.55.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.55.0) (2026-11-30)
 
 ### New

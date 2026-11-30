@@ -1,5 +1,23 @@
 [
   {
+    "version": "1.56.0",
+    "date": "2026-11-30",
+    "new": [
+      "Enter full character stats directly in Team Optimize to calculate rotation DPS without adding individual artifacts. Each team member has a tab, and you can review and apply several builds together.",
+      "Import from Enka in the team stat editor. One UID loads the matching characters from your showcase, including their stats, talents, weapons, and artifact sets. You can also import only the selected member."
+    ],
+    "improved": [
+      "Team Optimize comparison tooltips show the equipped and optimized items side by side.",
+      "The team stat editor uses the searchable weapon picker from KQM Theorycrafting. Weapon level, refinement, and set pieces are easier to edit on smaller screens."
+    ],
+    "fixed": [
+      "Pasted rotations now play spreadsheet shorthand such as 2(N1CE) and (Q/N3C)E. The writer, timeline, and rotation search read the same actions.",
+      "Team Optimize investment comparisons now use the played rotation when evaluating upgrades with inventory gear.",
+      "The Thrilling Tales of Dragon Slayers cooldown now accounts for hitlag on its wielder.",
+      "Manual substat entry in Theorycrafting is easier to use on mobile."
+    ]
+  },
+  {
     "version": "1.55.0",
     "date": "2026-11-30",
     "new": [
