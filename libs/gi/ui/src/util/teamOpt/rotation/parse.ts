@@ -560,7 +560,7 @@ function parseActions(
         warnings.push(
           `${who}: "${text}" is only used in Mizuki's rotation (skipped)`
         )
-      else if (!Number.isFinite(frames) || frames < 1)
+      else if (!Number.isSafeInteger(frames) || frames < 1)
         warnings.push(
           `${who}: "${text}" needs a duration, such as OUT0.8 or OUT48f (skipped)`
         )

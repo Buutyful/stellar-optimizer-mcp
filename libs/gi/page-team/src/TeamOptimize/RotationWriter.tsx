@@ -3942,6 +3942,18 @@ export function WriterQuickRow({
           {trailing}
         </Box>
       )}
+      {members.some(
+        ({ characterKey }) => characterKey === 'YumemizukiMizuki'
+      ) && (
+        <Typography
+          sx={{ width: '100%', color: 'text.secondary', fontSize: 12 }}
+        >
+          {t(
+            'teamOpt.writer.mizukiOutOfRangeHint',
+            'Use the Mizuki shortcut just after her Skill (E). OUT0.8 means spend 0.8 s outside cloud range, then return.'
+          )}
+        </Typography>
+      )}
     </Box>
   )
 }

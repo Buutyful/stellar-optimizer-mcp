@@ -203,6 +203,47 @@ describe('Mizuki out of cloud range', () => {
     expect(sim.waits?.some((w) => w.outOfRange)).toBe(false)
   })
 
+  it('requires both a Swirl and an elapsed Revelation cooldown for an in-flight upgrade', () => {
+    // The Skill Swirls at frame 2. Burst at frame 151 is 1f too early;
+    // Burst at 152 can enhance cloud 4, which launched at 150 and lands at 180.
+    expect(nukesBySkill(playTeam('W28f Q W7'))[0][1]).toBe(270)
+    expect(nukesBySkill(playTeam('W29f Q W7'))[0][1]).toBe(182)
+
+    const noAura = simulateRotation({
+      rotation: parseRotation('Mizuki E W29f Q W7', names),
+      members: [KEY],
+      elements: { [KEY]: 'anemo' },
+      constellations: {},
+      repeats: 1,
+      keep: 'all',
+      auraTimeline: true,
+    })
+    expect(
+      noAura.hits.some((h) => h.label === 'Anraku Secret Spring Therapy')
+    ).toBe(true)
+    expect(noAura.hits.some((h) => h.path[0] === 'lockedPassive')).toBe(false)
+  })
+
+  it('keeps a cloud enhanced at launch when Mizuki swaps before impact', () => {
+    const sim = simulateRotation({
+      rotation: parseRotation('Mizuki E -> Odette W2', names),
+      members: [KEY, 'Odette'],
+      elements,
+      constellations: {},
+      repeats: 1,
+      keep: 'all',
+      reactions: swirling,
+    })
+    const end = sim.buffWindows.find((w) => w.path[1] === 'skillDream')?.end
+    expect(end).toBeLessThan(48)
+    const clouds = sim.hits.filter((h) =>
+      h.label.startsWith('Dreamdrifter Continuous Attack')
+    )
+    expect(clouds.map(({ t, path }) => [t, path.join('.')])).toEqual([
+      [48, 'lockedPassive.skillContDmg'],
+    ])
+  })
+
   it('handles frame notation and returning too early or too late', () => {
     expect(nukesBySkill(playTeam('W48f OUT48f W444f'))).toEqual(
       nukesBySkill(playTeam('W0.8 OUT0.8 W7.4'))
@@ -235,10 +276,10 @@ describe('Mizuki out of cloud range', () => {
 
   it('rejects the range token for other characters and malformed durations', () => {
     const rotation = parseRotation(
-      'Odette E OUT0.8 -> Mizuki E OUT OUT0 OUT1.2.3 W1',
+      'Odette E OUT0.8 -> Mizuki E OUT OUT0 OUT1.2.3 OUT-0.5 OUT9999999999999999f W1',
       names
     )
-    expect(rotation.warnings).toHaveLength(4)
+    expect(rotation.warnings).toHaveLength(6)
     expect(
       rotation.steps.flatMap(({ actions }) => actions.map((a) => a.text))
     ).toEqual(['E', 'E', 'W1'])
