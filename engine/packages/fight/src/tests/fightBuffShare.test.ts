@@ -1,6 +1,6 @@
 /** The Moongecko's Disentangled, averaged over the fight's damage time for ranking builds */
 import { describe, expect, it } from 'vitest'
-import type { FightEstimate } from '../stygianFights'
+import type { FightEstimate } from '../fightTypes'
 import { fightBuffShare } from '../stygianFights'
 
 const seg = (start: number, end: number, state: string, dps: number) =>

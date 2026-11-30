@@ -1,25 +1,23 @@
 import { describe, expect, it } from 'vitest'
-import { stygianBoss } from '../stygianBosses'
-import type { FightTeam } from '../stygianFights'
+import { DRIFTING_SNOW, DRIFTING_SNOW_BOSS } from '../bosses/driftingSnow'
+import { LION, LION_BOSS } from '../bosses/lion'
+import { LYSIS_BOSS } from '../bosses/lysis'
+import { MOONGECKO, MOONGECKO_BOSS } from '../bosses/moongecko'
+import { OVERSEER_BOSS } from '../bosses/overseer'
+import { SCULPTOR, SCULPTOR_BOSS } from '../bosses/sculptor'
 import {
   COURAGE,
   courageDrain,
-  customFight,
-  DRIFTING_SNOW,
-  DRIFTING_SNOW_BOSS,
   dpsAt,
+  FIGHT_LIMIT,
+  resMultiplier,
+} from '../fightModel'
+import type { FightCycle, FightTeam } from '../fightTypes'
+import { stygianBoss } from '../stygianBosses'
+import {
+  customFight,
   enemyFight,
   enemyHpOf,
-  FIGHT_LIMIT,
-  LION,
-  LION_BOSS,
-  LYSIS_BOSS,
-  MOONGECKO,
-  MOONGECKO_BOSS,
-  OVERSEER_BOSS,
-  resMultiplier,
-  SCULPTOR,
-  SCULPTOR_BOSS,
   stygianFight,
 } from '../stygianFights'
 
@@ -611,10 +609,13 @@ describe('a fight that starts with no energy', () => {
 })
 
 /** A looped rotation of `seconds`: its Radiance, active Nightsoul's Blessing, Cryo hits */
-const cycle = (
-  seconds: number,
-  over: Partial<import('../stygianFights').FightCycle> = {}
-) => ({ seconds, radiance: [], nightsoul: [], cryoHits: [], ...over })
+const cycle = (seconds: number, over: Partial<FightCycle> = {}) => ({
+  seconds,
+  radiance: [],
+  nightsoul: [],
+  cryoHits: [],
+  ...over,
+})
 
 describe('Secret Source Automaton: Overseer Device (the game files’ Fearless/Dire values)', () => {
   const boss = stygianBoss(OVERSEER_BOSS)!

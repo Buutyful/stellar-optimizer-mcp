@@ -3,7 +3,8 @@
 Newest first. One line per change: `- <local time with offset> · <commit> · <scope>: <summary>`.
 See AGENTS.md for the rules.
 
-- 2026-12-01 00:54 +05:30 · pending · sim: kit state is typed: KitModel<S> takes it from the kit's init, its callbacks are method signatures, and every kit is written as defineKit(Ellipsis) (131 kits, 7 test probes); no any is left in sim, and Mavuika's file is one line longer from the wrapper
+- 2026-12-01 00:57 +05:30 · pending · fight: stygianFights.ts (2,381 lines) split into fightTypes, cycles, the shared fightModel and one file per boss under bosses/; stygianFights.ts keeps the registry and entry points (205 lines)
+- 2026-12-01 00:54 +05:30 · 2e19324a · sim: kit state is typed: KitModel<S> takes it from the kit's init, its callbacks are method signatures, and every kit is written as defineKit(Ellipsis) (131 kits, 7 test probes); no any is left in sim, and Mavuika's file is one line longer from the wrapper
 - 2026-12-01 00:38 +05:30 · 445597ec · engine: every package type-checks clean, tests included (106 errors that were never checked on main, 103 of them in tests); tests compile against ES2024, library code keeps the site's target
 - 2026-12-01 00:38 +05:30 · 445597ec · engine: the engine tsconfig compiles JSX while site sheets (.tsx) are type-checked through it, so their documents keep their types; tools/check.mjs rejects .tsx files in packages
 - 2026-12-01 00:38 +05:30 · 445597ec · optimizers/team: one allowedSetCounts(exclusion, setKey) for the four artifact-set exclusion lookups (one of them indexed without the key cast)
