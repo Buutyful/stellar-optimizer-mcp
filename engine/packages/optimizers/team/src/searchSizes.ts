@@ -17,3 +17,5 @@ export const TEAM_GPU_MIN_TOTAL = 2_000_000
  * skip >90% of prefixes and prevents Pass 0 candidate overflows that trigger a full Pass 1 sweep.
  */
 export const GPU_SEED_FROM_BUILDS = 2e8
+
+export const teamOptScreen = { fromBuilds: 1e8, fromBuildsCpu: 1e5 }

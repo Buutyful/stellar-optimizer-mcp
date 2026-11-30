@@ -2,7 +2,6 @@
   "packages/model/db/src/Database/DataManagers/TeamDataManager.ts": 995,
   "packages/optimizers/character/src/kqm/search.ts": 1010,
   "packages/optimizers/kqm/src/kqm.ts": 2389,
-  "packages/optimizers/team/src/solve.ts": 1015,
   "packages/sim/src/kits/Mavuika.ts": 986,
   "packages/sim/src/simulate.ts": 2044
 }

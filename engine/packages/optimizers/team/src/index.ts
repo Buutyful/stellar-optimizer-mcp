@@ -26,6 +26,7 @@ export {
   runTeamOpt,
   teamOptRotationForRun,
 } from './runTeam'
+export { teamOptScreen } from './searchSizes'
 export type { SensitivityLevel, SensitivityTalent } from './sensitivity'
 export {
   MAX_TALENT_LEVEL,
@@ -35,7 +36,7 @@ export {
   teamSensitivity,
 } from './sensitivity'
 export { meetsSetRules } from './setRules'
-export { optimizeTeam, teamOptScreen } from './solve'
+export { optimizeTeam } from './solve'
 export { clearTeamOptSolveMemo } from './solveMemo'
 export type {
   TeamOptEvaluation,
