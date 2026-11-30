@@ -7,7 +7,8 @@ its state type comes from `init`, so every callback's `state` is checked.
 `index.ts` is generated from this folder (don't edit it by hand). Frame data is adapted from
 gcsim (https://github.com/genshinsim/gcsim, AGPLv3; this project is AGPLv3 too) with credit in
 each file's header and `source`.
-Regenerate the registry with `node tools/gen-kit-index.mjs` from the engine root.
+Regenerate the registry with `node tools/gen-kit-index.mjs` from the engine root (`tools/check.mjs`
+fails while it is out of date).
 
 Danica, Mitya and Anastasya (alias Tsaritsa) use
 [KQM-git/kqmsim at 7bdf45f](https://github.com/KQM-git/kqmsim/tree/7bdf45f2e299c6bf782f81dc60d6cb19fd0bfb4c/internal/characters).

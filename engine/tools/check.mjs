@@ -7,6 +7,7 @@ import {
   PENDING,
   readChangelog,
 } from './changelog.mjs'
+import { KIT_INDEX_PATH, kitIndexSource } from './gen-kit-index.mjs'
 
 const ALIAS_PREFIX = '@genshin-optimizer/engine/'
 const MAX_LINES = 800
@@ -342,6 +343,13 @@ function checkChangelog(errors, base) {
   }
 }
 
+function checkGenerated(errors) {
+  if (readFileSync(KIT_INDEX_PATH, 'utf8') !== kitIndexSource())
+    errors.push(
+      `${toPosix(relative(ENGINE_ROOT, KIT_INDEX_PATH))}: out of date, run node tools/gen-kit-index.mjs`
+    )
+}
+
 function main() {
   const args = process.argv.slice(2)
   const baseIndex = args.indexOf('--base')
@@ -351,6 +359,7 @@ function main() {
   checkPackageLayout(packages, errors)
   checkDependencies(packages, errors)
   checkSources(packages, errors)
+  checkGenerated(errors)
   checkChangelog(errors, base)
   if (errors.length) {
     process.stderr.write(
