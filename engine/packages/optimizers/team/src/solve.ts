@@ -5,20 +5,15 @@ import type {
   TeamOptMember,
 } from '@genshin-optimizer/engine/team'
 import {
-  addBonusStats,
   canWield,
-  constValue,
   hasEnergyRequirement,
   isErFilter,
   isWeaponExcludedFor,
   teamEnergyNeeds,
-  teamOptBonusStats,
-  teamOptMembers,
   teamOptUntickedWeapons,
   teamOptWeaponCandidates,
   teamRotationNodes,
   teamStatFilters,
-  withAttackStates,
 } from '@genshin-optimizer/engine/team'
 import type {
   ArtifactSetKey,
@@ -31,11 +26,8 @@ import type {
   ArtCharDatabase,
   ICachedArtifact,
   ICachedWeapon,
-  OptConfig,
-  StatFilters,
   TeamOpt,
 } from '@genshin-optimizer/gi/db'
-import { withForcedSet } from '@genshin-optimizer/gi/db'
 import type { DynMinMax } from '@genshin-optimizer/gi/solver'
 import {
   nodeRangeEvaluator,
@@ -47,33 +39,18 @@ import {
   constant,
   dynRead,
   greaterEq,
-  optimize,
   precompute,
   sum,
 } from '@genshin-optimizer/gi/wr'
-import {
-  evaluateNodes,
-  evaluateTeamRotation,
-  teamOptArtValues,
-} from './evaluate'
+import { teamOptArtValues } from './evaluate'
 import type { PrefilterProblem } from './prefilter'
-import { climbFrom, fastSeedBuild, quickPool, seedBuild } from './prefilter'
+import { climbFrom, quickPool, seedBuild } from './prefilter'
 import {
   allowedSetCounts,
   meetsSetRules,
-  SET_KEYS,
-  WEAPON_KEYS,
   wearablePairs,
   wearableSets,
 } from './setRules'
-import {
-  hash53,
-  PROBLEM_MEMO_SIZE,
-  problemMemo,
-  SOLVE_MEMO_SIZE,
-  solveKey,
-  solveMemo,
-} from './solveMemo'
 import type {
   TeamOptAlternative,
   TeamOptBuilds,
@@ -99,6 +76,8 @@ import {
   TeamOptSetRulesUnmet,
   teamOptSetKey,
 } from './solveTypes'
+import type { Problem } from './teamSetup'
+import { createTeamSetup } from './teamSetup'
 import type { TeamState } from './teamState'
 import {
   beatOf,
@@ -108,26 +87,6 @@ import {
   MIN_GAIN,
   teamOptPool,
 } from './teamState'
-
-/**
- * Quick narrows a member's search only above this many builds: smaller ones are fast as they
- * are on the GPU (a few billion builds a second), slow on the CPU (a team's formula: ~2 million)
- */
-const QUICK_FROM_BUILDS = 5e9
-
-const QUICK_FROM_BUILDS_BG = 5e8
-
-const QUICK_FROM_BUILDS_CPU = 1e8
-
-/** Team Optimize's searches go to the GPU from this many builds (`GOSolver`'s `gpuMinTotal`) */
-export const TEAM_GPU_MIN_TOTAL = 2_000_000
-
-/**
- * On huge GPU searches (e.g. Full search with 200M-20B+ builds), run a ~5-15 ms greedy climb
- * (`seedBuild`) first to establish a tight floor near the optimum: this lets GPU prefix pruning
- * skip >90% of prefixes and prevents Pass 0 candidate overflows that trigger a full Pass 1 sweep.
- */
-const GPU_SEED_FROM_BUILDS = 2e8
 
 /**
  * A member's weapons solved at once, on the GPU: each solve mostly waits (its worker preparing the
@@ -160,32 +119,7 @@ async function yieldBetweenSteps() {
   lastTurn = performance.now()
 }
 
-export async function optimizeTeam({
-  database,
-  teamId,
-  gender,
-  teamOpt,
-  solve: solveRaw,
-  onStep,
-  isCancelled = () => false,
-  maxRounds = 4,
-  parallelWeaponSolves = PARALLEL_SOLVES,
-  builds = 1,
-  attackStates,
-  rankingBonusStats,
-  onResult,
-  onOptions,
-  onSetOptions,
-  onGearComparisons,
-  skipRankings,
-  onSession,
-  from,
-  skipProvisional,
-  maxExchanges = 2,
-  weaponFilter,
-  rotationForWeapons,
-  rotationKey,
-}: {
+export interface OptimizeTeamRequest {
   database: ArtCharDatabase
   teamId: string
   gender: GenderKey
@@ -238,526 +172,72 @@ export async function optimizeTeam({
     weapons: Partial<Record<CharacterKey, ICachedWeapon>>
   ) => { attacks: TeamOpt['attacks']; rotationTime?: number } | undefined
   rotationKey?: string
-}): Promise<TeamOptResult | undefined> {
-  /**
-   * The search `solveRaw` is given: Quick narrows each slot to the artifacts that can matter
-   * (`quickPool`); both start above a good build found fast, when it meets every requirement and
-   * beats `floor` (a floor cuts the next best builds: only for a top 1)
-   */
-  const prepare = async (
-    input: TeamOptSolveInput,
-    floor: number,
-    quick = !teamOpt.fullSearch
-  ) => {
-    const problem: PrefilterProblem = {
-      arts: input.arts,
-      objective: input.objective,
-      constraints: input.constraints.filter((c) => c.value !== input.objective),
-      values: (art) => teamOptArtValues(art, input.mainStatAssumptionLevel),
-      allowed: (arts) => meetsSetRules(arts, input.exclusion),
-    }
-    const space = buildsOf(input.arts)
-    const quickLimit = optimizerGpuSupported()
-      ? input.background
-        ? QUICK_FROM_BUILDS_BG
-        : QUICK_FROM_BUILDS
-      : QUICK_FROM_BUILDS_CPU
-    // (a search this small is fast as it is: narrowing it would cost more than it saves)
-    const { arts, seed, refine } =
-      quick && space > quickLimit
-        ? await quickPool(problem)
-        : {
-            arts: input.arts,
-            // A fast single-start climb speeds up very large GPU searches (>= 200M builds)
-            // by establishing a tight floor that prunes >90% of prefixes and skips Pass 1.
-            seed: input.background
-              ? undefined
-              : optimizerGpuSupported() && space >= TEAM_GPU_MIN_TOTAL
-                ? space >= GPU_SEED_FROM_BUILDS
-                  ? await fastSeedBuild(problem)
-                  : undefined
-                : await seedBuild(problem),
-            refine: undefined,
-          }
-    const seeded =
-      (input.topN ?? 1) === 1 && seed?.feasible && seed.value >= floor
-        ? seed
-        : undefined
-    return {
-      input: {
-        ...input,
-        arts: [...arts],
-        constraints: seeded
-          ? [
-              ...input.constraints,
-              {
-                value: input.objective,
-                min: seeded.value - Math.abs(seeded.value) * 1e-9,
-              },
-            ]
-          : input.constraints,
-      },
-      seed: seeded,
-      refine,
-    }
-  }
-  /** `quick`: Quick or not, whatever the run's search (a preview's own search) */
-  const solve = async (
-    input: TeamOptSolveInput,
-    quick = !teamOpt.fullSearch
-  ): ReturnType<TeamOptSolver> => {
-    // several builds: not in the memo (it keeps a problem's top 1)
-    if ((input.topN ?? 1) > 1) {
-      const result = await solveRaw(
-        (await prepare(input, Number.NEGATIVE_INFINITY, quick)).input
-      )
-      return result
-    }
-    // the same problem solved before (this run or an earlier one): its answer is known.
-    // An exact (full) memo entry is also valid for a quick lookup.
-    const { key: problemKey, floor } = solveKey(input)
-    const key = quick ? `${problemKey}|quick` : problemKey
-    const known =
-      solveMemo.get(key) ?? (quick ? solveMemo.get(problemKey) : undefined)
-    if (known?.best) {
-      return known.best.value >= floor ? known.best : undefined
-    }
-    if (known?.below !== undefined && known.below <= floor) {
-      return undefined
-    }
-    const prepared = await prepare(input, floor, quick)
-    // the solver picks CPU or GPU itself: measured on Apple Silicon, starting members on the
-    // CPU's branch and bound was slower than the GPU's sweep, even where the floor pruned it well
-    const found = await solveRaw({
-      ...prepared.input,
-    })
-    // (nothing above the seed's floor: the seed is the best, as its value was computed apart)
-    let result =
-      found ??
-      (prepared.seed && {
-        value: prepared.seed.value,
-        artifactIds: prepared.seed.arts.map((a) => a.id),
-      })
-    // Quick: once more with the artifacts that can matter around the build found, if any were left
-    // out (a piece can count only next to others: crit rate from them for a crit damage circlet)
-    const wider =
-      result &&
-      (await prepared.refine?.(
-        result.artifactIds
-          .map((id) => input.arts.find((a) => a.id === id))
-          .filter((a): a is ICachedArtifact => !!a)
-      ))
-    if (result && wider) {
-      const again = await solveRaw({
-        ...prepared.input,
-        arts: wider,
-        constraints: [
-          ...input.constraints,
-          {
-            value: input.objective,
-            min: result.value + Math.abs(result.value) * 1e-9,
-          },
-        ],
-      })
-      if (again && again.value > result.value) result = again
-    }
-    // a build found is the problem's best (floors only cut what is below it)
-    const entry = result
-      ? { best: result }
-      : { ...known, below: Math.min(known?.below ?? floor, floor) }
-    solveMemo.delete(key)
-    solveMemo.set(key, entry)
-    if (solveMemo.size > SOLVE_MEMO_SIZE)
-      solveMemo.delete(solveMemo.keys().next().value as string)
-    return result
-  }
-  const members = teamOptMembers(database, teamId)
-  // (one set left on among the sets the inventory has pieces of: its 4 pieces in every build)
-  const owned = new Set<string>(database.arts.values.map((a) => a.setKey))
-  const optConfigs = Object.fromEntries(
-    members.map((m) => {
-      const optConfig = database.optConfigs.get(m.teamChar.optConfigId)
-      return [
-        m.characterKey,
-        optConfig && {
-          ...optConfig,
-          artSetExclusion: withForcedSet(optConfig.artSetExclusion, owned),
-        },
-      ]
-    })
-  ) as Partial<Record<CharacterKey, OptConfig>>
-  const statFilters = Object.fromEntries(
-    members.map((m) => [
-      m.characterKey,
-      optConfigs[m.characterKey]?.statFilters ?? {},
-    ])
-  ) as Partial<Record<CharacterKey, StatFilters>>
-  const mainStatAssumptionLevel = teamOpt.assumeMaxMain ? 20 : 0
-  const attacks = withAttackStates(teamOpt.attacks, attackStates)
-  // the extra buffs (food, an Abyss blessing...) of each member
-  const shownBonusStats = teamOptBonusStats(
+}
+
+export async function optimizeTeam({
+  database,
+  teamId,
+  gender,
+  teamOpt,
+  solve: solveRaw,
+  onStep,
+  isCancelled = () => false,
+  maxRounds = 4,
+  parallelWeaponSolves = PARALLEL_SOLVES,
+  builds = 1,
+  attackStates,
+  rankingBonusStats,
+  onResult,
+  onOptions,
+  onSetOptions,
+  onGearComparisons,
+  skipRankings,
+  onSession,
+  from,
+  skipProvisional,
+  maxExchanges = 2,
+  weaponFilter,
+  rotationForWeapons,
+  rotationKey,
+}: OptimizeTeamRequest): Promise<TeamOptResult | undefined> {
+  const setup = createTeamSetup({
+    attackStates,
+    database,
+    from,
+    gender,
+    maxRounds,
+    rankingBonusStats,
+    rotationForWeapons,
+    rotationKey,
+    solve: solveRaw,
+    teamId,
     teamOpt,
-    members.map((m) => m.characterKey)
-  )
-  // (ranking: with the fight's averaged state buffs too)
-  const bonusStats = rankingBonusStats
-    ? Object.fromEntries(
-        members.map(({ characterKey }) => [
-          characterKey,
-          addBonusStats(
-            shownBonusStats[characterKey],
-            rankingBonusStats[characterKey]
-          ),
-        ])
-      )
-    : shownBonusStats
+  })
+  if (!setup) return undefined
+  const {
+    allArts,
+    artsIn,
+    before,
+    bonusStats,
+    breaksSetRules,
+    currentIn,
+    evaluateIn,
+    fixedArtsIn,
+    keepsSetRules,
+    mainStatAssumptionLevel,
+    members,
+    optConfigs,
+    order,
+    problemIn,
+    shownIn,
+    solve,
+    start,
+    statFilters,
+    state,
+    teamLocations,
+    weaponsIn,
+  } = setup
 
-  // The starting state: the members' current builds (an artifact in two of them stays with the
-  // first) and weapons. An optimized member's excluded artifacts (the team's list, and its own
-  // Optimize-tab list unless the team uses those) are left out: kept, they would stay whenever
-  // nothing without them beats the current build. Kept members' builds stay whole.
-  const excludedFrom = (member: TeamOptMember, id: string) =>
-    !teamOpt.keep.includes(member.characterKey) &&
-    (!!teamOpt.excludedArts?.includes(id) ||
-      (!teamOpt.useExcludedArts &&
-        !!optConfigs[member.characterKey]?.artExclusion.includes(id)))
-  const state: TeamState = { builds: {}, weaponIds: {} }
-  const claimed = new Set<string>()
-  for (const member of members) {
-    if (member.isTc) continue
-    state.builds[member.characterKey] = objKeyMap(
-      allArtifactSlotKeys,
-      (slotKey) => {
-        const id = member.artifactIds[slotKey]
-        if (!id || claimed.has(id) || !database.arts.get(id)) return undefined
-        if (excludedFrom(member, id)) return undefined
-        claimed.add(id)
-        return id
-      }
-    )
-    if (database.weapons.get(member.weaponId))
-      state.weaponIds[member.characterKey] = member.weaponId
-  }
-  if (from) {
-    for (const [ck, build] of Object.entries(from.builds) as [
-      CharacterKey,
-      TeamOptBuilds[CharacterKey],
-    ][])
-      if (build) state.builds[ck] = { ...build }
-    for (const [ck, id] of Object.entries(from.weapons) as [
-      CharacterKey,
-      string | undefined,
-    ][])
-      if (id && database.weapons.get(id)) state.weaponIds[ck] = id
-  }
-  const artsIn = (s: TeamState, characterKey: CharacterKey) =>
-    Object.values(s.builds[characterKey] ?? {})
-      .map((id) => id && database.arts.get(id))
-      .filter(notEmpty)
-  const fixedArtsIn = (s: TeamState, except?: CharacterKey) =>
-    Object.fromEntries(
-      members
-        .filter((m) => !m.isTc && m.characterKey !== except)
-        .map((m) => [m.characterKey, artsIn(s, m.characterKey)])
-    ) as Partial<Record<CharacterKey, ICachedArtifact[]>>
-  /**
-   * Every member's weapon in `s`. With `own`, `wielder` gets it instead, and a member holding it
-   * gets `wielder`'s (equipping swaps them).
-   */
-  const weaponsIn = (
-    s: TeamState,
-    wielder?: CharacterKey,
-    own?: ICachedWeapon
-  ) => {
-    const result: Partial<Record<CharacterKey, ICachedWeapon>> = {}
-    for (const m of members) {
-      if (m.isTc) continue
-      let id = s.weaponIds[m.characterKey]
-      if (wielder && own) {
-        if (m.characterKey === wielder) id = own.id
-        else if (id === own.id) id = s.weaponIds[wielder]
-      }
-      const weapon = id ? database.weapons.get(id) : undefined
-      if (weapon) result[m.characterKey] = weapon
-    }
-    return result
-  }
-  // The states of sets and weapons that `s` gives nobody (the run's candidates, `teamOptRunGear`)
-  // count nowhere: dropped, so the hits they split share buff contexts again. `dyn`'s sets stay
-  // (its artifacts are the variables).
-  const heldAttacksIn = (
-    s: TeamState,
-    weapons: Partial<Record<CharacterKey, ICachedWeapon>>,
-    dyn?: CharacterKey
-  ): TeamOpt['attacks'] => {
-    const sets = new Map<string, Set<string>>()
-    for (const [ck, arts] of Object.entries(fixedArtsIn(s, dyn))) {
-      const counts = new Map<string, number>()
-      for (const { setKey } of arts ?? [])
-        counts.set(setKey, (counts.get(setKey) ?? 0) + 1)
-      sets.set(
-        ck,
-        new Set([...counts].filter(([, n]) => n >= 2).map(([k]) => k))
-      )
-    }
-    const held = ({
-      owner,
-      path: [key = ''],
-    }: {
-      owner: string
-      path: readonly string[]
-    }) => {
-      if (SET_KEYS.has(key))
-        return owner === dyn || (sets.get(owner)?.has(key) ?? true)
-      const weapon = weapons[owner as CharacterKey]
-      return !WEAPON_KEYS.has(key) || !weapon || weapon.key === key
-    }
-    const played = rotationForWeapons?.(weapons)
-    const current = played
-      ? withAttackStates(played.attacks, attackStates)
-      : attacks
-    return Object.fromEntries(
-      Object.entries(current).map(([ck, list]) => [
-        ck,
-        list?.map((a) => ({
-          ...a,
-          ...(a.states && { states: a.states.filter(held) }),
-          ...(a.limits && { limits: a.limits.filter(held) }),
-          ...(a.statSnapshots && {
-            statSnapshots: a.statSnapshots.map((snap) => ({
-              ...snap,
-              states: snap.states.filter(held),
-            })),
-          }),
-          ...(a.reactionContributorStates && {
-            reactionContributorStates: Object.fromEntries(
-              Object.entries(a.reactionContributorStates).map(([k, v]) => [
-                k,
-                v?.filter(held),
-              ])
-            ),
-          }),
-        })),
-      ])
-    ) as TeamOpt['attacks']
-  }
-  // (a state is evaluated once: several steps ask for the same one)
-  const evaluations = new Map<string, ReturnType<typeof evaluateInRaw>>()
-  const evaluateIn = (s: TeamState) => {
-    const key = JSON.stringify([s.builds, s.weaponIds])
-    if (evaluations.has(key)) return evaluations.get(key)
-    const result = evaluateInRaw(s)
-    evaluations.set(key, result)
-    return result
-  }
-  const evaluateInRaw = (s: TeamState, shown = false) => {
-    const weapons = weaponsIn(s)
-    return evaluateTeamRotation(database, teamId, gender, {
-      arts: fixedArtsIn(s),
-      attacks: heldAttacksIn(s, weapons),
-      mainStatAssumptionLevel,
-      statFilters: teamStatFilters(statFilters, weapons, teamOpt),
-      weapons,
-      onField: teamOpt.onField,
-      bonusStats: shown ? shownBonusStats : bonusStats,
-    })
-  }
-  /** `s`'s damage as the result shows it (without the ranking's bonus stats) */
-  const shownIn = (s: TeamState, ranked: TeamOptEvaluation) =>
-    rankingBonusStats ? (evaluateInRaw(s, true) ?? ranked) : ranked
-
-  const before = evaluateIn(state)
-  if (!before) return undefined
-  const start = copyState(state)
-  const savedOrder = new Map(
-    (maxRounds === 0 ? from?.optimized : undefined)?.map((key, i) => [key, i])
-  )
-  const order = members
-    .filter((m) => !m.isTc && !teamOpt.keep.includes(m.characterKey))
-    .sort(
-      (a, b) =>
-        (savedOrder.get(a.characterKey) ?? members.length) -
-          (savedOrder.get(b.characterKey) ?? members.length) ||
-        (before.members[b.characterKey] ?? 0) -
-          (before.members[a.characterKey] ?? 0)
-    )
-  const teamLocations = new Set(members.map((m) => m.location as string))
-  const allArts = database.arts.values
-  const shouldFold = ({ path: [p] }: { path: readonly string[] }) => p !== 'dyn'
-
-  /**
-   * A member's problem in `s`, with `weapon` (else its weapon in `s`): the team's damage as a
-   * function of its artifacts, its constraints, and the other members whose (fixed) builds do not
-   * meet theirs
-   */
-  // Problems compiled in this run and cached across runs in a pooled worker. Everything outside
-  // the per-step weapon/build state is hashed into `problemRunKey` so any inventory, character,
-  // enemy, conditional or rotation change cleanly misses the cache.
-  const teamEntry = database.teams.get(teamId)
-  const problemRunKey = hash53(
-    JSON.stringify({
-      teamId,
-      gender,
-      mainStatAssumptionLevel,
-      onField: teamOpt.onField,
-      energySource: teamOpt.energySource,
-      energyCalculator: teamOpt.energyCalculator,
-      rotationTime: teamOpt.rotationTime,
-      weaponEnergy: teamOpt.weaponEnergy,
-      attacks,
-      rotationKey,
-      bonusStats,
-      statFilters,
-      teamCond: teamEntry?.conditional,
-      enemyOverride: teamEntry?.enemyOverride,
-      members: members.map((m) => ({
-        ck: m.characterKey,
-        char: database.chars.get(m.characterKey),
-        tc: m.teamChar,
-        buildTc: m.isTc
-          ? database.buildTcs.get(m.loadoutDatum.buildTcId)
-          : undefined,
-      })),
-    })
-  )
-  const artSig = (id: string | undefined) => {
-    const a = id ? database.arts.get(id) : undefined
-    if (!a) return ''
-    return `${a.setKey}:${a.slotKey}:${a.rarity}:${a.level}:${a.mainStatKey}:${a.substats.map((x) => `${x.key}=${x.value}`).join(',')}`
-  }
-  const wepSig = (w: ICachedWeapon | undefined) =>
-    w ? `${w.id}:${w.key}:${w.level}:${w.ascension}:${w.refinement}` : ''
-  const problems = new Map<string, ReturnType<typeof problemInRaw>>()
-  const problemIn = (
-    s: TeamState,
-    characterKey: CharacterKey,
-    weapon?: ICachedWeapon
-  ) => {
-    const weapons = weaponsIn(s, characterKey, weapon)
-    const key = members
-      .map(
-        (m) =>
-          `${m.characterKey}:${weapons[m.characterKey]?.id ?? ''}:${
-            m.characterKey === characterKey
-              ? '*'
-              : Object.values(s.builds[m.characterKey] ?? {}).join(',')
-          }`
-      )
-      .join('|')
-    const id = `${characterKey}>${key}`
-    if (problems.has(id)) {
-      return problems.get(id)
-    }
-    const crossKey = `${problemRunKey}|${characterKey}|${hash53(
-      members
-        .map(
-          (m) =>
-            `${m.characterKey}:${wepSig(weapons[m.characterKey])}:${
-              m.characterKey === characterKey
-                ? '*'
-                : allArtifactSlotKeys
-                    .map((slot) => artSig(s.builds[m.characterKey]?.[slot]))
-                    .join(';')
-            }`
-        )
-        .join('|')
-    )}`
-    if (problemMemo.has(crossKey)) {
-      const cached = problemMemo.get(crossKey)
-      problemMemo.delete(crossKey)
-      problemMemo.set(crossKey, cached)
-      problems.set(id, cached)
-      return cached
-    }
-    const result = problemInRaw(s, characterKey, weapon)
-    problems.set(id, result)
-    problemMemo.set(crossKey, result)
-    if (problemMemo.size > PROBLEM_MEMO_SIZE)
-      problemMemo.delete(problemMemo.keys().next().value as string)
-    return result
-  }
-  const problemInRaw = (
-    s: TeamState,
-    characterKey: CharacterKey,
-    weapon?: ICachedWeapon
-  ) => {
-    const weapons = weaponsIn(s, characterKey, weapon)
-    const nodes = teamRotationNodes(database, teamId, gender, {
-      dyn: characterKey,
-      arts: fixedArtsIn(s, characterKey),
-      attacks: heldAttacksIn(s, weapons, characterKey),
-      mainStatAssumptionLevel,
-      // the team's energy weapons lower the members' Energy Recharge requirements
-      statFilters: teamStatFilters(statFilters, weapons, teamOpt),
-      weapons,
-      onField: teamOpt.onField,
-      bonusStats,
-    })
-    if (!nodes) return undefined
-    const [objective] = optimize(
-      [
-        nodes.terms.length
-          ? sum(...nodes.terms.map((t) => t.node))
-          : constant(0),
-      ],
-      {},
-      shouldFold
-    )
-    // constraints that do not depend on this member are what they are: nothing to optimize
-    const constraints = nodes.constraints
-      .filter(({ value }) => value.operation !== 'const')
-      .map(({ value, min, path }) => ({ value, min, path }))
-    const unmetOthers = new Set(
-      nodes.constraints
-        .filter(
-          (c) =>
-            c.characterKey !== characterKey &&
-            c.value.operation === 'const' &&
-            !(constValue(c.value) >= c.min)
-        )
-        .map((c) => c.characterKey)
-    )
-    return { objective, constraints, unmetOthers }
-  }
-  type Problem = NonNullable<ReturnType<typeof problemIn>>
-  /** A member's build in `s`: its value (the team's damage) and whether it meets its constraints */
-  const currentIn = (
-    s: TeamState,
-    characterKey: CharacterKey,
-    {
-      objective,
-      constraints,
-    }: Pick<TeamOptSolveInput, 'objective' | 'constraints'>
-  ) => {
-    const arts = artsIn(s, characterKey)
-    const [value, ...values] = evaluateNodes(
-      [objective, ...constraints.map(({ value }) => value)],
-      arts,
-      mainStatAssumptionLevel
-    )
-    return {
-      value,
-      // (its set rules too: a current build outside them is no floor, whatever it is worth)
-      ok:
-        constraints.every(({ min }, j) => values[j] >= min) &&
-        keepsSetRules(characterKey, arts),
-    }
-  }
-  /** Whether `arts` keep to `characterKey`'s set rules */
-  const keepsSetRules = (
-    characterKey: CharacterKey,
-    arts: readonly ICachedArtifact[]
-  ) => meetsSetRules(arts, optConfigs[characterKey]?.artSetExclusion)
-  /**
-   * Whether `after` breaks an optimized member's set rules that `before` kept (a piece swapped
-   * away, or in)
-   */
-  const breaksSetRules = (before: TeamState, after: TeamState) =>
-    order.some(
-      ({ characterKey }) =>
-        !keepsSetRules(characterKey, artsIn(after, characterKey)) &&
-        keepsSetRules(characterKey, artsIn(before, characterKey))
-    )
   /**
    * Each stat's range over the builds of `arts`: its lowest and highest in each slot, added up (a
    * stat a piece lacks counts as 0)

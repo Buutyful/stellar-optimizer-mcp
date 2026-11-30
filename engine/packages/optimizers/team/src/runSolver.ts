@@ -18,7 +18,7 @@ import {
   preprocess,
 } from '@genshin-optimizer/gi/solver'
 import { compactArtifacts } from '@genshin-optimizer/gi/solver-tc'
-import { TEAM_GPU_MIN_TOTAL } from './solve'
+import { TEAM_GPU_MIN_TOTAL } from './searchSizes'
 import type { TeamOptSetRanker, TeamOptSolver, TeamOptStep } from './solveTypes'
 import { TeamOptCancelled } from './solveTypes'
 
