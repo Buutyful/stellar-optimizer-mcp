@@ -88,6 +88,7 @@ import {
   useTeamOptBuffs,
 } from './buffs'
 import { DamageShare } from './DamageShare'
+import { DirectStatsButton } from './DirectStatsButton'
 import { ExtraBuffs } from './ExtraBuffs'
 import { expandStore } from './expandStore'
 import {
@@ -424,6 +425,12 @@ export default function TeamBuildWorkspace({
     ? teamLinkOwnGear(database, teamId)
     : undefined
   const poolSize = usePoolSize(members, teamOpt)
+  const hasDirectStats = members.some(
+    (member) =>
+      member.isTc &&
+      database.buildTcs.get(member.loadoutDatum.buildTcId)?.directStats
+  )
+  const evaluateDirect = hasDirectStats && (!poolSize || !optimizable.length)
   const [runDialog, setRunDialog] = useState(false)
   const startedHere = useRef<{ previous?: number; scroll: number }>()
   useEffect(() => setRunDialog(false), [mode])
@@ -1059,6 +1066,18 @@ export default function TeamBuildWorkspace({
     return () => cancelAnimationFrame(frame)
   }, [mode, resultTime, teamId, rotationOpen])
 
+  const startInventoryRun = (useSelectedBuilds = evaluateDirect) => {
+    startedHere.current = {
+      previous: resultTime,
+      scroll: window.scrollY,
+    }
+    void run(lowHp?.states, fightBuffs, useSelectedBuilds)
+  }
+  const openInventoryRun = () => {
+    if (evaluateDirect) startInventoryRun()
+    else setRunDialog(true)
+  }
+
   if (!members.length) return <EmptyTeam teamId={teamId} />
 
   return (
@@ -1138,6 +1157,13 @@ export default function TeamBuildWorkspace({
                 )}
               />
             </Box>
+          )}
+          {mode === 'inventory' && (
+            <DirectStatsButton
+              teamId={teamId}
+              members={members}
+              disabled={running}
+            />
           )}
           {/* (the start screen has its own ways in: write, add attacks, import) */}
           {!showStart && (
@@ -1556,13 +1582,10 @@ export default function TeamBuildWorkspace({
         <RunDialog
           open
           onClose={() => setRunDialog(false)}
-          onStart={() => {
-            startedHere.current = {
-              previous: resultTime,
-              scroll: window.scrollY,
-            }
-            void run(lowHp?.states, fightBuffs)
-          }}
+          onStart={() => startInventoryRun()}
+          onEvaluate={
+            hasDirectStats ? () => startInventoryRun(true) : undefined
+          }
           teamId={teamId}
           members={members}
           teamData={teamData}
@@ -1817,7 +1840,7 @@ export default function TeamBuildWorkspace({
             }
             applications={applications}
             cocoon={resultCocoon}
-            onRunAgain={() => setRunDialog(true)}
+            onRunAgain={openInventoryRun}
             onCompareInvestments={() =>
               document
                 .getElementById(`teamopt-invest-${teamId}`)
@@ -1904,7 +1927,8 @@ export default function TeamBuildWorkspace({
           attackCount={attackCount}
           optimizable={optimizable}
           ownGear={ownGear}
-          onRun={() => setRunDialog(true)}
+          evaluateDirect={evaluateDirect}
+          onRun={openInventoryRun}
           onBuilds={(own) =>
             own
               ? teamLinkUseOwnGear(database, teamId)
@@ -2362,6 +2386,7 @@ function RunBar({
   attackCount,
   optimizable,
   ownGear,
+  evaluateDirect,
   onBuilds,
   onRun,
   onCancel,
@@ -2379,6 +2404,7 @@ function RunBar({
     missing: CharacterKey[]
     onOwn: CharacterKey[]
   }
+  evaluateDirect: boolean
   /** An imported team: its builds (false) or the player's own (true) */
   onBuilds: (own: boolean) => void
   /** Opens the run's dialog (it starts the run) */
@@ -2406,7 +2432,7 @@ function RunBar({
       : undefined
   const blocked = !attackCount
     ? t('teamOpt.run.noAttacks', 'Add the rotation’s attacks first.')
-    : tcCount === members.length && !imported
+    : tcCount === members.length && !imported && !evaluateDirect
       ? t(
           'teamOpt.run.allTc',
           'Every member uses a TC build, which Team optimize keeps as it is. Switch members to their equipped builds, or use KQM Theorycrafting.'
@@ -2429,7 +2455,7 @@ function RunBar({
         : undefined
   // every member switched off: the button still opens Optimize team, where they are switched on
   const allOff =
-    !blocked && !optimizable.length
+    !blocked && !evaluateDirect && !optimizable.length
       ? t(
           'teamOpt.run.allSwitchedOff',
           'Every member is switched off: turn members on in Optimize gear.'
@@ -2537,6 +2563,12 @@ function RunBar({
               }}
             >
               {blocked ??
+                (evaluateDirect
+                  ? t(
+                      'teamOpt.directStats.runNote',
+                      'Uses the team’s selected builds.'
+                    )
+                  : undefined) ??
                 ownGearNote ??
                 allOff ??
                 t('teamOpt.run.toOptimize', {
@@ -2571,7 +2603,9 @@ function RunBar({
             !blocked && giCtaSx,
           ]}
         >
-          {t('teamOpt.run.gear', 'Optimize gear')}
+          {evaluateDirect
+            ? t('teamOpt.directStats.run', 'Calculate DPS')
+            : t('teamOpt.run.gear', 'Optimize gear')}
         </Button>
       )}
     </Box>

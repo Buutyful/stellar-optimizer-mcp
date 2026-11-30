@@ -60,13 +60,14 @@ export function tcPieces(
 export function TcBuildGear({
   buildTc,
 }: {
-  buildTc: Pick<BuildTc, 'artifact' | 'weapon'>
+  buildTc: Pick<BuildTc, 'artifact' | 'weapon' | 'directStats'>
 }) {
   const { t } = useTranslation('page_team')
   const sets = (
     Object.entries(buildTc.artifact.sets) as [ArtifactSetKey, number][]
-  ).filter(([, n]) => n >= 2)
-  const pieces = sets.length ? tcPieces(buildTc.artifact) : undefined
+  ).filter(([, n]) => buildTc.directStats || n >= 2)
+  const pieces =
+    sets.length && !buildTc.directStats ? tcPieces(buildTc.artifact) : undefined
   const weapon = {
     id: 'tc:weapon',
     ...buildTc.weapon,
@@ -75,21 +76,27 @@ export function TcBuildGear({
   } as ICachedWeapon
   return (
     <>
-      <Box
-        sx={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(5, minmax(0, 1fr))',
-          gap: 0.5,
-        }}
-      >
-        {allArtifactSlotKeys.map((slotKey) => (
-          <ArtifactCardPico
-            key={slotKey}
-            artifactObj={pieces?.[slotKey]}
-            slotKey={slotKey}
-          />
-        ))}
-      </Box>
+      {buildTc.directStats ? (
+        <Typography variant="caption" color="text.secondary">
+          {t('teamOpt.directStats.build', 'Direct stats')}
+        </Typography>
+      ) : (
+        <Box
+          sx={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(5, minmax(0, 1fr))',
+            gap: 0.5,
+          }}
+        >
+          {allArtifactSlotKeys.map((slotKey) => (
+            <ArtifactCardPico
+              key={slotKey}
+              artifactObj={pieces?.[slotKey]}
+              slotKey={slotKey}
+            />
+          ))}
+        </Box>
+      )}
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.75 }}>
         <Box
           sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}
@@ -140,7 +147,7 @@ export function TcBuildGear({
                 sx={{ ...type.label, fontWeight: 400, ...numSx }}
                 noWrap
               >
-                {n >= 4 ? 4 : 2}× <ArtifactSetName setKey={setKey} />
+                {n}× <ArtifactSetName setKey={setKey} />
               </Typography>
             </Box>
           </ArtifactSetTooltip>

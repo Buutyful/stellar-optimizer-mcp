@@ -9,8 +9,10 @@ import { ArtifactSetEditor } from './ArtifactSetEditor'
 
 export function ArtifactSetsEditor({
   disabled = false,
+  hideEffects = false,
 }: {
   disabled?: boolean
+  hideEffects?: boolean
 }) {
   const {
     buildTc: {
@@ -40,6 +42,7 @@ export function ArtifactSetsEditor({
           setKey={setKey as ArtifactSetKey}
           remaining={remaining}
           disabled={disabled}
+          hideEffects={hideEffects}
         />
       ))}
       <CardThemed bgt="light" sx={{ flexGrow: 1, overflow: 'visible' }}>

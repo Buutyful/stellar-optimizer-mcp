@@ -22,10 +22,12 @@ export function ArtifactSetEditor({
   setKey,
   remaining,
   disabled = false,
+  hideEffects = false,
 }: {
   setKey: ArtifactSetKey
   remaining: number
   disabled?: boolean
+  hideEffects?: boolean
 }) {
   const {
     buildTc: {
@@ -104,7 +106,7 @@ export function ArtifactSetEditor({
           </Button>
         </ButtonGroup>
       </Box>
-      {!!condNums.length && (
+      {!hideEffects && !!condNums.length && (
         <Stack spacing={1} sx={{ p: 1 }}>
           {condNums.map((setNumKey) => (
             <SetEffectDisplay

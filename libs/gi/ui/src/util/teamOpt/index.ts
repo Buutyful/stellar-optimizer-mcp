@@ -1,12 +1,12 @@
 export * from './consRotationHints'
 export * from './data'
+export * from './directStats'
 export * from './display'
 export * from './energyCalc'
 export * from './energyCalcHelp'
 export * from './investmentWorker'
 export * from './itemConditionals'
 export * from './kqm'
-export { backgroundKqmReplay } from './kqmReplayClient'
 export {
   kqmBuildThreads,
   kqmBuildThreadsAuto,
@@ -16,6 +16,7 @@ export {
   runInvestmentInPool,
   setKqmBuildThreads,
 } from './kqmBuildPool'
+export { backgroundKqmReplay } from './kqmReplayClient'
 export * from './kqmWeaponSources'
 export * from './lowHpUptime'
 export * from './objective'

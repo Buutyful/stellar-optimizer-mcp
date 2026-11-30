@@ -256,7 +256,8 @@ export function useTeamOptRun(teamId: string) {
       /** States every attack gets (e.g. Wolf's Gravestone's uptime against the enemy) */
       attackStates?: readonly RunAttackState[],
       /** Bonus stats added while builds are ranked (the fight's averaged state buffs) */
-      rankingBonusStats?: Partial<Record<CharacterKey, BonusStats>>
+      rankingBonusStats?: Partial<Record<CharacterKey, BonusStats>>,
+      evaluateOnly = false
     ) => {
       // (a result's other builds still being searched stop: this run replaces it)
       cancelRef.current()
@@ -358,10 +359,26 @@ export function useTeamOptRun(teamId: string) {
             },
           })
         }
+        const inventory = evaluateOnly
+          ? teamOptMembers(database, teamId).filter((member) => !member.isTc)
+          : undefined
         const job = {
           teamId,
           gender,
           teamOpt,
+          ...(inventory && {
+            refreshFrom: {
+              builds: Object.fromEntries(
+                inventory.map((m) => [m.characterKey, m.artifactIds])
+              ),
+              weapons: Object.fromEntries(
+                inventory
+                  .filter((m) => database.weapons.get(m.weaponId))
+                  .map((m) => [m.characterKey, m.weaponId])
+              ),
+              optimized: [],
+            },
+          }),
           rotation: teamRunRotationForRun(database, gender, i18n, teamId),
           ranking: autoRank,
           attackStates,
