@@ -5,7 +5,11 @@ import type {
   TeamLink,
   TeamLinkTeam,
 } from '@genshin-optimizer/gi/ui'
-import { createTeamFromLink, withPing } from '@genshin-optimizer/gi/ui'
+import {
+  createTeamFromLink,
+  withPing,
+  withSwapFrames,
+} from '@genshin-optimizer/gi/ui'
 import type { i18n } from 'i18next'
 import {
   applySavedRotation,
@@ -34,9 +38,11 @@ export function importTeamFromLink(
 ): string {
   const teamId = createTeamFromLink(database, team, { buildName, source })
   if (!teamId || !team.rotation) return teamId
-  const { text, opener, pingMs, rotations, countOpener } = team.rotation
+  const { text, opener, pingMs, swapFrames, rotations, countOpener } =
+    team.rotation
   let timing: RotationTimingSettings = { edits: {} }
-  if (pingMs !== undefined) timing = withPing(timing, pingMs)
+  if (swapFrames !== undefined) timing = withSwapFrames(timing, swapFrames)
+  else if (pingMs !== undefined) timing = withPing(timing, pingMs)
   if (rotations)
     timing = { ...timing, rotations, ...(countOpener ? { countOpener } : {}) }
   const changed = Object.keys(timing).length > 1

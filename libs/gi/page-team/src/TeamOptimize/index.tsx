@@ -433,7 +433,8 @@ export default function TeamBuildWorkspace({
   const calculateSelected =
     (hasDirectStats && (!poolSize || !optimizable.length)) ||
     (!!team?.importedFrom && members.every((member) => member.isTc))
-  const importReference = team?.importedFrom?.referenceDps
+  const importSource = team?.importedFrom
+  const importReference = importSource?.referenceDps
   const [runDialog, setRunDialog] = useState(false)
   const startedHere = useRef<{ previous?: number; scroll: number }>()
   useEffect(() => setRunDialog(false), [mode])
@@ -1254,29 +1255,52 @@ export default function TeamBuildWorkspace({
             />
           )}
         </Box>
-        {mode === 'inventory' && !!importReference && (
-          <Typography
-            variant="body2"
-            color="text.secondary"
-            sx={{ ...numSx, mt: 0.75 }}
-          >
-            {team?.importedFrom?.name
-              ? t(
-                  'teamLink.headerReferenceNamed',
-                  '{{source}} reference · {{dps}} DPS',
-                  {
-                    source: team.importedFrom.name,
-                    dps: Math.round(importReference).toLocaleString(),
-                  }
-                )
-              : t(
-                  'teamLink.headerReference',
-                  'Source reference · {{dps}} DPS',
-                  {
-                    dps: Math.round(importReference).toLocaleString(),
-                  }
-                )}
-          </Typography>
+        {mode === 'inventory' && importSource && !!importReference && (
+          <Box sx={{ mt: 0.75, display: 'grid', gap: 0.25 }}>
+            <Typography variant="body2" color="text.secondary" sx={numSx}>
+              {importSource.name
+                ? t(
+                    'teamLink.headerReferenceNamed',
+                    '{{source}} reference · {{dps}} DPS',
+                    {
+                      source: importSource.name,
+                      dps: Math.round(importReference).toLocaleString(),
+                    }
+                  )
+                : t(
+                    'teamLink.headerReference',
+                    'Source reference · {{dps}} DPS',
+                    { dps: Math.round(importReference).toLocaleString() }
+                  )}
+            </Typography>
+            {(importSource.referenceRotationSeconds ||
+              importSource.referenceDamage ||
+              importSource.referenceNote) && (
+              <Typography variant="caption" color="text.secondary">
+                {[
+                  importSource.referenceRotationSeconds &&
+                    t('teamLink.referenceDuration', {
+                      defaultValue: '{{seconds}} s per source rotation',
+                      seconds:
+                        importSource.referenceRotationSeconds.toLocaleString(
+                          undefined,
+                          { maximumFractionDigits: 2 }
+                        ),
+                    }),
+                  importSource.referenceDamage &&
+                    t('teamLink.referenceDamage', {
+                      defaultValue: '{{damage}} damage',
+                      damage: Math.round(
+                        importSource.referenceDamage
+                      ).toLocaleString(),
+                    }),
+                  importSource.referenceNote,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </Typography>
+            )}
+          </Box>
         )}
         {writer.element}
         {mode === 'kqm' && showStart && (

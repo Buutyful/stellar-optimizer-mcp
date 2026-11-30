@@ -157,6 +157,9 @@ export interface Team {
     url?: string
     /** The original source’s benchmark DPS. */
     referenceDps?: number
+    referenceDamage?: number
+    referenceRotationSeconds?: number
+    referenceNote?: string
     /** The characters the player did not have: the import added them (not theirs until built) */
     added?: CharacterKey[]
   }
@@ -387,16 +390,26 @@ export class TeamDataManager extends DataManager<
         typeof v === 'string' && v.length <= max ? v : undefined
       const name = text(importedFrom.name, 60)
       const url = text(importedFrom.url, 500)
-      const dps = importedFrom.referenceDps
+      const positive = (value: unknown) =>
+        typeof value === 'number' && Number.isFinite(value) && value > 0
+          ? value
+          : undefined
+      const dps = positive(importedFrom.referenceDps)
+      const damage = positive(importedFrom.referenceDamage)
+      const rotationSeconds = positive(importedFrom.referenceRotationSeconds)
+      const note = text(importedFrom.referenceNote, 200)
       const added = Array.isArray(importedFrom.added)
         ? importedFrom.added.filter((k) => allCharacterKeys.includes(k))
         : []
       validated.importedFrom = {
         ...(name ? { name } : {}),
         ...(url?.startsWith('https://') ? { url } : {}),
-        ...(typeof dps === 'number' && Number.isFinite(dps) && dps > 0
-          ? { referenceDps: dps }
+        ...(dps ? { referenceDps: dps } : {}),
+        ...(damage ? { referenceDamage: damage } : {}),
+        ...(rotationSeconds
+          ? { referenceRotationSeconds: rotationSeconds }
           : {}),
+        ...(note ? { referenceNote: note } : {}),
         ...(added.length ? { added } : {}),
       }
     }

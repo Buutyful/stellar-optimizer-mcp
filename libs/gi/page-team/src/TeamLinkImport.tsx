@@ -13,6 +13,7 @@ import {
   CharacterName,
   decodeTeamLink,
   parseRotation,
+  pingToSwapFrames,
   readTeamLink,
   TEAM_LINK_PARAM,
   teamLinkBuildTc,
@@ -470,44 +471,52 @@ function MemberTile({ member }: { member: TeamLinkMember }) {
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
         <Box sx={{ position: 'relative', flexShrink: 0 }}>
           <MemberAvatar characterKey={member.characterKey} size={40} />
-          <Box
-            component="span"
-            sx={{
-              position: 'absolute',
-              right: -4,
-              bottom: -2,
-              px: 0.5,
-              borderRadius: tokens.radius.pill,
-              bgcolor: tokens.raised,
-              border: `1px solid ${giTokens.hairlineStrong}`,
-              fontSize: 10.5,
-              fontWeight: 700,
-              lineHeight: 1.5,
-              ...numSx,
-            }}
-          >
-            C{member.constellation}
-          </Box>
+          {build && (
+            <Box
+              component="span"
+              sx={{
+                position: 'absolute',
+                right: -4,
+                bottom: -2,
+                px: 0.5,
+                borderRadius: tokens.radius.pill,
+                bgcolor: tokens.raised,
+                border: `1px solid ${giTokens.hairlineStrong}`,
+                fontSize: 10.5,
+                fontWeight: 700,
+                lineHeight: 1.5,
+                ...numSx,
+              }}
+            >
+              C{member.constellation}
+            </Box>
+          )}
         </Box>
         <Box sx={{ minWidth: 0 }}>
           <Typography sx={{ ...type.body, fontWeight: 650 }} noWrap>
             <CharacterName characterKey={member.characterKey} gender={gender} />
           </Typography>
-          <Tooltip
-            title={t('teamLink.talents', {
-              defaultValue:
-                'Talents: Normal Attack {{auto}}, Skill {{skill}}, Burst {{burst}}',
-              ...talent,
-            })}
-          >
-            <Typography
-              component="span"
-              sx={{ ...type.label, fontSize: 12, ...numSx }}
+          {build ? (
+            <Tooltip
+              title={t('teamLink.talents', {
+                defaultValue:
+                  'Talents: Normal Attack {{auto}}, Skill {{skill}}, Burst {{burst}}',
+                ...talent,
+              })}
             >
-              {talent.auto} · {talent.skill} · {talent.burst}
-              {member.level !== 90 ? ` · Lv. ${member.level}` : ''}
+              <Typography
+                component="span"
+                sx={{ ...type.label, fontSize: 12, ...numSx }}
+              >
+                {talent.auto} · {talent.skill} · {talent.burst}
+                {member.level !== 90 ? ` · Lv. ${member.level}` : ''}
+              </Typography>
+            </Tooltip>
+          ) : (
+            <Typography sx={{ ...type.label, fontSize: 12 }}>
+              {t('teamLink.ownBuild', 'Uses your character and equipment')}
             </Typography>
-          </Tooltip>
+          )}
         </Box>
       </Box>
       {build ? (
@@ -524,19 +533,15 @@ function MemberTile({ member }: { member: TeamLinkMember }) {
               ))}
             </Box>
           )}
-          {member.minEnergyRecharge !== undefined && (
-            <Box sx={tileDivider}>
-              <StatRow
-                label={t('teamLink.minEr', 'Min Energy Recharge')}
-                value={`${member.minEnergyRecharge}%`}
-              />
-            </Box>
-          )}
         </>
-      ) : (
-        <Typography sx={{ ...type.label, fontSize: 12.5, ...tileDivider }}>
-          {t('teamLink.ownGear', 'Your own weapon and artifacts')}
-        </Typography>
+      ) : null}
+      {member.minEnergyRecharge !== undefined && (
+        <Box sx={tileDivider}>
+          <StatRow
+            label={t('teamLink.minEr', 'Min Energy Recharge')}
+            value={`${member.minEnergyRecharge}%`}
+          />
+        </Box>
       )}
     </Box>
   )
@@ -592,18 +597,42 @@ function RotationRows({
           >
             {label}
           </Typography>
-          {parsed.warnings.length || !parsed.steps.length ? (
-            // (what the reader cannot show as steps is shown as written)
-            <Box
-              component="span"
-              sx={{
-                fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
-                fontSize: 13,
-                whiteSpace: 'pre-wrap',
-                wordBreak: 'break-word',
-              }}
-            >
-              {text}
+          {parsed.warnings.length ||
+          !parsed.steps.some((step) => step.actions.length) ? (
+            <Box sx={{ minWidth: 0 }}>
+              <Box
+                sx={{
+                  fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+                  fontSize: 13,
+                  whiteSpace: 'pre-wrap',
+                  wordBreak: 'break-word',
+                }}
+              >
+                {text}
+              </Box>
+              <Box component="ul" sx={{ m: 0, mt: 0.5, pl: 2 }}>
+                {[
+                  ...new Set(
+                    parsed.warnings.length
+                      ? parsed.warnings
+                      : [
+                          t(
+                            'teamLink.noRotationActions',
+                            'This rotation has no playable actions.'
+                          ),
+                        ]
+                  ),
+                ].map((warning) => (
+                  <Typography
+                    component="li"
+                    key={warning}
+                    variant="body2"
+                    color="warning.main"
+                  >
+                    {warning}
+                  </Typography>
+                ))}
+              </Box>
             </Box>
           ) : (
             <Box
@@ -742,6 +771,36 @@ function Facts({ team }: { team: TeamLinkTeam }) {
         })
       )
   }
+  if (team.enemy?.freezeImmune === true)
+    facts.push(t('teamLink.freezeImmune', 'Freeze-immune enemy'))
+  if (team.enemy?.freezeImmune === false)
+    facts.push(t('teamLink.freezable', 'Freezable enemy'))
+  if (team.enemy?.enemyHp)
+    facts.push(
+      t('teamLink.enemyHp', {
+        defaultValue: '{{hp}} enemy HP',
+        hp: team.enemy.enemyHp.toLocaleString(),
+      })
+    )
+  const timing = team.rotation
+  const swapFrames =
+    timing?.swapFrames ??
+    (timing?.pingMs === undefined ? undefined : pingToSwapFrames(timing.pingMs))
+  if (swapFrames !== undefined)
+    facts.push(
+      t('teamLink.swapFrames', {
+        defaultValue: 'Swap time {{frames}}f',
+        frames: swapFrames,
+      })
+    )
+  if (timing?.rotations)
+    facts.push(
+      t('teamLink.countedRotations', {
+        defaultValue_one: '{{count}} rotation counted',
+        defaultValue_other: '{{count}} rotations counted',
+        count: timing.rotations,
+      })
+    )
   if (team.buffs) facts.push(t('teamLink.buffs', 'Extra buffs'))
   if (team.reference?.note) facts.push(team.reference.note)
   if (!facts.length) return null
@@ -897,7 +956,7 @@ export function problemText(
     case 'setCount':
       return t('teamLink.problem.setCount', {
         defaultValue:
-          'The artifact sets don’t fit: {{value}} ({{at}}). Use 2 or 4 of a set, 5 pieces at most.',
+          'The artifact sets don’t fit: {{value}} ({{at}}). Use up to 5 pieces total.',
         ...values,
       })
     case 'mainStat':
@@ -913,6 +972,11 @@ export function problemText(
     case 'number':
       return t('teamLink.problem.number', {
         defaultValue: '{{at}}: {{value}} is out of range, {{used}} used.',
+        ...values,
+      })
+    case 'boolean':
+      return t('teamLink.problem.boolean', {
+        defaultValue: '{{at}} expected true or false. Using the default.',
         ...values,
       })
     case 'text':

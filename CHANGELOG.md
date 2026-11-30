@@ -4,6 +4,17 @@ Every release of [Stellar Optimizer](https://gi-beta73.github.io/). The app show
 (home page, and the version in the footer). Generated from
 `libs/gi/ui/src/changelog/changelog.json` by `tools/site/release.mjs`: edit that file, not this one.
 
+## [v1.56.3](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.56.3) (2026-11-30)
+
+### Improved
+
+- Team links can specify freeze immunity and exact swap frames. Imported teams keep the source’s benchmark damage, duration, and notes beside the DPS.
+- The team-link spec now includes current rotation syntax and an example of how to match the source’s scored rotations.
+
+### Fixed
+
+- Team import previews report skipped rotation actions and keep working when a source URL is malformed. Artifact piece counts now apply the correct set bonuses.
+
 ## [v1.56.2](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.56.2) (2026-11-30)
 
 ### Improved

@@ -1,5 +1,16 @@
 [
   {
+    "version": "1.56.3",
+    "date": "2026-11-30",
+    "improved": [
+      "Team links can specify freeze immunity and exact swap frames. Imported teams keep the source’s benchmark damage, duration, and notes beside the DPS.",
+      "The team-link spec now includes current rotation syntax and an example of how to match the source’s scored rotations."
+    ],
+    "fixed": [
+      "Team import previews report skipped rotation actions and keep working when a source URL is malformed. Artifact piece counts now apply the correct set bonuses."
+    ]
+  },
+  {
     "version": "1.56.2",
     "date": "2026-11-30",
     "improved": [
