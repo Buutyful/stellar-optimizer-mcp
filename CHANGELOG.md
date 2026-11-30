@@ -4,6 +4,13 @@ Every release of [Stellar Optimizer](https://gi-beta73.github.io/). The app show
 (home page, and the version in the footer). Generated from
 `libs/gi/ui/src/changelog/changelog.json` by `tools/site/release.mjs`: edit that file, not this one.
 
+## [v1.57.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.57.0) (2026-11-30)
+
+### Improved
+
+- The team import page has a new layout. Each member’s weapon, artifacts, and key stats are shown at a glance, the rotation appears as character steps, and the source’s reference DPS sits beside the Import button. All substats are one click away.
+- Importing shows its progress right away. Importing several teams at once is faster and no longer freezes the page.
+
 ## [v1.56.3](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.56.3) (2026-11-30)
 
 ### Improved
