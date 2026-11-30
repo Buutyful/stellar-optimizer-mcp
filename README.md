@@ -26,7 +26,7 @@ Everything runs in your browser. Your characters, weapons and artifacts are save
 - **Improve and Theorycraft**: see which artifact upgrades help most, and try builds with chosen substats.
 - **Share**: save build cards and team cards as pictures.
 
-To get started, import your account from a scanner that exports the [GOOD format](/libs/gi/good/), or add items by hand or from screenshots with the built-in artifact scanner.
+To get started, import your account from a scanner that exports the [GOOD format](/engine/packages/model/good/), or add items by hand or from screenshots with the built-in artifact scanner.
 
 ## Thanks
 
@@ -60,10 +60,10 @@ The website is in [/apps/frontend](/apps/frontend/), and the libraries it uses a
 For an interactive view of how the projects depend on each other, run `yarn run nx graph`.
 
 - [`frontend`](/apps/frontend/): the Stellar Optimizer website, a static site built with React and MUI, using the Waverider (WR) calculation engine.
-- [gi-good](/libs/gi/good/): the Genshin Open Object Description (GOOD), the import format for Genshin scanners.
-- [gi-wr](/libs/gi/wr/): the calculation engine used by the website.
-- [gi-solver](/libs/gi/solver/): the artifact optimizer.
-- [gi-stats](/libs/gi/stats/): Genshin numbers and values extracted from the game data by the pipeline.
+- [gi-good](/engine/packages/model/good/): the Genshin Open Object Description (GOOD), the import format for Genshin scanners.
+- [gi-wr](/engine/packages/calc/wr/): the calculation engine used by the website.
+- [gi-solver](/engine/packages/optimizers/character/): the artifact optimizer.
+- [gi-stats](/engine/packages/data/stats/): Genshin numbers and values extracted from the game data by the pipeline.
 
 ### Releases
 

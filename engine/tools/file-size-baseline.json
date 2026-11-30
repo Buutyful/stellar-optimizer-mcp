@@ -1,4 +1,10 @@
 {
+  "packages/model/db/src/Database/DataManagers/TeamDataManager.ts": 995,
+  "packages/model/db/src/Database/DataManagers/TeamOpt.ts": 1129,
+  "packages/optimizers/character/src/GOSolver/SolverWorker.ts": 810,
+  "packages/optimizers/character/src/GOSolver/gpu.ts": 1471,
+  "packages/optimizers/character/src/common.ts": 1087,
+  "packages/optimizers/character/src/kqm/search.ts": 1010,
   "packages/optimizers/kqm/src/kqm.ts": 2389,
   "packages/optimizers/team/src/solve.ts": 3187,
   "packages/sim/src/gearEffects.ts": 1611,

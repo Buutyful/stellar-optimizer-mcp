@@ -1,0 +1,22 @@
+{
+  "name": "engine-model-good",
+  "$schema": "../../../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "engine/packages/model/good/src",
+  "projectType": "library",
+  "targets": {
+    "test": {
+      "configurations": {
+        "ci": {
+          "coverage": true
+        }
+      }
+    },
+    "typecheck": {
+      "command": "node ../../../tools/typecheck.mjs .",
+      "options": {
+        "cwd": "{projectRoot}"
+      }
+    }
+  },
+  "tags": []
+}

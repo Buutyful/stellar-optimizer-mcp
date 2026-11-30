@@ -1,0 +1,15 @@
+{
+  "name": "engine-optimizers-theorycraft",
+  "$schema": "../../../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "engine/packages/optimizers/theorycraft/src",
+  "projectType": "library",
+  "tags": [],
+  "targets": {
+    "typecheck": {
+      "command": "node ../../../tools/typecheck.mjs .",
+      "options": {
+        "cwd": "{projectRoot}"
+      }
+    }
+  }
+}

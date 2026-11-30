@@ -13,7 +13,7 @@
     "Monte Carlo native trials use unpaired seeds. Selected per-hit comparisons sum native calc.avg_crit_dmg, removing crit-roll noise within each recorded timeline; they do not eliminate differences in random mechanics or certify complete kits."
   ],
   "sandroneData": {
-    "path": "libs/gi/stats/Data/Characters/Sandrone/skillParam.json",
+    "path": "engine/packages/data/stats/Data/Characters/Sandrone/skillParam.json",
     "sha256": "a3936f7b5797c5e5b267abc22e7475b7bfb6b1245933cd81081f1ee6e9760f26",
     "currentPassive3": [[0.007], [0.14]],
     "nativePinnedScaling": {

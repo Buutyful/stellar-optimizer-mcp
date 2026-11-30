@@ -87,7 +87,7 @@ function travelerFormulas<E extends { data: Data }>(
   const allEleConds = objKeyMap(
     ['anemo', 'geo', 'electro', 'dendro', 'hydro', 'pyro', 'cryo'],
     (ele) => {
-      // Value automatically set in libs/gi/wr/src/api.ts
+      // The state is set from the team's elements (calc/wr's api.ts)
       const [path, value] = cond('Traveler', `traveler${ele}`)
       const buff = equal(
         condLockedPassive,

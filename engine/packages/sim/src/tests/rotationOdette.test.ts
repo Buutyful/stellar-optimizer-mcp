@@ -96,10 +96,10 @@ describe('Odette character-clock effects', () => {
     // the first Double (23 + 1262 frames) is gone well before the second E; no Coda follows it
     const sim = run('Odette E E W25 E W8')
     const second = sim.actions[2].start
-    const after = (re: RegExp) =>
+    const hitsAfter = (re: RegExp) =>
       sim.hits.filter((h) => h.t > second && re.test(h.label))
-    expect(after(/^"(Plume|Wing)" Dance Move$/).length).toBeGreaterThan(2)
-    expect(after(/^"(Plume|Wing)" Dance Move \(Stellar/)).toHaveLength(0)
+    expect(hitsAfter(/^"(Plume|Wing)" Dance Move$/).length).toBeGreaterThan(2)
+    expect(hitsAfter(/^"(Plume|Wing)" Dance Move \(Stellar/)).toHaveLength(0)
   })
 
   it('delays the first off-field Splendor transfer by Odette’s own normal hitlag', () => {

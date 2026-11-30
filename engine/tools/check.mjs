@@ -37,6 +37,7 @@ function walk(dir, keep, found = []) {
 
 function findPackages() {
   const root = join(ENGINE_ROOT, 'packages')
+  const allowedDeps = readJson(join(ENGINE_ROOT, 'tools/allowed-deps.json'))
   return walk(root, (path) => path.endsWith(`${sep}project.json`)).map(
     (projectFile) => {
       const dir = dirname(projectFile)
@@ -44,7 +45,7 @@ function findPackages() {
       return {
         name,
         dir,
-        alias: `${ALIAS_PREFIX}${name}`,
+        alias: allowedDeps[name]?.alias ?? `${ALIAS_PREFIX}${name}`,
         project: readJson(projectFile),
         files: walk(join(dir, 'src'), (path) => SOURCE_FILE.test(path)),
       }
@@ -83,8 +84,11 @@ function importsOf(file) {
 function resolveRelative(from, specifier) {
   const base = resolve(dirname(from), specifier)
   for (const candidate of [
+    base.replace(/\.js$/, '.ts'),
+    base.replace(/\.js$/, '.d.ts'),
     base,
     `${base}.ts`,
+    `${base}.d.ts`,
     `${base}.tsx`,
     join(base, 'index.ts'),
   ])
@@ -135,8 +139,8 @@ function checkDependencies(packages, errors) {
           else if (!typeOnly && SOURCE_FILE.test(target)) edges.push(target)
           continue
         }
-        if (specifier.startsWith(ALIAS_PREFIX)) {
-          const target = byAlias.get(specifier)
+        const target = byAlias.get(specifier)
+        if (target || specifier.startsWith(ALIAS_PREFIX)) {
           if (!target) errors.push(`${where}: unknown package ${specifier}`)
           else if (target === pkg)
             errors.push(`${where}: imports its own package by alias`)
@@ -208,14 +212,13 @@ function findCycles(graph) {
 }
 
 function checkPackageLayout(packages, errors) {
-  const tsconfig = readJson(join(ENGINE_ROOT, 'tsconfig.base.json'))
   const paths =
-    tsconfig.compilerOptions?.paths ??
-    readJson(resolve(ENGINE_ROOT, tsconfig.extends)).compilerOptions?.paths ??
+    readJson(join(ENGINE_ROOT, 'tsconfig.base.json')).compilerOptions?.paths ??
     {}
-  const pathsRoot = tsconfig.compilerOptions?.paths
-    ? ENGINE_ROOT
-    : dirname(resolve(ENGINE_ROOT, tsconfig.extends))
+  const siteConfig = resolve(ENGINE_ROOT, '..', 'tsconfig.base.json')
+  const sitePaths = existsSync(siteConfig)
+    ? readJson(siteConfig).compilerOptions?.paths
+    : undefined
   for (const pkg of packages) {
     const expectedName = `engine-${pkg.name.replaceAll('/', '-')}`
     if (pkg.project.name !== expectedName)
@@ -223,11 +226,22 @@ function checkPackageLayout(packages, errors) {
     const index = join(pkg.dir, 'src', 'index.ts')
     if (!existsSync(index)) errors.push(`${pkg.name}: missing src/index.ts`)
     const mapped = paths[pkg.alias]?.[0]
-    if (!mapped || resolve(pathsRoot, mapped) !== index)
+    if (!mapped || resolve(ENGINE_ROOT, mapped) !== index)
       errors.push(
-        `${pkg.alias}: tsconfig paths must map it to ${toPosix(relative(pathsRoot, index))}`
+        `${pkg.alias}: tsconfig paths must map it to ./${toPosix(relative(ENGINE_ROOT, index))}`
+      )
+    const siteMapped = sitePaths?.[pkg.alias]?.[0]
+    if (
+      sitePaths &&
+      (!siteMapped || resolve(dirname(siteConfig), siteMapped) !== index)
+    )
+      errors.push(
+        `${pkg.alias}: the site's tsconfig.base.json must map it to ./${toPosix(relative(dirname(siteConfig), index))}`
       )
   }
+  for (const alias of Object.keys(paths))
+    if (!packages.some((pkg) => pkg.alias === alias))
+      errors.push(`tsconfig.base.json maps ${alias}, which is no package`)
 }
 
 function checkSources(packages, errors) {

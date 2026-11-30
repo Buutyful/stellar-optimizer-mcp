@@ -7,7 +7,14 @@
   },
   "files": {
     "maxSize": 20971520,
-    "includes": ["**", "!!**/node_modules", "!!**/dist", "!!**/coverage"]
+    "includes": [
+      "**",
+      "!!**/node_modules",
+      "!!**/dist",
+      "!!**/coverage",
+      "!**/*_gen.json",
+      "!packages/data/stats/Data"
+    ]
   },
   "formatter": {
     "enabled": true,
@@ -122,7 +129,12 @@
   },
   "overrides": [
     {
-      "includes": ["**/vitest.config.mts", "**/vite.config.ts"],
+      "includes": [
+        "**/vitest.config.mts",
+        "**/vitest.config.ts",
+        "**/vite.config.ts",
+        "**/vite.config.mts"
+      ],
       "linter": {
         "rules": {
           "style": {
@@ -136,7 +148,10 @@
         "**/tests/**",
         "**/*.test.ts",
         "tools/**",
-        "**/vitest.config.mts"
+        "**/vitest.config.mts",
+        "**/vitest.config.ts",
+        "**/vite.config.ts",
+        "**/vite.config.mts"
       ],
       "linter": {
         "rules": {
@@ -158,6 +173,34 @@
     },
     {
       "includes": [
+        "packages/calc/uidata/src/uiData.ts",
+        "packages/calc/wr/src/api.ts",
+        "packages/calc/wr/src/formula.ts",
+        "packages/calc/wr/src/internal.ts",
+        "packages/calc/wr/src/mergeIdentical.test.ts",
+        "packages/calc/wr/src/optimization.test.ts",
+        "packages/calc/wr/src/optimization.ts",
+        "packages/calc/wr/src/type.d.ts",
+        "packages/calc/wr/src/utils.ts",
+        "packages/common/database/src/lib/DBCachedStorage.ts",
+        "packages/common/database/src/lib/DBLocalStorage.ts",
+        "packages/common/database/src/lib/DBStorage.ts",
+        "packages/common/database/src/lib/DataManagerBase.ts",
+        "packages/common/database/src/lib/SandboxStorage.ts",
+        "packages/common/database/src/lib/util.ts",
+        "packages/common/util/src/lib/object.ts",
+        "packages/common/util/src/lib/sortFilters.ts",
+        "packages/common/util/src/lib/util.ts",
+        "packages/model/db/src/Database/ArtCharDatabase.test.ts",
+        "packages/model/db/src/Database/DataManagers/TeamCharacterDataManager.ts",
+        "packages/model/db/src/Database/DataManagers/TeamDataManager.test.ts",
+        "packages/model/db/src/Database/migrate.ts",
+        "packages/model/db/src/Database/migrate.v26.test.ts",
+        "packages/model/util/src/artifact/artifact.ts",
+        "packages/model/util/src/artifact/randomizeArtifact.ts",
+        "packages/model/util/src/artifact/rollProbabilityUtil.ts",
+        "packages/optimizers/character/src/GOSolver/bounds/polyUB.test.ts",
+        "packages/optimizers/character/src/common.test.ts",
         "packages/optimizers/team/src/tests/gcsimCompare.test.ts",
         "packages/team/src/tests/arlecchinoMasqueSheet.test.ts",
         "packages/team/src/tests/citlaliC1Sheet.test.ts",
@@ -167,6 +210,73 @@
         "rules": {
           "suspicious": {
             "noExplicitAny": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": [
+        "packages/calc/uidata/src/index.ts",
+        "packages/calc/wr-types/src/index.ts",
+        "packages/calc/wr/src/index.ts",
+        "packages/calc/wr/src/reaction/index.ts",
+        "packages/common/database/src/index.ts",
+        "packages/common/util/src/index.ts",
+        "packages/data/consts/src/index.ts",
+        "packages/data/stats/src/index.ts",
+        "packages/model/db/src/Database/index.ts",
+        "packages/model/db/src/index.ts",
+        "packages/model/good/src/index.ts",
+        "packages/model/schema/src/character/index.ts",
+        "packages/model/schema/src/index.ts",
+        "packages/model/schema/src/weapon/index.ts",
+        "packages/model/util/src/artifact/index.ts",
+        "packages/model/util/src/index.ts",
+        "packages/optimizers/character/src/GOSolver/index.ts",
+        "packages/optimizers/character/src/index.ts",
+        "packages/optimizers/character/src/kqm/index.ts",
+        "packages/optimizers/theorycraft/src/index.ts"
+      ],
+      "linter": {
+        "rules": {
+          "performance": {
+            "noReExportAll": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": [
+        "packages/optimizers/character/src/GOSolver/bounds/linearUB.ts",
+        "packages/optimizers/theorycraft/src/optimizeTc.ts"
+      ],
+      "linter": {
+        "rules": {
+          "suspicious": {
+            "noConsole": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/calc/uidata/src/uiData.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": [
+        "packages/optimizers/character/src/GOSolver/GOSolver.ts",
+        "packages/optimizers/character/src/GOSolver/gpu.ts"
+      ],
+      "linter": {
+        "rules": {
+          "correctness": {
+            "noUnusedPrivateClassMembers": "off"
           }
         }
       }

@@ -20,13 +20,29 @@ know goes here. What changed goes in `CHANGELOG.md`.
 | `packages/optimizers/team` | `@genshin-optimizer/engine/optimizers/team` | Team optimize: gear search, prefilter, runs, workers, sensitivity, result display data |
 | `packages/optimizers/kqm` | `@genshin-optimizer/engine/optimizers/kqm` | KQM standard builds, investment, weapon sources, build workers |
 | `packages/optimizers/rotation` | `@genshin-optimizer/engine/optimizers/rotation` | Rotation search, burst scenarios, constellation rotation hints |
+| `packages/optimizers/character` | `@genshin-optimizer/gi/solver` | The character build optimizer (CPU workers and WebGPU) and the KQM tier search |
+| `packages/optimizers/theorycraft` | `@genshin-optimizer/gi/solver-tc` | The theorycraft substat optimizer |
+| `packages/calc/wr` | `@genshin-optimizer/gi/wr` | The formula-node calculator: nodes, inputs, reactions, optimisation of node graphs |
+| `packages/calc/wr-types` | `@genshin-optimizer/gi/wr-types` | Calculator input key types |
+| `packages/calc/uidata` | `@genshin-optimizer/gi/uidata` | Evaluated node values with their display info |
+| `packages/model/db` | `@genshin-optimizer/gi/db` | The database: characters, gear, teams, loadouts, Team optimize settings, migrations |
+| `packages/model/schema` | `@genshin-optimizer/gi/schema` | zod schemas of stored data |
+| `packages/model/good` | `@genshin-optimizer/gi/good` | GOOD import format and Enka showcase conversion |
+| `packages/model/util` | `@genshin-optimizer/gi/util` | Artifact and character helpers (rolls, efficiency, metadata) |
+| `packages/data/stats` | `@genshin-optimizer/gi/stats` | Character, weapon and set numbers from the game data (generated, committed) |
+| `packages/data/consts` | `@genshin-optimizer/gi/consts` | Game keys and constants |
+| `packages/data/keymap` | `@genshin-optimizer/gi/keymap` | Stat keys' names, units and variants |
+| `packages/common/util` | `@genshin-optimizer/common/util` | Generic helpers |
+| `packages/common/database` | `@genshin-optimizer/common/database` | Storage-backed data managers |
 
-Packages that will move here from the site's `libs/`: `common` (util, database, pipeline),
-`data` (consts, stats, keymap, dm), `model` (good, schema, util, db), `calc` (wr-types, wr,
-uidata), and `optimizers/{character,theorycraft,upgrade}`
-(solver, solver-tc, upopt). Until they move, packages import them from the site by their
-`@genshin-optimizer/gi/*` and `@genshin-optimizer/common/*` aliases. Progress is tracked in
-`CHANGELOG.md`.
+The packages that came from the site's `libs/` kept their Genshin Optimizer aliases
+(`@genshin-optimizer/gi/*`, `@genshin-optimizer/common/*`), declared as `alias` in
+`tools/allowed-deps.json`; new packages use `@genshin-optimizer/engine/<path>`. Every runtime
+import of every package resolves inside the engine, apart from npm `fflate` and `zod`.
+
+The game-data pipeline stays in the site: `gi/dm` (the datamine, with its submodules) and
+`common/pipeline`. The site's `gi/dm` generator (`gen-stats`) writes `data/stats`' data
+(`nx run-many -t gen-file`), which is committed here, checked against `data/stats/src/types.ts`.
 
 ## Dependency rules
 
@@ -68,8 +84,15 @@ uidata), and `optimizers/{character,theorycraft,upgrade}`
 Shrink-only lists; a file leaves its list when it is fixed, and no file joins one:
 
 - `tools/file-size-baseline.json`: files over 800 lines.
-- The `noExplicitAny: off` override in `biome.json`: three sheet tests and
-  `gcsimCompare.test.ts` read untyped sheet or fixture data.
+- `tools/type-error-baseline.json`: errors per file in the packages that came from the site,
+  never checked there under these compiler settings. `tools/typecheck.mjs` fails on any error
+  beyond a file's count; after fixing some, run `node tools/typecheck.mjs --update-baseline`
+  (it refuses to grow the list).
+- Lint overrides in `biome.json`, each listing files: `noExplicitAny` (legacy files, three sheet
+  tests and `gcsimCompare.test.ts`), `noReExportAll` (legacy barrels), `noConsole` (legacy
+  logging), `noRestrictedImports` (`calc/uidata/src/uiData.ts` types its display formulas as
+  React nodes), `noUnusedPrivateClassMembers` (two solver files where Biome misses members read
+  through destructuring).
 
 ## Comments
 
@@ -114,6 +137,7 @@ From the engine root:
 node tools/check.mjs                       dependencies, cycles, file sizes, source rules, changelog
 npx biome check .                          lint and format
 npx nx run-many -t typecheck --projects='engine-*' --parallel=1
+node tools/typecheck.mjs --update-baseline   after fixing baselined type errors
 npx nx run engine-sim:test -- --maxWorkers=1
 ```
 
@@ -148,3 +172,15 @@ One-line conventional subject: `type(scope): summary`, with the scope being the 
 Kit frame data and mechanics follow the game files first, then gcsim and kqmsim. Parts derive
 from gcsim and Genshin Optimizer. The repo is licensed AGPL-3.0, with the Genshin Optimizer
 notice kept in `LICENSE-GENSHIN-OPTIMIZER`.
+
+## Open questions in the older packages
+
+Notes the site's libraries carried as TODO comments, kept here until someone settles them
+(`packages/formulas/AGENTS.md` lists the sheets' own):
+
+- `calc/wr/src/dynamic.ts`: It may be better to use different dynamic data and add extra nodes to workerData during optimize so that you don't need to re-constant fold artifact set nodes later. https://github.com/frzyc/genshin-optimizer/pull/781#discussion_r1138023281
+- `calc/wr/src/info.ts`: `info()` is deprecated (formula.ts still uses it for input paths); remove it once they set `path` directly
+- `model/db/src/Database/DataManagers/TeamCharacterDataManager.ts`: validate bonusStats
+- `optimizers/character/src/GOSolver/bounds/polyUB.test.ts`: check better intervals
+- `optimizers/character/src/common.ts`: the min/max bounds of a division whose divisor's range is away from 0 are unverified
+- `optimizers/theorycraft/src/optimizeTc.ts`: Making sure that i + \sum { maxSubstats[xs] } >= distributedSubstats in each recursion will reduce unnecessary recursion considerably for large problems. It will also tighten the possibilities for the leaf recursion, so you don't need so many checkings. https://github.com/frzyc/genshin-optimizer/pull/781#discussion_r1138083742

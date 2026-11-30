@@ -1,0 +1,22 @@
+{
+  "name": "engine-calc-wr",
+  "$schema": "../../../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "engine/packages/calc/wr/src",
+  "projectType": "library",
+  "tags": [],
+  "targets": {
+    "test": {
+      "executor": "@nx/vitest:test",
+      "outputs": ["{options.reportsDirectory}"],
+      "options": {
+        "reportsDirectory": "{projectRoot}/../../../../coverage/libs/test"
+      }
+    },
+    "typecheck": {
+      "command": "node ../../../tools/typecheck.mjs .",
+      "options": {
+        "cwd": "{projectRoot}"
+      }
+    }
+  }
+}
