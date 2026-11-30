@@ -1,3 +1,19 @@
+export type {
+  KqmMains,
+  KqmMainValues,
+  KqmPiece,
+  KqmRolls,
+  KqmSets,
+} from './pieces.js'
+export {
+  cappedRolls,
+  KQM_FOUR_STAR_ROLLS_LESS,
+  KQM_FOUR_STAR_SCALE,
+  kqmFourStarPieces,
+  kqmRarity,
+  kqmRollCaps,
+  kqmStatValues,
+} from './pieces.js'
 export type { KqmSetTask, KqmWorkerCommand, KqmWorkerReply } from './pool.js'
 export {
   KqmSearchCancelled,
@@ -5,29 +21,22 @@ export {
   queueKqmSetTasks,
   releaseKqmWorkers,
 } from './pool.js'
-export type {
-  KqmMains,
-  KqmMainValues,
-  KqmPiece,
-  KqmProblem,
-  KqmProblemSpec,
-  KqmRolls,
-  KqmScore,
-  KqmSetSearch,
-  KqmSets,
-  KqmStandard,
-  KqmTier,
-} from './search.js'
+export type { KqmProblem, KqmProblemSpec, KqmScore } from './problem.js'
 export {
   betterScore,
-  cappedRolls,
   compareScores,
   DEFICIT_TOL,
-  distinctMains,
+  kqmProblem,
+  scoreAt,
+  scoreOf,
+} from './problem.js'
+export { kqmTierRolls, kqmWantedRolls, placeRolls } from './rolls.js'
+export type { KqmSetSearch } from './search.js'
+export { distinctMains, searchSet } from './search.js'
+export type { KqmStandard, KqmTier } from './standards.js'
+export {
   KQM_CUSTOM_ROLLS,
   KQM_FIXED_ROLLS,
-  KQM_FOUR_STAR_ROLLS_LESS,
-  KQM_FOUR_STAR_SCALE,
   KQM_PIECE_CAP,
   KQM_ROLLS,
   KQM_STANDARDS,
@@ -36,20 +45,9 @@ export {
   KQM_TIER_MODEL,
   KQM_TIERS,
   kqmCustomTier,
-  kqmFourStarPieces,
-  kqmProblem,
-  kqmRarity,
-  kqmRollCaps,
   kqmRollValue,
   kqmStandardOf,
-  kqmStatValues,
   kqmTier,
   kqmTierModelOf,
-  kqmTierRolls,
-  kqmWantedRolls,
   MAINS_SEARCHED,
-  placeRolls,
-  scoreAt,
-  scoreOf,
-  searchSet,
-} from './search.js'
+} from './standards.js'

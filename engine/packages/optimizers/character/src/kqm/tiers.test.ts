@@ -8,18 +8,17 @@ import {
   sum,
 } from '@genshin-optimizer/gi/wr'
 import { describe, expect, it } from 'vitest'
+import type { KqmMains } from './pieces.js'
+import { kqmProblem } from './problem.js'
+import { kqmTierRolls, placeRolls } from './rolls.js'
 import {
   KQM_CUSTOM_ROLLS,
   KQM_FIXED_ROLLS,
   KQM_TIERS,
-  type KqmMains,
   type KqmStandard,
-  kqmProblem,
   kqmRollValue,
   kqmStandardOf,
-  kqmTierRolls,
-  placeRolls,
-} from './search.js'
+} from './standards.js'
 
 const read = (key: string) => customRead(['dyn', key])
 /** A problem whose damage is a weighted sum of these stats */

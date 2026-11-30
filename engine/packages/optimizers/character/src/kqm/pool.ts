@@ -1,13 +1,9 @@
 import { yieldTask } from '../GOSolver/yieldTask.js'
-import type {
-  KqmMains,
-  KqmMainValues,
-  KqmProblem,
-  KqmProblemSpec,
-  KqmSetSearch,
-  KqmSets,
-} from './search.js'
-import { kqmStandardOf, MAINS_SEARCHED, searchSet } from './search.js'
+import type { KqmMains, KqmMainValues, KqmSets } from './pieces.js'
+import type { KqmProblem, KqmProblemSpec } from './problem.js'
+import type { KqmSetSearch } from './search.js'
+import { searchSet } from './search.js'
+import { kqmStandardOf, MAINS_SEARCHED } from './standards.js'
 
 /*
  * The KQM searches' workers: a set's main stat and roll search (`searchSet`) runs in a pool of

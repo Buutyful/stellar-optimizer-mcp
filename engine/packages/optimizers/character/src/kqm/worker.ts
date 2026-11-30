@@ -1,11 +1,9 @@
+import type { KqmMainValues } from './pieces.js'
 import type { KqmWorkerCommand, KqmWorkerReply } from './pool.js'
-import type {
-  KqmMainValues,
-  KqmProblem,
-  KqmProblemSpec,
-  KqmSetSearch,
-} from './search.js'
-import { kqmProblem, searchSet } from './search.js'
+import type { KqmProblem, KqmProblemSpec } from './problem.js'
+import { kqmProblem } from './problem.js'
+import type { KqmSetSearch } from './search.js'
+import { searchSet } from './search.js'
 
 declare function postMessage(reply: KqmWorkerReply): void
 

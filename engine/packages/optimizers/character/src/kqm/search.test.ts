@@ -12,13 +12,9 @@ import {
   threshold,
 } from '@genshin-optimizer/gi/wr'
 import { describe, expect, it } from 'vitest'
-import {
-  type KqmMains,
-  kqmProblem,
-  placeRolls,
-  scoreAt,
-  scoreOf,
-} from './search.js'
+import type { KqmMains } from './pieces.js'
+import { kqmProblem, scoreAt, scoreOf } from './problem.js'
+import { placeRolls } from './rolls.js'
 
 const read = (key: string) => customRead(['dyn', key])
 /**
