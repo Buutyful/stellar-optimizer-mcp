@@ -44,7 +44,7 @@ type TeamCardProps = {
   rotationTime?: number
 }
 
-function TeamCardDialog({
+export function TeamCardDialog({
   teamId,
   result,
   runTeamOpt,

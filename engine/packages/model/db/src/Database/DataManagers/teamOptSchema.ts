@@ -702,3 +702,15 @@ export function validateTeamOpt(teamOpt: unknown): TeamOpt | undefined {
     levelHigh: Math.max(levelLow, levelHigh),
   }) as TeamOpt
 }
+
+/** Serialized JSON of previously validated (frozen) `TeamOpt` objects so unrelated team edits skip re-parsing. */
+const teamOptJsonCache = new WeakMap<TeamOpt, string>()
+
+export function teamOptJson(teamOpt: TeamOpt): string {
+  let json = teamOptJsonCache.get(teamOpt)
+  if (json === undefined) {
+    json = JSON.stringify(teamOpt)
+    teamOptJsonCache.set(teamOpt, json)
+  }
+  return json
+}

@@ -1108,6 +1108,16 @@ export const RotationTimeline = memo(function RotationTimeline({
                                   px: 0.5,
                                   justifyContent: 'flex-start',
                                   overflow: 'hidden',
+                                  // (a block too short for its label: none, else its end fades
+                                  // out rather than cutting a letter; the tooltip names it)
+                                  containerType: 'inline-size',
+                                  '& .tl-label': {
+                                    maskImage:
+                                      'linear-gradient(90deg, #000 calc(100% - 6px), transparent)',
+                                  },
+                                  '@container (max-width: 18px)': {
+                                    '& .tl-label': { visibility: 'hidden' },
+                                  },
                                   borderRadius: 1,
                                   fontSize: 11,
                                   fontWeight: 700,
@@ -1150,11 +1160,17 @@ export const RotationTimeline = memo(function RotationTimeline({
                                 }
                               }}
                             >
-                              {rangeLabel
-                                ? 'OUT'
-                                : a.during
-                                  ? `${a.during} ${a.text}`
-                                  : a.text}
+                              <Box
+                                component="span"
+                                className="tl-label"
+                                sx={{ display: 'block', minWidth: 0, flex: 1 }}
+                              >
+                                {rangeLabel
+                                  ? 'OUT'
+                                  : a.during
+                                    ? `${a.during} ${a.text}`
+                                    : a.text}
+                              </Box>
                             </ButtonBase>
                           </Tooltip>
                         )

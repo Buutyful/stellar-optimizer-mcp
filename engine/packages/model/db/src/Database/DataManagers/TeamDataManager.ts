@@ -33,28 +33,19 @@ import {
   rotationDocumentFields,
   validateRotationDocuments,
 } from './Team'
-import { MAX_ENEMY_HP, validateFightSettings } from './TeamEnemy'
+import {
+  MAX_ENEMY_HP,
+  validateCustomEnemy,
+  validateFightSettings,
+} from './TeamEnemy'
 import {
   teamBuildSaveSchema,
   teamEquipmentUndoSchema,
 } from './TeamEquipmentUndo'
-import type { TeamOpt } from './TeamOpt'
 import { migrateLegacyRotations } from './TeamRotationMigration'
-import { validateTeamOpt } from './teamOptSchema'
+import { teamOptJson, validateTeamOpt } from './teamOptSchema'
 import type { ICachedWeapon } from './WeaponDataManager'
 import { defaultInitialWeapon } from './WeaponDataManager'
-
-/** Serialized JSON of previously validated (frozen) `TeamOpt` objects so unrelated team edits skip re-parsing. */
-const teamOptJsonCache = new WeakMap<TeamOpt, string>()
-
-function teamOptJson(teamOpt: TeamOpt): string {
-  let json = teamOptJsonCache.get(teamOpt)
-  if (json === undefined) {
-    json = JSON.stringify(teamOpt)
-    teamOptJsonCache.set(teamOpt, json)
-  }
-  return json
-}
 
 export class TeamDataManager extends DataManager<
   string,
@@ -231,6 +222,7 @@ export class TeamDataManager extends DataManager<
       freezeImmune,
     } = obj as Team
     const fightSettings = validateFightSettings((obj as Team).fightSettings)
+    const customEnemy = validateCustomEnemy((obj as Team).customEnemy)
 
     const validated: Team = {
       name,
@@ -253,6 +245,7 @@ export class TeamDataManager extends DataManager<
         : {}),
       ...(fightSettings ? { fightSettings } : {}),
       ...(typeof freezeImmune === 'boolean' ? { freezeImmune } : {}),
+      ...(customEnemy ? { customEnemy } : {}),
       ...(typeof versionOf === 'string' &&
       versionOf.startsWith('team_') &&
       versionOf.length <= 64 &&

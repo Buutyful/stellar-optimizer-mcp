@@ -82,9 +82,16 @@ import type {
 } from './Team'
 import { defLoadoutExportSetting } from './Team'
 import type { TeamCharacter } from './TeamCharacterDataManager'
-import type { EnemyOverride, TeamEnemy, TeamFightSettings } from './TeamEnemy'
+import type {
+  CustomEnemy,
+  EnemyOverride,
+  TeamEnemy,
+  TeamFightSettings,
+} from './TeamEnemy'
 import {
+  keepCustomEnemy,
   MAX_ENEMY_HP,
+  restoreCustomEnemy,
   validateEnemyOverride,
   validateFightSettings,
   validateTeamEnemy,
@@ -139,6 +146,7 @@ export type {
   BonusStats,
   BuildTc,
   BuildTcArtifactSlot,
+  CustomEnemy,
   CustomMultiTarget,
   CustomTarget,
   EnemyOverride,
@@ -207,6 +215,7 @@ export {
   initTeamOptAttack,
   isPandoTeamCharacterKey,
   isSetRule,
+  keepCustomEnemy,
   MAX_DESC_LENGTH,
   MAX_ENEMY_HP,
   MAX_NAME_LENGTH,
@@ -221,6 +230,7 @@ export {
   pandoTeammateMembers,
   pandoTeamSrcKeys,
   parseTeamRotation,
+  restoreCustomEnemy,
   TEAM_OPT_MAX_ATTACKS,
   TEAM_ROTATION_TYPE,
   teamOptEnergyRotationFields,

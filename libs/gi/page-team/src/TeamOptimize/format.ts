@@ -1,4 +1,5 @@
 import { statName } from '@genshin-optimizer/gi/ui'
+import type { TFunction } from 'i18next'
 
 const compact = new Intl.NumberFormat('en', {
   notation: 'compact',
@@ -28,6 +29,27 @@ export function formatRate(
     value !== undefined && rotationTime ? value / rotationTime : value,
     precise
   )
+}
+
+const compactShort = new Intl.NumberFormat('en', {
+  notation: 'compact',
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+})
+/** Damage per rotation, or per second, with one decimal: 284.9K, 1.6K, 3.5M */
+export function formatRateShort(
+  value: number | undefined,
+  rotationTime: number | undefined
+) {
+  if (value === undefined || !Number.isFinite(value)) return '–'
+  const v = rotationTime ? value / rotationTime : value
+  return Math.abs(v) < 1000 ? whole.format(v) : compactShort.format(v)
+}
+/** A share of the total with one decimal: 76.8%, 0.4% (under 0.1: <0.1%) */
+export function formatShare(ratio: number) {
+  if (!Number.isFinite(ratio) || ratio <= 0) return '0%'
+  const pct = ratio * 100
+  return pct < 0.1 ? '<0.1%' : `${pct.toFixed(1)}%`
 }
 
 const whole = new Intl.NumberFormat('en', { maximumFractionDigits: 0 })
@@ -61,4 +83,20 @@ export function mainStatLabel(key: string) {
   return ['hp_', 'atk_', 'def_'].includes(key) && !name.includes('%')
     ? `${name}%`
     : name
+}
+
+const captionShort: Record<string, [string, string]> = {
+  eleMas: ['teamOpt.short.eleMas', 'EM'],
+  enerRech_: ['teamOpt.short.enerRech_', 'ER'],
+  critRate_: ['teamOpt.short.critRate_', 'CR'],
+  critDMG_: ['teamOpt.short.critDMG_', 'CD'],
+  heal_: ['teamOpt.short.heal_', 'Healing'],
+}
+/** An artifact main stat under its piece: HP, ATK%, EM, ER, CR, CD, Electro */
+export function mainStatCaption(key: string, t: TFunction) {
+  const short = captionShort[key]
+  if (short) return t(short[0], short[1])
+  if (/^(atk|hp|def)$/.test(key)) return statName(key)
+  if (/^(atk|hp|def)_$/.test(key)) return `${statName(key.slice(0, -1))}%`
+  return statName(key).replace(/ DMG Bonus$/, '')
 }

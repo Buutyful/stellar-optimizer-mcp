@@ -1,5 +1,12 @@
 import { useBoolState } from '@genshin-optimizer/common/react-util'
 import { DropdownButton, SuspenseTooltip } from '@genshin-optimizer/common/ui'
+import type { TeamOptEvaluation } from '@genshin-optimizer/engine/optimizers/team'
+import type {
+  BuffRef,
+  TeamDataOverrides,
+  TeamOptMember,
+} from '@genshin-optimizer/engine/team'
+import { buffRefKey, sameBuff } from '@genshin-optimizer/engine/team'
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import type { TeamOptAttack, TeamOptBuffOwner } from '@genshin-optimizer/gi/db'
 import {
@@ -10,10 +17,7 @@ import { useDBMeta } from '@genshin-optimizer/gi/db-ui'
 import { getCharEle } from '@genshin-optimizer/gi/stats'
 import { giTokens } from '@genshin-optimizer/gi/theme'
 import type { TeamData } from '@genshin-optimizer/gi/ui'
-import type { TeamOptEvaluation } from '@genshin-optimizer/engine/optimizers/team'
-import type { BuffRef, TeamDataOverrides, TeamOptMember } from '@genshin-optimizer/engine/team'
-import { CharacterName, DataContext } from '@genshin-optimizer/gi/ui'
-import { buffRefKey, sameBuff } from '@genshin-optimizer/engine/team'
+import { CharacterName, DataContext, MemberArt } from '@genshin-optimizer/gi/ui'
 import type { UIData } from '@genshin-optimizer/gi/uidata'
 import AddIcon from '@mui/icons-material/Add'
 import CheckBoxIcon from '@mui/icons-material/CheckBox'
@@ -330,14 +334,43 @@ export function MemberRotation({
           ...quickSx,
           ...focusSx,
           '&.Mui-focusVisible': { outlineOffset: -2 },
+          overflow: 'hidden',
+          '& .member-art img': { transition: `transform .9s ${tokens.ease}` },
           '&:hover': onToggle
             ? { bgcolor: alpha(theme.palette.text.primary, 0.035) }
             : {},
           '&:hover .member-chevron': { color: 'text.primary', opacity: 1 },
+          '@media (hover: hover)': {
+            '&:hover .member-art img:nth-of-type(2)': {
+              transform: 'translateX(-4px) scale(1.04)',
+            },
+          },
           '&.Mui-disabled': { pointerEvents: 'none' },
+          '@media (prefers-reduced-motion: reduce)': {
+            '& .member-art img': { transition: 'none' },
+            '&:hover .member-art img': { transform: 'none' },
+          },
         })}
       >
-        <Box sx={{ px: 1.5, pt: 1.375, pb: 1.25, pr: onToggle ? 4.25 : 1.5 }}>
+        <MemberArt
+          characterKey={characterKey}
+          zoom={11}
+          byHeight
+          anchorX={0.56}
+          anchorY={0.5}
+          sizes="680px"
+          className="member-art"
+        />
+        <Box aria-hidden sx={memberScrimSx} />
+        <Box
+          sx={{
+            position: 'relative',
+            px: 1.5,
+            pt: 1.375,
+            pb: 1.25,
+            pr: onToggle ? 4.25 : 1.5,
+          }}
+        >
           <Box
             sx={{
               display: 'flex',
@@ -800,6 +833,14 @@ const actionsRowSx = {
   flexWrap: 'wrap',
   gap: 0.25,
   mt: 0.5,
+} as const
+
+/** Over a member's art: its name and figures stay readable, the face between them shows */
+const memberScrimSx = {
+  position: 'absolute',
+  inset: 0,
+  pointerEvents: 'none',
+  background: `linear-gradient(90deg, ${tokens.inset} 0%, ${alpha(tokens.inset, 0.9)} 28%, ${alpha(tokens.inset, 0.35)} 52%, ${alpha(tokens.inset, 0.82)} 74%, ${tokens.inset} 100%)`,
 } as const
 
 /**

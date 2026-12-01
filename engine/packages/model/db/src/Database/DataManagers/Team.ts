@@ -4,7 +4,7 @@ import type {
   MainStatKey,
 } from '@genshin-optimizer/gi/consts'
 import type { EleEnemyResKey } from '@genshin-optimizer/gi/keymap'
-import type { TeamFightSettings } from './TeamEnemy'
+import type { CustomEnemy, TeamFightSettings } from './TeamEnemy'
 import type { TeamBuildSave, TeamEquipmentUndo } from './TeamEquipmentUndo'
 import type { TeamOpt } from './TeamOpt'
 
@@ -97,6 +97,8 @@ export interface Team {
   fightSettings?: TeamFightSettings
   /** The enemy can't be frozen (see `TeamEnemy.freezeImmune`) */
   freezeImmune?: boolean
+  /** The custom enemy kept while a boss is set (see `TeamEnemy.customEnemy`) */
+  customEnemy?: CustomEnemy
   /**
    * The team this one is a version of (KQM's versions: one or two members swapped, compared under
    * the original's settings): the original's id. Absent: not a version

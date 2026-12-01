@@ -125,7 +125,6 @@ import {
   quickSx,
   Segmented,
   StepTitle,
-  stepAccentSx,
   stepSurfaceSx,
   subsectionSx,
   tokens,
@@ -1083,7 +1082,6 @@ export default function TeamBuildWorkspace({
         aria-labelledby={rotationTitleId}
         sx={{
           ...sectionSx,
-          ...stepAccentSx('rotation'),
           display: 'flex',
           flexDirection: 'column',
           gap: 1.5,
@@ -1104,7 +1102,6 @@ export default function TeamBuildWorkspace({
             <Box sx={{ mr: 0.25 }}>
               <StepTitle
                 step={1}
-                accent="rotation"
                 id={rotationTitleId}
                 info={t(
                   'teamOpt.rotation.info',
@@ -1588,7 +1585,7 @@ export default function TeamBuildWorkspace({
         <VersionNote rootId={versionOf} teamId={teamId} />
       )}
       {kqmTheorycraftingEnabled && mode === 'kqm' && (
-        <Box sx={{ ...sectionSx, ...stepAccentSx('setup'), p: 0 }}>
+        <Box sx={{ ...sectionSx, p: 0 }}>
           <KqmSettings
             active={mode === 'kqm'}
             hasResult={!!kqmResult}
@@ -1633,7 +1630,7 @@ export default function TeamBuildWorkspace({
         // (one run's early builds and its result: the same results, updated in place)
         <Box
           key={kqmResult.startTime ?? kqmResult.seconds}
-          sx={{ ...revealSx, ...stepSurfaceSx(true), p: 0 }}
+          sx={{ ...revealSx, ...stepSurfaceSx(), p: 0 }}
         >
           <KqmResults
             teamId={teamId}
