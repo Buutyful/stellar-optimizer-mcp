@@ -13,8 +13,10 @@ import {
 } from '@genshin-optimizer/gi/wr'
 import { describe, expect, it } from 'vitest'
 import type { KqmMains } from './pieces.js'
+import type { KqmProblem } from './problem.js'
 import { kqmProblem, scoreAt, scoreOf } from './problem.js'
 import { placeRolls } from './rolls.js'
+import { distinctMains } from './search.js'
 
 const read = (key: string) => customRead(['dyn', key])
 /**
@@ -176,5 +178,26 @@ describe('KQM problems read their stats from an array', () => {
         expect(a).toEqual(b)
         expect(Object.is(a.score.total, b.score.total)).toBe(true)
       }
+  })
+})
+
+describe('main stats that count once', () => {
+  const problem = (standard: KqmProblem['standard']) =>
+    ({
+      scales: new Set(['atk_', 'eleMas', 'critRate_']),
+      standard,
+    }) as KqmProblem
+  const swapped: KqmMains[] = [
+    { sands: 'atk_', goblet: 'eleMas', circlet: 'critRate_' },
+    { sands: 'eleMas', goblet: 'atk_', circlet: 'critRate_' },
+  ]
+  it('in another order over the slots, the same build when the slots roll alike', () => {
+    expect(distinctMains(problem('kqms'), swapped)).toEqual([swapped[0]])
+    expect(distinctMains(problem('great'), swapped)).toEqual([swapped[0]])
+  })
+  it('each its own when a Custom tier gives the slots different rolls (23: the sands one more)', () => {
+    expect(distinctMains(problem(23), swapped)).toEqual(swapped)
+    // (20: four a piece, alike again)
+    expect(distinctMains(problem(20), swapped)).toEqual([swapped[0]])
   })
 })
