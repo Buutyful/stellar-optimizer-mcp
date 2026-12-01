@@ -6,13 +6,21 @@ type Entry = {
 }
 type CatTotalKey = string | number | symbol
 // A helper function to generate multiple `current/total` formated string object with categories using a single callback
-export function bulkCatTotal(
-  catTotals: Record<CatTotalKey, readonly CatTotalKey[]>,
-  cb: (ctMap: Record<CatTotalKey, Record<CatTotalKey, Entry>>) => void
-) {
-  const ctMap = objMap(catTotals, (keys) => catTotalObj(keys))
+/** A category's totals: its own keys by name, any key by index (as the callbacks read them) */
+type CatRecord<T extends CatTotalKey, V> = Record<T, V> & Record<CatTotalKey, V>
+export function bulkCatTotal<
+  C extends Record<CatTotalKey, readonly CatTotalKey[]>,
+>(
+  catTotals: C,
+  cb: (ctMap: { [K in keyof C]: CatRecord<C[K][number], Entry> }) => void
+): { [K in keyof C]: CatRecord<C[K][number], string> } {
+  const ctMap = objMap(catTotals, (keys) => catTotalObj(keys)) as {
+    [K in keyof C]: CatRecord<C[K][number], Entry>
+  }
   cb(ctMap)
-  return objMap(ctMap, (ct) => catTotalToStringObj(ct))
+  return objMap(ctMap, (ct) => catTotalToStringObj(ct)) as {
+    [K in keyof C]: CatRecord<C[K][number], string>
+  }
 }
 // A helper function to generate a `current/total` formated string object with categories
 export function catTotal<T extends CatTotalKey>(

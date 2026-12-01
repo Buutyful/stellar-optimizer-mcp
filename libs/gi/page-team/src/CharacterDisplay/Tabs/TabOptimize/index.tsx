@@ -309,7 +309,7 @@ export default function TabBuild() {
           return false
         if (art.level < levelLow) return false
         if (art.level > levelHigh) return false
-        const mainStats = mainStatKeys[art.slotKey]
+        const mainStats = mainStatKeys[art.slotKey as keyof typeof mainStatKeys]
         if (mainStats?.length && !mainStats.includes(art.mainStatKey))
           return false
 
