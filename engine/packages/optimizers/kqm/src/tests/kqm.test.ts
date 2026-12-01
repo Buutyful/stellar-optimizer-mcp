@@ -4,6 +4,8 @@ import {
   defaultEnergyCalculator,
 } from '@genshin-optimizer/engine/energy'
 import { evaluateTeamRotation } from '@genshin-optimizer/engine/optimizers/team'
+import type { SimGear } from '@genshin-optimizer/engine/sim'
+import { isSacrificialWeapon } from '@genshin-optimizer/engine/sim'
 import {
   itemConditionals,
   teamRotationNodes,
@@ -1114,6 +1116,34 @@ describe('KQM Standards builds', () => {
     // fewer procs at R1: Ayaka needs more ER, so her artifacts are searched again for it
     expect(r1.team?.[ayaka]).toBeTruthy()
     expect(r1.unmet).toBe(false)
+  }, 300_000)
+
+  it('weighs a Sacrificial play of another length by damage per second', async () => {
+    const { database, teamId, teamOpt } = setup()
+    teamOpt.kqm!.excludedWeapons = [
+      ...kqmWeapons(ayaka, undefined, { all: true })
+        .map((w) => w.key)
+        .filter((key) => key !== 'SacrificialSword' && key !== 'TheBlackSword'),
+      ...kqmWeapons(shenhe, undefined, { all: true })
+        .map((w) => w.key)
+        .filter((key) => key !== 'FavoniusLance'),
+    ]
+    // (her Sacrificial Sword's resets play the same hits in half the time)
+    const replay = ({ gear }: { gear: Partial<Record<string, SimGear>> }) => ({
+      attacks: teamOpt.attacks,
+      rotationTime: isSacrificialWeapon(gear[ayaka]?.weapon) ? 10 : 20,
+    })
+    const result = (await optimizeTeamKqm({
+      database,
+      teamId,
+      gender: 'F',
+      teamOpt,
+      maxRounds: 2,
+      replay,
+    }))!
+    // (another sword's stats do more over the same hits, Sacrificial twice as much a second)
+    expect(result.builds[ayaka]!.weapon.key).toBe('SacrificialSword')
+    expect(result.played?.rotationTime).toBe(10)
   }, 300_000)
 
   it('quick search keeps Favonius among the contenders (what it frees teammates shows only later), and picks as a full search does', async () => {
