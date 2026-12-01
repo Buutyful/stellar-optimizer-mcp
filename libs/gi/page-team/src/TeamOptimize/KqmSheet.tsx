@@ -1,6 +1,5 @@
 import type { ArtifactSetKey, CharacterKey } from '@genshin-optimizer/gi/consts'
 import type { TeamOpt } from '@genshin-optimizer/gi/db'
-import { useTeam } from '@genshin-optimizer/gi/db-ui'
 import { getCharEle } from '@genshin-optimizer/gi/stats'
 import { giTokens } from '@genshin-optimizer/gi/theme'
 import type {
@@ -8,7 +7,11 @@ import type {
   RunEnemy,
   TeamOptMember,
 } from '@genshin-optimizer/gi/ui'
-import { EnemySummary, kqmTalentLevel } from '@genshin-optimizer/gi/ui'
+import {
+  EnemySummary,
+  kqmTalentLevel,
+  kqmWeaponData,
+} from '@genshin-optimizer/gi/ui'
 import { Box, Typography, useTheme } from '@mui/material'
 import type { TFunction } from 'i18next'
 import { useState } from 'react'
@@ -59,7 +62,6 @@ export function KqmSheet({
   const { t } = useTranslation('page_team')
   const theme = useTheme()
   const [picture, setPicture] = useState(false)
-  const teamName = useTeam(teamId)?.name
   const { turns } = useRotationTurns(teamId, members, 'kqm')
   const { total } = view.after
   const field = result.played?.fieldTime
@@ -78,7 +80,10 @@ export function KqmSheet({
       color: palette?.main ?? giTokens.parchment,
       constellation: result.constellations[characterKey] ?? 0,
       weapon: build ? (
-        <SheetWeapon weapon={build.weapon} />
+        <SheetWeapon
+          weapon={build.weapon}
+          details={kqmWeaponData(build.weapon, characterKey)}
+        />
       ) : (
         <Typography
           component="span"
@@ -113,7 +118,6 @@ export function KqmSheet({
   return (
     <>
       <SheetBody
-        title={teamName}
         onPicture={() => setPicture(true)}
         gearLabel={t('teamOpt.sheet.colRolls', 'Rolls')}
         rows={rows}

@@ -1,3 +1,4 @@
+import { BootstrapTooltip } from '@genshin-optimizer/common/ui'
 import {
   artifactDefIcon,
   characterAsset,
@@ -12,7 +13,7 @@ import {
   allArtifactSlotKeys,
   charKeyToLocGenderedCharKey,
 } from '@genshin-optimizer/gi/consts'
-import type { TeamOpt } from '@genshin-optimizer/gi/db'
+import type { ICachedWeapon, TeamOpt } from '@genshin-optimizer/gi/db'
 import { useDatabase, useDBMeta, useTeam } from '@genshin-optimizer/gi/db-ui'
 import { getCharEle } from '@genshin-optimizer/gi/stats'
 import { giTokens } from '@genshin-optimizer/gi/theme'
@@ -25,6 +26,7 @@ import type {
 import {
   ArtifactCardPico,
   ArtifactSetName,
+  ArtifactSetTooltip,
   appliedStygianPreset,
   BETA_LABEL,
   bentoTileInSx,
@@ -35,9 +37,11 @@ import {
   KQM_CARD_HEIGHT,
   KQM_CARD_WIDTH,
   kqmCardFace,
+  quickTooltipProps,
   renderKqmCard,
   safeName,
   stygianBossName,
+  WeaponDetails,
   WeaponName,
 } from '@genshin-optimizer/gi/ui'
 import ImageOutlinedIcon from '@mui/icons-material/ImageOutlined'
@@ -46,7 +50,6 @@ import {
   Box,
   Button,
   ButtonBase,
-  Tooltip,
   Typography,
   useTheme,
 } from '@mui/material'
@@ -68,6 +71,8 @@ type Row = {
   color: string
   constellation: number | undefined
   weapon?: { key: WeaponKey; refinement: number }
+  /** The weapon as its tooltip reads it */
+  weaponDetails?: ICachedWeapon
   sets: [ArtifactSetKey, number][]
   damage: number
   share: number
@@ -166,6 +171,14 @@ function useSheetData({
             ?.constellation
         : database.chars.get(characterKey)?.constellation,
       weapon: weapon && { key: weapon.key, refinement: weapon.refinement },
+      weaponDetails: tc
+        ? ({
+            id: 'tc:weapon',
+            ...tc.weapon,
+            location: '',
+            lock: false,
+          } as ICachedWeapon)
+        : (weapon as ICachedWeapon | undefined),
       sets: (Object.entries(count) as [ArtifactSetKey, number][])
         .filter(([, n]) => n >= 2)
         .sort(([, a], [, b]) => b - a),
@@ -228,7 +241,7 @@ export function ResultSheet({
 }) {
   const { t } = useTranslation('page_team')
   const database = useDatabase()
-  const { team, turns, rows, total, hasField, optimized } = useSheetData({
+  const { turns, rows, total, hasField, optimized } = useSheetData({
     teamId,
     members,
     result,
@@ -243,7 +256,9 @@ export function ResultSheet({
       characterKey: row.characterKey,
       color: row.color,
       constellation: row.constellation,
-      weapon: row.weapon && <SheetWeapon weapon={row.weapon} />,
+      weapon: row.weapon && (
+        <SheetWeapon weapon={row.weapon} details={row.weaponDetails} />
+      ),
       sets: <SheetSets sets={row.sets} />,
       gear: (
         <SheetPieces
@@ -268,7 +283,6 @@ export function ResultSheet({
   })
   return (
     <SheetBody
-      title={team?.name}
       onPicture={onPicture}
       gearLabel={t('teamOpt.sheet.colArtifacts', 'Artifacts')}
       rows={views}
@@ -350,12 +364,11 @@ const bodySx = {
 } as const
 
 /**
- * A sheet's body, the same on both tabs: its title, a table of the members (one row each: who,
+ * A sheet's body, the same on both tabs: a table of the members (one row each: who,
  * weapon, sets, artifacts or rolls; damage, share, field time, ER), the team's totals, then the
  * written rotation and what the result is
  */
 export function SheetBody({
-  title,
   onPicture,
   gearLabel,
   rows,
@@ -366,7 +379,6 @@ export function SheetBody({
   notes,
   reveal,
 }: {
-  title?: ReactNode
   onPicture?: () => void
   gearLabel: string
   rows: SheetRowView[]
@@ -399,35 +411,6 @@ export function SheetBody({
         gap: 2,
       }}
     >
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
-        <Typography
-          component="h3"
-          noWrap
-          sx={{
-            flex: 1,
-            minWidth: 0,
-            fontSize: { xs: 15, sm: 17 },
-            fontWeight: 700,
-          }}
-        >
-          {title}
-        </Typography>
-        {onPicture && (
-          <Button
-            size="small"
-            color="inherit"
-            startIcon={<ImageOutlinedIcon sx={{ fontSize: 17 }} />}
-            onClick={onPicture}
-            sx={{
-              flexShrink: 0,
-              color: 'text.secondary',
-              '&:hover': { color: 'text.primary' },
-            }}
-          >
-            {t('teamOpt.sheet.pictureButton', 'Picture')}
-          </Button>
-        )}
-      </Box>
       <Box
         role="table"
         aria-label={t('teamOpt.sheet.table', 'Team damage')}
@@ -466,7 +449,7 @@ export function SheetBody({
             key={row.characterKey}
             role="row"
             aria-selected={!!row.selected}
-            title={row.pickTitle}
+            aria-description={row.pickTitle}
             onClick={row.onPick}
             sx={{
               cursor: row.onPick ? 'pointer' : 'default',
@@ -491,8 +474,10 @@ export function SheetBody({
                 alignItems: 'stretch',
                 justifyContent: 'center',
                 gap: 1,
-                // (its element's color at its edge; picked: parchment)
-                boxShadow: `inset 3px 0 0 ${row.selected ? giTokens.parchment : alpha(row.color, 0.85)}`,
+                // (picked: a parchment edge)
+                boxShadow: row.selected
+                  ? `inset 3px 0 0 ${giTokens.parchment}`
+                  : 'none',
               }}
             >
               <Box
@@ -531,8 +516,8 @@ export function SheetBody({
                     flexShrink: 0,
                     borderRadius: '50%',
                     objectFit: 'cover',
-                    bgcolor: alpha(row.color, 0.2),
-                    boxShadow: `0 0 0 1.5px ${alpha(row.color, 0.55)}`,
+                    bgcolor: alpha(giTokens.parchment, 0.06),
+                    boxShadow: `0 0 0 1px ${giTokens.hairlineStrong}`,
                   }}
                 />
                 <Typography
@@ -652,23 +637,11 @@ export function SheetBody({
           value={formatRateFull(total, undefined)}
           unit="DPR"
           span={hasField ? 3 : 2}
-          last={!rotationTime}
+          last
         />
-        {!!rotationTime && (
-          <SheetTotal
-            label={t('teamOpt.kqm.share.seconds', {
-              defaultValue: '{{seconds}}s rotation',
-              seconds: rotationTime,
-            })}
-            value={formatRateFull(total, rotationTime)}
-            unit="DPS"
-            span={hasField ? 3 : 2}
-            last
-          />
-        )}
       </Box>
       {/* the rotation as written, and what the result is */}
-      {(!!turns.length || notes) && (
+      {(!!turns.length || notes || onPicture) && (
         <Box sx={{ display: 'grid', gap: 1.25, minWidth: 0 }}>
           {!!turns.length && (
             <Box
@@ -692,6 +665,22 @@ export function SheetBody({
                 }}
               >
                 {t('teamOpt.kqm.share.rotation', 'Rotation')}
+                {!!rotationTime && (
+                  <Box
+                    component="span"
+                    sx={{
+                      ml: 0.75,
+                      textTransform: 'none',
+                      letterSpacing: 0,
+                      fontSize: 12.5,
+                      fontWeight: 600,
+                      color: 'text.primary',
+                      ...numSx,
+                    }}
+                  >
+                    {rotationTime}s
+                  </Box>
+                )}
               </Typography>
               {turns.map((turn, i) => (
                 // biome-ignore lint/suspicious/noArrayIndexKey: the rotation's turns in order (a member can come twice)
@@ -724,22 +713,51 @@ export function SheetBody({
               ))}
             </Box>
           )}
-          {notes && (
-            <Typography
-              component="div"
-              sx={{
-                display: 'flex',
-                flexWrap: 'wrap',
-                alignItems: 'center',
-                columnGap: 0.75,
-                rowGap: 0.25,
-                fontSize: 12.5,
-                color: 'text.secondary',
-              }}
-            >
-              {notes}
-            </Typography>
-          )}
+          {/* what the result is, and the sheet as a picture to share */}
+          <Box
+            sx={{
+              display: 'flex',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: 1,
+              minWidth: 0,
+            }}
+          >
+            {notes && (
+              <Typography
+                component="div"
+                sx={{
+                  flex: 1,
+                  minWidth: 0,
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  columnGap: 0.75,
+                  rowGap: 0.25,
+                  fontSize: 12.5,
+                  color: 'text.secondary',
+                }}
+              >
+                {notes}
+              </Typography>
+            )}
+            {onPicture && (
+              <Button
+                size="small"
+                color="inherit"
+                startIcon={<ImageOutlinedIcon sx={{ fontSize: 17 }} />}
+                onClick={onPicture}
+                sx={{
+                  ml: 'auto',
+                  flexShrink: 0,
+                  color: 'text.secondary',
+                  '&:hover': { color: 'text.primary' },
+                }}
+              >
+                {t('teamOpt.sheet.pictureButton', 'Picture')}
+              </Button>
+            )}
+          </Box>
         </Box>
       )}
     </Box>
@@ -883,10 +901,13 @@ function SheetPieces({
 /** A member's weapon in the sheet: its icon, its name (one line) and refinement */
 export function SheetWeapon({
   weapon,
+  details,
 }: {
   weapon: { key: WeaponKey; refinement: number }
+  /** The weapon for its tooltip (its stats and passive), as the result tiles show it */
+  details?: ICachedWeapon
 }) {
-  return (
+  const item = (
     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
       <Box
         component="img"
@@ -923,14 +944,24 @@ export function SheetWeapon({
       </Box>
     </Box>
   )
+  return details ? (
+    <BootstrapTooltip
+      title={<WeaponDetails weapon={details} />}
+      {...quickTooltipProps}
+    >
+      {item}
+    </BootstrapTooltip>
+  ) : (
+    item
+  )
 }
 
-/** A member's sets in the sheet as their icons, the piece count on each; its name on hover */
+/** A member's sets in the sheet as their icons, the piece count on each; the set's tooltip on hover */
 export function SheetSets({ sets }: { sets: [ArtifactSetKey, number][] }) {
   return (
     <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
       {sets.map(([key, n]) => (
-        <Tooltip key={key} arrow title={<ArtifactSetName setKey={key} />}>
+        <ArtifactSetTooltip key={key} setKey={key} numInSet={n}>
           <Box
             sx={{ position: 'relative', width: 34, height: 34, flexShrink: 0 }}
           >
@@ -969,7 +1000,7 @@ export function SheetSets({ sets }: { sets: [ArtifactSetKey, number][] }) {
               {n >= 4 ? 4 : 2}
             </Box>
           </Box>
-        </Tooltip>
+        </ArtifactSetTooltip>
       ))}
     </Box>
   )
@@ -1010,17 +1041,15 @@ function sheetTableSx(hasField: boolean) {
       '& .sheet-member': { borderBottom: `1px solid ${RULE}`, pb: 1.25 },
     },
     '@container (min-width: 900px)': {
+      // (the member and gear as wide as they need; the figures share the rest evenly)
       gridTemplateColumns: [
-        'minmax(140px, 1fr)',
-        'minmax(150px, 1.25fr)',
+        'minmax(150px, max-content)',
+        'minmax(190px, max-content)',
         'max-content',
         'max-content',
-        'minmax(96px, .8fr)',
-        'minmax(72px, .55fr)',
-        ...(hasField ? ['minmax(60px, .5fr)'] : []),
-        'minmax(60px, .5fr)',
+        `repeat(${figures}, minmax(88px, 1fr))`,
       ].join(' '),
-      '& .sheet-gear-col': { display: 'flex' },
+      '& .sheet-gear-col': { display: 'flex', px: 2 },
       '& .sheet-gear-inline': { display: 'none' },
       '& .sheet-label': { gridColumn: 'span 4' },
     },
