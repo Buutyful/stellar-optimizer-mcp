@@ -4,7 +4,6 @@
   "sourceRoot": "engine/packages/calc/wr-types/src",
   "projectType": "library",
   "tags": [],
-  "// targets": "to see all targets run: nx show project wr-types --web",
   "targets": {
     "typecheck": {
       "command": "node ../../../tools/typecheck.mjs .",
