@@ -3,6 +3,7 @@
 Newest first. One line per change: `- <local time with offset> · <commit> · <scope>: <summary>`.
 See AGENTS.md for the rules.
 
+- 2026-12-01 22:44 +05:30 · pending · energy: Favonius never procs for Kokomi (favoniusCrit: her -100% CRIT Rate; the ER calculator assumes 50% for everyone else), in the rotation's count and the timed gauge alike; a test fails without it
 - 2026-12-01 22:44 +05:30 · pending · energy, optimizers/kqm: the kit-list tests (particle markers, talent levels) read the kits' sources with Vite's import.meta.glob, as an engine package may not import node:fs or node:path
 - 2026-12-01 22:41 +05:30 · cce61a60 · team: effects of the wearer's own reactions (Gilded Dreams, Freedom-Sworn, Fruit of Fulfillment, Starsealed Edict's Law of Combustion) need a teammate of an element its own reacts with (canReact): any other element counted, so a Dendro wearer with only Anemo and Geo teammates, or Cryo with Dendro, had them on; its own Stellar reactions count, and unknown elements keep the count; a test fails without it
 - 2026-12-01 22:39 +05:30 · 0b350087 · sim: Shimenawa's Reminiscence needs 15 Energy to spend: none on a Skill of a member whose Burst costs none (Skirk, Mavuika), as kqmsim checks the Energy; a test fails without it

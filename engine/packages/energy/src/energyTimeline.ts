@@ -15,6 +15,7 @@ import {
   isCalcEnergyWeapon,
   isFavonius,
 } from './energyWeapons'
+import { favoniusCrit } from './weaponTriggers'
 
 type TeamValues<T> = Partial<Record<CharacterKey, T>>
 export interface TrackedEnergyRequirement {
@@ -195,7 +196,7 @@ function gaugeEvents(
     hits.sort((a, b) => a - b)
     const refinement = refinements?.[character]
     const cooldown = favoniusCooldown(refinement) * 60
-    const p = 0.5 * favoniusChance(refinement)
+    const p = favoniusCrit(character) * favoniusChance(refinement)
     const procs: { frame: number; chance: number }[] = []
     let expired = 0
     let unavailable = 0
