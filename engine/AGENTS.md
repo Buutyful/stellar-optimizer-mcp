@@ -65,7 +65,8 @@ The game-data pipeline stays in the site: `gi/dm` (the datamine, with its submod
   `noFallthroughCasesInSwitch` and `noImplicitOverride`. No `any`, no `@ts-ignore`; use
   `unknown` and narrow. `@ts-expect-error` only with a reason after it.
 - Pure functions by default. No module-level mutable state except explicit caches, which must
-  be bounded or keyed by `WeakMap`.
+  be bounded or keyed by `WeakMap`, and the worker pools, clients and worker entries, whose state
+  is their workers.
 - Deterministic: no `Date.now()` or `Math.random()` in calculations. Randomness goes through
   the seeded generator in `sim`.
 - Workers: entry files are named `*.worker.ts` and hold only message handling. Pools and clients
@@ -87,6 +88,9 @@ Shrink-only lists; a file leaves its list when it is fixed, and no file joins on
 - Lint overrides in `biome.json`, each listing files: `noExplicitAny` (legacy files and
   `gcsimCompare.test.ts`) and `noUnusedPrivateClassMembers` (two solver files where Biome misses
   members read through destructuring).
+- Module state outside caches and pools: `simulate.ts`'s `probing` flag (the kit buff probe's
+  re-entry guard), `kqmSpace.ts`'s `problemCount`, `pageTurns.ts`'s clock and `GOSolver.ts`'s
+  shared-pool timer.
 - Single closures still too big to read at once, next in line to split as `gearEffects`,
   `elementalReactions` and `optimizeTeam` were, and the only files left on the size baseline:
   `simulateRotation` (sim/simulate.ts; `ctxAt` and `land` call each other, as do `gearFx` and
