@@ -50,6 +50,7 @@ export function kqmTeamSensitivity(
   ) => {
     const nodes = teamRotationNodes(database, teamId, gender, {
       ...overrides,
+      arts: overrides.arts ?? {},
       characters: { ...overrides.characters, ...changes.characters },
       attacks,
       onField: runTeamOpt.onField,
@@ -68,6 +69,7 @@ export function kqmTeamSensitivity(
     if (!compiled.has(characterKey)) {
       const nodes = teamRotationNodes(database, teamId, gender, {
         ...overrides,
+        arts: overrides.arts ?? {},
         dyn: characterKey,
         attacks,
         onField: runTeamOpt.onField,

@@ -65,7 +65,8 @@ export function wolfsGravestoneUptime(
   estimate: FightEstimate | undefined
 ): LowHpUptime | undefined {
   const seconds = estimate?.seconds
-  if (!estimate || !(seconds > 0) || !Number.isFinite(seconds)) return undefined
+  if (!estimate || !seconds || seconds < 0 || !Number.isFinite(seconds))
+    return undefined
   const { threshold, duration, cooldown } = WOLFS_GRAVESTONE
   const at = hpCrossing(estimate, threshold)
   const below = at === undefined ? 0 : Math.max(0, seconds - at)

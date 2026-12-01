@@ -407,8 +407,8 @@ describe('the hill climb', () => {
   })
   it('leaves out a rotation that fails to play, and climbs on', async () => {
     // (the first rotation of each round fails, as one the simulation cannot play)
-    const failing: RotationScorer = async (texts, progress, stop) =>
-      (await score(texts, progress, stop)).map((s, i) =>
+    const failing: RotationScorer = async (texts) =>
+      (await score(texts)).map((s, i) =>
         i === 0 && texts.length > 1 ? undefined : s
       )
     const result = await searchRotations({

@@ -1,7 +1,6 @@
 import {
   calculateEnergyRecharge,
   defaultEnergyCalculator,
-  type EnergyCalcResult,
   solverEnergyTargets,
   syncEnergyCalculator,
   UNREACHABLE_OPENING_ER,
@@ -228,7 +227,9 @@ export function rotationScorer(
  * one's or an opening's) is unreachable, not left out, which `energyFits` and `erCostOf` would
  * take for 100%
  */
-export function rotationErNeeds(result: EnergyCalcResult) {
+export function rotationErNeeds(
+  result: ReturnType<typeof calculateEnergyRecharge>
+) {
   const er: Partial<Record<CharacterKey, number>> = solverEnergyTargets(result)
   for (const [k, member] of Object.entries(result.members))
     if (member && !Number.isFinite(member.required))
