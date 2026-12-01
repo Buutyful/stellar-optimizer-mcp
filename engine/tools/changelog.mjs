@@ -41,6 +41,7 @@ export function entryLine({ time, commit, scope, summary }) {
 export function introducingCommit({ scope, summary }) {
   const found = git(
     'log',
+    '-m',
     '--format=%h',
     '--abbrev=8',
     '--reverse',
