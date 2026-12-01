@@ -84,10 +84,9 @@ The game-data pipeline stays in the site: `gi/dm` (the datamine, with its submod
 Shrink-only lists; a file leaves its list when it is fixed, and no file joins one:
 
 - `tools/file-size-baseline.json`: files over 800 lines.
-- Lint overrides in `biome.json`, each listing files: `noExplicitAny` (legacy files, three sheet
-  tests and `gcsimCompare.test.ts`), `noConsole` (legacy logging) and
-  `noUnusedPrivateClassMembers` (two solver files where Biome misses members read through
-  destructuring).
+- Lint overrides in `biome.json`, each listing files: `noExplicitAny` (legacy files and
+  `gcsimCompare.test.ts`) and `noUnusedPrivateClassMembers` (two solver files where Biome misses
+  members read through destructuring).
 - Single closures still too big to read at once, next in line to split as `gearEffects`,
   `elementalReactions` and `optimizeTeam` were, and the only files left on the size baseline:
   `simulateRotation` (sim/simulate.ts; `ctxAt` and `land` call each other, as do `gearFx` and

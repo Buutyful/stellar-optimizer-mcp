@@ -13,7 +13,7 @@ export interface DBStorage {
   dbIndexKey: DbIndexKey
 
   get(key: string): any | undefined
-  set(key: string, value: any): void
+  set(key: string, value: unknown): void
 
   getString(key: string): string | undefined
   setString(key: string, value: string): void

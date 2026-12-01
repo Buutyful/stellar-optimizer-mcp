@@ -65,10 +65,8 @@ export function optimizeTcUsingNodes(
   nodes: OptNode[],
   valueFilter: Array<{ value: NumNode; minimum: number }>,
   charTC: BuildTc,
-  callback: (r: TCWorkerResult) => void,
-  debug = false
+  callback: (r: TCWorkerResult) => void
 ) {
-  const startTime = performance.now()
   const {
     artifact: {
       slots,
@@ -184,14 +182,6 @@ export function optimizeTcUsingNodes(
     }
   }
   permute(distributedSubstats, [...scalesWithSub, 'other'])
-  if (debug) {
-    console.log(`Took ${performance.now() - startTime} ms`)
-    console.log({
-      maxBuffer,
-      maxBufferRolls,
-      scalesWith,
-    })
-  }
   const distributed = Object.entries(maxBufferRolls).reduce(
     (accu, [k, v]) => accu + (k === 'other' ? 0 : v),
     0

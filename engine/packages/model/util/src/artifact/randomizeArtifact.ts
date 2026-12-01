@@ -59,7 +59,7 @@ export function randomizeArtifact(base: Partial<IArtifact> = {}): IArtifact {
   }
   for (let i = 0; i < numUpgradesOrUnlocks; i++) {
     const substat = getRandomElementFromArray(substats)
-    substat.value += RollStat(substat.key as any)
+    substat.value += RollStat(substat.key as SubstatKey)
   }
   for (const substat of substats)
     if (substat.key) {

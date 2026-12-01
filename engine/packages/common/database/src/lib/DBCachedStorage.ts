@@ -81,7 +81,7 @@ export class DBCachedStorage implements DBStorage {
       return undefined
     }
   }
-  set(key: string, value: any): void {
+  set(key: string, value: unknown): void {
     // (as localStorage keeps it: `undefined` is stored as the text "undefined")
     this.setString(key, String(JSON.stringify(value)))
   }

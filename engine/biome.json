@@ -182,12 +182,8 @@
         "packages/calc/wr/src/optimization.ts",
         "packages/calc/wr/src/type.d.ts",
         "packages/calc/wr/src/utils.ts",
-        "packages/common/database/src/lib/DBCachedStorage.ts",
-        "packages/common/database/src/lib/DBLocalStorage.ts",
         "packages/common/database/src/lib/DBStorage.ts",
         "packages/common/database/src/lib/DataManagerBase.ts",
-        "packages/common/database/src/lib/SandboxStorage.ts",
-        "packages/common/database/src/lib/util.ts",
         "packages/common/util/src/lib/object.ts",
         "packages/common/util/src/lib/sortFilters.ts",
         "packages/common/util/src/lib/util.ts",
@@ -196,33 +192,15 @@
         "packages/model/db/src/Database/DataManagers/TeamDataManager.test.ts",
         "packages/model/db/src/Database/migrate.ts",
         "packages/model/db/src/Database/migrate.v26.test.ts",
-        "packages/model/util/src/artifact/artifact.ts",
-        "packages/model/util/src/artifact/randomizeArtifact.ts",
         "packages/model/util/src/artifact/rollProbabilityUtil.ts",
         "packages/optimizers/character/src/GOSolver/bounds/polyUB.test.ts",
         "packages/optimizers/character/src/common.test.ts",
-        "packages/optimizers/team/src/tests/gcsimCompare.test.ts",
-        "packages/team/src/tests/arlecchinoMasqueSheet.test.ts",
-        "packages/team/src/tests/citlaliC1Sheet.test.ts",
-        "packages/team/src/tests/cynoTogetherSheet.test.ts"
+        "packages/optimizers/team/src/tests/gcsimCompare.test.ts"
       ],
       "linter": {
         "rules": {
           "suspicious": {
             "noExplicitAny": "off"
-          }
-        }
-      }
-    },
-    {
-      "includes": [
-        "packages/optimizers/character/src/GOSolver/bounds/linearUB.ts",
-        "packages/optimizers/theorycraft/src/optimizeTc.ts"
-      ],
-      "linter": {
-        "rules": {
-          "suspicious": {
-            "noConsole": "off"
           }
         }
       }

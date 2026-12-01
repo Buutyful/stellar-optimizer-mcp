@@ -100,32 +100,25 @@ export function linbound(
   )
 
   const objective = [...bounds.map((_) => 0), 0, 1]
-  try {
-    const soln = solveLP(objective, cons)
-    switch (direction) {
-      case 'upper':
-        return {
-          w: soln
-            .slice(0, nVar)
-            .map((wi, i) => ((1 - wi) * scaleProd) / boundScale[i]),
-          $c: scaleProd * (soln[nVar] - nVar),
-          err: scaleProd * soln[nVar + 1],
-        }
-      case 'lower':
-        return {
-          w: soln
-            .slice(0, nVar)
-            .map((wi, i) => ((1 - wi) * scaleProd) / boundScale[i]),
-          $c: scaleProd * (nVar - soln[nVar]),
-          err: scaleProd * soln[nVar + 1],
-        }
-      default:
-        assertUnreachable(direction)
-    }
-  } catch (e) {
-    console.log('ERROR on bounds', bounds)
-    console.log('Possibly numerical instability issue.')
-    console.log(e)
-    throw e
+  const soln = solveLP(objective, cons)
+  switch (direction) {
+    case 'upper':
+      return {
+        w: soln
+          .slice(0, nVar)
+          .map((wi, i) => ((1 - wi) * scaleProd) / boundScale[i]),
+        $c: scaleProd * (soln[nVar] - nVar),
+        err: scaleProd * soln[nVar + 1],
+      }
+    case 'lower':
+      return {
+        w: soln
+          .slice(0, nVar)
+          .map((wi, i) => ((1 - wi) * scaleProd) / boundScale[i]),
+        $c: scaleProd * (nVar - soln[nVar]),
+        err: scaleProd * soln[nVar + 1],
+      }
+    default:
+      assertUnreachable(direction)
   }
 }

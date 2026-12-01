@@ -4,6 +4,7 @@ import { charKeyToLocCharKey } from '@genshin-optimizer/gi/consts'
 import type { LoadoutDatum } from '@genshin-optimizer/gi/db'
 import { ArtCharDatabase } from '@genshin-optimizer/gi/db'
 import { uiDataForTeam } from '@genshin-optimizer/gi/uidata'
+import { input } from '@genshin-optimizer/gi/wr'
 import { describe, expect, it } from 'vitest'
 import { getTeamDataWith } from '../data'
 
@@ -47,13 +48,7 @@ function normalDmgInc(active: CharacterKey) {
   const data = getTeamDataWith(db, teamId, {})!
   const ui = uiDataForTeam(data as never, 'F', active)
   return Object.fromEntries(
-    members.map((m) => [
-      m,
-      (ui[m]!.target as any).get({
-        operation: 'read',
-        path: ['premod', 'normal_dmgInc'],
-      }).value as number,
-    ])
+    members.map((m) => [m, ui[m]!.target.get(input.premod.normal_dmgInc).value])
   )
 }
 

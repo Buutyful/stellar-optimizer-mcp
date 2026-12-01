@@ -2,6 +2,7 @@ import { SandboxStorage } from '@genshin-optimizer/common/database'
 import type { LoadoutDatum } from '@genshin-optimizer/gi/db'
 import { ArtCharDatabase } from '@genshin-optimizer/gi/db'
 import { uiDataForTeam } from '@genshin-optimizer/gi/uidata'
+import { input } from '@genshin-optimizer/gi/wr'
 import { describe, expect, it } from 'vitest'
 import { getTeamDataWith } from '../data'
 
@@ -31,10 +32,7 @@ function normalDmgInc(bondPercent: string, constellation: number) {
   })
   const data = getTeamDataWith(db, teamId, {})!
   const ui = uiDataForTeam(data as never, 'F', 'Arlecchino')
-  return (ui.Arlecchino!.target as any).get({
-    operation: 'read',
-    path: ['premod', 'normal_dmgInc'],
-  }).value as number
+  return ui.Arlecchino!.target.get(input.premod.normal_dmgInc).value
 }
 
 describe('Arlecchino: Masque of the Red Death', () => {

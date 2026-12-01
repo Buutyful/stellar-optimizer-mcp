@@ -37,7 +37,7 @@ export class DBLocalStorage implements DBStorage {
       return undefined
     }
   }
-  set(key: string, value: any): void {
+  set(key: string, value: unknown): void {
     this.storage.setItem(key, JSON.stringify(value))
   }
 

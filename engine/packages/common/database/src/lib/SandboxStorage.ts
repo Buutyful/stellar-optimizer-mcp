@@ -37,7 +37,7 @@ export class SandboxStorage implements DBStorage {
       return undefined
     }
   }
-  set(key: string, value: any): void {
+  set(key: string, value: unknown): void {
     this.storage[key] = JSON.stringify(value)
   }
 
