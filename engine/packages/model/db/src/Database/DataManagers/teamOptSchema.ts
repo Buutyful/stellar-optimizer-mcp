@@ -79,6 +79,11 @@ const buffStateSchema = z.object({
   value: z.string().min(1).max(60),
 })
 
+/** A state that may be '' (off), as an attack's states, snapshots and contributors keep them */
+const offOrBuffStateSchema = buffStateSchema.extend({
+  value: z.string().max(60),
+})
+
 const attackSchema = z.object({
   path: z.array(z.string()).min(1).max(6),
   hits: z.number().finite().min(0).catch(1),
@@ -103,7 +108,7 @@ const attackSchema = z.object({
   reactionContributorStates: z
     .partialRecord(
       z.enum(allCharacterKeys),
-      z.array(buffStateSchema.extend({ value: z.string().max(60) })).max(300)
+      z.array(offOrBuffStateSchema).max(300)
     )
     .optional()
     .catch(undefined),
@@ -125,9 +130,7 @@ const attackSchema = z.object({
         recipient: z.enum(allCharacterKeys).optional(),
         path: z.array(z.string()).min(2).max(7),
         onField: z.enum(allCharacterKeys),
-        states: z
-          .array(buffStateSchema.extend({ value: z.string().max(60) }))
-          .max(300),
+        states: z.array(offOrBuffStateSchema).max(300),
       })
     )
     .max(20)
@@ -150,7 +153,8 @@ const attackSchema = z.object({
     .catch(undefined)
     .transform((states) => {
       const valid = (states ?? []).flatMap((state) => {
-        const parsed = buffStateSchema.safeParse(state)
+        // (an empty state pins a conditional off for these hits, as the kits play it)
+        const parsed = offOrBuffStateSchema.safeParse(state)
         return parsed.success ? [parsed.data as TeamOptBuffState] : []
       })
       return valid.length ? valid : undefined

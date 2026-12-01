@@ -128,7 +128,7 @@ describe('team.teamOpt (Team Optimize settings)', () => {
     })
   })
 
-  it('preserves snapshot and reaction contributor context, including explicitly inactive buffs', () => {
+  it("preserves an attack's states, snapshot and reaction contributor context, including explicitly inactive buffs", () => {
     const settings = initTeamOpt()
     settings.attacks = {
       KamisatoAyaka: [
@@ -138,6 +138,15 @@ describe('team.teamOpt (Team Optimize settings)', () => {
           hitMode: 'avgHit',
           reactionContributors: ['KamisatoAyaka', 'Shenhe'],
           talentMultiplier: 1.237,
+          // (an attack's own state pinned off, as Xilonen's kit pins Nightsoul off)
+          states: [
+            { owner: 'Shenhe', path: ['Shenhe', 'quill'], value: '' },
+            {
+              owner: 'KamisatoAyaka',
+              path: ['KamisatoAyaka', 'c1'],
+              value: 'on',
+            },
+          ],
           reactionContributorStates: {
             Shenhe: [{ owner: 'Shenhe', path: ['Shenhe', 'quill'], value: '' }],
           },
