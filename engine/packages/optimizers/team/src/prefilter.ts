@@ -105,8 +105,11 @@ function evaluator(problem: PrefilterProblem) {
     let miss = 0
     problem.constraints.forEach(({ min }, i) => {
       const reached = outs[i + 1]
+      // (a value that is no number reaches nothing of it)
       if (!(reached >= min))
-        miss += (min - reached) / Math.max(Math.abs(min), 1)
+        miss += Number.isNaN(reached)
+          ? 1
+          : (min - reached) / Math.max(Math.abs(min), 1)
     })
     if (!problem.allowed(build.filter((a): a is ICachedArtifact => !!a)))
       miss += 1000
@@ -251,7 +254,10 @@ async function climbs(
       scored: ev.score(ev.rest(start, -1), undefined, start),
     })
   }
-  starts.sort((a, b) => (better(a.scored, b.scored) ? -1 : 1))
+  // (starts no better than each other keep their order)
+  starts.sort((a, b) =>
+    better(a.scored, b.scored) ? -1 : better(b.scored, a.scored) ? 1 : 0
+  )
   const perSet: ({ setKey: string } & Awaited<ReturnType<typeof climb>>)[] = []
   for (const { setKey, start } of starts.slice(0, setStarts))
     perSet.push({
