@@ -39,45 +39,6 @@ import type {
 } from './types'
 import { FPS } from './types'
 
-/**
- * Members whose kits need the team's stats while the rotation plays (`calculate`): HP drains and
- * heals (Furina, Dahlia, Vodyanitsa, Wriothesley's Revelation and A1, Hydro Traveler's Suffusion,
- * Hu Tao, Gaming, Kuki, Lyney's Prop Arrows down to 60% and his Marechaussee stacks), teammates'
- * damage (Lohen), stat thresholds (Chongyun) and expected crits
- * (Xinyan, Dehya), heal chances (Noelle), Max HP (Kirara C1) and talent-scaled ATK SPD (Mika).
- */
-export const ROTATION_CALCULATION_MEMBERS: readonly CharacterKey[] = [
-  'Furina',
-  'Lohen',
-  'Vodyanitsa',
-  'Chongyun',
-  'Dahlia',
-  'Wriothesley',
-  'TravelerHydro',
-  'HuTao',
-  'Gaming',
-  'KukiShinobu',
-  'Xinyan',
-  'Dehya',
-  'Noelle',
-  'Kirara',
-  'Mika',
-  'Lyney',
-]
-
-/** Weapons whose effects need the calculation (Finale of the Deep's Bond: Max HP, heals) */
-const ROTATION_CALCULATION_WEAPONS: readonly string[] = ['FinaleOfTheDeep']
-
-export const needsRotationCalculation = (
-  members: readonly CharacterKey[],
-  gear?: Partial<Record<CharacterKey, SimGear>>
-) =>
-  members.some(
-    (m) =>
-      ROTATION_CALCULATION_MEMBERS.includes(m) ||
-      ROTATION_CALCULATION_WEAPONS.includes(gear?.[m]?.weapon ?? '')
-  )
-
 /** Native queues run enemy tasks, character tasks, then core tasks each frame. */
 type Event = { t: number; priority: number; seq: number; run: () => void }
 
@@ -89,6 +50,7 @@ const finiteFrames = (frames: number) => (Number.isFinite(frames) ? frames : 0)
  * Normals), per team. The rotation decides these: one it never turns on is off, as it is outside
  * its windows when it does, whatever the loadouts' conditionals say.
  */
+const KIT_BUFFS_KEPT = 256
 const kitBuffCache = new Map<
   string,
   { owner: CharacterKey; path: string[] }[]
@@ -153,6 +115,8 @@ function kitBuffs(
     }
   }
   kitBuffCache.set(key, refs)
+  if (kitBuffCache.size > KIT_BUFFS_KEPT)
+    kitBuffCache.delete(kitBuffCache.keys().next().value!)
   return refs
 }
 

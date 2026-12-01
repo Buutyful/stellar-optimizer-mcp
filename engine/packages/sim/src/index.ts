@@ -28,6 +28,7 @@ export {
   rotationAttacks,
   rotationBuffDefaults,
 } from './rotationAttacks'
+export { needsRotationCalculation } from './rotationCalculation'
 export {
   rotationSamples,
   simulateRotationSamples,
@@ -38,7 +39,7 @@ export { rotationSpans } from './rotationSpans'
 export type { RotationWordStep } from './rotationWords'
 export { rotationWords, wordsRotationText } from './rotationWords'
 export { isSacrificialWeapon } from './sacrificial'
-export { needsRotationCalculation, simulateRotation } from './simulate'
+export { simulateRotation } from './simulate'
 export type {
   ActionFrameEdit,
   FrameData,
