@@ -84,6 +84,7 @@ export function createKqmRunAdoption(
     narrowed,
     playBuilds,
     problemFor,
+    quick,
     rankings,
     sacrificialPlays,
     screenedOut,
@@ -424,7 +425,11 @@ export function createKqmRunAdoption(
     for (const { characterKey: from } of optimized) {
       const held = builds[from]!.weapon.key
       if (!KQM_ONE_COPY.includes(held)) continue
-      const others = otherWeapons(from, (key) => key === held)
+      // (Quick: the holder tries only its best other weapon, half the plays)
+      const others = otherWeapons(from, (key) => key === held).slice(
+        0,
+        quick ? 1 : undefined
+      )
       if (!others.length) continue
       for (const { characterKey: to } of optimized) {
         const ranking = rankings[to]
