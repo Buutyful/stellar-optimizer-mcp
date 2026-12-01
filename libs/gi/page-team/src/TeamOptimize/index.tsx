@@ -966,12 +966,22 @@ export default function TeamBuildWorkspace({
       (update: (attacks: TeamOptAttack[]) => TeamOptAttack[]) => {
         if (running) return
         noteHandEdit(database, teamId, mode === 'kqm')
-        const shownList = teamShown
-          ? shownTeamOpt.attacks[characterKey]
-          : undefined
+        const shownAttacks = teamShown ? shownTeamOpt.attacks : undefined
+        const shownTime = teamShown ? shownTeamOpt.rotationTime : undefined
         setTeamOpt((o) => {
+          // (an edit of the shown result's attacks keeps all of them and their time: the members'
+          // saved attacks may be from another play of the rotation)
+          if (shownAttacks) {
+            for (const [key, list] of Object.entries(shownAttacks) as [
+              CharacterKey,
+              TeamOptAttack[] | undefined,
+            ][])
+              if (key !== characterKey && list)
+                o.attacks[key] = structuredClone(list)
+            if (shownTime) o.rotationTime = shownTime
+          }
           o.attacks[characterKey] = update(
-            shownList ?? o.attacks[characterKey] ?? []
+            shownAttacks?.[characterKey] ?? o.attacks[characterKey] ?? []
           )
         })
       },
@@ -980,6 +990,7 @@ export default function TeamBuildWorkspace({
       running,
       teamShown,
       shownTeamOpt.attacks,
+      shownTeamOpt.rotationTime,
       database,
       teamId,
       mode,
