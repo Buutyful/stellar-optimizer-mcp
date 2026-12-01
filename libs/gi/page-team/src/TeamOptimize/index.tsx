@@ -128,6 +128,7 @@ import {
 import { RunDialog } from './RunDialog'
 import { conditionsKey } from './rotationConditionsStore'
 import { sameBuildRoster, teamRoster } from './runScope'
+import { TeamEnergySync } from './TeamEnergy'
 import { TeamInvestment } from './TeamInvestment'
 import { TeamOptInspector } from './TeamOptInspector'
 import { TeamOptimizeStart, useManualStart } from './TeamOptimizeStart'
@@ -1626,6 +1627,14 @@ export default function TeamBuildWorkspace({
         </Box>
       )}
       {/* before a run: what it searches (main stats, inventory, weapons, builds) */}
+      {mode === 'inventory' && !calculateSelected && !runDialog && (
+        <TeamEnergySync
+          teamId={teamId}
+          members={members}
+          teamOpt={teamOpt}
+          setTeamOpt={setTeamOpt}
+        />
+      )}
       {mode === 'inventory' && runDialog && (
         <RunDialog
           open

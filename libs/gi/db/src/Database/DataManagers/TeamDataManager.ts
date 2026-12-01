@@ -64,6 +64,7 @@ export const rotationDocumentFields = [
   'OpenerDraft',
   'Timing',
   'Cons',
+  'Cadence',
   'Copied',
   'Played',
   'Manual',

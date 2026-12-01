@@ -314,6 +314,37 @@ function tabBurstEvery(database: Database, teamId: string, kqm?: boolean) {
   const teamOpt = database.teams.get(teamId)?.teamOpt
   return kqm ? kqmBurstEvery(teamOpt?.kqm) : teamBurstEvery(teamOpt)
 }
+const cadencePrint = (
+  every: Partial<Record<CharacterKey, number>> | undefined
+) =>
+  JSON.stringify(
+    Object.entries(every ?? {}).sort(([a], [b]) => a.localeCompare(b))
+  )
+const NO_CADENCE = cadencePrint(undefined)
+
+/**
+ * Whether a tab's saved attacks are to be played again with the Burst cadence its runs play
+ * (Automatic ER measures it from the rotation once it is used): "record" for a rotation played
+ * before the cadence was saved, with none to play
+ */
+export function cadenceReplay(
+  database: Database,
+  teamId: string,
+  kqm?: boolean
+): 'replay' | 'record' | undefined {
+  const rid = rotationIdOf(teamId, kqm)
+  if (!readStored(database, storageKey(rid))?.trim()) return undefined
+  const cadence = cadencePrint(tabBurstEvery(database, teamId, kqm))
+  const played = readStored(database, cadenceKey(rid))
+  if (played === cadence) return undefined
+  if (played === null && cadence === NO_CADENCE) return 'record'
+  if (
+    readStored(database, manualAttacksKey(rid)) === '1' ||
+    editedByHand(database, teamId, kqm)
+  )
+    return undefined
+  return 'replay'
+}
 
 type SavedRotationSettings = {
   kqm?: boolean
@@ -450,6 +481,8 @@ function useRotationDocument(rid: string) {
 }
 /** The constellations the written rotation was last played at (its tab's: own, or KQM's) */
 const consKey = (teamId: string) => `teamOptRotationCons_${teamId}`
+/** The Burst cadence it was last played with (`tabBurstEvery`) */
+const cadenceKey = (teamId: string) => `teamOptRotationCadence_${teamId}`
 /** Set while the KQM tab's rotation is a fresh copy of Team optimize's (its first play says so) */
 const copiedKey = (teamId: string) => `teamOptRotationCopied_${teamId}`
 const timingKey = (teamId: string) => `teamOptRotationTiming_${teamId}`
@@ -543,7 +576,7 @@ export const exampleRotation = (names: string[]) => {
 const storageEvent = 'teamOpt.rotationStorage'
 function rotationField(key: string) {
   const match =
-    /^teamOptRotation(Text|Draft|Opener|OpenerDraft|Timing|Cons|Copied|Played|UseAttacks)_(.+)$/.exec(
+    /^teamOptRotation(Text|Draft|Opener|OpenerDraft|Timing|Cons|Cadence|Copied|Played|UseAttacks)_(.+)$/.exec(
       key
     )
   return match && { field: match[1] as RotationDocumentField, id: match[2]! }
@@ -1124,6 +1157,7 @@ export function applyWritten({
             openerKey(rid),
             timingKey(rid),
             consKey(rid),
+            cadenceKey(rid),
             playedKey(rid),
             frameDataKey,
           ].map((k) => [k, readStored(database, k)])
@@ -1195,6 +1229,7 @@ export function applyWritten({
     Opener: opener,
     Timing: JSON.stringify(timing),
     Cons: JSON.stringify(constellations),
+    Cadence: cadencePrint(tabBurstEvery(database, teamId, kqm)),
     Played: (kqm ? '' : timedGearPrintPrefix) + attacksPrint(after),
   })
   writeStored(database, frameDataKey, JSON.stringify(frameData))
@@ -1456,6 +1491,23 @@ export function useRotationWriter({
     // (the rest read as they are when the constellations change)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isKqm, consSig, appliedText, rid])
+  // The Burst cadence its runs play changed (Automatic ER measures it once the rotation is used):
+  // the saved attacks are played again with it, as the preview shows
+  const tabTeamOpt = useTeam(teamId)?.teamOpt
+  const cadence = cadencePrint(
+    isKqm ? kqmBurstEvery(tabTeamOpt?.kqm) : teamBurstEvery(tabTeamOpt)
+  )
+  // biome-ignore lint/correctness/useExhaustiveDependencies: replay only when the cadence or the applied rotation change.
+  useEffect(() => {
+    const id = setTimeout(() => {
+      const needed = cadenceReplay(database, teamId, isKqm)
+      if (needed === 'record') writeStored(database, cadenceKey(rid), cadence)
+      else if (needed === 'replay')
+        applySavedRotation(database, teamId, { kqm: isKqm, i18n, gender })
+    }, 0)
+    return () => clearTimeout(id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isKqm, cadence, appliedText, rid])
   const undoNow = () => {
     if (!undo) return
     if (JSON.stringify(scopeAttacks(database, teamId, undo.kqm)) === undo.after)
