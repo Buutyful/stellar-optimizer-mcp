@@ -14,6 +14,9 @@
     "typecheck": "nx run-many -t typecheck --parallel=1",
     "test": "nx run-many -t test --parallel=1"
   },
+  "nx": {
+    "includedScripts": []
+  },
   "dependencies": {
     "fflate": "0.8.3",
     "zod": "4.2.1"

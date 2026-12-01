@@ -1,9 +1,8 @@
 {
   "name": "engine-optimizers-theorycraft",
-  "$schema": "../../../../node_modules/nx/schemas/project-schema.json",
   "sourceRoot": "engine/packages/optimizers/theorycraft/src",
   "projectType": "library",
-  "tags": [],
+  "tags": ["scope:engine"],
   "targets": {
     "typecheck": {
       "command": "node ../../../tools/typecheck.mjs .",

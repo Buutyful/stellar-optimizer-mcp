@@ -1,8 +1,8 @@
 {
   "name": "engine-data-consts",
-  "$schema": "../../../../node_modules/nx/schemas/project-schema.json",
   "sourceRoot": "engine/packages/data/consts/src",
   "projectType": "library",
+  "tags": ["scope:engine"],
   "targets": {
     "publish": {
       "executor": "nx:run-commands",
@@ -16,6 +16,5 @@
         "cwd": "{projectRoot}"
       }
     }
-  },
-  "tags": []
+  }
 }

@@ -1,9 +1,8 @@
 {
   "name": "engine-calc-wr-types",
-  "$schema": "../../../../node_modules/nx/schemas/project-schema.json",
   "sourceRoot": "engine/packages/calc/wr-types/src",
   "projectType": "library",
-  "tags": [],
+  "tags": ["scope:engine"],
   "targets": {
     "typecheck": {
       "command": "node ../../../tools/typecheck.mjs .",

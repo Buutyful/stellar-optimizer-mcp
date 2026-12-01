@@ -1,8 +1,8 @@
 {
   "name": "engine-data-stats",
-  "$schema": "../../../../node_modules/nx/schemas/project-schema.json",
   "sourceRoot": "engine/packages/data/stats/src",
   "projectType": "library",
+  "tags": ["scope:engine"],
   "targets": {
     "typecheck": {
       "command": "node ../../../tools/typecheck.mjs .",
@@ -10,6 +10,5 @@
         "cwd": "{projectRoot}"
       }
     }
-  },
-  "tags": []
+  }
 }
