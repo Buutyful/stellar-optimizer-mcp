@@ -1,5 +1,12 @@
 [
   {
+    "version": "1.59.3",
+    "date": "2026-12-02",
+    "fixed": [
+      "Noelle's Charged Attack spin keeps going when her Breastplate explodes (C4), instead of starting a new wind-up, so her chained Charged Attacks are as quick as in the game."
+    ]
+  },
+  {
     "version": "1.59.2",
     "date": "2026-12-01"
   },

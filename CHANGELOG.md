@@ -4,6 +4,12 @@ Every release of [Stellar Optimizer](https://gi-beta73.github.io/). The app show
 (home page, and the version in the footer). Generated from
 `libs/gi/ui/src/changelog/changelog.json` by `tools/site/release.mjs`: edit that file, not this one.
 
+## [v1.59.3](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.59.3) (2026-12-02)
+
+### Fixed
+
+- Noelle's Charged Attack spin keeps going when her Breastplate explodes (C4), instead of starting a new wind-up, so her chained Charged Attacks are as quick as in the game.
+
 ## [v1.59.1](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.59.1) (2026-12-01)
 
 ### Fixed
