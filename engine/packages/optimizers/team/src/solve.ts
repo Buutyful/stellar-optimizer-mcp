@@ -304,13 +304,18 @@ export async function optimizeTeam({
       .map((m) => m.characterKey)
   if (!notBelowStart()) {
     const first = copyState(state)
-    const firstTotal = evaluateIn(state)?.total ?? Number.NEGATIVE_INFINITY
+    const firstRun = evaluateIn(state)
+    const firstTotal = firstRun?.total ?? Number.NEGATIVE_INFINITY
     state.builds = copyState(start).builds
     state.weaponIds = { ...start.weaponIds }
     await rerunWithoutProvisional()
     const again = evaluateIn(state)
-    // (the first run, if the second did no better)
-    if (!again || again.total < firstTotal) {
+    // (the first run, if the second did no better: requirements first, so not when the second
+    // meets one the first missed, whatever its damage)
+    if (
+      !again ||
+      (again.total < firstTotal && !(firstRun && worsened(again, firstRun)))
+    ) {
       state.builds = first.builds
       state.weaponIds = first.weaponIds
     }
