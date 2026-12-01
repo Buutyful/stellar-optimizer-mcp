@@ -223,9 +223,11 @@ export function attackHitData(
   )
   const target = ui?.[characterKey]?.target
   if (!target) return undefined
+  // (its snapshots' and reaction contributors' teams with the same builds as its own)
   const source = contextSource(database, teamId, gender, {
+    ...overrides,
     mainStatAssumptionLevel,
-    bonusStats,
+    bonusStats: overrides?.bonusStats ?? bonusStats,
   })
   const node = reactionAttackNode(
     viewOf(ui),
