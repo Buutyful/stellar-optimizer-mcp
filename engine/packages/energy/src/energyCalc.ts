@@ -322,10 +322,13 @@ export function calculateEnergyRecharge(
         particles += resonance
         sources.resonance = resonance
       }
-      // Dori's A4 converts each skill use into energy that scales with her ER.
-      if (recipient === 'Dori') {
-        particles += 5 * (own.skillUses + own.secondaryUses)
-        sources.own += 5 * (own.skillUses + own.secondaryUses)
+      // Dori's A4 converts each skill use into energy that scales with her ER: 5 per 100%, 15 at
+      // most (from 300% ER)
+      const doriA4 =
+        recipient === 'Dori' ? 5 * (own.skillUses + own.secondaryUses) : 0
+      if (doriA4) {
+        particles += doriA4
+        sources.own += doriA4
       }
       // a weapon's energy per trigger: the wielder's own, and the energy given to the party by
       // the others' (Frostbreath)
@@ -418,12 +421,23 @@ export function calculateEnergyRecharge(
             ? 0
             : cost / own.burstEvery
       const needed = spend - flat
-      const required =
+      let required =
         needed <= 0
           ? 100
           : particles > 0
             ? Math.max(100, (needed / particles - ownData.erDiscount) * 100)
             : Number.POSITIVE_INFINITY
+      // (past 300% ER Dori's A4 gives its 15 a use, and the other particles give the rest)
+      if (doriA4 && required > 300 && Number.isFinite(required)) {
+        const rest = particles - doriA4
+        required =
+          rest > 0
+            ? Math.max(
+                300,
+                ((needed - 3 * doriA4) / rest - ownData.erDiscount) * 100
+              )
+            : Number.POSITIVE_INFINITY
+      }
       result.members[recipient] = {
         particleEnergy: particles,
         flatEnergy: flat,
