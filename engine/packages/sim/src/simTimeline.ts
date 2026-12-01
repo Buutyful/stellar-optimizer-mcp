@@ -192,7 +192,10 @@ export function createSimTimeline({
     )
       return frames
     const resonance =
-      members.filter((m) => elements[m] === 'anemo').length >= 2 ? -0.05 : 0
+      members.length === 4 &&
+      members.filter((m) => elements[m] === 'anemo').length >= 2
+        ? -0.05
+        : 0
     return Math.trunc(
       frames * (1 + resonance + actionModifierAt('cooldown', member, t))
     )

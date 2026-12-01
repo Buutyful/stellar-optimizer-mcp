@@ -169,7 +169,7 @@ function simulateWith(
     constellations,
     elements,
     reactions: reactionsOption,
-    repeats = 3,
+    repeats: repeatsAsked = 3,
     keep = 'middle',
     kits = kitModels,
     gear = {},
@@ -190,6 +190,8 @@ function simulateWith(
   }: SimulationRequest,
   probing: boolean
 ): SimulationResult {
+  // (at least one rotation: none would divide by zero)
+  const repeats = Math.max(1, Math.floor(repeatsAsked) || 1)
   const timeline = createSimTimeline({
     auraTimeline,
     auraTrace,

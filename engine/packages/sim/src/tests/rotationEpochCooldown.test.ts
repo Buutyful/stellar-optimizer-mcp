@@ -23,7 +23,7 @@ describe('a Skill cooldown a kit keeps under its own key (Kazuha’s)', () => {
   it('is shortened by Anemo Resonance, as any other Skill’s', () => {
     const second = (teammate: CharacterKey) => {
       const sim = play(
-        ['KaedeharaKazuha', teammate],
+        ['KaedeharaKazuha', teammate, 'Bennett', 'Xingqiu'],
         'KaedeharaKazuha E -> KaedeharaKazuha E'
       )
       const skills = sim.actions.filter(
@@ -31,7 +31,39 @@ describe('a Skill cooldown a kit keeps under its own key (Kazuha’s)', () => {
       )
       return skills[1].start - skills[0].start
     }
-    // (his press cooldown is 6 s: 5% less with a second Anemo member)
-    expect(second('Bennett') - second('Sucrose')).toBe(18)
+    // (his press cooldown is 6 s: 5% less with a second Anemo member, in a party of 4)
+    expect(second('Xiangling') - second('Sucrose')).toBe(18)
+  })
+})
+
+describe('Elemental Resonance', () => {
+  it('needs a party of 4: two Anemo members alone do not shorten cooldowns', () => {
+    const second = (members: CharacterKey[]) => {
+      const sim = play(members, 'KaedeharaKazuha E -> KaedeharaKazuha E')
+      const skills = sim.actions.filter(
+        (a) => a.characterKey === 'KaedeharaKazuha' && a.text === 'E'
+      )
+      return skills[1].start - skills[0].start
+    }
+    expect(second(['KaedeharaKazuha', 'Sucrose'])).toBe(
+      second(['KaedeharaKazuha', 'Bennett'])
+    )
+  })
+})
+
+describe('a simulation asked for no rotations', () => {
+  it('plays one', () => {
+    const sim = simulateRotation({
+      rotation: parseRotation('Bennett E', [
+        { characterKey: 'Bennett', name: 'Bennett' },
+      ]),
+      members: ['Bennett'],
+      elements: { Bennett: 'pyro' },
+      constellations: {},
+      repeats: 0,
+      keep: 'all',
+    })
+    expect(Number.isFinite(sim.frames)).toBe(true)
+    expect(sim.frames).toBeGreaterThan(0)
   })
 })
