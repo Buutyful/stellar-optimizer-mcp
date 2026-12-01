@@ -29,16 +29,27 @@ const NICKNAMES: Partial<Record<CharacterKey, string[]>> = {
   Mavuika: ['mav', 'mavuika'],
 }
 
+// (kept: the parser compares every word with every member's key, name and nicknames)
+const normalizedNames = new Map<string, string>()
+const NAMES_KEPT = 4096
+
 /**
  * A name as compared: letters and digits of any script (Инеффа, 茜特菈莉, Ayaka), accents and case
  * ignored ("Ëlise" = "elise")
  */
-const norm = (s: string) =>
-  s
-    .normalize('NFKD')
-    .replace(/\p{M}/gu, '')
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]/gu, '')
+const norm = (s: string) => {
+  let normed = normalizedNames.get(s)
+  if (normed === undefined) {
+    if (normalizedNames.size >= NAMES_KEPT) normalizedNames.clear()
+    normed = s
+      .normalize('NFKD')
+      .replace(/\p{M}/gu, '')
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]/gu, '')
+    normalizedNames.set(s, normed)
+  }
+  return normed
+}
 
 /** The member a word (or a few words) names exactly: its key, displayed name or a nickname */
 function exactMember(

@@ -46,7 +46,15 @@ export function createReactionCore({
     number
   >
   decay.frozen = FRZ_DECAY_CAP
-  const aura = (m: Mod) => Math.max(0, ...dur[m].values())
+  // (a loop, not Math.max over a spread: this runs on every aura check of every hit)
+  const aura = (m: Mod) => {
+    let most = 0
+    for (const v of dur[m].values()) {
+      if (v > most) most = v
+      else if (Number.isNaN(v)) return Number.NaN
+    }
+    return most
+  }
   const auraSnapshot = () =>
     Object.fromEntries(
       MODS.filter((m) => aura(m) > ZERO).map((m) => [m, aura(m)])

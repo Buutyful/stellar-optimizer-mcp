@@ -10,6 +10,17 @@ import { createStellarSwirl } from './stellarSwirl'
 import type { SimContext, SimHit } from './types'
 import { createVerdantDew } from './verdantDew'
 
+/** The auras that decay at their own rate each frame */
+const DECAYING_MODS: readonly Mod[] = [
+  'electro',
+  'pyro',
+  'cryo',
+  'hydro',
+  'burningFuel',
+]
+/** The auras Burning's fuel speeds up */
+const DENDRO_MODS: readonly Mod[] = ['dendro', 'quicken']
+
 export function elementalReactions({
   members,
   elements,
@@ -76,13 +87,7 @@ export function elementalReactions({
     if (aura('electro') < ZERO || aura('hydro') < ZERO) ecTickSrc = -1
   }
   const tick = () => {
-    for (const m of [
-      'electro',
-      'pyro',
-      'cryo',
-      'hydro',
-      'burningFuel',
-    ] as Mod[])
+    for (const m of DECAYING_MODS)
       if (decay[m] !== 0 && aura(m) > ZERO) {
         reduceMod(m, decay[m])
         if (aura(m) <= ZERO) decay[m] = 0
@@ -93,7 +98,7 @@ export function elementalReactions({
       removeMod('dendro')
       removeMod('quicken')
     }
-    for (const m of ['dendro', 'quicken'] as Mod[]) {
+    for (const m of DENDRO_MODS) {
       if (aura(m) < ZERO) continue
       let rate = decay[m]
       if (aura('burningFuel') > ZERO) {
