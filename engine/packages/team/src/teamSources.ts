@@ -183,7 +183,9 @@ export function sharedSource(
   gender: GenderKey,
   overrides: TeamDataOverrides,
   dyn: CharacterKey | undefined,
-  contexts: readonly BuffContext[]
+  contexts: readonly BuffContext[],
+  /** `buffContextKey`, as the caller has them already (the same keys) */
+  contextKey: (context: BuffContext) => string = buffContextKey
 ): TeamSource | undefined {
   const select = getTeamDataSelect(database, teamId, overrides, contexts)
   if (!select) return undefined
@@ -196,7 +198,7 @@ export function sharedSource(
   const keyOf = (context: BuffContext, by: object) => {
     let key = keys.get(by)
     if (key === undefined) {
-      key = buffContextKey(context)
+      key = contextKey(context)
       keys.set(by, key)
     }
     return key
