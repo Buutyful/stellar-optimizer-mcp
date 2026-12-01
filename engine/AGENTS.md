@@ -89,8 +89,11 @@ Shrink-only lists; a file leaves its list when it is fixed, and no file joins on
   `noUnusedPrivateClassMembers` (two solver files where Biome misses members read through
   destructuring).
 - Single closures still too big to read at once, next in line to split as `gearEffects`,
-  `elementalReactions` and `optimizeTeam` were: `simulateRotation` (sim/simulate.ts) and `runKqm`
-  (optimizers/kqm/kqm.ts). What worked: move the part that touches no mutable state (or a
+  `elementalReactions` and `optimizeTeam` were, and the only files left on the size baseline:
+  `simulateRotation` (sim/simulate.ts; `ctxAt` and `land` call each other, as do `gearFx` and
+  `refreshGeoResonance`, and its `let`s are written from `ctxAt`, `land` and `play`) and `runKqm`
+  (optimizers/kqm/kqm.ts; `played`, `calculator` and `work` are reassigned by `replayFor` near the
+  end, and the setup calls `sacrificialPlay` and `playBuilds`, hoisted from below). What worked: move the part that touches no mutable state (or a
   synchronous setup prefix, in order) into a factory whose type is inferred (`ReturnType`), then
   each group of `let`s with the functions that use them into its own factory that takes the
   earlier ones, with getters or steps where the rest reads or writes them; an early `return` in a
