@@ -1,19 +1,32 @@
-import { readdirSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import { describe, expect, it } from 'vitest'
 import { PARTICLE_MARKED } from '../kitEnergy'
 
-const KITS = join(__dirname, '../../../sim/src/kits')
+declare global {
+  interface ImportMeta {
+    glob(
+      pattern: string,
+      options: { query: '?raw'; import: 'default'; eager: true }
+    ): Record<string, string>
+  }
+}
+
+const kits = import.meta.glob('../../../sim/src/kits/*.ts', {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+})
 
 describe('kits that mark their particle drops', () => {
   it('are all counted by their markers alone (none in a window: no particles)', () => {
-    const marking = readdirSync(KITS)
-      .filter((f) => f.endsWith('.ts') && f !== 'common.ts')
-      .filter((f) =>
-        readFileSync(join(KITS, f), 'utf8').includes('particleMarker(')
+    const marking = Object.entries(kits)
+      .filter(
+        ([path, source]) =>
+          !path.endsWith('/common.ts') && source.includes('particleMarker(')
       )
-      .map((f) => f.replace(/\.ts$/, '') as CharacterKey)
+      .map(
+        ([path]) => path.split('/').pop()!.replace(/\.ts$/, '') as CharacterKey
+      )
     expect(marking.length).toBeGreaterThan(1)
     expect(marking.filter((k) => !PARTICLE_MARKED.has(k))).toEqual([])
   })

@@ -1,5 +1,3 @@
-import { readdirSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import { describe, expect, it } from 'vitest'
 import {
@@ -32,15 +30,31 @@ describe('an auto-adapted rotation for an investment', () => {
   })
 })
 
+declare global {
+  interface ImportMeta {
+    glob(
+      pattern: string,
+      options: { query: '?raw'; import: 'default'; eager: true }
+    ): Record<string, string>
+  }
+}
+
+const kits = import.meta.glob('../../../../sim/src/kits/*.ts', {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+})
+
 describe('kits whose simulation reads a talent level', () => {
   it('are all replayed for C3 and C5 (their levels change how they play)', () => {
-    const kits = join(__dirname, '../../../../sim/src/kits')
-    const reading = readdirSync(kits)
-      .filter((f) => f.endsWith('.ts') && f !== 'common.ts')
-      .filter((f) =>
-        /(skill|burst|auto)Index/.test(readFileSync(join(kits, f), 'utf8'))
+    const reading = Object.entries(kits)
+      .filter(
+        ([path, source]) =>
+          !path.endsWith('/common.ts') && /(skill|burst|auto)Index/.test(source)
       )
-      .map((f) => f.replace(/\.ts$/, '') as CharacterKey)
+      .map(
+        ([path]) => path.split('/').pop()!.replace(/\.ts$/, '') as CharacterKey
+      )
     expect(reading.length).toBeGreaterThan(1)
     expect(reading.filter((k) => !TALENT_SIM_KITS.has(k))).toEqual([])
   })
