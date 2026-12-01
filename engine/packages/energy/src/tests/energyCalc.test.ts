@@ -637,6 +637,25 @@ describe('ER calculator weapons', () => {
     )
   })
 
+  it('counts a weapon’s triggers from the rotation for the weapon held, not another one’s', () => {
+    const settings = favSettings(0)
+    // (the rotation triggered Amenoma Kageuchi twice: filled in, not set by hand)
+    settings.members.Xingqiu!.weaponTriggers = { AmenomaKageuchi: 2 }
+    settings.members.Xingqiu!.weaponEnergyTriggers = 2
+    const flat = (weapon: WeaponKey) =>
+      calculateEnergyRecharge(
+        team,
+        settings,
+        { Xingqiu: weapon },
+        { Xingqiu: 5 }
+      ).members.Xingqiu!.flatEnergy
+    expect(flat('AmenomaKageuchi')).toBe(24)
+    expect(flat('TheDockhandsAssistant')).toBe(0)
+    // (set by hand: other than the rotation's fill, for whichever energy weapon is held)
+    settings.members.Xingqiu!.weaponEnergyTriggers = 1
+    expect(flat('TheDockhandsAssistant')).toBe(12)
+  })
+
   it('assumes, before KQM picks, the Favonius or energy weapon a member may use', () => {
     const settings = favSettings(2)
     // (Favonius triggers set by hand: those filled in from a rotation are not assumed held)

@@ -343,11 +343,15 @@ export function calculateEnergyRecharge(
           const every = settings.members[member]?.burstEvery ?? 0
           return every > 0 ? 1 / every : 0
         }
-        // (triggers set by hand, else the rotation's for the weapon it holds)
+        // (triggers set by hand, else the rotation's for the weapon it holds: one filled in from
+        // the rotation is another weapon's count, as `withRotationEnergy` tells them apart)
         const inputs = settings.members[member]
         const weapon = weapons?.[member]
         const entered =
-          !checkpoint && (inputs?.weaponEnergyTriggers ?? 0) > 0
+          !checkpoint &&
+          (inputs?.weaponEnergyTriggers ?? 0) > 0 &&
+          inputs!.weaponEnergyTriggers !==
+            filledWeaponTriggers(member, inputs!.weaponTriggers)
             ? inputs!.weaponEnergyTriggers
             : ((weapon && inputs?.weaponTriggers?.[weapon]) ?? 0)
         return checkpoint
