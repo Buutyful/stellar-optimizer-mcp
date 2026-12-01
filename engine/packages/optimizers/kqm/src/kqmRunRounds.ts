@@ -31,6 +31,7 @@ import {
   teamWeapon,
   WEAPON_OPTION,
   WEAPONS_SEARCHED,
+  weaponScreen,
 } from './kqmSearchSizes'
 import type { Problem, Score } from './kqmSpace'
 import { better } from './kqmSpace'
@@ -166,9 +167,17 @@ export function createKqmRunRounds(
       }
     )
     await whileSearching?.(() => finished)
+    const results = await all
     let best: { build: KqmBuild; score: Score } | undefined
-    for (const [top] of await all)
+    for (const [top] of results)
       if (top && (!best || better(top.score, best.score))) best = top
+    weaponScreens.set(
+      ck,
+      weaponScreen(
+        screened,
+        results.map(([top]) => top)
+      )
+    )
     return best
   }
 

@@ -1,6 +1,7 @@
 import { artifactData, weaponData } from '@genshin-optimizer/engine/formulas'
 import type { ArtifactSetKey, WeaponKey } from '@genshin-optimizer/gi/consts'
 import type { KqmScore } from '@genshin-optimizer/gi/solver'
+import { betterScore, compareScores } from '@genshin-optimizer/gi/solver'
 
 /*
  * KQM mode: every optimized member gets KQM Standards artifacts instead of the inventory's, and
@@ -49,6 +50,35 @@ export function contendersOf<T>(
         i < few || (i < QUICK_MOST && score.total >= best * (1 - QUICK_MARGIN))
     )
     .map(({ item }) => item)
+}
+
+/**
+ * The screen Quick narrows a member's weapons to (`contendersOf`), best first: each weapon's best
+ * build found in its step (with the member's current sets, or in its full search), else its score
+ * with the current artifacts, which a weapon that wants other substats (a non-ER one after an ER
+ * one) never reaches
+ */
+export function weaponScreen<W extends { key: string; refinement: number }>(
+  screened: readonly { weapon: W; score: KqmScore }[],
+  found: readonly ({ build: { weapon: W }; score: KqmScore } | undefined)[]
+): { weapon: W; score: KqmScore }[] {
+  const id = (w: W) => `${w.key}@${w.refinement}`
+  const best = new Map<string, KqmScore>()
+  for (const top of found) {
+    if (!top) continue
+    const known = best.get(id(top.build.weapon))
+    if (!known || betterScore(top.score, known))
+      best.set(id(top.build.weapon), top.score)
+  }
+  return screened
+    .map(({ weapon, score }) => {
+      const known = best.get(id(weapon))
+      return {
+        weapon,
+        score: known && betterScore(known, score) ? known : score,
+      }
+    })
+    .sort((a, b) => compareScores(a.score, b.score))
 }
 
 /** Members' builds per team step (search breadth) */
