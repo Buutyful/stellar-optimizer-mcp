@@ -397,6 +397,23 @@ function countedSpan(trace: TeamEnergyTrace): TeamEnergyTrace {
   }
 }
 
+/**
+ * A member's gauge as the game has it for a Burst that refunds `refund` after it: each cast needs
+ * its whole cost (the drain's net amount stays as recorded, the cost less the refund)
+ */
+function withRefund(events: readonly GaugeEvent[], refund: number) {
+  return events.flatMap((event): GaugeEvent[] =>
+    event.minimum
+      ? [{ ...event, minimum: event.minimum + refund }]
+      : event.cost
+        ? [
+            { ...event, cost: event.cost + refund },
+            { frame: event.frame, order: 2, flat: refund },
+          ]
+        : [event]
+  )
+}
+
 const cache = new WeakMap<TeamEnergyTrace, Map<string, Requirements>>()
 
 /** For each Burst user, the lowest total ER that pays every required cast on the timeline. */
@@ -441,10 +458,14 @@ export function trackEnergyRecharge(
   for (let pass = 0; pass < (scaled ? 8 : 1); pass++) {
     result = {}
     const next: TeamValues<number> = {}
-    for (const [key, events] of gauges) {
+    for (const [key, gauge] of gauges) {
       const data = energyCalcData[key]
       if (!data) continue
-      const capacity = Math.max(0, data.burstCost - data.burstDiscount)
+      // (a Burst that gives some of its cost back after it, Jean's, Venti's and Razor's, spends
+      // the rest a loop; from 0 Energy its first cast still takes the whole gauge)
+      const refund = opening ? data.burstDiscount : 0
+      const capacity = Math.max(0, data.burstCost - data.burstDiscount + refund)
+      const events = refund ? withRefund(gauge, refund) : gauge
       const required =
         (steady &&
           steadyRequirement(events, capacity, key, er, trace.countedFrom!)) ||

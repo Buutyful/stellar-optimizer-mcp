@@ -233,6 +233,44 @@ describe('the written rotation Energy gauge', () => {
     ).toBe(200)
   })
 
+  it('needs a refunded Burst’s whole cost for its first cast from 0 Energy', () => {
+    // (Jean's Burst costs 80 and gives 16 back after it: 64 a loop, all 80 the first time)
+    const jean: TeamEnergyTrace = {
+      members: ['Jean'],
+      frames: 900,
+      repeat: false,
+      active: [{ frame: 0, character: 'Jean' }],
+      events: [
+        {
+          kind: 'particle',
+          frame: 100,
+          amount: 8,
+          catcher: 'Jean',
+          element: 'anemo',
+        },
+        {
+          kind: 'burst',
+          frame: 600,
+          character: 'Jean',
+          amount: 64,
+          drainDelay: 41,
+        },
+      ],
+    }
+    const config = {
+      ...defaultEnergyCalculator(['Jean'], 15),
+      enemyParticles: 0,
+    }
+    expect(trackEnergyRecharge(jean, config, {}, true).Jean?.required).toBe(
+      333.4
+    )
+    // (looping, a cast needs what it spends: 64)
+    expect(
+      trackEnergyRecharge({ ...jean, repeat: true }, config, {}, false).Jean
+        ?.required
+    ).toBe(266.7)
+  })
+
   it('credits a particle on the cast frame and respects the selected particle RNG', () => {
     const opening = trace(
       [{ ...particles(180, 20), variance: 0.25 } as TeamEnergyEvent, cast(180)],
