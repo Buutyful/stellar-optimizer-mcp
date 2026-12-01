@@ -91,19 +91,18 @@ Shrink-only lists; a file leaves its list when it is fixed, and no file joins on
 - Module state outside caches and pools: `simulate.ts`'s `probing` flag (the kit buff probe's
   re-entry guard), `kqmSpace.ts`'s `problemCount`, `pageTurns.ts`'s clock and `GOSolver.ts`'s
   shared-pool timer.
-- Single closures still too big to read at once, next in line to split as `gearEffects`,
-  `elementalReactions` and `optimizeTeam` were, and the only files left on the size baseline:
-  `simulateRotation` (sim/simulate.ts; `ctxAt` and `land` call each other, as do `gearFx` and
-  `refreshGeoResonance`, and its `let`s are written from `ctxAt`, `land` and `play`; moving only
-  its `let`-free statements is unsafe too: 967 lines, with `reactions ??=` assigning a parameter
-  and warnings pushed in an order the rest depends on) and `runKqm`
-  (optimizers/kqm/kqm.ts; `played`, `calculator` and `work` are reassigned by `replayFor` near the
-  end, and the setup calls `sacrificialPlay` and `playBuilds`, hoisted from below). What worked: move the part that touches no mutable state (or a
-  synchronous setup prefix, in order) into a factory whose type is inferred (`ReturnType`), then
-  each group of `let`s with the functions that use them into its own factory that takes the
-  earlier ones, with getters or steps where the rest reads or writes them; an early `return` in a
-  moved prefix becomes the factory returning nothing. Check each step with the suites and, for
-  the simulator, the characterization run (byte-identical).
+- One closure still too big to read at once, and the only file left on the size baseline:
+  `runKqm` (optimizers/kqm/kqm.ts; `played`, `calculator` and `work` are reassigned by
+  `replayFor` near the end, and the setup calls `sacrificialPlay` and `playBuilds`, hoisted from
+  below). What worked for `gearEffects`, `elementalReactions`, `optimizeTeam` and
+  `simulateRotation`: the `let`s several parts write become fields of one state object (`live`),
+  each other `let` moves next to the code that uses it, statements move (with their comments)
+  only where nothing they need is defined later, and then each contiguous layer becomes a factory
+  that takes the earlier ones, created where its code ran, so the order of side effects stays the
+  same; its type is inferred (`ReturnType`). Moving only the `let`-free statements is not enough
+  on its own (in `simulateRotation` they were 967 lines, one of them assigned a parameter and
+  others pushed warnings in an order the rest depended on). Check each step with the suites and,
+  for the simulator, the characterization run (byte-identical).
 
 ## Comments
 

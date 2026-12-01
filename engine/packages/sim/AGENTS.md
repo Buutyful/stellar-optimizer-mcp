@@ -35,6 +35,15 @@ eligibility when the reaction is queued, and `onHit` spends its pool on impact. 
 uses world time. C0 Lohen and Vodyanitsa source discrepancies remain documented in the
 priority fixture audits; registration does not certify every action or constellation.
 
+## The simulator itself
+
+`simulateRotation` (`simulate.ts`) wires four layers, each created where its code runs: the
+timeline (`simTimeline.ts`: the event queue, buff windows and states, cooldowns and auras, and
+`live`, what the later layers share), the stat snapshots (`simSnapshots.ts`), the core
+(`simCore.ts`: the kits' context `ctxAt`, a landing hit `land`, gear effects and Geo Resonance)
+and the player (`simPlay.ts`: the rotation's actions in order and the Nightsoul poll). It then
+assembles the result. A layer reads only the ones before it.
+
 ## What a kit does
 
 `act(ctx, state, action, previous)` is called when the character performs an action from the
