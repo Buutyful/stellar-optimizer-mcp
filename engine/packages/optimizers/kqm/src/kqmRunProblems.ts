@@ -60,6 +60,16 @@ export function keepRunWork(root: KqmResult, key: string, work: KqmWork) {
 
 const WORK_PLAYS_KEPT = 2
 
+/** The sets whose 2-piece bonus is Energy Recharge (+20%): kept with the ER weapons */
+const ER_SETS: ReadonlySet<string> = new Set([
+  'CelestialGift',
+  'EmblemOfSeveredFate',
+  'PreludeOfTheKingfisherCanopy',
+  'Scholar',
+  'SilkenMoonsSerenade',
+  'TheExile',
+])
+
 /**
  * What tells two plays apart: their attacks, their length and the energy the ER calculator reads
  * from them (a refit's reads all of it). A replay that changes none of it changes nothing; one
@@ -261,8 +271,7 @@ export function createKqmRunProblems(
           (s) =>
             allow.has(s) ||
             (limit.keepTeamSets && teamSet(s)) ||
-            (limit.keepErWeapons &&
-              (s === 'EmblemOfSeveredFate' || s === 'TheExile'))
+            (limit.keepErWeapons && ER_SETS.has(s))
         )
       }
       let nextTwo = space.two
@@ -275,8 +284,7 @@ export function createKqmRunProblems(
           (s) =>
             allow.has(s) ||
             (limit.keepTeamSets && teamSet(s)) ||
-            (limit.keepErWeapons &&
-              (s === 'EmblemOfSeveredFate' || s === 'TheExile'))
+            (limit.keepErWeapons && ER_SETS.has(s))
         )
       }
       spaces.set(k, {
