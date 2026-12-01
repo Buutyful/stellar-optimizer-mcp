@@ -1,9 +1,8 @@
 {
   "name": "engine-calc-uidata",
-  "$schema": "../../../../node_modules/nx/schemas/project-schema.json",
   "sourceRoot": "engine/packages/calc/uidata/src",
   "projectType": "library",
-  "tags": [],
+  "tags": ["scope:engine"],
   "targets": {
     "typecheck": {
       "command": "node ../../../tools/typecheck.mjs .",

@@ -3,18 +3,13 @@ import { defineConfig } from 'vitest/config'
 
 export default defineConfig({
   root: __dirname,
-  cacheDir: '../../../../node_modules/.vite/libs/gi/util',
   plugins: [nxViteTsPaths()],
+  worker: { plugins: () => [nxViteTsPaths()] },
   test: {
     watch: false,
     globals: true,
     environment: 'node',
-    passWithNoTests: true,
-    include: ['src/**/*.{test,spec}.{js,mjs,cjs,ts,mts,cts,jsx,tsx}'],
+    include: ['src/**/*.test.ts'],
     reporters: ['default'],
-    coverage: {
-      reportsDirectory: '../../../../coverage/libs/gi/util',
-      provider: 'v8',
-    },
   },
 })
