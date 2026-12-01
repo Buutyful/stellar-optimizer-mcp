@@ -63,3 +63,15 @@ describe('sword rules (weapon audit, sword4)', () => {
     ).toBeUndefined()
   })
 })
+
+describe('Shimenawa’s Reminiscence', () => {
+  it('needs a Skill and 15 Energy to spend: none for a member with no Energy', () => {
+    const value = (zeroEnergy: boolean) =>
+      itemConditionals(ctx({ zeroEnergy }), {
+        sets: ['ShimenawasReminiscence' as never],
+        weapons: [],
+      }).picked.find((p) => p.path[0] === 'ShimenawasReminiscence')?.value
+    expect(value(false)).toBe('used')
+    expect(value(true)).toBeUndefined()
+  })
+})

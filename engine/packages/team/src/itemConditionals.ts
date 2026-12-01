@@ -168,7 +168,7 @@ const OVERRIDES: Partial<
           : 'on',
   // after the wearer's Skill (with Energy to spend)
   ShimenawasReminiscence: (ctx) =>
-    ctx.attacks.includes('skill') ? 'used' : null,
+    ctx.attacks.includes('skill') && !ctx.zeroEnergy ? 'used' : null,
   // after the wearer's own Normal, Charged, Skill or Burst hits
   ADayCarvedFromRisingWinds: (ctx) =>
     ['normal', 'charged', 'skill', 'burst'].some((a) =>

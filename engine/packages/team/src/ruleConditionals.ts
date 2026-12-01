@@ -23,8 +23,13 @@ export function memberCtx(
   let ownStellar = false
   let ownLunar = false
   for (const attack of teamOpt.attacks[characterKey] ?? []) {
+    if (!((attack.hits ?? 1) > 0)) continue
     const text = attack.path.join('.').toLowerCase()
-    for (const kind of kinds) if (text.includes(kind)) attacks.add(kind)
+    // (by its talent: a Burst hit named "skillDmg" is a Burst's; a passive's or constellation's
+    // hit by its name, "secondAimedCharged")
+    const talent = kinds.find((kind) => kind === attack.path[0])
+    if (talent) attacks.add(talent)
+    else for (const kind of kinds) if (text.includes(kind)) attacks.add(kind)
     if (isStellarAttackPath(attack.path)) ownStellar = true
     if (text.includes('lunar')) ownLunar = true
   }
