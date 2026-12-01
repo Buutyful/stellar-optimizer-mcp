@@ -19,7 +19,7 @@ let mainValues: KqmMainValues = {}
 function problemFor(spec: Partial<KqmProblemSpec> & { id: string }) {
   let problem = problems.get(spec.id)
   if (!problem && spec.source !== undefined) {
-    problem = kqmProblem(spec as KqmProblemSpec)
+    problem = kqmProblem(spec as KqmProblemSpec, true)
     problems.set(spec.id, problem)
     if (problems.size > PROBLEMS_KEPT)
       problems.delete(problems.keys().next().value!)

@@ -12,6 +12,7 @@ import {
   threshold,
 } from '@genshin-optimizer/gi/wr'
 import { describe, expect, it } from 'vitest'
+import { splitFormulas } from './formulas.js'
 import type { KqmMains } from './pieces.js'
 import type { KqmProblem } from './problem.js'
 import { kqmProblem, scoreAt, scoreOf } from './problem.js'
@@ -110,15 +111,19 @@ describe('KQM problems read their stats from an array', () => {
   const { source, scales } = compiled()
   const spec = { source, nTerms: 2, mins: [1.2], scales }
 
-  it('with the same values as the stats read by name', () => {
+  it('with the same values as the stats read by name, whole or in parts', () => {
     const ref = byName(source)
-    const problem = kqmProblem(spec)
-    for (let i = 0; i < 500; i++) {
-      const v = stats()
-      const want = ref([{ values: v }])
-      expect(same(problem.values(v), want)).toBe(true)
-      expect(same(problem.valuesAt(problem.statsOf(v)), want)).toBe(true)
-      expect(scoreAt(problem, problem.statsOf(v))).toEqual(scoreOf(problem, v))
+    for (const inParts of [false, true]) {
+      const problem = kqmProblem(spec, inParts)
+      for (let i = 0; i < 500; i++) {
+        const v = stats()
+        const want = ref([{ values: v }])
+        expect(same(problem.values(v), want)).toBe(true)
+        expect(same(problem.valuesAt(problem.statsOf(v)), want)).toBe(true)
+        expect(scoreAt(problem, problem.statsOf(v))).toEqual(
+          scoreOf(problem, v)
+        )
+      }
     }
   })
 
@@ -148,9 +153,63 @@ describe('KQM problems read their stats from an array', () => {
     }
   })
 
+  it('in parts, the same values while a few stats change at a time, as a search tries them', () => {
+    const ref = byName(source)
+    const reads: string[] = []
+    const arrayed = source.replace(
+      /\(b\[0\]\.values\["([^"]*)"\] \?\? 0\)/g,
+      (_, key: string) =>
+        `V[${reads.includes(key) ? reads.indexOf(key) : reads.push(key) - 1}]`
+    )
+    // (each stat its own part, or all in one; parts of one statement each, or as large as allowed)
+    for (const bits of [reads.map((_, j) => 1 << j), reads.map(() => 1)])
+      for (const functionChars of [1, undefined]) {
+        const run = splitFormulas(
+          arrayed,
+          bits,
+          new Float64Array(3),
+          functionChars
+        )!
+        const at = new Float64Array(reads.length)
+        for (let i = 0; i < 2000; i++) {
+          // one stat or a few changed (and back: what a try leaves differs by a rounding)
+          for (let n = 1 + Math.floor(rand() * 3); n > 0; n--) {
+            const j = Math.floor(rand() * reads.length)
+            const x = rand()
+            at[j] =
+              x < 0.05
+                ? Number.NaN
+                : x < 0.1
+                  ? -0
+                  : x < 0.15
+                    ? 0
+                    : at[j] + (rand() - 0.5) * 0.3
+          }
+          const values = Object.fromEntries(reads.map((k, j) => [k, at[j]]))
+          expect(same(run(at), ref([{ values }]))).toBe(true)
+        }
+      }
+  })
+
+  it('a source in another form runs whole', () => {
+    // (a statement on a line of its own form)
+    const other = source.replace('\n,', '\n ,')
+    expect(other).not.toBe(source)
+    expect(splitFormulas(other, [], new Float64Array(3))).toBeUndefined()
+    const ref = byName(other)
+    const problem = kqmProblem({ ...spec, source: other }, true)
+    for (let i = 0; i < 200; i++) {
+      const v = stats()
+      expect(
+        same(problem.valuesAt(problem.statsOf(v)), ref([{ values: v }]))
+      ).toBe(true)
+    }
+  })
+
   it('places the same rolls either way', () => {
     // the array kernel against the same formulas read by name (the fallback compiles them as is)
     const viaArray = kqmProblem(spec)
+    const viaParts = kqmProblem(spec, true)
     const viaName = kqmProblem({
       ...spec,
       source: source.replace('"use strict";', '"use strict";const b0_=b[0];'),
@@ -177,6 +236,7 @@ describe('KQM problems read their stats from an array', () => {
         const b = placeRolls(viaName, sets, mains, mainValues)
         expect(a).toEqual(b)
         expect(Object.is(a.score.total, b.score.total)).toBe(true)
+        expect(placeRolls(viaParts, sets, mains, mainValues)).toEqual(a)
       }
   })
 })
