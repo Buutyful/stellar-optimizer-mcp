@@ -18,7 +18,10 @@ import { kqmMemberConstellation, kqmMemberStandard } from './kqmSettings'
 import { ticker } from './kqmSpace'
 import type { KqmRunArgs } from './kqmTypes'
 
-/** A KQM run's settings: the team's members and KQM options, the rotation as played (replayed when it changes) and the energy calculator for it */
+/**
+ * A KQM run's settings: the team's members and KQM options, the rotation as played (replayed when
+ * it changes) and the energy calculator for it
+ */
 export function createKqmRunSettings({
   attackStates,
   comparison,

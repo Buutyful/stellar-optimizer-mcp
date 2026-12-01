@@ -18,7 +18,7 @@ know goes here. What changed goes in `CHANGELOG.md`.
 | `packages/fight` | `@genshin-optimizer/engine/fight` | Stygian bosses, enemy presets, fight-time model |
 | `packages/team` | `@genshin-optimizer/engine/team` | Team members and their calc data, item and rule conditionals, weapon candidates, the written rotation played on a team, rotation damage nodes |
 | `packages/optimizers/team` | `@genshin-optimizer/engine/optimizers/team` | Team optimize: gear search, prefilter, runs, workers, sensitivity, result display data |
-| `packages/optimizers/kqm` | `@genshin-optimizer/engine/optimizers/kqm` | KQM standard builds, investment, weapon sources, build workers |
+| `packages/optimizers/kqm` | `@genshin-optimizer/engine/optimizers/kqm` | KQM standard builds (`runKqm` in `kqm.ts` over its layers: `kqmRunSettings`, `kqmRunProblems`, `kqmRunSearches`, `kqmRunRounds`, `kqmRunAdoption`), investment, weapon sources, build workers |
 | `packages/optimizers/rotation` | `@genshin-optimizer/engine/optimizers/rotation` | Rotation search, burst scenarios, constellation rotation hints |
 | `packages/optimizers/character` | `@genshin-optimizer/gi/solver` | The character build optimizer (CPU workers and WebGPU) and the KQM tier search |
 | `packages/optimizers/theorycraft` | `@genshin-optimizer/gi/solver-tc` | The theorycraft substat optimizer |
@@ -84,25 +84,27 @@ The game-data pipeline stays in the site: `gi/dm` (the datamine, with its submod
 
 Shrink-only lists; a file leaves its list when it is fixed, and no file joins one:
 
-- `tools/file-size-baseline.json`: files over 800 lines.
+- `tools/file-size-baseline.json`: files over 800 lines (empty since every file was split; it
+  stays so, as a new file over 800 lines fails the check).
 - Lint overrides in `biome.json`, each listing files: `noExplicitAny` (legacy files and
   `gcsimCompare.test.ts`) and `noUnusedPrivateClassMembers` (two solver files where Biome misses
   members read through destructuring).
 - Module state outside caches and pools: `simulate.ts`'s `probing` flag (the kit buff probe's
   re-entry guard), `kqmSpace.ts`'s `problemCount`, `pageTurns.ts`'s clock and `GOSolver.ts`'s
   shared-pool timer.
-- One closure still too big to read at once, and the only file left on the size baseline:
-  `runKqm` (optimizers/kqm/kqm.ts; `played`, `calculator` and `work` are reassigned by
-  `replayFor` near the end, and the setup calls `sacrificialPlay` and `playBuilds`, hoisted from
-  below). What worked for `gearEffects`, `elementalReactions`, `optimizeTeam` and
-  `simulateRotation`: the `let`s several parts write become fields of one state object (`live`),
-  each other `let` moves next to the code that uses it, statements move (with their comments)
-  only where nothing they need is defined later, and then each contiguous layer becomes a factory
-  that takes the earlier ones, created where its code ran, so the order of side effects stays the
-  same; its type is inferred (`ReturnType`). Moving only the `let`-free statements is not enough
-  on its own (in `simulateRotation` they were 967 lines, one of them assigned a parameter and
-  others pushed warnings in an order the rest depended on). Check each step with the suites and,
-  for the simulator, the characterization run (byte-identical).
+
+## Splitting a big function
+
+How `gearEffects`, `elementalReactions`, `optimizeTeam`, `simulateRotation` and `runKqm` were
+split, for the next one: the `let`s several parts write become fields of one state object (`live`)
+or, when they are first set from functions defined later, a `{ value }` box each where they were
+declared; every other `let` moves next to its only users; functions move after what they read
+(only functions, and only where nothing calls them earlier, so the other statements keep their
+order); then each contiguous layer becomes a factory that takes the earlier ones, created where
+its code ran, so side effects stay in order; its type is inferred (`ReturnType`). Check each step
+with the suites and, for the simulator, the characterization run (byte-identical). Moving only the
+`let`-free statements is not enough (in `simulateRotation` they were 967 lines, one of them
+assigned a parameter).
 
 ## Comments
 

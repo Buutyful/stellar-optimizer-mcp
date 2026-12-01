@@ -63,7 +63,11 @@ const WORK_PLAYS_KEPT = 2
 const playedKey = (p: KqmPlayed | undefined) =>
   p ? JSON.stringify([p.attacks, p.rotationTime]) : ''
 
-/** The run's search spaces and problems: each member's sets, weapons and filters (refits keep what they are not refitting), the gear and rule conditionals the team plays with, and the compiled problems per played rotation */
+/**
+ * The run's search spaces and problems: each member's sets, weapons and filters (refits keep what
+ * they are not refitting), the gear and rule conditionals the team plays with, and the compiled
+ * problems per played rotation
+ */
 export function createKqmRunProblems(
   runSettings: KqmRunSettings,
   {
