@@ -52,7 +52,7 @@ import { AutoRankToggle } from './AutoRankToggle'
 import { formatDamage } from './format'
 import { MemberAvatar } from './MemberAvatar'
 import { DialogHead } from './OptionTile'
-import { useTimedSetEffects } from './RotationWriter'
+import { useTimedSetEffects } from './rotationReplay'
 import type { MemberErHint, TeamEnergy } from './TeamEnergy'
 import { setOptConfigEr, TeamEnergyDrawer, useTeamEnergy } from './TeamEnergy'
 import {

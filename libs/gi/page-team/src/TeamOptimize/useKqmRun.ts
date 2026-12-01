@@ -32,11 +32,8 @@ import {
 import { useTranslation } from 'react-i18next'
 import { kqmEnemyTeam } from '../Enemy/enemyScope'
 import { kqmSharedKey } from './kqmVersions'
-import {
-  kqmRotationReplay,
-  kqmRotationReplayOptions,
-  runPlayedRotationKey,
-} from './RotationWriter'
+import { kqmRotationReplay, kqmRotationReplayOptions } from './rotationReplay'
+import { runPlayedRotationKey } from './rotationStore'
 import { sameBuildRoster, teamRoster, teamRunKey } from './runScope'
 import { kqmRotationView, kqmRunKey } from './useTeamOpt'
 

@@ -330,6 +330,8 @@ vi.mock('./CountedPassives', () => ({
 }))
 vi.mock('./KqmEnergyCalculator', () => ({
   KqmEnergyCalculator: () => <div>Team ER calculator</div>,
+}))
+vi.mock('./energyEstimate', () => ({
   kqmEnergyEstimate: () => ({
     targets: {
       KamisatoAyaka: 135,

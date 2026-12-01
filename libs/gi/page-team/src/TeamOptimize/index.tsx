@@ -115,27 +115,32 @@ import { MemberAvatar } from './MemberAvatar'
 import { MemberRotation } from './MemberRotation'
 import { RotationCompareButton } from './RotationCompare'
 import { RotationInline, RotationsSetting } from './RotationInline'
-import { type RotationSearchBase, RotationSearchButton } from './RotationSearch'
-import { starterRotation } from './RotationTemplates'
+import { RotationSearchButton } from './RotationSearch'
 import { RotationTransfer } from './RotationTransfer'
+import {
+  RotationConfigureButton,
+  type SearchButton,
+  useRotationWriter,
+} from './RotationWriter'
+import { RunDialog } from './RunDialog'
+import { conditionsKey } from './rotationConditionsStore'
+import {
+  teamRunRotationForRun,
+  useMemberNames,
+  useSimTeam,
+} from './rotationReplay'
+import type { RotationSearchBase } from './rotationSearchSource'
 import {
   copyRotationFromKqm,
   copyRotationToKqm,
   noteHandEdit,
-  RotationConfigureButton,
   rotationIdOf,
-  type SearchButton,
   setRotationDraft,
-  teamRunRotationForRun,
   useAppliedRotation,
   useEditedByHand,
-  useMemberNames,
-  useRotationWriter,
   useSameRotations,
-  useSimTeam,
-} from './RotationWriter'
-import { RunDialog } from './RunDialog'
-import { conditionsKey } from './rotationConditionsStore'
+} from './rotationStore'
+import { starterRotation } from './rotationText'
 import { sameBuildRoster, teamRoster } from './runScope'
 import { TeamInvestment } from './TeamInvestment'
 import { TeamOptInspector } from './TeamOptInspector'

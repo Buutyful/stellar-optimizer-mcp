@@ -14,7 +14,6 @@ import {
 } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { RotationCompareButton } from './RotationCompare'
-import type { RotationSearchBase } from './RotationSearch'
 import type {
   ScenarioCompareMode,
   ScenarioLiveStep,
@@ -22,6 +21,7 @@ import type {
   ScenarioRunContext,
   ScenarioRunResult,
 } from './rotationScenarioRun'
+import type { RotationSearchBase } from './rotationSearchSource'
 
 const mockPreview =
   vi.fn<(ctx: ScenarioRunContext, sc: RotationScenario) => ScenarioPreview>()
@@ -78,7 +78,7 @@ vi.mock('./MemberAvatar', () => ({
     <span data-avatar={characterKey} />
   ),
 }))
-vi.mock('./RotationWriter', () => ({
+vi.mock('./rotationStore', () => ({
   kqmRotationId: (id: string) => `${id}_kqm`,
   playedRotationKey: (text: string) => text,
   useRotationSettings: () => ({

@@ -8,7 +8,12 @@
 import { SandboxStorage } from '@genshin-optimizer/common/database'
 import type { KqmBuild } from '@genshin-optimizer/engine/optimizers/kqm'
 import { rotationBuffDefaults } from '@genshin-optimizer/engine/sim'
-import { teamOptMembers } from '@genshin-optimizer/engine/team'
+import {
+  simulateWritten,
+  teamOptMembers,
+  writtenSeconds,
+  writtenWaits,
+} from '@genshin-optimizer/engine/team'
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import type { LoadoutDatum, TeamOptKqm } from '@genshin-optimizer/gi/db'
 import {
@@ -19,14 +24,7 @@ import {
 import { getCharEle } from '@genshin-optimizer/gi/stats'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { firstRotations, STEADY_REPEATS } from './RotationTiming'
-import {
-  applyWritten,
-  kqmRotationReplay,
-  simTeamFor,
-  simulateWritten,
-  writtenSeconds,
-  writtenWaits,
-} from './RotationWriter'
+import { applyWritten, kqmRotationReplay, simTeamFor } from './rotationReplay'
 
 const MEMBERS: CharacterKey[] = ['Sucrose', 'Bennett']
 // (two Skills a rotation: free the first time through, then each waits for a 15 s charge)

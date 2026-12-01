@@ -12,6 +12,7 @@ import {
   withRotationEnergy,
 } from '@genshin-optimizer/engine/energy'
 import {
+  simulateWritten,
   teamOptMembers,
   writtenKqmReplay,
 } from '@genshin-optimizer/engine/team'
@@ -25,7 +26,7 @@ import {
 } from '@genshin-optimizer/gi/db'
 import { getCharEle } from '@genshin-optimizer/gi/stats'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { simulateWritten, teamRotationEnergy } from './RotationWriter'
+import { teamRotationEnergy } from './rotationReplay'
 
 const MEMBERS: CharacterKey[] = ['Bennett', 'Sucrose']
 const stored = new Map<string, string>()

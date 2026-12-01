@@ -46,7 +46,7 @@ import {
   versionRoot,
   versionsOf,
 } from './kqmVersions'
-import { kqmRotationId, writtenRotationOf } from './RotationWriter'
+import { kqmRotationId, writtenRotationOf } from './rotationStore'
 
 const MEMBERS: CharacterKey[] = ['Mavuika', 'Bennett', 'Citlali', 'Rosaria']
 const TEXT =

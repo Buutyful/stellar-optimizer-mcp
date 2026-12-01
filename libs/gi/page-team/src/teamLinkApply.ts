@@ -6,11 +6,8 @@ import { nextPaint } from '@genshin-optimizer/gi/solver'
 import type { TeamLink, TeamLinkTeam } from '@genshin-optimizer/gi/ui'
 import { createTeamFromLink } from '@genshin-optimizer/gi/ui'
 import type { i18n } from 'i18next'
-import {
-  applySavedRotationAsync,
-  rotationIdOf,
-  setWrittenRotation,
-} from './TeamOptimize/RotationWriter'
+import { applySavedRotationAsync } from './TeamOptimize/rotationReplay'
+import { rotationIdOf, setWrittenRotation } from './TeamOptimize/rotationStore'
 
 /**
  * A link's team imported as a new team (`createTeamFromLink`), its rotation written and played on

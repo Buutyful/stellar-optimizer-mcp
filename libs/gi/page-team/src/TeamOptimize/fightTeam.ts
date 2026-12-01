@@ -34,14 +34,13 @@ import {
   useRef,
   useState,
 } from 'react'
-import { attackElement } from './DamageShare'
+import { attackElement } from './attackElement'
+import { useMemberNames, useSimTeam } from './rotationReplay'
 import {
   rotationIdOf,
   useAppliedRotation,
-  useMemberNames,
   useRotationSettings,
-  useSimTeam,
-} from './RotationWriter'
+} from './rotationStore'
 
 /** What the team's written rotation does to the enemy, per second */
 export interface FightApplications {

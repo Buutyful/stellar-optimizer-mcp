@@ -47,9 +47,31 @@ import type {
 import type { ArtCharDatabase, TeamOpt } from '@genshin-optimizer/gi/db'
 import { uiInput } from '@genshin-optimizer/gi/wr'
 import type { i18n } from 'i18next'
-import { teamRotationEnergy } from './RotationWriter'
+import type { RefObject } from 'react'
 import { kqmResultDps, kqmRotationRun } from './rotationConfirm'
+import { teamRotationEnergy } from './rotationReplay'
 import { initStatus } from './useTeamOptRun'
+
+/** The builds a search starts from: the KQM tab's shown result, or Team optimize's team build */
+export type RotationSearchBase =
+  | {
+      tab: 'kqm'
+      result: KqmResult
+      /** The settings it was run with */
+      teamOpt: TeamOpt
+      rotationKey?: string
+    }
+  | {
+      tab: 'team'
+      /** The team build shown (the result, or one of its next best) */
+      result: TeamOptResult
+      teamOpt: TeamOpt
+      rotationKey?: string
+      /** The bonus stats a run ranks builds with now (the fight's averaged buffs) */
+      rankingBonusStats?: RefObject<
+        Partial<Record<CharacterKey, BonusStats>> | undefined
+      >
+    }
 
 /**
  * What a rotation search plays rotations with, and how a tab finds builds of its own for one: the

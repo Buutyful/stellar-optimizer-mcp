@@ -85,7 +85,7 @@ import {
 import { formatRateFull } from './format'
 import { kqmStandardText } from './KqmStandard'
 import { MemberAvatar } from './MemberAvatar'
-import { useMemberNames } from './RotationWriter'
+import { useMemberNames } from './rotationReplay'
 import { Disclosure, hairline, insetSx, type } from './ui'
 
 type Picture = 'team' | 'weapons' | 'sets' | 'constellations'

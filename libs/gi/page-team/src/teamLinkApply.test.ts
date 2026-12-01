@@ -9,11 +9,8 @@ import { ArtCharDatabase } from '@genshin-optimizer/gi/db'
 import type { TeamLinkJson } from '@genshin-optimizer/gi/ui'
 import { readTeamLink } from '@genshin-optimizer/gi/ui'
 import { describe, expect, it } from 'vitest'
-import {
-  kqmRotationId,
-  teamRunRotationForRun,
-  writtenRotationOf,
-} from './TeamOptimize/RotationWriter'
+import { teamRunRotationForRun } from './TeamOptimize/rotationReplay'
+import { kqmRotationId, writtenRotationOf } from './TeamOptimize/rotationStore'
 import { importTeamFromLink } from './teamLinkApply'
 
 const i18n = { t: (k: string) => k.split(':').pop() } as never

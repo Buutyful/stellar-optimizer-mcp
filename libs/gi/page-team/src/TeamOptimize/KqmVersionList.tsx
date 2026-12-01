@@ -123,20 +123,19 @@ import {
   versionsOf,
 } from './kqmVersions'
 import { MemberAvatar, VersionPortrait } from './MemberAvatar'
+import { memberNamesOf } from './memberNames'
 import { RotationReadout } from './RotationInline'
-import { templateText } from './RotationTemplates'
 import { firstRotations, STEADY_RANGE } from './RotationTiming'
+import { insertWord, WriterQuickRow } from './RotationWriter'
+import { applySavedRotation } from './rotationReplay'
 import {
-  applySavedRotation,
-  insertWord,
   kqmRotationId,
-  memberNamesOf,
   runPlayedRotationKey,
   savedTimingOf,
   setWrittenRotation,
-  WriterQuickRow,
   writtenRotationOf,
-} from './RotationWriter'
+} from './rotationStore'
+import { templateText } from './rotationText'
 import { sortedJson } from './useTeamOpt'
 import { VersionCombosDialog } from './VersionCombosDialog'
 

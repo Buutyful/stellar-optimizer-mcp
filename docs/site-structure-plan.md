@@ -1,6 +1,6 @@
 # Site structure plan
 
-Status: approved 2026-12-01; phases 0 and 1 done (see Progress). Follows the engine work
+Status: approved 2026-12-01; phases 0, 1 and 2 done (see Progress). Follows the engine work
 (`docs/engine-repo-plan.md`): the calculation engine is in `engine/`; this plan is for the rest
 (the app, its pages, the shared UI, the datamine and the tools), so that where something lives
 can be read from its path. Every claim below was checked against the code (import graphs,
@@ -105,3 +105,13 @@ the session that owns that screen isn't changing it.
   are sorted and formatted (69 files), a callback named like a hook (`useSets`) is `allowSets`,
   and the two machine-written JSON files (`seo-builds.json`, the changelog) are excluded. The Nx
   READMEs are one line each. Left for phase 3's window: the `tools/` regroup.
+- Phase 2, 2026-12-01: no logic module imports a component file. `RotationWriter.tsx` (4,348
+  lines) keeps the writer's components (3,254); its logic is `rotationStore.ts` (where a team's
+  rotation is kept: the field keys, drafts, the stored-value hooks, hand-edit prints, the KQM
+  copy, undo) and `rotationReplay.ts` (playing it: the sim team, KQM and Team optimize run
+  rotations, energy, timed set effects, applying a written rotation), which imports only the
+  store. Its re-exports of engine functions are gone (importers name the engine). Also out of
+  components: `attackElement.ts` (from `DamageShare`), `energyEstimate.ts` (from
+  `KqmEnergyCalculator`), `rotationText.ts` (from `RotationTemplates`), and `RotationSearchBase`
+  into `rotationSearchSource.ts`. One type import stays, `timelineModel.ts` taking `BuffEffect`
+  from `buffs.tsx`, which is in `shared/`, below `model/`.

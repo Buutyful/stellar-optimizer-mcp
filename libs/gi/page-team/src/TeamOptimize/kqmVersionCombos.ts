@@ -23,12 +23,9 @@ import {
   versionRotation,
   versionsOf,
 } from './kqmVersions'
-import { templateText } from './RotationTemplates'
-import {
-  kqmRotationId,
-  memberNamesOf,
-  writtenRotationOf,
-} from './RotationWriter'
+import { memberNamesOf } from './memberNames'
+import { kqmRotationId, writtenRotationOf } from './rotationStore'
+import { templateText } from './rotationText'
 
 /** Maximum total characters allowed in the batch combinations pool (original + flex) */
 export const MAX_COMBO_POOL = 8

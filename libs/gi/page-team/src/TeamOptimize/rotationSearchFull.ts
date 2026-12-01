@@ -26,8 +26,8 @@ import {
   wordsRotationText,
 } from '@genshin-optimizer/engine/sim'
 import type { ArtCharDatabase } from '@genshin-optimizer/gi/db'
-import { templateText } from './RotationTemplates'
 import type { RotationSearchSource } from './rotationSearchSource'
+import { templateText } from './rotationText'
 
 /** The best rotations of a search that get builds of their own */
 export const CONFIRMED = 3

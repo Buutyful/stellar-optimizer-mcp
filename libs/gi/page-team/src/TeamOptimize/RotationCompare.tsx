@@ -69,13 +69,7 @@ import { formatGain, formatRateFull } from './format'
 import { MemberAvatar } from './MemberAvatar'
 import { DialogHead } from './OptionTile'
 import { Arrow, mono } from './RotationInline'
-import type { RotationSearchBase } from './RotationSearch'
 import { laneColor } from './RotationTimeline'
-import {
-  kqmRotationId,
-  playedRotationKey,
-  useRotationSettings,
-} from './RotationWriter'
 import {
   applyRotationScenario,
   baselineScenarioResult,
@@ -87,6 +81,12 @@ import {
   type ScenarioRunContext,
   type ScenarioRunResult,
 } from './rotationScenarioRun'
+import type { RotationSearchBase } from './rotationSearchSource'
+import {
+  kqmRotationId,
+  playedRotationKey,
+  useRotationSettings,
+} from './rotationStore'
 import {
   focusSx,
   hairline,

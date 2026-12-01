@@ -6,7 +6,7 @@ import type { i18n } from 'i18next'
 import { useSyncExternalStore } from 'react'
 import { kqmEnergyUpdate, kqmRotationEnergyOf } from './kqmEnergy'
 import { syncVersion } from './kqmVersions'
-import { kqmRotationId, savedPlayedRotationKey } from './RotationWriter'
+import { kqmRotationId, savedPlayedRotationKey } from './rotationStore'
 import { cancelKqmRun, startKqmRun } from './useKqmRun'
 import { kqmRotationView } from './useTeamOpt'
 

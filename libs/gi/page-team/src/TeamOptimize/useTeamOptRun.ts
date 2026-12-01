@@ -38,7 +38,8 @@ import {
 } from 'react'
 import { useTranslation } from 'react-i18next'
 import { readAutoRankEquipment } from './autoRankEquipment'
-import { playedRotationKey, teamRunRotationForRun } from './RotationWriter'
+import { teamRunRotationForRun } from './rotationReplay'
+import { playedRotationKey } from './rotationStore'
 import { sameBuildRoster, teamRoster, teamRunKey } from './runScope'
 import { inventoryRequirementsKey } from './useTeamOpt'
 

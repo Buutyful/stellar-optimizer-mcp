@@ -13,7 +13,7 @@ import { playedAttackStates } from '@genshin-optimizer/engine/team'
 import type { CharacterKey, GenderKey } from '@genshin-optimizer/gi/consts'
 import type { ArtCharDatabase, TeamOpt } from '@genshin-optimizer/gi/db'
 import type { i18n } from 'i18next'
-import { kqmRunRotation } from './RotationWriter'
+import { kqmRunRotation } from './rotationReplay'
 
 /**
  * Team investment comparison: for each pull budget (1 extra constellation or 1 R1 signature weapon

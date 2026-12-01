@@ -53,8 +53,10 @@ vi.mock('react-i18next', async (importOriginal) => ({
   useTranslation: () => ({ i18n: {} }),
 }))
 
-vi.mock('./RotationWriter', () => ({
+vi.mock('./rotationReplay', () => ({
   teamRunRotationForRun: () => undefined,
+}))
+vi.mock('./rotationStore', () => ({
   playedRotationKey: () => 'rot_key',
 }))
 

@@ -11,7 +11,7 @@ import { createTheme, ThemeProvider } from '@mui/material'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { EnergyGear } from './KqmEnergyCalculator'
+import type { EnergyGear } from './energyEstimate'
 import { KqmEnergyCalculator } from './KqmEnergyCalculator'
 
 vi.mock('@genshin-optimizer/gi/db-ui', () => ({

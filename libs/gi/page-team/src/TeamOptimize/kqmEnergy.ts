@@ -16,7 +16,7 @@ import type {
   TeamOptKqm,
 } from '@genshin-optimizer/gi/db'
 import type { i18n } from 'i18next'
-import { kqmEnergyEstimate } from './KqmEnergyCalculator'
+import { kqmEnergyEstimate } from './energyEstimate'
 import { kqmReplayOf } from './useKqmRun'
 
 /**

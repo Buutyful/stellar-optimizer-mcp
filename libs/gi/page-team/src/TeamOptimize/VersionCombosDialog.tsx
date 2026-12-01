@@ -71,10 +71,10 @@ import {
 } from './kqmVersionCombos'
 import { createVersion, versionName } from './kqmVersions'
 import { MemberAvatar, VersionPortrait } from './MemberAvatar'
+import { memberNamesOf } from './memberNames'
 import { mono, RotationReadout } from './RotationInline'
-import { templateText } from './RotationTemplates'
 import { laneColor } from './RotationTimeline'
-import { memberNamesOf } from './RotationWriter'
+import { templateText } from './rotationText'
 import {
   focusSx,
   hairline,

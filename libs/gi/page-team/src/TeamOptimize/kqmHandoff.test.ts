@@ -13,7 +13,7 @@ import { allArtifactSetKeys, allWeaponKeys } from '@genshin-optimizer/gi/consts'
 import type { LoadoutDatum } from '@genshin-optimizer/gi/db'
 import { ArtCharDatabase, initTeamOpt } from '@genshin-optimizer/gi/db'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { kqmRotationReplay } from './RotationWriter'
+import { kqmRotationReplay } from './rotationReplay'
 
 const MEMBERS: CharacterKey[] = ['Sandrone', 'Odette', 'Anastasya', 'Danica']
 const TEXT =

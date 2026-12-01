@@ -56,7 +56,7 @@ vi.mock('./MemberAvatar', () => ({
   ),
 }))
 
-vi.mock('./RotationWriter', () => ({
+vi.mock('./rotationReplay', () => ({
   useMemberNames: (members: TeamOptMember[]) =>
     members.map((m) => ({
       characterKey: m.characterKey,
@@ -70,6 +70,8 @@ vi.mock('./RotationWriter', () => ({
     frameData: {},
     names: [],
   }),
+}))
+vi.mock('./RotationWriter', () => ({
   editorSx: {},
 }))
 

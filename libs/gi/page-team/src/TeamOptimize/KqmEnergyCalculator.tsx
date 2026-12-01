@@ -11,16 +11,12 @@ import {
   withFieldTime,
 } from '@genshin-optimizer/engine/energy'
 import {
-  kqmMemberConstellation,
-  kqmWeapons,
-} from '@genshin-optimizer/engine/optimizers/kqm'
-import {
   ENERGY_CALC_SOURCE,
   energyCalcData,
 } from '@genshin-optimizer/engine/sim'
 import type { TeamOptMember } from '@genshin-optimizer/engine/team'
 import { weaponCalculatorImpact } from '@genshin-optimizer/engine/team'
-import type { CharacterKey, WeaponKey } from '@genshin-optimizer/gi/consts'
+import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import type {
   TeamOptEnergyCalculator,
   TeamOptEnergyMember,
@@ -52,9 +48,12 @@ import {
   useMediaQuery,
 } from '@mui/material'
 import type { Theme } from '@mui/material/styles'
-import { type ReactNode, useEffect, useMemo, useState } from 'react'
+import type { ReactNode } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ENERGY_HELP } from './energyCalcHelp'
+import type { EnergyGear } from './energyEstimate'
+import { energyEstimate, kqmEnergyGear } from './energyEstimate'
 import { MemberAvatar } from './MemberAvatar'
 import {
   EmptyLine,
@@ -70,61 +69,12 @@ import {
 
 type EnergyCalcEstimate = ReturnType<typeof calculateEnergyRecharge>
 
-/**
- * The calculator's ER targets before KQM picks the weapons: Favonius and energy weapon triggers
- * count for a member that may use such a weapon in KQM (the run then counts them per weapon).
- * The members' own equipped weapons play no part: KQM builds use KQM's weapons.
- */
 /** The calculator's drawer: over the run window it opens from (`TeamEnergyDrawer`) */
 export const calculatorDrawerZ = (theme: Theme) => theme.zIndex.modal + 10
+
 /** The selects' menus: over the drawer (at the modal layer they opened behind it) */
 const menuProps = {
   sx: (theme: Theme) => ({ zIndex: calculatorDrawerZ(theme) + 10 }),
-}
-
-export function kqmEnergyEstimate(
-  keys: readonly CharacterKey[],
-  settings: TeamOptEnergyCalculator,
-  kqm: TeamOptKqm | undefined
-) {
-  return energyEstimate(keys, settings, kqmEnergyGear(kqm))
-}
-
-/** What the calculator knows of the members: their constellations, the weapons each may hold */
-export interface EnergyGear {
-  constellation: (key: CharacterKey) => number
-  weapons: (
-    key: CharacterKey
-  ) => readonly { key: WeaponKey; refinement: number }[]
-}
-/** KQM's: its constellations and the weapons its builds may take */
-export const kqmEnergyGear = (kqm: TeamOptKqm | undefined): EnergyGear => ({
-  constellation: (key) => kqmMemberConstellation(key, kqm),
-  weapons: (key) => kqmWeapons(key, kqm),
-})
-/** The ER targets before the weapons are picked: Favonius and energy weapons as `energyCalcWeapons` assumes them */
-export function energyEstimate(
-  keys: readonly CharacterKey[],
-  settings: TeamOptEnergyCalculator,
-  gear: EnergyGear
-) {
-  const { weapons, refinements } = energyCalcWeapons(
-    keys,
-    settings,
-    gear.weapons
-  )
-  if (
-    settings.opening?.length ||
-    (settings.method === 'timed' &&
-      timedEnergyStatus(keys, settings) === 'ready')
-  )
-    for (const key of keys) {
-      const allowed = gear.weapons(key)
-      if (allowed.length !== 1) continue
-      weapons[key] = allowed[0].key
-      refinements[key] = allowed[0].refinement
-    }
-  return calculateEnergyRecharge(keys, settings, weapons, refinements)
 }
 
 /**
@@ -1980,6 +1930,7 @@ const controlSx = (theme: Theme) => ({
   },
   '&.Mui-error': { boxShadow: `inset 0 0 0 1px ${theme.palette.error.main}` },
 })
+
 const selectSx = (theme: Theme) => ({
   ...controlSx(theme),
   '& .MuiOutlinedInput-notchedOutline': { border: 0 },

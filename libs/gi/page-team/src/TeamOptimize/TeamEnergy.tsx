@@ -15,6 +15,7 @@ import type { TeamOptMember } from '@genshin-optimizer/engine/team'
 import {
   canWield,
   isWeaponExcludedFor,
+  teamBurstEvery,
   teamCalculatorEnergy,
   teamCalculatorTargets,
   teamEnergyAuto,
@@ -34,20 +35,15 @@ import CloseIcon from '@mui/icons-material/Close'
 import { Box, Button, Drawer, IconButton, Typography } from '@mui/material'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { EnergyGear } from './KqmEnergyCalculator'
+import type { EnergyGear } from './energyEstimate'
+import { energyEstimate } from './energyEstimate'
+import { calculatorDrawerZ, KqmEnergyCalculator } from './KqmEnergyCalculator'
 import {
-  calculatorDrawerZ,
-  energyEstimate,
-  KqmEnergyCalculator,
-} from './KqmEnergyCalculator'
-import {
-  teamBurstEvery,
   teamRotationEnergy,
-  useAppliedRotation,
   useMemberNames,
-  useRotationSettings,
   useSimTeam,
-} from './RotationWriter'
+} from './rotationReplay'
+import { useAppliedRotation, useRotationSettings } from './rotationStore'
 import { focusSx, hairline, quickSx, tokens, type } from './ui'
 import type { TeamOptUpdate } from './useTeamOpt'
 
