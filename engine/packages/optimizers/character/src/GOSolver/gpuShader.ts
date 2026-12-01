@@ -490,7 +490,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(local_invocation
         ${
           plot
             ? ''
-            : `if (P.mode == 2u) {
+            : `if (P.mode == 2u && atomicLoad(&CNT[0]) <= P.cap) {
           let s = atomicAdd(&CNT[0], 1u);
           if (s < P.cap) { OUT[s * 2u] = P.start + li; OUT[s * 2u + 1u] = i4; }
         }`
@@ -500,7 +500,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(local_invocation
         var take = v >= P.thr;
         ${plot ? 'var pb: u32 = 0xffffffffu;' : ''}
         ${PLOT_TAKE}
-        if (take) {
+        if (take && atomicLoad(&CNT[0]) <= P.cap) {
           let s = atomicAdd(&CNT[0], 1u);
           if (s < P.cap) {
             OUT[s * ${plot ? 3 : 2}u] = P.start + li; OUT[s * ${plot ? 3 : 2}u + 1u] = i4;
