@@ -1,6 +1,5 @@
 import { isFavonius } from '@genshin-optimizer/engine/energy'
 import { evaluateTeamNodes } from '@genshin-optimizer/engine/optimizers/team'
-import type { KqmPlayed } from '@genshin-optimizer/engine/team'
 import { constValue, teamRotationNodes } from '@genshin-optimizer/engine/team'
 import type {
   ArtifactSetKey,
@@ -15,6 +14,7 @@ import {
 import type { KqmRunRequest } from './kqm'
 import { buildId, kqmSetsId, kqmValues } from './kqmArtifacts'
 import type { KqmRunProblems } from './kqmRunProblems'
+import { playedKey } from './kqmRunProblems'
 import type { KqmRunSearches } from './kqmRunSearches'
 import type { KqmRunSettings } from './kqmRunSettings'
 import { HANDOFF_WEAPONS, PAIR_SETS, PAIR_WEAPONS } from './kqmSearchSizes'
@@ -545,19 +545,9 @@ export function createKqmRunAdoption(
     sacrificialPlays.clear()
     const next = await playBuilds(state, withGear)
     if (!next) return false
-    const playedId = (p: KqmPlayed) =>
-      JSON.stringify(
-        isRefit
-          ? [p.attacks, p.rotationTime, p.energyRotationTime, p.energy]
-          : [
-              p.attacks,
-              p.rotationTime,
-              p.energyRotationTime,
-              p.energy?.opening,
-              p.energy?.timeline,
-            ]
-      )
-    const changed = !played.value || playedId(next) !== playedId(played.value)
+    const changed =
+      !played.value ||
+      playedKey(next, isRefit) !== playedKey(played.value, isRefit)
     played.value = next
     if (!changed) return false
     calculator.value = calculatorFor(

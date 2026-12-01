@@ -60,8 +60,25 @@ export function keepRunWork(root: KqmResult, key: string, work: KqmWork) {
 
 const WORK_PLAYS_KEPT = 2
 
-const playedKey = (p: KqmPlayed | undefined) =>
-  p ? JSON.stringify([p.attacks, p.rotationTime]) : ''
+/**
+ * What tells two plays apart: their attacks, their length and the energy the ER calculator reads
+ * from them (a refit's reads all of it). A replay that changes none of it changes nothing; one
+ * that does needs problems of its own, built with the calculator it gives.
+ */
+export const playedKey = (p: KqmPlayed | undefined, isRefit: boolean) =>
+  p
+    ? JSON.stringify(
+        isRefit
+          ? [p.attacks, p.rotationTime, p.energyRotationTime, p.energy]
+          : [
+              p.attacks,
+              p.rotationTime,
+              p.energyRotationTime,
+              p.energy?.opening,
+              p.energy?.timeline,
+            ]
+      )
+    : ''
 
 /**
  * The run's search spaces and problems: each member's sets, weapons and filters (refits keep what
@@ -449,7 +466,8 @@ export function createKqmRunProblems(
   const teamStamp = JSON.stringify(
     members.map((m) => [m.teamChar, m.loadoutDatum])
   )
-  const workKey = (p: KqmPlayed | undefined) => `${teamStamp}\n${playedKey(p)}`
+  const workKey = (p: KqmPlayed | undefined) =>
+    `${teamStamp}\n${playedKey(p, runSettings.isRefit)}`
   const work = { value: workFor(workKey(played.value)) }
 
   // (the sets a member's problem holds the effects of: its space's, fewer once narrowed)
