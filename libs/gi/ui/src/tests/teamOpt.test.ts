@@ -59,6 +59,7 @@ import { allArtifactSlotKeys } from '@genshin-optimizer/gi/consts'
 import type {
   ArtSetExclusion,
   ICachedArtifact,
+  ICachedWeapon,
   LoadoutDatum,
   TeamOpt,
   TeamOptAttack,
@@ -1359,6 +1360,61 @@ describe('team optimize', () => {
     ).toBe(15)
     expect(alt!.rotationTime).toBe(18)
     expect(events).toEqual([ayaka, xingqiu, kaeya, 'weapon comparisons'])
+  })
+
+  it('weighs a weapon whose play is shorter by damage per second, and shows its damage as played', async () => {
+    const { database, teamId } = setup()
+    database.weapons.new({
+      key: 'SacrificialSword',
+      level: 90,
+      ascension: 6,
+      refinement: 1,
+      location: '',
+      lock: false,
+    })
+    const attacks = { [ayaka]: [attack(['burst', 'cutting'], 19)] }
+    // (her Sacrificial Sword's resets play the same hits in half the time)
+    const playOf = (gear: Partial<Record<CharacterKey, ICachedWeapon>>) => ({
+      attacks,
+      rotationTime: gear[ayaka]?.key === 'SacrificialSword' ? 10 : 20,
+    })
+    const result = (await optimizeTeam({
+      database,
+      teamId,
+      gender: 'F',
+      solve: bruteForce,
+      teamOpt: {
+        ...initTeamOpt(),
+        optimizeWeapons: true,
+        keep: [shenhe],
+        attacks,
+      },
+      rotationForWeapons: playOf,
+    }))!
+    // Mistsplitter's stats do more over the same hits, Sacrificial twice as much a second
+    expect(database.weapons.get(result.weapons[ayaka]!)?.key).toBe(
+      'SacrificialSword'
+    )
+    expect(result.rotationTime).toBe(10)
+    // (the damage as played, over its 10 s: the team's own figures)
+    const shown = evaluateTeamRotation(database, teamId, 'F', {
+      arts: Object.fromEntries(
+        Object.entries(result.builds).map(([ck, build]) => [
+          ck,
+          Object.values(build ?? {})
+            .map((id) => (id ? database.arts.get(id) : undefined))
+            .filter((a): a is ICachedArtifact => !!a),
+        ])
+      ),
+      attacks,
+      weapons: Object.fromEntries(
+        Object.entries(result.weapons).map(([ck, id]) => [
+          ck,
+          database.weapons.get(id!)!,
+        ])
+      ),
+    })!
+    expect(result.after.total).toBeCloseTo(shown.total, 6)
   })
 
   it('only searches the four required set slots when ranking a set with one missing slot', async () => {

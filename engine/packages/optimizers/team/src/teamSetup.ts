@@ -20,7 +20,7 @@ import type {
 } from '@genshin-optimizer/gi/db'
 import { withForcedSet } from '@genshin-optimizer/gi/db'
 import { optimizerGpuSupported } from '@genshin-optimizer/gi/solver'
-import { constant, optimize, sum } from '@genshin-optimizer/gi/wr'
+import { constant, optimize, prod, sum } from '@genshin-optimizer/gi/wr'
 import {
   evaluateNodes,
   evaluateTeamRotation,
@@ -290,6 +290,7 @@ export function createTeamSetup({
     if (database.weapons.get(member.weaponId))
       state.weaponIds[member.characterKey] = member.weaponId
   }
+  const ownWeaponIds = { ...state.weaponIds }
   if (from) {
     for (const [ck, build] of Object.entries(from.builds) as [
       CharacterKey,
@@ -333,6 +334,18 @@ export function createTeamSetup({
       if (weapon) result[m.characterKey] = weapon
     }
     return result
+  }
+  // A play of other weapons that lasts longer or shorter (a Sacrificial weapon's extra Skill) is
+  // ranked by its damage over the members' own play's length: damage per second, as the result
+  // shows it. Only the ranking: what is shown is its own (`shownIn`).
+  const baseTime = rotationForWeapons?.(
+    weaponsIn({ builds: {}, weaponIds: ownWeaponIds })
+  )?.rotationTime
+  const timeScaleOf = (
+    weapons: Partial<Record<CharacterKey, ICachedWeapon>>
+  ) => {
+    const time = baseTime && rotationForWeapons?.(weapons)?.rotationTime
+    return baseTime && time && time !== baseTime ? baseTime / time : 1
   }
   // The states of sets and weapons that `s` gives nobody (the run's candidates, `teamOptRunGear`)
   // count nowhere: dropped, so the hits they split share buff contexts again. `dyn`'s sets stay
@@ -404,7 +417,7 @@ export function createTeamSetup({
   }
   const evaluateInRaw = (s: TeamState, shown = false) => {
     const weapons = weaponsIn(s)
-    return evaluateTeamRotation(database, teamId, gender, {
+    const evaluation = evaluateTeamRotation(database, teamId, gender, {
       arts: fixedArtsIn(s),
       attacks: heldAttacksIn(s, weapons),
       mainStatAssumptionLevel,
@@ -413,10 +426,17 @@ export function createTeamSetup({
       onField: teamOpt.onField,
       bonusStats: shown ? shownBonusStats : bonusStats,
     })
+    const scale = shown ? 1 : timeScaleOf(weapons)
+    return evaluation && scale !== 1 ? scaled(evaluation, scale) : evaluation
   }
-  /** `s`'s damage as the result shows it (without the ranking's bonus stats) */
+  /**
+   * `s`'s damage as the result shows it: without the ranking's bonus stats, over its own play's
+   * length
+   */
   const shownIn = (s: TeamState, ranked: TeamOptEvaluation) =>
-    rankingBonusStats ? (evaluateInRaw(s, true) ?? ranked) : ranked
+    rankingBonusStats || timeScaleOf(weaponsIn(s)) !== 1
+      ? (evaluateInRaw(s, true) ?? ranked)
+      : ranked
 
   const before = evaluateIn(state)
   if (!before) return undefined
@@ -545,12 +565,12 @@ export function createTeamSetup({
       bonusStats,
     })
     if (!nodes) return undefined
+    const scale = timeScaleOf(weapons)
+    const damage = nodes.terms.length
+      ? sum(...nodes.terms.map((t) => t.node))
+      : constant(0)
     const [objective] = optimize(
-      [
-        nodes.terms.length
-          ? sum(...nodes.terms.map((t) => t.node))
-          : constant(0),
-      ],
+      [scale === 1 ? damage : prod(scale, damage)],
       {},
       shouldFold
     )
@@ -637,3 +657,25 @@ export function createTeamSetup({
 export type TeamSetup = NonNullable<ReturnType<typeof createTeamSetup>>
 
 export type Problem = NonNullable<ReturnType<TeamSetup['problemIn']>>
+
+/** An evaluation's damage times `scale` (its requirements as they are) */
+function scaled(
+  evaluation: TeamOptEvaluation,
+  scale: number
+): TeamOptEvaluation {
+  const times = <K extends string>(byKey: Partial<Record<K, number>>) =>
+    Object.fromEntries(
+      Object.entries(byKey).map(([k, v]) => [k, (v as number) * scale])
+    ) as Partial<Record<K, number>>
+  return {
+    ...evaluation,
+    total: evaluation.total * scale,
+    members: times(evaluation.members),
+    attacks: Object.fromEntries(
+      Object.entries(evaluation.attacks).map(([k, list]) => [
+        k,
+        (list as number[] | undefined)?.map((v) => v * scale),
+      ])
+    ),
+  }
+}
