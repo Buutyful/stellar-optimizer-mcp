@@ -1,6 +1,5 @@
 {
   "name": "engine-energy",
-  "sourceRoot": "engine/packages/energy/src",
   "projectType": "library",
   "tags": ["scope:engine"],
   "targets": {

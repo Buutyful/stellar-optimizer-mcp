@@ -1,6 +1,5 @@
 {
   "name": "engine-optimizers-rotation",
-  "sourceRoot": "engine/packages/optimizers/rotation/src",
   "projectType": "library",
   "tags": ["scope:engine"],
   "targets": {

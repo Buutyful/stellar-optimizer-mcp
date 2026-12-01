@@ -1,6 +1,5 @@
 {
   "name": "engine-common-util",
-  "sourceRoot": "engine/packages/common/util/src",
   "projectType": "library",
   "tags": ["scope:engine"],
   "targets": {

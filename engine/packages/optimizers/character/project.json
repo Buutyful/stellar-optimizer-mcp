@@ -1,6 +1,5 @@
 {
   "name": "engine-optimizers-character",
-  "sourceRoot": "engine/packages/optimizers/character/src",
   "projectType": "library",
   "tags": ["scope:engine"],
   "targets": {

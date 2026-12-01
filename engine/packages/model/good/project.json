@@ -1,6 +1,5 @@
 {
   "name": "engine-model-good",
-  "sourceRoot": "engine/packages/model/good/src",
   "projectType": "library",
   "tags": ["scope:engine"],
   "targets": {

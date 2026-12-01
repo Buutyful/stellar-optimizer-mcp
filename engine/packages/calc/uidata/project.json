@@ -1,6 +1,5 @@
 {
   "name": "engine-calc-uidata",
-  "sourceRoot": "engine/packages/calc/uidata/src",
   "projectType": "library",
   "tags": ["scope:engine"],
   "targets": {

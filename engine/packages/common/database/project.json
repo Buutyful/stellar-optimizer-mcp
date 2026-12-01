@@ -1,6 +1,5 @@
 {
   "name": "engine-common-database",
-  "sourceRoot": "engine/packages/common/database/src",
   "projectType": "library",
   "tags": ["scope:engine"],
   "targets": {

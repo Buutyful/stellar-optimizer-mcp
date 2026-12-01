@@ -1,6 +1,5 @@
 {
   "name": "engine-model-schema",
-  "sourceRoot": "engine/packages/model/schema/src",
   "projectType": "library",
   "tags": ["scope:engine"],
   "targets": {

@@ -1,6 +1,5 @@
 {
   "name": "engine-sim",
-  "sourceRoot": "engine/packages/sim/src",
   "projectType": "library",
   "tags": ["scope:engine"],
   "targets": {

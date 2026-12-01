@@ -1,6 +1,5 @@
 {
   "name": "engine-calc-wr-types",
-  "sourceRoot": "engine/packages/calc/wr-types/src",
   "projectType": "library",
   "tags": ["scope:engine"],
   "targets": {

@@ -1,6 +1,5 @@
 {
   "name": "engine-model-db",
-  "sourceRoot": "engine/packages/model/db/src",
   "projectType": "library",
   "tags": ["scope:engine"],
   "targets": {
