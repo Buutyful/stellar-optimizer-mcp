@@ -271,6 +271,41 @@ describe('the written rotation Energy gauge', () => {
     ).toBe(266.7)
   })
 
+  it('needs nothing for a trace with no frames, and calls a need past 1,000,000% unreachable', () => {
+    expect(
+      trackEnergyRecharge(
+        { ...trace([cast(0)]), frames: 0 },
+        settings(),
+        {},
+        false
+      )
+    ).toEqual({})
+    // (a sliver of particles before an early Burst from 0 Energy)
+    const sliver = trace([particles(10, 0.000001), cast(20)], false)
+    expect(
+      trackEnergyRecharge(sliver, settings(), {}, true).Bennett?.required
+    ).toBe(Number.POSITIVE_INFINITY)
+  })
+
+  it('keeps the timed check when a partial-Burst kit skips its full Burst (Varesa’s Kablam)', () => {
+    const varesa: TeamEnergyTrace = {
+      members: ['Varesa'],
+      frames: 600,
+      repeat: true,
+      active: [{ frame: 0, character: 'Varesa' }],
+      events: [{ kind: 'burst', frame: 300, character: 'Varesa', amount: 30 }],
+    }
+    const calc = defaultEnergyCalculator(['Varesa'], 10)
+    calc.members.Varesa!.burstEvery = 0
+    calc.members.Varesa!.edited = ['burstEvery']
+    expect(
+      timedEnergyStatus(['Varesa'], {
+        ...calc,
+        timeline: { rotation: varesa },
+      })
+    ).not.toBe('skippedBurst')
+  })
+
   it('credits a particle on the cast frame and respects the selected particle RNG', () => {
     const opening = trace(
       [{ ...particles(180, 20), variance: 0.25 } as TeamEnergyEvent, cast(180)],

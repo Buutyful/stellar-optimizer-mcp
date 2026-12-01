@@ -184,3 +184,12 @@ describe("Wolf's Gravestone over a fight (an enemy under 30% HP)", () => {
     expect(atkOf('') - off).toBeCloseTo(0, 6)
   })
 })
+
+describe("Wolf's Gravestone over a fight of no finite length", () => {
+  it('has no uptime (an endless fight would loop forever)', () => {
+    expect(
+      wolfsGravestoneUptime(steady(Number.POSITIVE_INFINITY))
+    ).toBeUndefined()
+    expect(wolfsGravestoneUptime(steady(-5))).toBeUndefined()
+  })
+})

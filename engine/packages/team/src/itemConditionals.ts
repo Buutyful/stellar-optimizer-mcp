@@ -77,7 +77,7 @@ function canReact(ctx: ItemConditionalCtx) {
  * as kqmsim counts it at the start: undefined when unknown
  */
 const partyEnergyState = (ctx: ItemConditionalCtx) =>
-  ctx.teamEnergy === undefined
+  ctx.teamEnergy === undefined || !(ctx.teamEnergy > 0)
     ? null
     : String(Math.min(350, Math.max(40, Math.floor(ctx.teamEnergy / 10) * 10)))
 

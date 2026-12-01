@@ -928,3 +928,16 @@ describe('Dori’s A4', () => {
     )
   })
 })
+
+describe('the default ER calculator', () => {
+  it('puts the first member on the field when the one named is no longer in the team', () => {
+    const team: CharacterKey[] = ['Bennett', 'Xiangling', 'Xingqiu', 'Sucrose']
+    const settings = defaultEnergyCalculator(team, 20, 'Fischl')
+    const total = team.reduce(
+      (n, k) => n + (settings.members[k]?.fieldTime ?? 0),
+      0
+    )
+    expect(total).toBeCloseTo(100, 9)
+    expect(settings.members.Bennett!.fieldTime).toBe(50)
+  })
+})

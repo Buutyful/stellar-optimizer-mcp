@@ -614,9 +614,16 @@ export function timedEnergyStatus(
     if (!member?.edited?.includes('burstEvery')) continue
     if (
       member.burstEvery === 0 &&
+      // (a full Burst: Varesa's Kablam and Flins' Symphony spend part of it, with the Burst skipped)
       trace.events.some(
         (event) =>
-          event.kind === 'burst' && event.character === key && event.amount > 0
+          event.kind === 'burst' &&
+          event.character === key &&
+          event.amount > 0 &&
+          event.amount >=
+            (energyCalcData[key]?.burstCost ?? 0) -
+              (energyCalcData[key]?.burstDiscount ?? 0) -
+              1e-9
       )
     )
       return 'skippedBurst'

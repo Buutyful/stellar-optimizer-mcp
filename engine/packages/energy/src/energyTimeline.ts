@@ -248,6 +248,8 @@ function gaugeEvents(
 }
 
 const EPSILON = 1e-8
+/** An ER past this (×100%) counts as unreachable: 1,000,000%, as `UNREACHABLE_OPENING_ER` */
+const UNREACHABLE_ER = 10_000
 
 /** Exact feasibility of the expected-event gauge, including overflow and drains that floor at 0. */
 function gaugeRequirement(
@@ -311,16 +313,17 @@ function gaugeRequirement(
   if (check(1).ok) return { required: 100 }
   let low = 1
   let high = 2
-  while (high < 1e7 && !check(high).ok) {
+  while (high < UNREACHABLE_ER && !check(high).ok) {
     low = high
     high *= 2
   }
-  const atHigh = check(high)
+  const atHigh = check(UNREACHABLE_ER)
   if (!atHigh.ok)
     return {
       required: Number.POSITIVE_INFINITY,
       castTime: (atHigh.frame ?? 0) / 60,
     }
+  high = Math.min(high, UNREACHABLE_ER)
   while (high - low > 0.000001) {
     const mid = (low + high) / 2
     if (check(mid).ok) high = mid
@@ -440,6 +443,8 @@ export function trackEnergyRecharge(
       ]
     }),
   ])
+  // (a trace with no frames has nothing to pay: its loops would never advance)
+  if (!(trace.frames > 0)) return {}
   let entries = cache.get(trace)
   if (!entries) cache.set(trace, (entries = new Map()))
   const cached = entries.get(signature)

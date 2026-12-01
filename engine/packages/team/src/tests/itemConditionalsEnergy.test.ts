@@ -92,3 +92,9 @@ describe('effects of the wearer’s own reactions', () => {
     expect(on('dendro', ['dendro', 'geo'], 'FreedomSworn')).toBe(false)
   })
 })
+
+describe('the Watatsumi weapons with no Energy in the party', () => {
+  it('give nothing (no Burst costs any: Mavuika and Skirk alone)', () => {
+    expect(picked(ctx({ teamEnergy: 0 }), 'WavebreakersFin')).toBeUndefined()
+  })
+})
