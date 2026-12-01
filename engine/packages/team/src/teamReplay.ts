@@ -1,4 +1,5 @@
 import type { RotationEnergy } from '@genshin-optimizer/engine/energy'
+import { fieldFrames } from '@genshin-optimizer/engine/energy'
 import type {
   FrameData,
   RotationMember,
@@ -106,11 +107,15 @@ export function writtenTeamReplay({
         : undefined
     const energySim = energyPlay?.counted?.sim ?? energyPlay?.sim
     const exactTime = sim.frames / 60 / rotations
+    const field = fieldFrames(sim, own.members)
     return {
       attacks,
       rotationTime: Math.round(exactTime * 10) / 10,
       exactTime,
       stalls,
+      fieldTime: Object.fromEntries(
+        own.members.map((k) => [k, (field.get(k) ?? 0) / 60 / rotations])
+      ),
       ...(includeEnergy && {
         energy: writtenEnergy(
           energySim ?? sim,

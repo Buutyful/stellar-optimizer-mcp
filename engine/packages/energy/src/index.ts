@@ -21,7 +21,11 @@ export {
 } from './energyWeapons'
 export { shortBurstOf } from './kitEnergy'
 export type { RotationEnergy } from './rotationEnergy'
-export { energyFromRotation, withRotationEnergy } from './rotationEnergy'
+export {
+  energyFromRotation,
+  fieldFrames,
+  withRotationEnergy,
+} from './rotationEnergy'
 export {
   openingEnergyFromRotation,
   trackedEnergyFromRotation,

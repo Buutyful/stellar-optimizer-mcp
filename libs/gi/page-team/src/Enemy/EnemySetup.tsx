@@ -1,6 +1,10 @@
 import { useBoolState } from '@genshin-optimizer/common/react-util'
 import { InfoTooltipInline } from '@genshin-optimizer/common/ui'
-import type { FightEstimate, FightTeam } from '@genshin-optimizer/engine/fight'
+import type {
+  FightEstimate,
+  FightTeam,
+  StygianRes,
+} from '@genshin-optimizer/engine/fight'
 import {
   appliedStygianPreset,
   enemyFight,
@@ -17,6 +21,7 @@ import { giTokens } from '@genshin-optimizer/gi/theme'
 import {
   FightBreakdown,
   formatDuration,
+  StygianResSummary,
   stygianPhaseName,
 } from '@genshin-optimizer/gi/ui'
 import FavoriteBorderRoundedIcon from '@mui/icons-material/FavoriteBorderRounded'
@@ -50,6 +55,15 @@ import {
   MoongeckoSettings,
   StartEnergySetting,
 } from './MoongeckoSettings'
+
+/** An enemy's RES as the summary shows it (an immune element: 'immune') */
+const resOf = (enemyOverride: Team['enemyOverride']) =>
+  Object.fromEntries(
+    allElementWithPhyKeys.map((e) => {
+      const v = enemyOverride[`${e}_enemyRes_`] ?? 10
+      return [e, v === Number.MAX_VALUE ? 'immune' : v]
+    })
+  ) as StygianRes
 
 const compact = (digits: number) =>
   new Intl.NumberFormat('en', {
@@ -104,13 +118,28 @@ export function EnemySetup({
         <Typography sx={{ fontSize: 15, fontWeight: 650, lineHeight: 1.3 }}>
           {t('enemy.customShort', 'Custom enemy')}
         </Typography>
-        <Typography sx={{ ...type.label, ...numSx }}>
-          {[
-            allTen
-              ? t('enemy.resAllTen', 'RES All 10%')
-              : t('enemy.resCustom', 'RES set by hand'),
-            ...defParts,
-          ].join(' · ')}
+        <Typography
+          component="div"
+          sx={{
+            ...type.label,
+            ...numSx,
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            columnGap: 0.75,
+          }}
+        >
+          {/* (its RES as values: the common one, then the elements set apart) */}
+          <Box
+            component="span"
+            sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}
+          >
+            {t('enemy.resLabel', 'RES')}
+            <StygianResSummary res={resOf(enemyOverride)} />
+          </Box>
+          {defParts.map((part) => (
+            <span key={String(part)}>· {part}</span>
+          ))}
         </Typography>
       </Box>
     </Box>

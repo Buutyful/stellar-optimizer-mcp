@@ -1,4 +1,5 @@
 import { giTokens } from '@genshin-optimizer/gi/theme'
+import { TILE } from '@genshin-optimizer/gi/ui'
 import { alpha, Box, type Theme } from '@mui/material'
 import type { ReactNode } from 'react'
 import { numSx } from './ui'
@@ -97,3 +98,24 @@ const badgeBaseSx = {
   whiteSpace: 'nowrap',
   ...numSx,
 } as const
+
+/** The corner dot on a piece new to a member's build (comparing with what it has equipped) */
+export function NewDot() {
+  return (
+    <Box
+      aria-hidden
+      sx={{
+        position: 'absolute',
+        top: 3,
+        right: 3,
+        zIndex: 2,
+        width: 9,
+        height: 9,
+        borderRadius: '50%',
+        bgcolor: giTokens.signal,
+        boxShadow: `0 0 0 2px ${TILE}`,
+        pointerEvents: 'none',
+      }}
+    />
+  )
+}

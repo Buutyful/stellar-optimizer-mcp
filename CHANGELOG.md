@@ -4,6 +4,27 @@ Every release of [Stellar Optimizer](https://gi-beta73.github.io/). The app show
 (home page, and the version in the footer). Generated from
 `libs/gi/ui/src/changelog/changelog.json` by `tools/site/release.mjs`: edit that file, not this one.
 
+## [v1.59.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.59.0) (2026-12-01)
+
+### New
+
+- Choose how Team optimize and KQM theorycrafting results look: Compact (every build side by side, the default again), Tiles (with the character art) or Sheet (a theorycrafting table). The switch is at the top of the result, and your choice is remembered for both tabs.
+
+### Improved
+
+- The Sheet is one table in both tabs: each member’s weapon, sets and artifacts (KQM: substat rolls) beside their damage, share, field time and ER, then the totals, the rotation and notes. On a phone, each member’s gear sits above their numbers.
+- Switches now clearly show when they’re on.
+- With Compare with equipped on, the artifacts and weapon new to a member are marked with a green ring and dot.
+- Danica and Anastasya have their official splash art.
+- The enemy section shows the RES values instead of “RES set by hand”.
+- The equipment comparison starts with just the member’s name: pick weapons and sets from the rankings below it.
+- KQM theorycrafting runs the Traveler at C6 by default, since their constellations are free in the game.
+
+### Fixed
+
+- Field time on the KQM team card and in the Sheet now matches the rotation as played. Teams with a Sacrificial weapon showed the wrong split.
+- Moving quickly between artifacts no longer leaves the previous comparison box on screen.
+
 ## [v1.58.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.58.0) (2026-12-01)
 
 ### New

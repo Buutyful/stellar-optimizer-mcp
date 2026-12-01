@@ -12,7 +12,7 @@ export {
 
 /**
  * The result as a bento grid: the headline tile, the largest damage beside it in a large tile, the
- * others in a row below
+ * others in a row below (the compact layout: every member's card side by side below the headline)
  */
 export function BentoGrid({
   members,
@@ -22,6 +22,7 @@ export function BentoGrid({
   children: ReactNode
 }) {
   const span = Math.max(4, Math.floor(12 / Math.max(1, members - 1)))
+  const compactSpan = Math.max(3, Math.floor(12 / Math.max(1, members)))
   return (
     <Box
       sx={{
@@ -32,7 +33,7 @@ export function BentoGrid({
           gridColumn: '1 / -1',
         },
         '@container (min-width: 640px)': {
-          '& .bento-support': { gridColumn: 'span 6' },
+          '& .bento-support, & .bento-compact': { gridColumn: 'span 6' },
         },
         '@container (min-width: 1040px)': {
           '& .bento-hero': { gridColumn: 'span 5' },
@@ -40,6 +41,7 @@ export function BentoGrid({
           '& .bento-support': { gridColumn: `span ${span}` },
           // (the simple view: its summary and its sheet across the row)
           '& .bento-full': { gridColumn: '1 / -1' },
+          '& .bento-compact': { gridColumn: `span ${compactSpan}` },
         },
       }}
     >
@@ -52,8 +54,8 @@ export function BentoGrid({
 export const memberTileSx = bentoActionTileSx
 
 /** How tall a tile's art strip is: the large tile's when narrow, the others' always */
-export const tileStrip = (variant: 'carry' | 'support') =>
-  variant === 'carry' ? 200 : 108
+export const tileStrip = (variant: 'carry' | 'support' | 'compact') =>
+  variant === 'carry' ? 200 : variant === 'support' ? 108 : 0
 
 /**
  * A member tile's art and the scrim that keeps its text readable: behind the whole large tile

@@ -171,6 +171,8 @@ export interface TeamOptResult {
   attacks?: TeamOpt['attacks']
   /** The written rotation's average length with the result's weapons. */
   rotationTime?: number
+  /** Seconds each member is on the field a rotation, as the rotation plays with the result's weapons */
+  fieldTime?: Partial<Record<CharacterKey, number>>
   /** The reference rotation time when evaluating the equipped gear separately. */
   beforeRotationTime?: number
   /** Energy calculator inputs replayed for the displayed gear. */

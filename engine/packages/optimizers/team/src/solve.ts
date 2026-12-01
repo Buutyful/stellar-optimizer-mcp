@@ -98,7 +98,13 @@ export interface OptimizeTeamRequest {
   weaponFilter?: Partial<Record<CharacterKey, ReadonlySet<string>>>
   rotationForWeapons?: (
     weapons: Partial<Record<CharacterKey, ICachedWeapon>>
-  ) => { attacks: TeamOpt['attacks']; rotationTime?: number } | undefined
+  ) =>
+    | {
+        attacks: TeamOpt['attacks']
+        rotationTime?: number
+        fieldTime?: Partial<Record<CharacterKey, number>>
+      }
+    | undefined
   rotationKey?: string
 }
 
@@ -469,6 +475,7 @@ export async function optimizeTeam({
     ...(played && {
       attacks: played.attacks,
       rotationTime: played.rotationTime,
+      ...(played.fieldTime && { fieldTime: played.fieldTime }),
     }),
     energy,
     ...(untickedWeapons.length ? { untickedWeapons } : {}),

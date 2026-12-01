@@ -18,13 +18,7 @@ import type {
 import { useDatabase, useDBMeta } from '@genshin-optimizer/gi/db-ui'
 import type { KqmSets } from '@genshin-optimizer/gi/solver'
 import { giCtaSx, giTokens } from '@genshin-optimizer/gi/theme'
-import {
-  bentoTileSx,
-  CharacterName,
-  MemberArt,
-  TILE,
-  WeaponName,
-} from '@genshin-optimizer/gi/ui'
+import { bentoTileSx, CharacterName } from '@genshin-optimizer/gi/ui'
 import LeaderboardRoundedIcon from '@mui/icons-material/LeaderboardRounded'
 import UndoIcon from '@mui/icons-material/Undo'
 import WarningAmberRoundedIcon from '@mui/icons-material/WarningAmberRounded'
@@ -34,23 +28,20 @@ import {
   Button,
   CircularProgress,
   LinearProgress,
-  MenuItem,
-  TextField,
   Tooltip,
   Typography,
 } from '@mui/material'
 import { startTransition, useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AutoRankToggle } from './AutoRankToggle'
-import { formatGain, formatRateFull } from './format'
 import { SetLines } from './KqmBuildView'
 import {
   CopyRankingButton,
-  compactFieldSx,
   RankList,
   type RankOption,
   WeaponLabel,
 } from './KqmComparison'
+import { MemberAvatar } from './MemberAvatar'
 import { capsLabelSx, numSx, quickSx, tokens, type } from './ui'
 
 /** Per result: a pick set's team and each member's rankings under it */
@@ -252,82 +243,8 @@ export function TeamOptInspector({
   const sets = withFoundBuild(setRows, represented ? undefined : found)
   const busy = !!pending || (!rankings && optionsRunning)
   const changed = !!picks[characterKey]
-  const weaponIds = [
-    ...new Set([pick.weaponId, ...weapons.map((o) => o.option.weaponId)]),
-  ]
-  const setChoices = new Map<string, TeamOptSetChoice>()
-  for (const { set, setPair } of [pick, ...sets.map(({ option }) => option)]) {
-    const choice = { set, setPair }
-    const key = teamOptSetKey(choice)
-    if (key) setChoices.set(key, choice)
-  }
   const shortfalls =
     (preview ?? view ?? result).after.shortfalls?.[characterKey] ?? []
-  const shownTime = preview?.rotationTime ?? rotationTime
-  const equipment = (
-    <Box
-      sx={{
-        display: 'grid',
-        gap: 1.25,
-        gridTemplateColumns: 'minmax(0, 1fr)',
-        '@container (min-width: 520px)': {
-          gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-        },
-      }}
-    >
-      <TextField
-        select
-        size="small"
-        label={t('teamOpt.kqm.weaponLabel', 'Weapon')}
-        value={pick.weaponId}
-        disabled={weaponIds.length < 2}
-        sx={compactFieldSx}
-        SelectProps={{ MenuProps: { PaperProps: { sx: { maxHeight: 380 } } } }}
-        onChange={(e) => choose({ ...pick, weaponId: e.target.value })}
-      >
-        {weaponIds.map((id) => {
-          const weapon = database.weapons.get(id)
-          return (
-            weapon && (
-              <MenuItem key={id} value={id}>
-                <Box
-                  component="span"
-                  sx={{ color: 'text.secondary', mr: 0.75, ...numSx }}
-                >
-                  R{weapon.refinement}
-                </Box>
-                <WeaponName weaponKey={weapon.key as WeaponKey} />
-              </MenuItem>
-            )
-          )
-        })}
-      </TextField>
-      <TextField
-        select
-        size="small"
-        label={t('teamOpt.kqm.setLabel', 'Artifact set')}
-        value={teamOptSetKey(pick)}
-        sx={compactFieldSx}
-        InputLabelProps={{ shrink: true }}
-        SelectProps={{
-          displayEmpty: true,
-          MenuProps: { PaperProps: { sx: { maxHeight: 380 } } },
-        }}
-        onChange={(e) =>
-          choose({ weaponId: pick.weaponId, ...setChoices.get(e.target.value) })
-        }
-      >
-        <MenuItem value="">
-          {t('teamOpt.inspect.bestSet', 'Best of any set')}
-        </MenuItem>
-        {[...setChoices].map(([key, choice]) => (
-          <MenuItem key={key} value={key}>
-            <SetLines sets={pickedSets(choice)} />
-          </MenuItem>
-        ))}
-      </TextField>
-    </Box>
-  )
 
   /** A ranking: each row is the team with that weapon (or set) on this member */
   const column = (kind: 'weapons' | 'sets') => {
@@ -446,194 +363,118 @@ export function TeamOptInspector({
         gap: 1.5,
       }}
     >
-      {/* the member: its art, the team's damage with the pick, and the pick (weapon, set) */}
+      {/* whose weapons and sets are ranked below (a ranking's row picks them for it) */}
       <Box
         sx={{
-          ...bentoTileSx,
-          overflow: 'hidden',
-          containerType: 'inline-size',
-          p: { xs: 1.5, sm: 2 },
+          display: 'flex',
+          alignItems: 'center',
+          gap: 1.25,
+          minWidth: 0,
+          px: 0.5,
           // (dimmed until the pick's build is found)
           opacity: pending === 'figures' ? 0.6 : 1,
           transition: 'opacity .18s',
         }}
       >
-        <MemberArt
-          characterKey={characterKey}
-          zoom={1.05}
-          anchorX={0.86}
-          anchorY={0.42}
-          sizes="(max-width: 700px) 380px, 1400px"
-        />
-        <Box
-          aria-hidden
-          sx={{
-            position: 'absolute',
-            inset: 0,
-            pointerEvents: 'none',
-            background: `linear-gradient(90deg, ${TILE} 0%, ${alpha(TILE, 0.94)} 52%, ${alpha(TILE, 0.55)} 78%, ${alpha(TILE, 0.3)} 100%)`,
-          }}
-        />
-        <Box
-          sx={{
-            position: 'relative',
-            display: 'grid',
-            gap: 2,
-            alignItems: 'center',
-            '@container (min-width: 760px)': {
-              gridTemplateColumns: 'minmax(220px, .8fr) minmax(0, 1.6fr)',
-              columnGap: 3,
-              pr: '14%',
-            },
-          }}
-        >
-          <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1 }}>
-            <Box sx={{ flex: 1, minWidth: 0 }}>
-              <Typography
-                component="h3"
-                noWrap
-                sx={{
-                  fontSize: 18,
-                  fontWeight: 700,
-                  letterSpacing: '-0.015em',
-                }}
-              >
-                <CharacterName characterKey={characterKey} gender={gender} />
-              </Typography>
+        <MemberAvatar characterKey={characterKey} size={36} />
+        <Box sx={{ flex: 1, minWidth: 0 }}>
+          <Typography
+            component="h3"
+            noWrap
+            sx={{ fontSize: 17, fontWeight: 700, letterSpacing: '-0.015em' }}
+          >
+            <CharacterName characterKey={characterKey} gender={gender} />
+          </Typography>
+        </Box>
+        {changed && (
+          <Button
+            size="small"
+            variant="text"
+            color="inherit"
+            startIcon={<UndoIcon sx={{ fontSize: 16 }} />}
+            onClick={() => choose(own)}
+            sx={{ color: 'text.secondary', ...quickSx }}
+          >
+            {t('teamOpt.kqm.resetShort', 'Reset')}
+          </Button>
+        )}
+      </Box>
+      {(!!view?.teammatesEr?.length || !!shortfalls.length) && (
+        <Box sx={{ display: 'grid', gap: 0.75, px: 0.5, mt: -0.75 }}>
+          {!!view?.teammatesEr?.length && (
+            <Tooltip
+              arrow
+              title={t(
+                'teamOpt.kqm.teammatesErHelp',
+                'The Energy Recharge the teammates need with this pick, and before it: its energy (Favonius particles, a weapon’s or set’s energy) changes theirs, and their artifacts are searched again'
+              )}
+            >
               <Box
                 sx={{
+                  cursor: 'help',
                   display: 'flex',
-                  alignItems: 'baseline',
                   flexWrap: 'wrap',
-                  columnGap: 0.75,
-                  mt: 0.25,
+                  columnGap: 2,
+                  rowGap: 0.25,
+                  alignItems: 'baseline',
+                  width: 'fit-content',
+                  maxWidth: '100%',
                 }}
               >
                 <Typography
                   sx={{
-                    fontSize: 24,
-                    fontWeight: 700,
-                    letterSpacing: '-0.03em',
-                    lineHeight: 1.15,
-                    ...numSx,
+                    fontSize: 12.5,
+                    fontWeight: 500,
+                    color: 'text.secondary',
                   }}
                 >
-                  {formatRateFull(preview?.after.total ?? total, shownTime)}
+                  {t('teamOpt.kqm.teammatesEr', 'Teammates’ ER required')}
                 </Typography>
-                <Typography sx={{ ...type.label, fontSize: 12 }}>
-                  {shownTime
-                    ? t('teamOpt.kqm.teamDps', 'team DPS')
-                    : t('teamOpt.kqm.teamDmg', 'team DMG')}
-                </Typography>
-                {!none && (
-                  <Typography
+                {view.teammatesEr.map(({ characterKey: ck, from, to }) => (
+                  <Box
+                    key={ck}
                     sx={{
+                      display: 'flex',
+                      gap: 0.75,
+                      color: 'text.secondary',
                       fontSize: 12.5,
-                      fontWeight: 600,
                       ...numSx,
-                      color:
-                        total >= result.after.total
-                          ? 'success.main'
-                          : 'text.secondary',
                     }}
                   >
-                    {formatGain(total / result.after.total - 1)}
-                  </Typography>
-                )}
+                    <CharacterName characterKey={ck} gender={gender} />
+                    <span>
+                      {from.toFixed(1)}% →{' '}
+                      <Box
+                        component="span"
+                        sx={{
+                          fontWeight: 600,
+                          color: to < from ? 'success.main' : 'warning.main',
+                        }}
+                      >
+                        {to.toFixed(1)}%
+                      </Box>
+                    </span>
+                  </Box>
+                ))}
               </Box>
-            </Box>
-            {changed && (
-              <Button
-                size="small"
-                variant="text"
-                color="inherit"
-                startIcon={<UndoIcon sx={{ fontSize: 16 }} />}
-                onClick={() => choose(own)}
-                sx={{ color: 'text.secondary', ...quickSx }}
-              >
-                {t('teamOpt.kqm.resetShort', 'Reset')}
-              </Button>
-            )}
-          </Box>
-          {equipment}
-        </Box>
-        {!!view?.teammatesEr?.length && (
-          <Tooltip
-            arrow
-            title={t(
-              'teamOpt.kqm.teammatesErHelp',
-              'The Energy Recharge the teammates need with this pick, and before it: its energy (Favonius particles, a weapon’s or set’s energy) changes theirs, and their artifacts are searched again'
-            )}
-          >
-            <Box
+            </Tooltip>
+          )}
+          {!!shortfalls.length && (
+            <Typography
               sx={{
-                position: 'relative',
-                mt: 1.5,
-                cursor: 'help',
                 display: 'flex',
-                flexWrap: 'wrap',
-                columnGap: 2,
-                rowGap: 0.25,
-                alignItems: 'baseline',
-                width: 'fit-content',
-                maxWidth: '100%',
+                alignItems: 'center',
+                gap: 0.5,
+                color: 'warning.main',
+                fontSize: 12.5,
               }}
             >
-              <Typography
-                sx={{
-                  fontSize: 12.5,
-                  fontWeight: 500,
-                  color: 'text.secondary',
-                }}
-              >
-                {t('teamOpt.kqm.teammatesEr', 'Teammates’ ER required')}
-              </Typography>
-              {view.teammatesEr.map(({ characterKey: ck, from, to }) => (
-                <Box
-                  key={ck}
-                  sx={{
-                    display: 'flex',
-                    gap: 0.75,
-                    color: 'text.secondary',
-                    fontSize: 12.5,
-                    ...numSx,
-                  }}
-                >
-                  <CharacterName characterKey={ck} gender={gender} />
-                  <span>
-                    {from.toFixed(1)}% →{' '}
-                    <Box
-                      component="span"
-                      sx={{
-                        fontWeight: 600,
-                        color: to < from ? 'success.main' : 'warning.main',
-                      }}
-                    >
-                      {to.toFixed(1)}%
-                    </Box>
-                  </span>
-                </Box>
-              ))}
-            </Box>
-          </Tooltip>
-        )}
-        {!!shortfalls.length && (
-          <Typography
-            sx={{
-              position: 'relative',
-              display: 'flex',
-              alignItems: 'center',
-              gap: 0.5,
-              color: 'warning.main',
-              fontSize: 12.5,
-              mt: 1.5,
-            }}
-          >
-            <WarningAmberRoundedIcon sx={{ fontSize: 16 }} />
-            {t('teamOpt.kqm.requirementsUnmet', 'Requirements unmet')}
-          </Typography>
-        )}
-      </Box>
+              <WarningAmberRoundedIcon sx={{ fontSize: 16 }} />
+              {t('teamOpt.kqm.requirementsUnmet', 'Requirements unmet')}
+            </Typography>
+          )}
+        </Box>
+      )}
 
       {/* the rankings: weapons and sets side by side (one under the other when narrow) */}
       {rankings ? (

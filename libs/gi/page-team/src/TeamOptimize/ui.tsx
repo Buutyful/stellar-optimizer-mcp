@@ -528,7 +528,14 @@ export function Segmented<T extends string | number>({
   'aria-label': ariaLabel,
 }: {
   value: T | undefined
-  options: { value: T; label: ReactNode; tip?: ReactNode; disabled?: boolean }[]
+  options: {
+    value: T
+    label: ReactNode
+    tip?: ReactNode
+    disabled?: boolean
+    /** Its name, for an option labelled by an icon */
+    ariaLabel?: string
+  }[]
   onChange: (value: T) => void
   size?: 'small' | 'medium'
   fullWidth?: boolean
@@ -624,6 +631,7 @@ export function Segmented<T extends string | number>({
             key={String(o.value)}
             role="radio"
             aria-checked={on}
+            aria-label={o.ariaLabel}
             disabled={o.disabled}
             onClick={() => onChange(o.value)}
             sx={{

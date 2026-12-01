@@ -288,13 +288,14 @@ function Toggle({
         borderRadius: tokens.radius.control,
         fontSize: 12.5,
         fontWeight: on ? 650 : 500,
-        color: on ? 'text.primary' : 'text.secondary',
-        bgcolor: on ? alpha(giTokens.parchment, 0.12) : 'transparent',
-        boxShadow: `inset 0 0 0 1px ${on ? alpha(giTokens.parchment, 0.32) : giTokens.hairline}`,
+        // (on: the signal colour, so on and off read apart at a glance)
+        color: on ? giTokens.signal : 'text.secondary',
+        bgcolor: on ? alpha(giTokens.signal, 0.14) : 'transparent',
+        boxShadow: `inset 0 0 0 1px ${on ? alpha(giTokens.signal, 0.55) : giTokens.hairline}`,
         ...quickSx,
         ...focusSx,
         '&:hover': {
-          bgcolor: on ? alpha(giTokens.parchment, 0.16) : giTokens.panelHover,
+          bgcolor: on ? alpha(giTokens.signal, 0.2) : giTokens.panelHover,
         },
         '&:active': { transform: 'scale(.97)' },
       }}

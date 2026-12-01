@@ -157,6 +157,33 @@ export interface EnergyEventCollector {
 }
 
 /**
+ * How long each member is on the field in a played rotation's kept span, frames (a swap's outgoing
+ * member keeps the field until the swap ends)
+ */
+export function fieldFrames(
+  sim: Pick<SimulationResult, 'start' | 'frames' | 'swaps' | 'actions'>,
+  keys: readonly CharacterKey[]
+) {
+  const start = sim.start
+  const end = sim.start + sim.frames
+  const swaps = [...(sim.swaps ?? [])].sort((a, b) => a.start - b.start)
+  let who =
+    swaps[0]?.from ??
+    sim.actions.find((a) => a.start >= start)?.characterKey ??
+    keys[0]
+  const field = new Map<CharacterKey, number>()
+  let from = start
+  for (const s of swaps) {
+    const at = Math.min(end, Math.max(from, s.start + s.frames))
+    field.set(who, (field.get(who) ?? 0) + at - from)
+    from = at
+    who = s.to
+  }
+  field.set(who, (field.get(who) ?? 0) + Math.max(0, end - from))
+  return field
+}
+
+/**
  * The ER calculator's inputs as a played rotation has them, per written rotation (`rotations` of
  * them in the simulation's kept span):
  * - field time: how long each member is on the field;
@@ -244,18 +271,7 @@ export function energyFromRotation(
       variance,
       catcher: timelineCatcher(frame),
     })
-  const field = new Map<CharacterKey, number>()
-  {
-    let from = start
-    let who = first
-    for (const s of swaps) {
-      const at = Math.min(end, Math.max(from, s.start + s.frames))
-      field.set(who, (field.get(who) ?? 0) + at - from)
-      from = at
-      who = s.to
-    }
-    field.set(who, (field.get(who) ?? 0) + Math.max(0, end - from))
-  }
+  const field = fieldFrames(sim, keys)
   const total = keys.reduce((n, k) => n + (field.get(k) ?? 0), 0)
   // Electro resonance (a party of 4 with 2 Electro members): a particle on an Electro reaction,
   // 5 s apart at least

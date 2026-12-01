@@ -1,4 +1,5 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
+import { allTravelerKeys } from '@genshin-optimizer/gi/consts'
 import type { TeamOptKqm } from '@genshin-optimizer/gi/db'
 import type { KqmStandard } from '@genshin-optimizer/gi/solver'
 import { kqmStandardOf, kqmTierModelOf } from '@genshin-optimizer/gi/solver'
@@ -55,10 +56,12 @@ const FREE_CONSTELLATION_FIVE_STARS: ReadonlySet<CharacterKey> = new Set([
 
 /**
  * The constellation a KQM build uses unless the team sets one, independent of the saved
- * character: 4★ C6; standard 5★ C2; the free constellation event's limited 5★ C1; other 5★ C0
+ * character: 4★ C6; the Traveler C6 (its constellations are free in the game); standard 5★ C2;
+ * the free constellation event's limited 5★ C1; other 5★ C0
  */
 export const kqmConstellation = (key: CharacterKey): 0 | 1 | 2 | 6 =>
-  getCharStat(key).rarity === 4
+  getCharStat(key).rarity === 4 ||
+  (allTravelerKeys as readonly string[]).includes(key)
     ? 6
     : STANDARD_FIVE_STARS.has(key)
       ? 2

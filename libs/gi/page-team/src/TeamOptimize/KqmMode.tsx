@@ -88,6 +88,7 @@ import {
 import { KqmCompare, setKqmPicks } from './KqmComparison'
 import { KqmEnergyCalculator, kqmEnergyEstimate } from './KqmEnergyCalculator'
 import { KqmShareMenu } from './KqmShareMenu'
+import { KqmSheet } from './KqmSheet'
 import {
   KqmArtifactStandard,
   KqmMemberStandard,
@@ -105,12 +106,14 @@ import {
 } from './kqmEnergy'
 import { MemberAvatar } from './MemberAvatar'
 import { ConsBadge, erPillSx } from './memberBadges'
+import { ResultLayoutSwitch } from './ResultLayoutSwitch'
 import {
   kqmRotationId,
   playedRotationKey,
   useAppliedRotation,
   useRotationSettings,
 } from './RotationWriter'
+import { useResultView } from './resultView'
 import { conditionsKey } from './rotationConditionsStore'
 import { memberAccents, TeamShareRows } from './TeamShare'
 import {
@@ -1253,9 +1256,9 @@ function KqmAssumptions({
     <FieldLabel
       // (under the step's title, aligned with its text)
       sx={{ mt: 0.75, pl: '38px', lineHeight: 1.5 }}
-      tip={t('teamOpt.kqm.subtitleConsStandard', {
+      tip={t('teamOpt.kqm.subtitleConsTraveler', {
         defaultValue:
-          'Standard KQM builds for this rotation: level 90; 4★ C6, standard 5★ C2, 5★ from the free constellation event C1, other 5★ C0 (each can be changed below); the talent levels set below; five +20 artifacts at the standard set below ({{standard}}).',
+          'Standard KQM builds for this rotation: level 90; 4★ and the Traveler C6, standard 5★ C2, 5★ from the free constellation event C1, other 5★ C0 (each can be changed below); the talent levels set below; five +20 artifacts at the standard set below ({{standard}}).',
         standard,
       })}
     >
@@ -2228,6 +2231,12 @@ export function KqmResults({
   const unit = rotationTime
     ? t('teamOpt.kqm.dpsUnit', 'DPS')
     : t('teamOpt.kqm.dmgUnit', 'DMG')
+  // the layout (the player's choice, the same as Team optimize's): compact and the sheet put the
+  // figure on one line across the row
+  const [resultView] = useResultView()
+  const compact = resultView === 'compact'
+  const sheet = resultView === 'sheet'
+  const wide = compact || sheet
   // the run's result replacing its preliminary builds: said for a moment
   const [finished, setFinished] = useState(false)
   const wasImproving = useRef(improving)
@@ -2273,6 +2282,7 @@ export function KqmResults({
             ml: 'auto',
           }}
         >
+          <ResultLayoutSwitch />
           {actions}
           {onCompareInvestments && (
             <Tooltip
@@ -2346,14 +2356,14 @@ export function KqmResults({
           largest damage first, large): pick whose build to inspect */}
       <BentoGrid members={members.length}>
         <Box
-          className="bento-hero"
+          className={wide ? 'bento-hero bento-full' : 'bento-hero'}
           sx={{
             ...tileSx,
             ...tileInSx,
             display: 'flex',
             flexDirection: 'column',
             gap: 2.5,
-            p: { xs: 2, sm: 3 },
+            p: wide ? { xs: 2, sm: 2.5 } : { xs: 2, sm: 3 },
           }}
         >
           <Box>
@@ -2380,7 +2390,7 @@ export function KqmResults({
               <Typography
                 sx={{
                   ...numSx,
-                  fontSize: { xs: 36, sm: 46 },
+                  fontSize: wide ? { xs: 30, sm: 34 } : { xs: 36, sm: 46 },
                   fontWeight: 700,
                   letterSpacing: '-0.045em',
                   lineHeight: 1,
@@ -2416,19 +2426,35 @@ export function KqmResults({
               )}
             </Box>
           </Box>
-          <TeamShareRows
-            members={members.map((m) => m.characterKey)}
-            damage={view.after.members}
-            total={view.after.total}
-            accents={accents}
-          />
+          {!wide && (
+            <TeamShareRows
+              members={members.map((m) => m.characterKey)}
+              damage={view.after.members}
+              total={view.after.total}
+              accents={accents}
+            />
+          )}
         </Box>
+        {sheet && (
+          <KqmSheet
+            teamId={teamId}
+            members={members}
+            view={view}
+            result={result}
+            setup={setup ?? runSettings}
+            enemy={enemy}
+            rotationTime={rotationTime}
+            selected={compared}
+            onSelect={(ck) => startTransition(() => setShown(ck))}
+            disabled={running && !improving}
+          />
+        )}
         <Box
           role="tablist"
           aria-label={t('teamOpt.kqm.teamBuilds', 'Team builds')}
-          sx={{ display: 'contents' }}
+          sx={{ display: sheet ? 'none' : 'contents' }}
         >
-          {ordered.map(({ characterKey }, i) => {
+          {(compact ? members : ordered).map(({ characterKey }, i) => {
             // (with the equipment picked in the inspector, when it is not the run's)
             const build = view.builds[characterKey]
             const er = view.energyRecharge[characterKey]
@@ -2437,7 +2463,7 @@ export function KqmResults({
                 ? (view.after.members[characterKey] ?? 0) / view.after.total
                 : 0
             const selected = compared === characterKey
-            const variant = i === 0 ? 'carry' : 'support'
+            const variant = compact ? 'compact' : i === 0 ? 'carry' : 'support'
             const carry = variant === 'carry'
             const strip = tileStrip(variant)
             const tags = (
@@ -2485,21 +2511,25 @@ export function KqmResults({
                   alignItems: 'stretch',
                   justifyContent: 'flex-start',
                   textAlign: 'left',
-                  p: 2,
+                  p: compact ? 1.5 : 2,
                   ...focusSx,
                   '&.Mui-disabled': { opacity: build ? 0.6 : 0.5 },
                 })}
               >
-                <TileArt characterKey={characterKey} variant={variant} />
+                {variant !== 'compact' && (
+                  <TileArt characterKey={characterKey} variant={variant} />
+                )}
                 <Box
                   sx={{
                     position: 'relative',
                     zIndex: 1,
                     display: 'flex',
                     flexDirection: 'column',
-                    gap: 1.5,
+                    gap: compact ? 1.25 : 1.5,
                     width: '100%',
-                    textShadow: '0 2px 18px rgba(0, 0, 0, .55)',
+                    textShadow: compact
+                      ? 'none'
+                      : '0 2px 18px rgba(0, 0, 0, .55)',
                     ...(carry && {
                       '@container (min-width: 600px)': { maxWidth: '58%' },
                     }),
@@ -2611,25 +2641,38 @@ export function KqmResults({
                         alignItems: 'center',
                         justifyContent: 'space-between',
                         gap: 1.5,
-                        minHeight: strip - 28,
+                        // (compact: room for a second row of badges, so the cards' gear lines up)
+                        minHeight: compact ? 66 : strip - 28,
                       }}
                     >
-                      <Box sx={{ minWidth: 0 }}>
-                        <Typography
-                          noWrap
-                          sx={{
-                            fontSize: 19,
-                            fontWeight: 750,
-                            letterSpacing: '-0.02em',
-                            lineHeight: 1.15,
-                          }}
-                        >
-                          <CharacterName
-                            characterKey={characterKey}
-                            gender={gender}
-                          />
-                        </Typography>
-                        {tags}
+                      <Box
+                        sx={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 1.25,
+                          minWidth: 0,
+                        }}
+                      >
+                        {compact && (
+                          <MemberAvatar characterKey={characterKey} size={40} />
+                        )}
+                        <Box sx={{ minWidth: 0 }}>
+                          <Typography
+                            noWrap
+                            sx={{
+                              fontSize: compact ? 16 : 19,
+                              fontWeight: 750,
+                              letterSpacing: '-0.02em',
+                              lineHeight: 1.15,
+                            }}
+                          >
+                            <CharacterName
+                              characterKey={characterKey}
+                              gender={gender}
+                            />
+                          </Typography>
+                          {tags}
+                        </Box>
                       </Box>
                       <Box sx={{ flexShrink: 0, textAlign: 'right', ...numSx }}>
                         <Typography
@@ -2637,7 +2680,7 @@ export function KqmResults({
                           sx={{
                             ...numSx,
                             display: 'block',
-                            fontSize: 24,
+                            fontSize: compact ? 20 : 24,
                             fontWeight: 750,
                             letterSpacing: '-0.035em',
                             lineHeight: 1.1,

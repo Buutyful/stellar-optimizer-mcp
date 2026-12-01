@@ -1,6 +1,7 @@
 import type { RotationEnergy } from '@genshin-optimizer/engine/energy'
 import {
   energyFromRotation,
+  fieldFrames,
   openingEnergyFromRotation,
   trackedEnergyFromRotation,
 } from '@genshin-optimizer/engine/energy'
@@ -57,6 +58,11 @@ export interface KqmPlayed {
   energyRotationTime?: number
   /** What each rotation waits for to be ready, seconds */
   stalls?: { label: string; seconds: number }[]
+  /**
+   * Seconds each member is on the field a rotation, as played with the builds' weapons (the ER
+   * calculator's field time is from the play without Sacrificial resets, `energyRotationTime`)
+   */
+  fieldTime?: Partial<Record<CharacterKey, number>>
 }
 
 /**
@@ -751,11 +757,15 @@ export function writtenKqmReplay({
         })?.sim ?? played.sim)
       : played.sim
     const exactTime = played.sim.frames / 60 / counted
+    const field = fieldFrames(played.sim, keys)
     return {
       attacks,
       rotationTime: Math.round(exactTime * 10) / 10,
       exactTime,
       stalls,
+      fieldTime: Object.fromEntries(
+        keys.map((k) => [k, (field.get(k) ?? 0) / 60 / counted])
+      ),
       // (the ER calculator's inputs as this rotation plays them)
       energy: writtenEnergy(
         energySim,

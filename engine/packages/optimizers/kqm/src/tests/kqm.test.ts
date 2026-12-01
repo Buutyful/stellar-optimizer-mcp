@@ -849,6 +849,7 @@ describe('KQM Standards builds', () => {
     expect(kqmConstellation('Diluc')).toBe(2)
     expect(kqmConstellation('YumemizukiMizuki')).toBe(2)
     expect(kqmConstellation('Furina')).toBe(0)
+    expect(kqmConstellation('TravelerCryo')).toBe(6)
     expect(result.constellations).toEqual({
       [ayaka]: 1,
       [shenhe]: 1,

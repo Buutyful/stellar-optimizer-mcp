@@ -43,7 +43,6 @@ import {
 import type { CalcResult, UIData } from '@genshin-optimizer/gi/uidata'
 import BoltIcon from '@mui/icons-material/Bolt'
 import CheckIcon from '@mui/icons-material/Check'
-import CheckRoundedIcon from '@mui/icons-material/CheckRounded'
 import CheckroomIcon from '@mui/icons-material/Checkroom'
 import ChevronRightRoundedIcon from '@mui/icons-material/ChevronRightRounded'
 import CloseIcon from '@mui/icons-material/Close'
@@ -52,7 +51,6 @@ import ImageOutlinedIcon from '@mui/icons-material/ImageOutlined'
 import MoreHorizRoundedIcon from '@mui/icons-material/MoreHorizRounded'
 import RefreshRoundedIcon from '@mui/icons-material/RefreshRounded'
 import SaveIcon from '@mui/icons-material/Save'
-import TableChartOutlinedIcon from '@mui/icons-material/TableChartOutlined'
 import TrendingDownIcon from '@mui/icons-material/TrendingDown'
 import TrendingUpRoundedIcon from '@mui/icons-material/TrendingUpRounded'
 import UndoIcon from '@mui/icons-material/Undo'
@@ -121,10 +119,12 @@ import {
   formatShare,
   mainStatCaption,
 } from './format'
+import { MemberAvatar } from './MemberAvatar'
 import { MemberStatsDialog } from './MemberStatsDialog'
-import { ConsBadge, erPillSx, TagText } from './memberBadges'
+import { ConsBadge, erPillSx, NewDot, TagText } from './memberBadges'
 import type { ResultDetailsData } from './ResultDetails'
 import { useResultDetails } from './ResultDetails'
+import { ResultLayoutSwitch } from './ResultLayoutSwitch'
 import { ResultSheet, SheetPictureDialog } from './ResultSheet'
 import { useResultView } from './resultView'
 import { useSavedBuildNameFormat } from './savedBuildNameFormat'
@@ -465,8 +465,11 @@ export function TeamOptResults({
   const [statsOf, setStatsOf] = useState<CharacterKey>()
   const [detailsOpen] = useState(() => expandStore(false))
   // the tiles, or the simple sheet (the player's choice, kept); the sheet shows ER: computed at once
-  const [resultView, setResultView] = useResultView()
+  const [resultView] = useResultView()
   const sheet = resultView === 'sheet'
+  const compact = resultView === 'compact'
+  // (compact and the sheet: the headline on one line across the row)
+  const wide = sheet || compact
   useEffect(() => {
     if (sheet) detailsOpen.set(true)
   }, [sheet, detailsOpen])
@@ -487,6 +490,8 @@ export function TeamOptResults({
   const belowNow = afterRate < beforeRate * (1 - 1e-4)
   const startUnmet = result.optimized.filter((ck) => !!before.unmet[ck]?.length)
   const discardLabel = t('teamOpt.result.discard', 'Discard')
+  // the layout: in the headline's corner, under the actions when the tile is narrow
+  const layoutSwitch = <ResultLayoutSwitch />
 
   return (
     <Panel sx={{ ...(reveal && sheenSx) }}>
@@ -494,7 +499,7 @@ export function TeamOptResults({
         <BentoGrid members={members.length}>
           {/* the headline (the team's damage), who deals it, the actions; discard in the corner */}
           <Box
-            className={sheet ? 'bento-hero bento-full' : 'bento-hero'}
+            className={wide ? 'bento-hero bento-full' : 'bento-hero'}
             sx={[
               tileSx,
               {
@@ -514,9 +519,9 @@ export function TeamOptResults({
                 columnGap: 2,
                 rowGap: 2.5,
                 flex: 1,
-                ...(sheet
+                ...(wide
                   ? {
-                      // (the simple view: one line over the sheet, the actions beside the figure)
+                      // (one line over the members, the actions beside the figure)
                       gridTemplateColumns: 'minmax(0, 1fr) auto',
                       gridTemplateAreas: '"head corner" "actions actions"',
                       '@container (min-width: 1040px)': {
@@ -555,7 +560,7 @@ export function TeamOptResults({
                     component="p"
                     sx={{
                       ...numSx,
-                      fontSize: sheet ? { xs: 30, sm: 34 } : { xs: 36, sm: 46 },
+                      fontSize: wide ? { xs: 30, sm: 34 } : { xs: 36, sm: 46 },
                       fontWeight: 700,
                       letterSpacing: '-0.045em',
                       lineHeight: 1,
@@ -837,7 +842,7 @@ export function TeamOptResults({
                 )}
               </Box>
 
-              {!sheet && (
+              {!wide && (
                 <Box sx={{ gridArea: 'share', minWidth: 0 }}>
                   <TeamShareRows
                     members={members.map((m) => m.characterKey)}
@@ -857,9 +862,9 @@ export function TeamOptResults({
                   columnGap: 1.5,
                   rowGap: 1.25,
                   alignSelf: 'end',
-                  // (the simple view: on the figure's line, the switch first, a line between it
-                  // and the buttons)
-                  ...(sheet && {
+                  // (one line: on the figure's line, the switch first, a line between it and the
+                  // buttons)
+                  ...(wide && {
                     '@container (min-width: 1040px)': {
                       alignSelf: 'center',
                       justifyContent: 'flex-end',
@@ -874,6 +879,14 @@ export function TeamOptResults({
                   }),
                 }}
               >
+                <Box
+                  sx={{
+                    order: 9,
+                    '@container (min-width: 640px)': { display: 'none' },
+                  }}
+                >
+                  {layoutSwitch}
+                </Box>
                 <FormControlLabel
                   className="compare-switch"
                   sx={{
@@ -1589,34 +1602,6 @@ export function TeamOptResults({
                       </MenuItem>
                     )}
                     <MenuItem
-                      role="menuitemcheckbox"
-                      aria-checked={sheet}
-                      onClick={() => {
-                        setMoreAnchor(null)
-                        setResultView(sheet ? 'tiles' : 'sheet')
-                      }}
-                      sx={menuItemSx}
-                    >
-                      <TableChartOutlinedIcon />
-                      <Box sx={{ flex: 1 }}>
-                        {t('teamOpt.result.simpleView', 'Simple view')}
-                        <Typography component="span" sx={menuHintSx}>
-                          {t(
-                            'teamOpt.result.simpleViewHint',
-                            'The result as a theorycrafting sheet'
-                          )}
-                        </Typography>
-                      </Box>
-                      <CheckRoundedIcon
-                        aria-hidden
-                        sx={{
-                          ml: 1,
-                          opacity: sheet ? 1 : 0,
-                          color: 'text.primary !important',
-                        }}
-                      />
-                    </MenuItem>
-                    <MenuItem
                       onClick={() => {
                         setMoreAnchor(null)
                         detailsOpen.set(true)
@@ -1686,7 +1671,7 @@ export function TeamOptResults({
                   gap: 0.25,
                   mt: -0.75,
                   mr: -0.75,
-                  ...(sheet && {
+                  ...(wide && {
                     '@container (min-width: 1040px)': {
                       mt: 0,
                       alignSelf: 'center',
@@ -1695,6 +1680,14 @@ export function TeamOptResults({
                   }),
                 }}
               >
+                <Box
+                  sx={{
+                    display: 'none',
+                    '@container (min-width: 640px)': { display: 'block' },
+                  }}
+                >
+                  {layoutSwitch}
+                </Box>
                 <IconButton
                   aria-label={t('teamOpt.result.more', 'More actions')}
                   aria-haspopup="menu"
@@ -1790,6 +1783,7 @@ export function TeamOptResults({
               enemy={enemy}
               reveal={reveal}
               onViewStats={viewStats}
+              compare={compare}
               selected={selected}
               onSelect={(ck) =>
                 onSelect && result.optimized.includes(ck)
@@ -1802,10 +1796,10 @@ export function TeamOptResults({
               }}
             />
           ) : (
-            ordered.map((member, i) => (
+            (compact ? members : ordered).map((member, i) => (
               <MemberResult
                 key={member.characterKey}
-                variant={i === 0 ? 'carry' : 'support'}
+                variant={compact ? 'compact' : i === 0 ? 'carry' : 'support'}
                 revealDelay={reveal ? 140 + i * 80 : undefined}
                 member={member}
                 accent={accents[member.characterKey]}
@@ -2558,8 +2552,8 @@ function MemberResult({
   onSelect,
 }: {
   member: TeamOptMember
-  /** The large tile (the most damage) or one of the others */
-  variant: 'carry' | 'support'
+  /** The large tile (the most damage), one of the others, or a card of the compact layout (no art) */
+  variant: 'carry' | 'support' | 'compact'
   /** Its colour in the team's damage share (its element's) */
   accent?: string
   /** It comes in after this long (ms), as a fresh result is revealed */
@@ -2644,6 +2638,7 @@ function MemberResult({
   const ownChange = beforeRate > 0 ? afterRate / beforeRate - 1 : 0
 
   const carry = variant === 'carry'
+  const compactCard = variant === 'compact'
   const dpsUnit = rotationTime
     ? t('teamOpt.result.dpsUnit', 'DPS')
     : t('teamOpt.result.own', 'own damage')
@@ -2716,21 +2711,23 @@ function MemberResult({
       className={`bento-member bento-${variant}`}
       sx={(theme) => ({
         ...memberTileSx(theme, selected, revealDelay),
-        p: 2,
+        p: compactCard ? 1.5 : 2,
         display: 'flex',
         flexDirection: 'column',
       })}
     >
-      <TileArt characterKey={characterKey} variant={variant} />
+      {variant !== 'compact' && (
+        <TileArt characterKey={characterKey} variant={variant} />
+      )}
       <Box
         sx={{
           position: 'relative',
           zIndex: 1,
           display: 'flex',
           flexDirection: 'column',
-          gap: 1.5,
+          gap: compactCard ? 1.25 : 1.5,
           minWidth: 0,
-          pb: 1.25,
+          pb: compactCard ? 0.5 : 1.25,
           ...(carry && {
             '@container (min-width: 600px)': { maxWidth: '58%' },
           }),
@@ -2766,7 +2763,8 @@ function MemberResult({
                   alignItems: 'center',
                   justifyContent: 'space-between',
                   gap: 1.5,
-                  minHeight: strip - 28,
+                  // (compact: room for a second row of badges, so the cards' pieces line up)
+                  minHeight: compactCard ? 66 : Math.max(0, strip - 28),
                 }),
             ...(onSelect && { ...quickSx, ...focusSx }),
           }}
@@ -2854,19 +2852,34 @@ function MemberResult({
             </>
           ) : (
             <>
-              <Box sx={{ minWidth: 0 }}>
-                <Typography
-                  noWrap
-                  sx={{
-                    fontSize: 19,
-                    fontWeight: 750,
-                    letterSpacing: '-0.02em',
-                    lineHeight: 1.15,
-                  }}
-                >
-                  <CharacterName characterKey={characterKey} gender={gender} />
-                </Typography>
-                {tags}
+              <Box
+                sx={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 1.25,
+                  minWidth: 0,
+                }}
+              >
+                {compactCard && (
+                  <MemberAvatar characterKey={characterKey} size={40} />
+                )}
+                <Box sx={{ minWidth: 0 }}>
+                  <Typography
+                    noWrap
+                    sx={{
+                      fontSize: compactCard ? 16 : 19,
+                      fontWeight: 750,
+                      letterSpacing: '-0.02em',
+                      lineHeight: 1.15,
+                    }}
+                  >
+                    <CharacterName
+                      characterKey={characterKey}
+                      gender={gender}
+                    />
+                  </Typography>
+                  {tags}
+                </Box>
               </Box>
               <Tooltip arrow title={shareTip}>
                 <Box
@@ -2882,7 +2895,7 @@ function MemberResult({
                     sx={{
                       ...numSx,
                       display: 'block',
-                      fontSize: 24,
+                      fontSize: compactCard ? 20 : 24,
                       fontWeight: 750,
                       letterSpacing: '-0.035em',
                       lineHeight: 1.1,
@@ -2963,7 +2976,7 @@ function MemberResult({
               return (
                 <Box
                   key={slotKey}
-                  sx={(theme) => ({
+                  sx={{
                     position: 'relative',
                     minWidth: 0,
                     transition: `transform .2s ${EASE}`,
@@ -2984,14 +2997,13 @@ function MemberResult({
                     borderRadius: 1.5,
                     overflow: 'hidden',
                     boxShadow: `inset 0 0 0 1px ${alpha(giTokens.parchment, 0.08)}`,
-                    // new to the member (comparing): a gold ring
-                    outline: isNew
-                      ? `2px solid ${alpha(theme.palette.primary.main, 0.8)}`
-                      : undefined,
+                    // new to the member (comparing): a ring and a dot in the signal colour
+                    outline: isNew ? `2px solid ${giTokens.signal}` : undefined,
                     outlineOffset: 1,
-                  })}
+                  }}
                 >
                   <Box sx={{ position: 'relative' }}>
+                    {isNew && <NewDot />}
                     <Box
                       sx={{
                         opacity: excluded ? 0.35 : 1,
@@ -3179,7 +3191,11 @@ function MemberResult({
                         fontSize: 12,
                         fontWeight: 450,
                         lineHeight: 1.35,
-                        color: unticked ? 'warning.main' : 'text.secondary',
+                        color: unticked
+                          ? 'warning.main'
+                          : newWeapon
+                            ? giTokens.signal
+                            : 'text.secondary',
                       }}
                     >
                       {unticked
@@ -3426,6 +3442,9 @@ function EquipmentComparison({
 }
 
 const comparisonTooltipProps = {
+  // (gone at once on leaving a piece: moving fast between pieces left the last one's wide box
+  // fading out over the next)
+  transition: { timeout: { enter: 150, exit: 0 } },
   tooltip: {
     // BootstrapTooltip caps its surface at 500px. Set the comparison width on that surface.
     style: {

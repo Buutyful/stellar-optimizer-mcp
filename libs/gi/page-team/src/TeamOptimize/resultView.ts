@@ -1,19 +1,22 @@
 import { useSyncExternalStore } from 'react'
 
-/** How a result is shown: its tiles (art, builds), or the simple theorycrafting sheet */
-export type ResultView = 'tiles' | 'sheet'
+/**
+ * How a result is shown: compact cards (the builds side by side, no art), its tiles (art, builds), or
+ * the simple theorycrafting sheet
+ */
+export type ResultView = 'compact' | 'tiles' | 'sheet'
 
 const VIEW_KEY = 'teamOpt.resultView'
 const listeners = new Set<() => void>()
 let cached: ResultView | undefined
 
+// (the key once held only 'sheet', tiles being the default: nothing stored is now compact)
 function load(): ResultView {
   try {
-    return globalThis.localStorage?.getItem(VIEW_KEY) === 'sheet'
-      ? 'sheet'
-      : 'tiles'
+    const stored = globalThis.localStorage?.getItem(VIEW_KEY)
+    return stored === 'sheet' || stored === 'tiles' ? stored : 'compact'
   } catch {
-    return 'tiles'
+    return 'compact'
   }
 }
 
@@ -25,7 +28,7 @@ const read = () => {
 function setResultView(view: ResultView) {
   cached = view
   try {
-    if (view === 'tiles') globalThis.localStorage?.removeItem(VIEW_KEY)
+    if (view === 'compact') globalThis.localStorage?.removeItem(VIEW_KEY)
     else globalThis.localStorage?.setItem(VIEW_KEY, view)
   } catch {
     // (restricted storage: kept for this visit)
@@ -49,5 +52,5 @@ function subscribe(listener: () => void) {
 
 /** The player's result view, kept in this browser for every team */
 export function useResultView(): [ResultView, (view: ResultView) => void] {
-  return [useSyncExternalStore(subscribe, read, () => 'tiles'), setResultView]
+  return [useSyncExternalStore(subscribe, read, () => 'compact'), setResultView]
 }
