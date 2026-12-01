@@ -19,8 +19,8 @@ import { sword3 } from './sword3'
 import { sword4 } from './sword4'
 
 /**
- * Every weapon effect the rotation simulation plays from `weaponEffects`' descriptions (the
- * 2026-11-16 weapon audit), one file per batch of weapons
+ * Every weapon effect the rotation simulation plays from `weaponEffects`' descriptions, one file
+ * per batch of weapons
  */
 export const WEAPON_MODULES: readonly WeaponModule[] = [
   ...sword1,

@@ -7,7 +7,7 @@ const isDamage = (path: readonly string[]) =>
   !path[0].startsWith('_') && path[0] !== 'reaction'
 
 /**
- * Weapon audit batch catalyst1 (2026-11-16), as kqmsim and the game's text. The custom effects set
+ * The catalyst1 weapons' effects, as kqmsim and the game's text give them. The custom effects set
  * their state at once (hits that take their stats when queued see it), on the wielder's clock.
  */
 export const catalyst1: WeaponModule[] = [

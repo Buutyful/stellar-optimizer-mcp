@@ -132,13 +132,13 @@ function newStele(ctx: SimContext, s: ZhongliState, max: number) {
   ctx.at(120, steleTick(s, now))
 }
 
-/** A stele's tick: its own hit, and one resonance hit per other Geo construct of the party */
 /** A stele's particles from its hit now: a 50% chance of 1, 1.5 s ICD on Zhongli's clock (kqmsim particleCB, one per resonance) */
 function steleParticles(ctx: SimContext, s: ZhongliState) {
   if (turretReady(s.particles, 'stele', ctx.characterFrame('Zhongli'), 90))
     turretParticles(ctx, 0, 0.5, 'Zhongli')
 }
 
+/** A stele's tick: its own hit, and one resonance hit per other Geo construct of the party */
 function steleTick(s: ZhongliState, src: number): (c: SimContext) => void {
   return (c) => {
     const me = s.steles.find((x) => x.src === src)

@@ -93,7 +93,7 @@ const BETA: Record<string, WeaponModule> = {
   TorrentsOfSpring: royalDecree('TorrentsOfSpring'),
 }
 
-/** Weapon audit batch claymore1 (2026-11-16), as kqmsim and the game's text */
+/** The claymore1 weapons' effects, as kqmsim and the game's text give them */
 export const claymore1: WeaponModule[] = [
   {
     // A Teaspoon of Transcendence (kqmsim ateaspoonoftranscendence.go): a Transcendence stack per

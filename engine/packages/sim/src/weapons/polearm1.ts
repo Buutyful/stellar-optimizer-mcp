@@ -29,7 +29,7 @@ interface RemorsePath {
   swappedAt?: number
 }
 
-/** Weapon audit batch polearm1 (2026-11-16), as kqmsim and the game's text */
+/** The polearm1 weapons' effects, as kqmsim and the game's text give them */
 export const polearm1: WeaponModule[] = [
   {
     // Skill or Burst grants ATK. A shield the wielder creates while that ATK buff

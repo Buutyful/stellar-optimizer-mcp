@@ -187,15 +187,6 @@ export function hitFormulaParts(hit: CalcResult): {
 }
 
 /**
- * What a part of a hit adds up, when it is a sum: its terms down to the named ones (not 0), each
- * with where it comes from. CRIT Rate 88.4% is Default 5% + Art. 63.4% + Mitya's 10% + Electro
- * CRIT Rate (Valeriy) 10%; an enemy's RES is its base 10% + each reduction. Found through what
- * keeps the value around the sum (a cap, a single term), never through a calculation (a
- * transformative multiplier is computed from EM: EM's parts are not its parts). None: it is one
- * value, or its sum has a term with no name (then its named terms one level down, if they add up
- * to it).
- */
-/**
  * The value a part of a hit has before its cap, when it is capped (CRIT Rate: its terms add up to
  * 135.2%, the hit uses 100%); `undefined` when it is not capped or holds no capped sum.
  */
@@ -217,6 +208,15 @@ export function partUncapped(part: CalcResult): number | undefined {
   return differs ? node.value : undefined
 }
 
+/**
+ * What a part of a hit adds up, when it is a sum: its terms down to the named ones (not 0), each
+ * with where it comes from. CRIT Rate 88.4% is Default 5% + Art. 63.4% + Mitya's 10% + Electro
+ * CRIT Rate (Valeriy) 10%; an enemy's RES is its base 10% + each reduction. Found through what
+ * keeps the value around the sum (a cap, a single term), never through a calculation (a
+ * transformative multiplier is computed from EM: EM's parts are not its parts). None: it is one
+ * value, or its sum has a term with no name (then its named terms one level down, if they add up
+ * to it).
+ */
 export function partTerms(part: CalcResult): CalcResult[] {
   let node = part
   for (let depth = 0; depth < 8; depth++) {

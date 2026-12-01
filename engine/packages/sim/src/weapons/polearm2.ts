@@ -5,7 +5,7 @@ import { healedBy, type WeaponModule } from '../weaponEffects'
 /** Reaction marks that are no gcsim reaction event (Moondrift) */
 const NOT_REACTIONS = ['moondrift', 'moondriftHarmony']
 
-/** Weapon audit batch polearm2 (2026-11-16), as kqmsim and the game's text */
+/** The polearm2 weapons' effects, as kqmsim and the game's text give them */
 export const polearm2: WeaponModule[] = [
   {
     // Calamity Queller (kqmsim calamity.go): Consummation for 20 s after the wielder's Skill on the

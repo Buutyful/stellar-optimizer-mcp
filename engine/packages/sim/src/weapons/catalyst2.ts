@@ -62,7 +62,7 @@ function refreshed(window: WeaponApi['window']) {
   }
 }
 
-/** Weapon audit batch catalyst2 (2026-11-16), as kqmsim and the game's text */
+/** The catalyst2 weapons' effects, as kqmsim and the game's text give them */
 export const catalyst2: WeaponModule[] = [
   {
     // Hymn of the Maelstrom (no reference sim; the game's text): a stack per heal the wielder

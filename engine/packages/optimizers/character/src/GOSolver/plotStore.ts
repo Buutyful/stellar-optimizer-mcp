@@ -2,7 +2,6 @@ import type { ArtifactBuildData, PlotData, SolverBuild } from '../common.js'
 import type { PlotConfig } from '../type.js'
 import type { KernelPlot } from './kernel.js'
 
-/** Best build per plot bin, for one worker */
 /** The value next to `x` whose plot bin (`floor(value / scale)`) is `key`; `x` is close to that bin */
 export function insideBin(x: number, key: number, scale: number): number {
   const own = Math.floor(x / scale)
@@ -20,6 +19,7 @@ export function insideBin(x: number, key: number, scale: number): number {
   return (key + 0.5) * scale
 }
 
+/** Best build per plot bin, for one worker */
 export class PlotStore {
   private readonly cfg: PlotConfig
   private readonly V: Float64Array

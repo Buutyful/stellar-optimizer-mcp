@@ -62,7 +62,7 @@ const NOCTURNE = ['NocturnesCurtainCall', 'passive']
 const TOME = ['TomeOfTheEternalFlow', 'hpChanges']
 const FRUIT = ['FruitOfFulfillment', 'stacks']
 
-/** Weapon audit batch catalyst4 (2026-11-16), as kqmsim and the game's text */
+/** The catalyst4 weapons' effects, as kqmsim and the game's text give them */
 export const catalyst4: WeaponModule[] = [
   {
     // Crane's Echoing Call (as kqmsim cranesechoingcall.go): the wielder's Plunging hits give the

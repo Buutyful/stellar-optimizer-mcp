@@ -136,9 +136,9 @@ export function placeRolls(
 interface PieceSpec {
   /** The substats it can have (not its main stat), in `allSubstatKeys` order */
   eligible: SubstatKey[]
-  /** Upgrades landing on its wanted lines, and on any line at even odds */
   /** Its lines on wanted stats */
   lines: number
+  /** Upgrades landing on its wanted lines, and on any line at even odds */
   wantedUps: number
   randomUps: number
   /** 0.8 for a 4★ piece */

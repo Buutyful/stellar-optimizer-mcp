@@ -296,12 +296,6 @@ export class GOSolver {
       w.onerror = () => w.terminate()
     }
 
-    /**
-     * The GPU solves the problem on its own, racing the CPU workers: one dense sweep of the
-     * whole search space, with the set rules checked per build (see `gpu.ts`). Whichever
-     * finishes first gives the result; both are exact. It starts as soon as the lead has
-     * preprocessed the problem, while the lead still enumerates the CPU's work.
-     */
     /** Let the CPU workers work: the GPU failed, or looks slow (`hedge`: it carries on, racing) */
     const startCPU = (hedge: boolean) => {
       if (this.finished || !gpuRacing || cpuHedge) return

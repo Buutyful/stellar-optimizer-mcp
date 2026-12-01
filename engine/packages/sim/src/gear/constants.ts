@@ -57,7 +57,6 @@ export const STARSPARK_SETS: Record<string, string> = {
   LegacyOfTheFirstChronicle: 'undyingRadiance',
 }
 
-/** Weapons whose conditional ('afterHeal') is on for 8 s after the wielder is healed */
 /** The weapons with Golden Majesty's stacks (kqmsim common/goldenmajesty.go) */
 export const GOLDEN_MAJESTY = [
   'TheUnforged',
@@ -65,6 +64,7 @@ export const GOLDEN_MAJESTY = [
   'MemoryOfDust',
   'VortexVanquisher',
 ] as const
+/** Weapons whose conditional ('afterHeal') is on for 8 s after the wielder is healed */
 export const HEALED_WEAPONS = ['TidalShadow', 'SongOfStillness']
 
 /** Weapons whose conditional comes from the wielder creating a shield: item, conditional, state */

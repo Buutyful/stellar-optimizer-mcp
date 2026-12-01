@@ -27,7 +27,6 @@ const ELEMENTAL = [
   'anemo',
 ] as const
 
-/** Weapon audit batch sword3 (2026-11-16), as kqmsim and the game's text */
 /**
  * The Dockhand's Assistant and Portable Power Saw (kqmsim dockhand.go): a Symbol per heal the
  * wielder gives (each member healed) or gets, 30 s, up to 3; its Skill or Burst consumes them:
@@ -83,6 +82,7 @@ export const stoicSymbols = (
   },
 })
 
+/** The sword3 weapons' effects, as kqmsim and the game's text give them */
 export const sword3: WeaponModule[] = [
   {
     // Athame Artis (kqmsim athameartis.go): Blade of the Daylight Hours for 3 s after each of the

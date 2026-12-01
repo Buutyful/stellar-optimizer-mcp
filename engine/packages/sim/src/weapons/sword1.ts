@@ -67,7 +67,7 @@ const ODES = ['PeakPatrolSong', 'odeStacks']
 const ODES_MAXED = ['PeakPatrolSong', 'odeMaxed']
 const ODE_TRIGGER: WeaponTrigger = { kind: 'hit', tags: ['normal', 'plunge'] }
 
-/** Weapon audit batch sword1 (2026-11-16), as kqmsim and the game's text */
+/** The sword1 weapons' effects, as kqmsim and the game's text give them */
 export const sword1: WeaponModule[] = [
   {
     // Absolution (as kqmsim absolution.go): each gain of the wielder's Bond of Life (the kits'

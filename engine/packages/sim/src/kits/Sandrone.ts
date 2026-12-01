@@ -209,7 +209,6 @@ function radianceHit(
   })
 }
 
-/** One of her actions (see `kit.act`) */
 /**
  * A particle when a Condensed Beam or a Prism Shot hits, once per 2.5 s on her clock (kqmsim's
  * particleCB, sandrone-particle-icd), for the ER calculator
@@ -221,6 +220,7 @@ function particleHit(ctx: SimContext, s: SandroneState) {
   particleMarker(ctx, 0, 'Sandrone particle')
 }
 
+/** One of her actions (see `kit.act`) */
 function playAction(
   ctx: SimContext,
   s: SandroneState,

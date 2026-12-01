@@ -1,6 +1,6 @@
 import { healedBy, type WeaponModule } from '../weaponEffects'
 
-/** Weapon audit batch polearm3 (2026-11-16), as kqmsim and the game's text */
+/** The polearm3 weapons' effects, as kqmsim and the game's text give them */
 export const polearm3: WeaponModule[] = [
   {
     // Skyward Spine (kqmsim spear/skyward/skyward.go): permanent +12% Normal ATK SPD while worn;

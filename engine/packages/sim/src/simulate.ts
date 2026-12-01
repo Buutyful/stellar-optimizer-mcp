@@ -81,13 +81,6 @@ export const needsRotationCalculation = (
 /** Native queues run enemy tasks, character tasks, then core tasks each frame. */
 type Event = { t: number; priority: number; seq: number; run: () => void }
 
-/**
- * Plays a parsed rotation frame by frame with the members' kits: each action starts when the
- * previous one can be cancelled into it, periodic and triggered damage is scheduled, buffs are
- * windows in time. The rotation is played three times back to back and the middle one is kept,
- * so what carries over from the previous rotation (a summon still ticking, a buff still up) is
- * counted as it is in practice.
- */
 /** A frame count to use: a non-number (NaN, Infinity) would never end a wait or an action */
 const finiteFrames = (frames: number) => (Number.isFinite(frames) ? frames : 0)
 
@@ -163,6 +156,13 @@ function kitBuffs(
   return refs
 }
 
+/**
+ * Plays a parsed rotation frame by frame with the members' kits: each action starts when the
+ * previous one can be cancelled into it, periodic and triggered damage is scheduled, buffs are
+ * windows in time. The rotation is played three times back to back and the middle one is kept,
+ * so what carries over from the previous rotation (a summon still ticking, a buff still up) is
+ * counted as it is in practice.
+ */
 export function simulateRotation({
   rotation,
   members,
@@ -460,9 +460,9 @@ export function simulateRotation({
       at: t,
     })
   }
-  /** When a member's action is ready: its cooldown and its kit's resources */
   /** An optional action already found not ready when the action before it was cancelled */
   let decidedNotReady: RotationAction | undefined
+  /** When a member's action is ready: its cooldown and its kit's resources */
   const actionReadyAt = (
     characterKey: CharacterKey,
     action: RotationAction,
@@ -1198,13 +1198,13 @@ export function simulateRotation({
     }
   }
 
+  /** The frame of the event being run (a zero-delay hit queued from it lands next, as gcsim's
+   * QueueAttack with no delay applies at once, before other tasks queued for that frame) */
+  let processingT: number | undefined
   /**
    * Runs every event before `t` (in time order); `inclusive`: also those at `t` (gcsim runs what is
    * queued for a frame before the action that starts on it, e.g. a hit landing on its swap frame)
    */
-  /** The frame of the event being run (a zero-delay hit queued from it lands next, as gcsim's
-   * QueueAttack with no delay applies at once, before other tasks queued for that frame) */
-  let processingT: number | undefined
   const runUntil = (t: number, inclusive = false) => {
     for (;;) {
       let best = -1

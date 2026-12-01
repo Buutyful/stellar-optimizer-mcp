@@ -35,7 +35,6 @@ interface FaruzanState {
   particleReady: number
 }
 
-/** A4's Hurricane Guard: these attacks' Anemo DMG */
 /** C4: a vortex restores 2 Energy to Faruzan as it hits (one opponent) */
 function c4Energy(ctx: SimContext, delay: number) {
   if (ctx.constellation('Faruzan') >= 4)
@@ -57,6 +56,7 @@ function collapseParticles(ctx: SimContext, s: FaruzanState, delay: number) {
     )
   })
 }
+/** A4's Hurricane Guard: these attacks' Anemo DMG */
 const A4_TAGS = new Set(['normal', 'charged', 'plunge', 'skill', 'burst'])
 
 /**

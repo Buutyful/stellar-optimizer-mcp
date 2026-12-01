@@ -257,11 +257,6 @@ const FAVONIUS_ASSUMED = { cooldown: 360, crit: 0.5 }
 
 const FAVONIUS_RUNS = 400
 
-/**
- * Each member's expected Favonius triggers a rotation if it held a Favonius weapon (its own CRIT
- * hits in the played rotation, as `FAVONIUS_ASSUMED`), who is on the field when the particles
- * of most of them arrive, and each member's share of them (`catchSharesOf`)
- */
 /** Particles caught by member as each one's share of them, % to a tenth (none caught: undefined) */
 export function catchSharesOf(
   caught: ReadonlyMap<CharacterKey, number>
@@ -275,6 +270,11 @@ export function catchSharesOf(
   )
 }
 
+/**
+ * Each member's expected Favonius triggers a rotation if it held a Favonius weapon (its own CRIT
+ * hits in the played rotation, as `FAVONIUS_ASSUMED`), who is on the field when the particles
+ * of most of them arrive, and each member's share of them (`catchSharesOf`)
+ */
 export function favoniusFromRotation(
   sim: Pick<SimulationResult, 'start' | 'frames' | 'hits'>,
   keys: readonly CharacterKey[],

@@ -21,7 +21,7 @@ const stellarReaction = (hit: SimHit) =>
   hit.path[0] === '_reaction' &&
   (hit.path[1] === 'stellarConduct' || hit.path[1] === 'stellarSwirl')
 
-/** Weapon audit batch claymore3 (2026-11-16), as kqmsim and the game's text */
+/** The claymore3 weapons' effects, as kqmsim and the game's text give them */
 export const claymore3: WeaponModule[] = [
   stoicSymbols('PortablePowerSaw'),
   {

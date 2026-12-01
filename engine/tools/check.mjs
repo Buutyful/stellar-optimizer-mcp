@@ -21,6 +21,7 @@ const IMPORT_CLAUSE =
   /^[ \t]*(import|export)[ \t]+(type[ \t]+)?([\w*$, \t\r\n{}]*?)[ \t\r\n]*from[ \t]*['"]([^'"]+)['"]/gm
 const SIDE_EFFECT_IMPORT = /^[ \t]*import[ \t]*['"]([^'"]+)['"]/gm
 const DYNAMIC_IMPORT = /\bimport\(\s*['"]([^'"]+)['"]\s*\)/g
+const STACKED_DOC = /\/\*\*(?:(?!\*\/)[\s\S])*\*\/[ \t]*\n[ \t]*\/\*\*/g
 
 const toPosix = (path) => path.split(sep).join('/')
 const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'))
@@ -259,6 +260,11 @@ function checkSources(packages, errors) {
         for (const [pattern, what] of FORBIDDEN_LINES)
           if (pattern.test(line)) errors.push(`${where}:${index + 1}: ${what}`)
       })
+      const text = lines.join('\n')
+      for (const match of text.matchAll(STACKED_DOC))
+        errors.push(
+          `${where}:${text.slice(0, match.index).split('\n').length}: a doc comment with no declaration (another doc follows it)`
+        )
       if (TEST_FILE.test(file)) continue
       const limit = baseline[where]
       if (limit !== undefined) seen.add(where)

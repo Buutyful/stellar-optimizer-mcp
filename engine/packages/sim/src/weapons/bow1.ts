@@ -42,7 +42,7 @@ const isLunarCrystallize = (hit: SimHit) =>
   hit.tag === 'reactionLunarCrystallize' ||
   (hit.path[0] === 'reaction' && hit.path[1] === 'lunarcrystallize')
 
-/** Weapon audit batch bow1 (2026-11-16), as kqmsim and the game's text */
+/** The bow1 weapons' effects, as kqmsim and the game's text give them */
 export const bow1: WeaponModule[] = [
   {
     // Amos' Bow (kqmsim amos.go): each Normal/Charged hit gets a stack per 0.1 s its arrow flew

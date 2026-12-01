@@ -19,10 +19,6 @@ export const START_BONUS: Partial<Record<CharacterKey, number>> = {
 }
 
 /**
- * Special Bursts that spend only part of the Energy: the sheet option ("-30 a use") and the kit's
- * variant key of that Burst (one entry per line)
- */
-/**
  * Energy a member gets when the party triggers a reaction, once per `icd` frames, from a
  * constellation (one entry per line)
  */
@@ -303,6 +299,10 @@ export const MARKER_OPTIONS: Partial<Record<CharacterKey, string>> = {
   Flins: 'Manifest Flame hit',
 }
 
+/**
+ * Special Bursts that spend only part of the Energy: the sheet option ("-30 a use") and the kit's
+ * variant key of that Burst (one entry per line)
+ */
 export const SHORT_BURSTS: Partial<
   Record<CharacterKey, { label: string; variant: string }>
 > = {

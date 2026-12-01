@@ -22,7 +22,7 @@ const ARKHE_SWORDS = new Set<CharacterKey>([
   'TravelerHydro',
 ])
 
-/** Weapon audit batch sword4 (2026-11-16), as kqmsim and the game's text */
+/** The sword4 weapons' effects, as kqmsim and the game's text give them */
 export const sword4: WeaponModule[] = [
   {
     // Azurelight (as kqmsim azurelight.go): ATK for 12 s (hitlag-extended) after the wielder's

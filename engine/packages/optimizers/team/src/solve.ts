@@ -102,6 +102,23 @@ export interface OptimizeTeamRequest {
   rotationKey?: string
 }
 
+/**
+ * Builds for the whole team at once: the rotation's damage (every member's attacks, with every
+ * buff the members give each other) is maximized, and no artifact goes to two members.
+ *
+ * Members are optimized one at a time, the others staying fixed (the biggest damage dealer
+ * first), with the team's damage as the target: a support whose set or stats buff the others
+ * picks what helps the team most, not what makes its own hits biggest. Rounds repeat until no
+ * member's build changes (or `maxRounds`), as a member's best build depends on the others'.
+ *
+ * Once the members' own steps settle, exchanges between members are tried too (a member's step
+ * does not take what a settled member holds): a member re-optimized with the others' pieces, and
+ * two members swapping the pieces of a slot or their weapons, kept when the team gains.
+ *
+ * An energy weapon (`TeamOpt.weaponEnergy`) lowers the whole team's Energy Recharge requirements:
+ * when a member's weapon would change another member's requirement, that member is re-optimized
+ * with it before the weapon is judged, so the weapon is worth what the team gains (or loses).
+ */
 export async function optimizeTeam({
   database,
   teamId,

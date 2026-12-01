@@ -441,7 +441,6 @@ export interface HpChange {
   party: boolean
 }
 
-/** A character's kit: what its actions do, and what it reacts to */
 /**
  * A version of an action that a member's state makes it: a mode or stance doing something else with
  * the same button (Zibai's E in Lunar Phase Shift is Spirit Steed's Stride). Its frame data and
@@ -458,6 +457,7 @@ export interface ActionVariant {
 
 export const defineKit = <S>(kit: KitModel<S>) => kit
 
+/** A character's kit: what its actions do, and what it reacts to */
 export interface KitModel<S = unknown> {
   characterKey: CharacterKey
   /**
@@ -501,14 +501,14 @@ export interface KitModel<S = unknown> {
     previous: RotationAction | undefined
   ): ActionResult
   /**
-   * The version an action is in the member's current state, asked just before it is played (no
-   * side effects): undefined for the ordinary one
-   */
-  /**
    * The variant key of its short Burst, one that spends part of the Energy (Varesa's 'apex' Kablam,
    * Flins' 'symphony'): it still plays in a rotation copy without the member's full Burst
    */
   shortBurstVariant?: string
+  /**
+   * The version an action is in the member's current state, asked just before it is played (no
+   * side effects): undefined for the ordinary one
+   */
   variant?(
     ctx: SimContext,
     state: S,

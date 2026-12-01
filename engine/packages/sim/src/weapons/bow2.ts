@@ -4,7 +4,7 @@ import { healedBy, type WeaponModule } from '../weaponEffects'
 /** Fading Twilight's states, in the order its hits move it through them */
 const TWILIGHT_STATES = ['evengleam', 'afterglow', 'dawnblaze']
 
-/** Weapon audit batch bow2 (2026-11-16), as kqmsim and the game's text */
+/** The bow2 weapons' effects, as kqmsim and the game's text give them */
 export const bow2: WeaponModule[] = [
   {
     // Skyward Harp (kqmsim skyward.go): the wielder's damage on the field has a 60–100% chance

@@ -50,7 +50,7 @@ function countedBuff(path: string[]) {
   }
 }
 
-/** Weapon audit batch sword2 (2026-11-16), as kqmsim and the game's text */
+/** The sword2 weapons' effects, as kqmsim and the game's text give them */
 export const sword2: WeaponModule[] = [
   {
     // Exaiphanes Blade (kqmsim exaiphanesblade.go): the Traveler's ATK +16–40% for 8 s after any

@@ -3,7 +3,7 @@ import { getCharEle } from '@genshin-optimizer/gi/stats'
 import type { SimContext, SimHit, SimSnapshot } from '../types'
 import type { WeaponApi, WeaponModule } from '../weaponEffects'
 
-/** Weapon audit batch catalyst3 (2026-11-16), as kqmsim and the game's text */
+/** The catalyst3 weapons' effects, as kqmsim and the game's text give them */
 export const catalyst3: WeaponModule[] = [
   {
     // Shared HP-change stacks, as kqmsim cashflow/cashflow.go. The separate speed state

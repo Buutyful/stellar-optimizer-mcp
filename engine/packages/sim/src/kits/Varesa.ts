@@ -68,7 +68,6 @@ const varesaFieryNormals: NormalHit[] = [
   },
 ]
 
-/** The first attack of a string starts `windup` frames early (gcsim's windup) */
 /**
  * gcsim's normal-attack cancels into a charged attack that come before the hit lands (N3: 32,
  * Fiery Passion N2: 25), and its CanQueueAfter (attackCQA / fieryAttackCQA): normalString keeps
@@ -79,6 +78,7 @@ const earlyCharged = (fiery: boolean, i: number) =>
 const queueAfter = (fiery: boolean, i: number) =>
   fiery ? [17, 25, 37][i] : [23, 7, 32][i]
 
+/** The first attack of a string starts `windup` frames early (gcsim's windup) */
 const withWindup = (h: NormalHit, w: number): NormalHit => ({
   ...h,
   hitmarks: h.hitmarks.map((x) => x - w),

@@ -350,5 +350,5 @@ const modules: WeaponModule[] = [
   onFieldSkillBuff('WindblumeOde', 'WindblumeWish', 360),
 ]
 
-/** Weapon audit batch bow4 (2026-11-16), as kqmsim and the game's text */
+/** The bow4 weapons' effects, as kqmsim and the game's text give them */
 export const bow4: WeaponModule[] = [...modules, ...Object.values(BETA)]
