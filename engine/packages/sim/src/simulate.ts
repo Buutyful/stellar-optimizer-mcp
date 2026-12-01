@@ -35,8 +35,6 @@ const kitBuffCache = new Map<
   { owner: CharacterKey; path: string[] }[]
 >()
 
-let probing = false
-
 function kitBuffs(
   members: CharacterKey[],
   constellations: Partial<Record<CharacterKey, number>>,
@@ -62,17 +60,19 @@ function kitBuffs(
     .join(' -> ')
   const refs: { owner: CharacterKey; path: string[] }[] = []
   if (text) {
-    probing = true
     try {
-      const probe = simulateRotation({
-        rotation: parseRotation(text, names),
-        members,
-        constellations,
-        elements,
-        kits,
-        repeats: 1,
-        keep: 'all',
-      })
+      const probe = simulateWith(
+        {
+          rotation: parseRotation(text, names),
+          members,
+          constellations,
+          elements,
+          kits,
+          repeats: 1,
+          keep: 'all',
+        },
+        true
+      )
       const known = new Set<string>()
       for (const b of [
         ...probe.buffWindows,
@@ -89,8 +89,6 @@ function kitBuffs(
       }
     } catch {
       // (a probe that cannot play: no buffs are declared, as before)
-    } finally {
-      probing = false
     }
   }
   kitBuffCache.set(key, refs)
@@ -159,31 +157,39 @@ export interface SimulationRequest {
  * so what carries over from the previous rotation (a summon still ticking, a buff still up) is
  * counted as it is in practice.
  */
-export function simulateRotation({
-  rotation,
-  members,
-  constellations,
-  elements,
-  reactions: reactionsOption,
-  repeats = 3,
-  keep = 'middle',
-  kits = kitModels,
-  gear = {},
-  calculate,
-  swapFrames = 12,
-  target = { radius: 2, distance: 2.4 },
-  random = rotationRandom(0),
-  sacrificialRandom = random,
-  sacrificial = true,
-  auraTrace,
-  auraTimeline,
-  frameOverrides = {},
-  frameData = {},
-  openerCounted = false,
-  skipOptionalBursts = false,
-  freezeImmune = false,
-  normalStrings,
-}: SimulationRequest): SimulationResult {
+export function simulateRotation(request: SimulationRequest): SimulationResult {
+  return simulateWith(request, false)
+}
+
+/** `simulateRotation`, or the kit buff probe's run (`probing`: its kits' buffs are not probed) */
+function simulateWith(
+  {
+    rotation,
+    members,
+    constellations,
+    elements,
+    reactions: reactionsOption,
+    repeats = 3,
+    keep = 'middle',
+    kits = kitModels,
+    gear = {},
+    calculate,
+    swapFrames = 12,
+    target = { radius: 2, distance: 2.4 },
+    random = rotationRandom(0),
+    sacrificialRandom = random,
+    sacrificial = true,
+    auraTrace,
+    auraTimeline,
+    frameOverrides = {},
+    frameData = {},
+    openerCounted = false,
+    skipOptionalBursts = false,
+    freezeImmune = false,
+    normalStrings,
+  }: SimulationRequest,
+  probing: boolean
+): SimulationResult {
   const timeline = createSimTimeline({
     auraTimeline,
     auraTrace,

@@ -86,12 +86,13 @@ Shrink-only lists; a file leaves its list when it is fixed, and no file joins on
 
 - `tools/file-size-baseline.json`: files over 800 lines (empty since every file was split; it
   stays so, as a new file over 800 lines fails the check).
-- Lint overrides in `biome.json`, each listing files: `noExplicitAny` (legacy files and
-  `gcsimCompare.test.ts`) and `noUnusedPrivateClassMembers` (two solver files where Biome misses
-  members read through destructuring).
-- Module state outside caches and pools: `simulate.ts`'s `probing` flag (the kit buff probe's
-  re-entry guard), `kqmSpace.ts`'s `problemCount`, `pageTurns.ts`'s clock and `GOSolver.ts`'s
-  shared-pool timer.
+- Lint overrides in `biome.json`, each listing files: `noExplicitAny` (the expression library's
+  dynamic nodes in calc/wr and calc/uidata, old-format data in model/db's migrations, a few util
+  helpers, and tests that build malformed or old-format data on purpose) and
+  `noUnusedPrivateClassMembers` (two solver files where Biome misses members read through
+  destructuring).
+- Module state outside caches and pools: `kqmSpace.ts`'s `problemCount` (problem ids),
+  `pageTurns.ts`'s clock and `GOSolver.ts`'s shared-pool timer.
 
 ## Splitting a big function
 
