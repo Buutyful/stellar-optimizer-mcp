@@ -409,16 +409,27 @@ export async function quickPool(problem: PrefilterProblem): Promise<{
   const setKeys = new Set(problem.arts.map((a) => a.setKey as string))
   for (const [key, value] of Object.entries(ev.rest(best.build, -1)))
     if (!setKeys.has(key)) statsOnly[key] = value
-  const base = ev.outs(statsOnly, {})[0]
-  const referenced = readKeys([problem.objective])
+  // (a bonus is worth it for the damage it adds, or for what it gives a requirement: a 2-piece
+  // Energy Recharge set adds no damage, but frees the rolls the requirement takes)
+  const [base, ...baseReached] = ev.outs(statsOnly, {})
+  const referenced = readKeys([
+    problem.objective,
+    ...problem.constraints.map((c) => c.value),
+  ])
   const worthSets = [...setKeys].filter(
     (setKey) =>
       referenced.has(setKey) &&
-      [2, 4].some(
-        (n) =>
-          ev.outs(statsOnly, { [setKey]: n })[0] - base >
-          Math.abs(base) * SET_WORTH
-      )
+      [2, 4].some((n) => {
+        const [value, ...reached] = ev.outs(statsOnly, { [setKey]: n })
+        return (
+          value - base > Math.abs(base) * SET_WORTH ||
+          problem.constraints.some(
+            ({ min }, i) =>
+              reached[i] - baseReached[i] >
+              Math.max(Math.abs(min), 1) * SET_WORTH
+          )
+        )
+      })
   )
   const requirements = problem.constraints.map((_, i) => i + 1)
   const around = async (
