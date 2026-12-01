@@ -1,6 +1,5 @@
 {
   "name": "engine-formulas",
-  "sourceRoot": "engine/packages/formulas/src",
   "projectType": "library",
   "tags": ["scope:engine"],
   "targets": {

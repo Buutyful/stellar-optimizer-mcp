@@ -1,6 +1,5 @@
 {
   "name": "engine-data-keymap",
-  "sourceRoot": "engine/packages/data/keymap/src",
   "projectType": "library",
   "tags": ["scope:engine"],
   "targets": {

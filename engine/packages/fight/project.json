@@ -1,6 +1,5 @@
 {
   "name": "engine-fight",
-  "sourceRoot": "engine/packages/fight/src",
   "projectType": "library",
   "tags": ["scope:engine"],
   "targets": {

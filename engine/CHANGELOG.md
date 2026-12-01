@@ -3,6 +3,7 @@
 Newest first. One line per change: `- <local time with offset> · <commit> · <scope>: <summary>`.
 See AGENTS.md for the rules.
 
+- 2026-12-01 06:30 +05:30 · pending · engine: the 22 project.json files drop sourceRoot, a site path (engine/packages/…) that pointed nowhere in the standalone repo; nothing reads it, and Nx finds the same projects and targets in both layouts
 - 2026-12-01 06:27 +05:30 · 1a400bb0 · engine: AGENTS.md's module-state rule names what the code allows (caches, and the worker pools, clients and worker entries), and the known debt lists the four places that hold state otherwise
 - 2026-12-01 06:26 +05:30 · fe76af40 · engine: AGENTS.md's known debt adds why simulateRotation's let-free statements cannot simply move out (967 lines, a parameter assigned, warnings ordered against the rest)
 - 2026-12-01 06:21 +05:30 · 48dfb0a6 · engine: changelog stamping and check.mjs find lines added in a merge commit (git log -m), as a subtree pull or a merge of the site makes them; before, such a line could never be stamped

@@ -1,6 +1,5 @@
 {
   "name": "engine-data-stats",
-  "sourceRoot": "engine/packages/data/stats/src",
   "projectType": "library",
   "tags": ["scope:engine"],
   "targets": {

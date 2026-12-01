@@ -1,6 +1,5 @@
 {
   "name": "engine-optimizers-kqm",
-  "sourceRoot": "engine/packages/optimizers/kqm/src",
   "projectType": "library",
   "tags": ["scope:engine"],
   "targets": {

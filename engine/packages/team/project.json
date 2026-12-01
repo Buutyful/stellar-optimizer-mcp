@@ -1,6 +1,5 @@
 {
   "name": "engine-team",
-  "sourceRoot": "engine/packages/team/src",
   "projectType": "library",
   "tags": ["scope:engine"],
   "targets": {
