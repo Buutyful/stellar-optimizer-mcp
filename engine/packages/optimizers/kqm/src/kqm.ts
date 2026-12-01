@@ -167,6 +167,7 @@ async function runKqm({
     missedBest,
     missedFavonius,
     missedHandoff,
+    missedOneCopy,
     missedPair,
     replayFor,
     settlePlay,
@@ -316,6 +317,7 @@ async function runKqm({
       }
       const missed =
         (await missedFavonius()) ??
+        (await missedOneCopy()) ??
         (await missedBest()) ??
         (await missedPair()) ??
         (await missedHandoff())

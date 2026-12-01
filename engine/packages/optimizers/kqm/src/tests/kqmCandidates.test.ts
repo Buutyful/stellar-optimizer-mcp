@@ -232,6 +232,75 @@ describe("a problem's attacks", () => {
 })
 
 describe('one-copy weapons', () => {
+  /** Ayaka and the Anemo Traveler with Exaiphanes' Blade (a one-copy weapon) and Iron Sting */
+  const oneCopyRun = async (
+    lockedWeapons?: Partial<Record<CharacterKey, string>>
+  ) => {
+    const database = new ArtCharDatabase(1, new SandboxStorage({}))
+    const members = ['KamisatoAyaka', 'TravelerAnemo'] as const
+    for (const key of members)
+      database.chars.set(key, {
+        key,
+        level: 90,
+        ascension: 6,
+        talent: { auto: 9, skill: 9, burst: 9 },
+        constellation: 0,
+      })
+    const ids = members.map((k) => database.teamChars.new(k))
+    const teamId = database.teams.new({
+      loadoutData: ids.map((teamCharId) => ({ teamCharId })) as LoadoutDatum[],
+    })
+    for (const id of ids)
+      database.optConfigs.set(database.teamChars.get(id)!.optConfigId, {
+        mainStatKeys: {
+          sands: ['atk_'],
+          goblet: ['atk_'],
+          circlet: ['critDMG_'],
+        },
+        artSetExclusion: Object.fromEntries(
+          kqmSets().map((key) => [
+            key,
+            key === 'GladiatorsFinale' ? [2] : [2, 4],
+          ])
+        ),
+      })
+    const teamOpt = initTeamOpt()
+    teamOpt.kqm = {
+      refinement4: 1,
+      refinement5: 1,
+      energyRecharge: { KamisatoAyaka: 100, TravelerAnemo: 100 },
+      excludedWeapons: allWeaponKeys.filter(
+        (k) => !['ExaiphanesBlade', 'IronSting'].includes(k)
+      ),
+      weaponList: 2,
+      ...(lockedWeapons && { lockedWeapons }),
+    } as TeamOpt['kqm']
+    teamOpt.attacks = {
+      KamisatoAyaka: [{ path: ['skill', 'press'], hits: 8, hitMode: 'avgHit' }],
+      TravelerAnemo: [
+        { path: ['skill', 'initial_dmg'], hits: 4, hitMode: 'avgHit' },
+      ],
+    }
+    return (await optimizeTeamKqm({
+      database,
+      teamId,
+      gender: 'F',
+      teamOpt,
+      maxRounds: 2,
+    }))!
+  }
+
+  it('hands a one-copy weapon to the teammate the team does better with', async () => {
+    // (the Traveler takes it first, for its passive; the team does better with it on Ayaka, which
+    // no member's own step could find while the Traveler held it)
+    const free = await oneCopyRun()
+    const onAyaka = await oneCopyRun({ KamisatoAyaka: 'ExaiphanesBlade' })
+    expect(free.builds.KamisatoAyaka?.weapon.key).toBe('ExaiphanesBlade')
+    expect(free.after.total).toBeGreaterThanOrEqual(
+      onAyaka.after.total * (1 - 1e-9)
+    )
+  }, 300_000)
+
   it('gives a quest weapon like Exaiphanes’ Blade to one member at most', async () => {
     expect(KQM_ONE_COPY).toContain('ExaiphanesBlade')
     expect(KQM_ONE_COPY).not.toContain('MoonweaversDawn')

@@ -2,7 +2,11 @@ import { isFavonius } from '@genshin-optimizer/engine/energy'
 import { evaluateTeamNodes } from '@genshin-optimizer/engine/optimizers/team'
 import type { KqmPlayed } from '@genshin-optimizer/engine/team'
 import { constValue, teamRotationNodes } from '@genshin-optimizer/engine/team'
-import type { ArtifactSetKey, CharacterKey } from '@genshin-optimizer/gi/consts'
+import type {
+  ArtifactSetKey,
+  CharacterKey,
+  WeaponKey,
+} from '@genshin-optimizer/gi/consts'
 import { KQM_TIER_MODEL, scoreOf } from '@genshin-optimizer/gi/solver'
 import type { KqmRunRequest } from './kqm'
 import { buildId, kqmSetsId, kqmValues } from './kqmArtifacts'
@@ -14,7 +18,8 @@ import { kqmEnergyRequirement } from './kqmSettings'
 import type { Score } from './kqmSpace'
 import { better } from './kqmSpace'
 import { kqmOwnSettings } from './kqmTeam'
-import type { KqmBuild, KqmResult } from './kqmTypes'
+import type { KqmBuild, KqmResult, KqmWeapon } from './kqmTypes'
+import { KQM_ONE_COPY } from './kqmWeaponSources'
 
 /**
  * What the run settles before its result: the passes for builds a member's own step missed (best,
@@ -276,6 +281,77 @@ export function createKqmRunAdoption(
   }
 
   /**
+   * A weapon handed over: `to` takes `given` (its build with the weapon), `from` takes one of
+   * `others`, and everyone else's artifacts are searched again for the Energy Recharge that moves.
+   * The best of them that beats `current` (requirements first, then damage).
+   */
+  const handOver = async (
+    from: CharacterKey,
+    to: CharacterKey,
+    given: KqmBuild,
+    others: KqmWeapon[],
+    current: Score
+  ) => {
+    let found:
+      | {
+          ck: CharacterKey
+          build: KqmBuild
+          gain: number
+          team?: Partial<Record<CharacterKey, KqmBuild>>
+        }
+      | undefined
+    for (const weapon of others) {
+      const next = { ...builds, [to]: given }
+      const [mine] = await searchArtifacts(from, weapon, next)
+      if (!mine) continue
+      next[from] = mine.build
+      // (the others' artifacts for the Energy Recharge the move frees or takes away)
+      const team: Partial<Record<CharacterKey, KqmBuild>> = {}
+      for (const { characterKey: j } of optimized) {
+        if (j === from) continue
+        const theirs = next[j]!
+        const problem = await problemFor(j, theirs.weapon, next)
+        if (!problem) continue
+        const [top] = await searchArtifacts(j, theirs.weapon, next, {
+          setsList: [theirs.sets],
+          setsKept: 1,
+        })
+        if (top && better(top.score, scoreOf(problem, kqmValues(theirs))))
+          next[j] = top.build
+        team[j] = next[j]!
+      }
+      const score = await teamScore(next)
+      if (!score || !better(score, current)) continue
+      const gain =
+        current.deficit - score.deficit + score.total / current.total - 1
+      if (!found || gain > found.gain)
+        found = { ck: from, build: mine.build, gain, team }
+    }
+    return found
+  }
+
+  /** A member's best ranked weapons other than `excluded` that it may take, for a hand-over */
+  const otherWeapons = (
+    from: CharacterKey,
+    excluded: (key: WeaponKey) => boolean
+  ) => {
+    const allowed = weaponsFor(from, builds)
+    return [
+      ...new Map(
+        [...(rankings[from]?.weapons ?? [])]
+          .sort((a, b) => b.total - a.total)
+          .filter(
+            (o) =>
+              !o.compare &&
+              !excluded(o.weapon.key) &&
+              allowed.some((w) => w.key === o.weapon.key)
+          )
+          .map((o) => [`${o.weapon.key}@${o.weapon.refinement}`, o.weapon])
+      ).values(),
+    ].slice(0, HANDOFF_WEAPONS)
+  }
+
+  /**
    * A Favonius handed to a teammate: the teammate takes its own Favonius, the member who held one
    * takes one of its best other weapons, and everyone's artifacts are searched again for the
    * Energy Recharge that moves. The particles of a Favonius lower every teammate's requirement,
@@ -286,31 +362,10 @@ export function createKqmRunAdoption(
   const missedFavonius = async () => {
     const current = await teamScore(builds)
     if (!current) return undefined
-    let found:
-      | {
-          ck: CharacterKey
-          build: KqmBuild
-          gain: number
-          team?: Partial<Record<CharacterKey, KqmBuild>>
-        }
-      | undefined
+    let found: Awaited<ReturnType<typeof handOver>>
     for (const { characterKey: from } of optimized) {
-      const own = builds[from]!
-      if (!isFavonius(own.weapon.key)) continue
-      const allowed = weaponsFor(from, builds)
-      const others = [
-        ...new Map(
-          [...(rankings[from]?.weapons ?? [])]
-            .sort((a, b) => b.total - a.total)
-            .filter(
-              (o) =>
-                !o.compare &&
-                !isFavonius(o.weapon.key) &&
-                allowed.some((w) => w.key === o.weapon.key)
-            )
-            .map((o) => [`${o.weapon.key}@${o.weapon.refinement}`, o.weapon])
-        ).values(),
-      ].slice(0, HANDOFF_WEAPONS)
+      if (!isFavonius(builds[from]!.weapon.key)) continue
+      const others = otherWeapons(from, isFavonius)
       if (!others.length) continue
       for (const { characterKey: to } of optimized) {
         if (to === from || isFavonius(builds[to]!.weapon.key)) continue
@@ -318,33 +373,40 @@ export function createKqmRunAdoption(
         if (!favonius) continue
         const [given] = await searchArtifacts(to, favonius, builds)
         if (!given) continue
-        for (const weapon of others) {
-          const next = { ...builds, [to]: given.build }
-          const [mine] = await searchArtifacts(from, weapon, next)
-          if (!mine) continue
-          next[from] = mine.build
-          // (the others' artifacts for the Energy Recharge the move frees or takes away)
-          const team: Partial<Record<CharacterKey, KqmBuild>> = {}
-          for (const { characterKey: j } of optimized) {
-            if (j === from) continue
-            const theirs = next[j]!
-            const problem = await problemFor(j, theirs.weapon, next)
-            if (!problem) continue
-            const [top] = await searchArtifacts(j, theirs.weapon, next, {
-              setsList: [theirs.sets],
-              setsKept: 1,
-            })
-            if (top && better(top.score, scoreOf(problem, kqmValues(theirs))))
-              next[j] = top.build
-            team[j] = next[j]!
-          }
-          const score = await teamScore(next)
-          if (!score || !better(score, current)) continue
-          const gain =
-            current.deficit - score.deficit + score.total / current.total - 1
-          if (!found || gain > found.gain)
-            found = { ck: from, build: mine.build, gain, team }
-        }
+        const move = await handOver(from, to, given.build, others, current)
+        if (move && (!found || move.gain > found.gain)) found = move
+      }
+    }
+    return found
+  }
+
+  /**
+   * A one-copy weapon (`KQM_ONE_COPY`, a quest reward like Exaiphanes' Blade) handed to a
+   * teammate: the teammate takes it, the member who held it takes one of its best other weapons,
+   * and everyone's artifacts are searched again for the Energy Recharge that moves. A member's own
+   * step never takes a one-copy weapon a teammate holds, so its first holder would keep it for
+   * good. The best such move over the team that beats the team's builds.
+   */
+  const missedOneCopy = async () => {
+    const current = await teamScore(builds)
+    if (!current) return undefined
+    let found: Awaited<ReturnType<typeof handOver>>
+    for (const { characterKey: from } of optimized) {
+      const held = builds[from]!.weapon.key
+      if (!KQM_ONE_COPY.includes(held)) continue
+      const others = otherWeapons(from, (key) => key === held)
+      if (!others.length) continue
+      for (const { characterKey: to } of optimized) {
+        if (to === from) continue
+        // (as if `from` gave it up: a one-copy weapon is no option while a teammate holds it)
+        const weapon = weaponsFor(to, { ...builds, [from]: undefined }).find(
+          (w) => w.key === held
+        )
+        if (!weapon) continue
+        const [given] = await searchArtifacts(to, weapon, builds)
+        if (!given) continue
+        const move = await handOver(from, to, given.build, others, current)
+        if (move && (!found || move.gain > found.gain)) found = move
       }
     }
     return found
@@ -561,6 +623,7 @@ export function createKqmRunAdoption(
     missedBest,
     missedFavonius,
     missedHandoff,
+    missedOneCopy,
     missedPair,
     replayFor,
     settlePlay,
