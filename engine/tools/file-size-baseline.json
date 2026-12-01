@@ -1,6 +1,5 @@
 {
   "packages/model/db/src/Database/DataManagers/TeamDataManager.ts": 995,
   "packages/optimizers/kqm/src/kqm.ts": 2389,
-  "packages/sim/src/kits/Mavuika.ts": 986,
   "packages/sim/src/simulate.ts": 2044
 }
