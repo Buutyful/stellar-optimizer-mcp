@@ -3,7 +3,7 @@
 Newest first. One line per change: `- <local time with offset> · <commit> · <scope>: <summary>`.
 See AGENTS.md for the rules.
 
-- 2026-12-01 06:21 +05:30 · pending · engine: changelog stamping and check.mjs find lines added in a merge commit (git log -m), as a subtree pull or a merge of the site makes them; before, such a line could never be stamped
+- 2026-12-01 06:21 +05:30 · 48dfb0a6 · engine: changelog stamping and check.mjs find lines added in a merge commit (git log -m), as a subtree pull or a merge of the site makes them; before, such a line could never be stamped
 - 2026-12-01 06:19 +05:30 · 12486cd2 · formulas: no test config (its tests are the site's), so Nx gives it no test target; the standalone `nx run-many -t test` stopped on it with "no test files", every other package passing with the site's counts
 - 2026-12-01 06:11 +05:30 · 7dfa7ced · engine: the 14 packages moved from the site lose their site-era settings, which failed the standalone run: common/database's test outputs (a site coverage path Nx rejects), coverage directories and Vite caches above the repo, calc/uidata's @nx/react typings, the copy-assets plugin, the project schema paths and the test-target overrides; their test configs are vitest.config.mts like every other package (model/db keeps jsdom) and they are tagged scope:engine; the seven affected suites pass with the same counts
 - 2026-12-01 06:08 +05:30 · 18a1d918 · engine: `nx run-many -t typecheck` (or test) in the standalone repo called itself without end: Nx made the root package.json's typecheck and test scripts targets of the root project, and each runs nx run-many again; package.json sets nx.includedScripts to none, so the root project has only its check target
