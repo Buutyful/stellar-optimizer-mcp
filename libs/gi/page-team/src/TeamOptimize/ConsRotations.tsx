@@ -1,11 +1,17 @@
+import type {
+  ConsRotationSuggestion,
+  FoundConsRotation,
+} from '@genshin-optimizer/engine/optimizers/rotation'
+import {
+  constellationHintOf,
+  KEEP_BASE_ROTATION,
+} from '@genshin-optimizer/engine/optimizers/rotation'
+import type { RotationMember } from '@genshin-optimizer/engine/sim'
+import { parseRotation } from '@genshin-optimizer/engine/sim'
 import { characterAsset } from '@genshin-optimizer/gi/assets'
 import type { CharacterKey, GenderKey } from '@genshin-optimizer/gi/consts'
 import type { ArtCharDatabase } from '@genshin-optimizer/gi/db'
 import { giTokens } from '@genshin-optimizer/gi/theme'
-import type { ConsRotationSuggestion, FoundConsRotation } from '@genshin-optimizer/engine/optimizers/rotation'
-import type { RotationMember } from '@genshin-optimizer/engine/sim'
-import { constellationHintOf, KEEP_BASE_ROTATION } from '@genshin-optimizer/engine/optimizers/rotation'
-import { parseRotation } from '@genshin-optimizer/engine/sim'
 import AddRoundedIcon from '@mui/icons-material/AddRounded'
 import AutoAwesomeRoundedIcon from '@mui/icons-material/AutoAwesomeRounded'
 import AutoFixHighRoundedIcon from '@mui/icons-material/AutoFixHighRounded'

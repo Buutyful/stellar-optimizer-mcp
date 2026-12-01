@@ -1,13 +1,23 @@
+import type { KqmBuild } from '@genshin-optimizer/engine/optimizers/kqm'
+import type {
+  SimBuffOwner,
+  SimGear,
+  SimHit,
+} from '@genshin-optimizer/engine/sim'
+import { GEAR_KEYS, rotationAttacks } from '@genshin-optimizer/engine/sim'
+import type {
+  TeamDataOverrides,
+  TeamOptMember,
+} from '@genshin-optimizer/engine/team'
+import {
+  ownConditional,
+  simulateWrittenAsync,
+} from '@genshin-optimizer/engine/team'
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import { allArtifactSetKeys, allWeaponKeys } from '@genshin-optimizer/gi/consts'
 import type { TeamOptAttack, TeamOptKqm } from '@genshin-optimizer/gi/db'
 import { useDatabase, useDBMeta } from '@genshin-optimizer/gi/db-ui'
 import type { TeamData } from '@genshin-optimizer/gi/ui'
-import type { KqmBuild } from '@genshin-optimizer/engine/optimizers/kqm'
-import type { SimBuffOwner, SimGear, SimHit } from '@genshin-optimizer/engine/sim'
-import type { TeamDataOverrides, TeamOptMember } from '@genshin-optimizer/engine/team'
-import { GEAR_KEYS, rotationAttacks } from '@genshin-optimizer/engine/sim'
-import { ownConditional, simulateWrittenAsync } from '@genshin-optimizer/engine/team'
 import { alpha, Box, ButtonBase, Typography } from '@mui/material'
 import type { ReactNode } from 'react'
 import {

@@ -1,13 +1,27 @@
 import { PageHeader } from '@genshin-optimizer/common/ui'
+import type {
+  RotationMember,
+  RotationStep,
+} from '@genshin-optimizer/engine/sim'
+import { parseRotation, pingToSwapFrames } from '@genshin-optimizer/engine/sim'
 import type { CharacterKey, SubstatKey } from '@genshin-optimizer/gi/consts'
 import { useDatabase, useDBMeta } from '@genshin-optimizer/gi/db-ui'
 import { nextPaint } from '@genshin-optimizer/gi/solver'
 import { getCharEle } from '@genshin-optimizer/gi/stats'
 import { giCtaSx, giTokens } from '@genshin-optimizer/gi/theme'
-import type { TeamLink, TeamLinkMember, TeamLinkProblem, TeamLinkTeam } from '@genshin-optimizer/gi/ui'
-import type { RotationMember, RotationStep } from '@genshin-optimizer/engine/sim'
-import { CharacterName, decodeTeamLink, readTeamLink, TEAM_LINK_PARAM, teamLinkBuildTc } from '@genshin-optimizer/gi/ui'
-import { parseRotation, pingToSwapFrames } from '@genshin-optimizer/engine/sim'
+import type {
+  TeamLink,
+  TeamLinkMember,
+  TeamLinkProblem,
+  TeamLinkTeam,
+} from '@genshin-optimizer/gi/ui'
+import {
+  CharacterName,
+  decodeTeamLink,
+  readTeamLink,
+  TEAM_LINK_PARAM,
+  teamLinkBuildTc,
+} from '@genshin-optimizer/gi/ui'
 import ArrowForwardRoundedIcon from '@mui/icons-material/ArrowForwardRounded'
 import ChevronRightRoundedIcon from '@mui/icons-material/ChevronRightRounded'
 import ErrorOutlineRoundedIcon from '@mui/icons-material/ErrorOutlineRounded'

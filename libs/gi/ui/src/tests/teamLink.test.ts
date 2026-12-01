@@ -1,10 +1,20 @@
 import { SandboxStorage } from '@genshin-optimizer/common/database'
+import { teamOptMembers } from '@genshin-optimizer/engine/team'
 import { ArtCharDatabase } from '@genshin-optimizer/gi/db'
 import { deflateSync, strToU8 } from 'fflate'
 import { describe, expect, it } from 'vitest'
 import type { TeamLinkJson } from '../'
-import { createTeamFromLink, decodeTeamLink, encodeTeamLink, readTeamLink, teamLinkFromText, teamLinkOwnGear, teamLinkUrl, teamLinkUseImported, teamLinkUseOwnGear } from '../'
-import { teamOptMembers } from '@genshin-optimizer/engine/team'
+import {
+  createTeamFromLink,
+  decodeTeamLink,
+  encodeTeamLink,
+  readTeamLink,
+  teamLinkFromText,
+  teamLinkOwnGear,
+  teamLinkUrl,
+  teamLinkUseImported,
+  teamLinkUseOwnGear,
+} from '../'
 
 const link = (): TeamLinkJson => ({
   format: 'stellar-team',

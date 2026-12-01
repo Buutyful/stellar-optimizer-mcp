@@ -20,6 +20,8 @@
       "!!.nx/workspace-data",
       "!!engine",
       "!**/*_gen.json",
+      "!apps/frontend/seo-builds.json",
+      "!libs/gi/ui/src/changelog/changelog.json",
       "!libs/**/*/localization/assets/locales/**/*/*.json"
     ]
   },

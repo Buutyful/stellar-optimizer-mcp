@@ -2,12 +2,38 @@ import {
   InfoTooltipInline,
   SuspenseTooltip,
 } from '@genshin-optimizer/common/ui'
+import type { RotationEnergy } from '@genshin-optimizer/engine/energy'
 import type { FightEnemy, FightTeam } from '@genshin-optimizer/engine/fight'
 import {
   appliedStygianPreset,
   MOONGECKO_BOSS,
   startsWithoutEnergy,
 } from '@genshin-optimizer/engine/fight'
+import type {
+  KqmResult,
+  KqmTeamOption,
+} from '@genshin-optimizer/engine/optimizers/kqm'
+import {
+  KQM_ER_DEFAULT,
+  KQM_TALENT_DEFAULT,
+  kqmBuildThreads,
+  kqmBuildThreadsAuto,
+  kqmBuildThreadsMax,
+  kqmConstellation,
+  kqmDefaultExcludedWeapons,
+  kqmEnergyRequirement,
+  kqmExcludedWeapons,
+  kqmHasEnergyRequirement,
+  kqmLockedWeapon,
+  kqmMemberConstellation,
+  kqmMemberStandard,
+  kqmTalentLevel,
+  kqmTeamOverrides,
+  kqmWeapons,
+  setKqmBuildThreads,
+} from '@genshin-optimizer/engine/optimizers/kqm'
+import type { TeamOptMember } from '@genshin-optimizer/engine/team'
+import { teamOptMembers } from '@genshin-optimizer/engine/team'
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import type {
   ArtCharDatabase,
@@ -19,12 +45,12 @@ import { useDatabase, useDBMeta, useTeam } from '@genshin-optimizer/gi/db-ui'
 import { StatIcon } from '@genshin-optimizer/gi/svgicons'
 import { giCtaSx, giTokens } from '@genshin-optimizer/gi/theme'
 import type { RunEnemy, TeamData } from '@genshin-optimizer/gi/ui'
-import type { RotationEnergy } from '@genshin-optimizer/engine/energy'
-import type { KqmResult, KqmTeamOption } from '@genshin-optimizer/engine/optimizers/kqm'
-import type { TeamOptMember } from '@genshin-optimizer/engine/team'
-import { CharacterName, EnemyDefeatTime, EnemySummary, sameRunEnemy } from '@genshin-optimizer/gi/ui'
-import { KQM_ER_DEFAULT, KQM_TALENT_DEFAULT, kqmBuildThreads, kqmBuildThreadsAuto, kqmBuildThreadsMax, kqmConstellation, kqmDefaultExcludedWeapons, kqmEnergyRequirement, kqmExcludedWeapons, kqmHasEnergyRequirement, kqmLockedWeapon, kqmMemberConstellation, kqmMemberStandard, kqmTalentLevel, kqmTeamOverrides, kqmWeapons, setKqmBuildThreads } from '@genshin-optimizer/engine/optimizers/kqm'
-import { teamOptMembers } from '@genshin-optimizer/engine/team'
+import {
+  CharacterName,
+  EnemyDefeatTime,
+  EnemySummary,
+  sameRunEnemy,
+} from '@genshin-optimizer/gi/ui'
 import ArrowForwardIcon from '@mui/icons-material/ArrowForward'
 import CalculateOutlinedIcon from '@mui/icons-material/CalculateOutlined'
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline'

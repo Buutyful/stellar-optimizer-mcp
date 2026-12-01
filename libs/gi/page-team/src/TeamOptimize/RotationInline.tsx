@@ -1,12 +1,19 @@
+import type { KqmBuild } from '@genshin-optimizer/engine/optimizers/kqm'
+import type {
+  RotationAction,
+  RotationMember,
+  RotationStep,
+} from '@genshin-optimizer/engine/sim'
+import {
+  isSacrificialWeapon,
+  parseRotation,
+} from '@genshin-optimizer/engine/sim'
+import type { TeamOptMember } from '@genshin-optimizer/engine/team'
+import { simulateWrittenAsync } from '@genshin-optimizer/engine/team'
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import type { TeamOptKqm } from '@genshin-optimizer/gi/db'
 import { useDatabase, useDBMeta } from '@genshin-optimizer/gi/db-ui'
 import { giCtaSx, giTokens } from '@genshin-optimizer/gi/theme'
-import type { KqmBuild } from '@genshin-optimizer/engine/optimizers/kqm'
-import type { RotationAction, RotationMember, RotationStep } from '@genshin-optimizer/engine/sim'
-import type { TeamOptMember } from '@genshin-optimizer/engine/team'
-import { isSacrificialWeapon, parseRotation } from '@genshin-optimizer/engine/sim'
-import { simulateWrittenAsync } from '@genshin-optimizer/engine/team'
 import EditRoundedIcon from '@mui/icons-material/EditRounded'
 import ReplayRoundedIcon from '@mui/icons-material/ReplayRounded'
 import WarningAmberRoundedIcon from '@mui/icons-material/WarningAmberRounded'

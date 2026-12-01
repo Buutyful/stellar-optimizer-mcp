@@ -3,6 +3,18 @@ import {
   useDataManagerValues,
 } from '@genshin-optimizer/common/database-ui'
 import { CardThemed, ModalWrapper } from '@genshin-optimizer/common/ui'
+import {
+  kqmEnergyRequirement,
+  kqmMemberConstellation,
+  kqmTalentLevel,
+} from '@genshin-optimizer/engine/optimizers/kqm'
+import type { RotationMember } from '@genshin-optimizer/engine/sim'
+import {
+  parseRotation,
+  rotationTemplateKinds,
+  templatesForTeam,
+} from '@genshin-optimizer/engine/sim'
+import { teamOptMembers } from '@genshin-optimizer/engine/team'
 import { artifactDefIcon, weaponAsset } from '@genshin-optimizer/gi/assets'
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import {
@@ -13,12 +25,22 @@ import type { TeamKqmRunSummary, TeamOptKqm } from '@genshin-optimizer/gi/db'
 import { useDatabase, useDBMeta } from '@genshin-optimizer/gi/db-ui'
 import { kqmStandardOf } from '@genshin-optimizer/gi/solver'
 import { giCtaSx, giTokens } from '@genshin-optimizer/gi/theme'
-import type { VersionsCardData, VersionsCardTeam } from '@genshin-optimizer/gi/ui'
-import type { RotationMember } from '@genshin-optimizer/engine/sim'
-import { BETA_LABEL, CardImageDialog, CharacterName, CharacterSingleSelectionModal, currentRelease, kqmCardFace, renderVersionsCard, safeName, versionsCardHeight, versionsCardWidth } from '@genshin-optimizer/gi/ui'
-import { kqmEnergyRequirement, kqmMemberConstellation, kqmTalentLevel } from '@genshin-optimizer/engine/optimizers/kqm'
-import { parseRotation, rotationTemplateKinds, templatesForTeam } from '@genshin-optimizer/engine/sim'
-import { teamOptMembers } from '@genshin-optimizer/engine/team'
+import type {
+  VersionsCardData,
+  VersionsCardTeam,
+} from '@genshin-optimizer/gi/ui'
+import {
+  BETA_LABEL,
+  CardImageDialog,
+  CharacterName,
+  CharacterSingleSelectionModal,
+  currentRelease,
+  kqmCardFace,
+  renderVersionsCard,
+  safeName,
+  versionsCardHeight,
+  versionsCardWidth,
+} from '@genshin-optimizer/gi/ui'
 import AddIcon from '@mui/icons-material/Add'
 import ArrowDownwardRoundedIcon from '@mui/icons-material/ArrowDownwardRounded'
 import ArrowForwardIcon from '@mui/icons-material/ArrowForward'

@@ -1,3 +1,11 @@
+import { kqmMemberConstellation } from '@genshin-optimizer/engine/optimizers/kqm'
+import {
+  mainPart,
+  parseRotation,
+  supportPart,
+  swapRotationMembers,
+} from '@genshin-optimizer/engine/sim'
+import { teamOptMembers } from '@genshin-optimizer/engine/team'
 import type { CharacterKey, GenderKey } from '@genshin-optimizer/gi/consts'
 import { signatureWeapons } from '@genshin-optimizer/gi/consts'
 import type {
@@ -6,9 +14,6 @@ import type {
   TeamOptKqm,
 } from '@genshin-optimizer/gi/db'
 import { defaultTeamOptKqm, initTeamOpt } from '@genshin-optimizer/gi/db'
-import { kqmMemberConstellation } from '@genshin-optimizer/engine/optimizers/kqm'
-import { mainPart, parseRotation, supportPart, swapRotationMembers } from '@genshin-optimizer/engine/sim'
-import { teamOptMembers } from '@genshin-optimizer/engine/team'
 import type { i18n } from 'i18next'
 import {
   applySavedRotation,

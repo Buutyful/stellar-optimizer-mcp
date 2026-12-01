@@ -1,4 +1,14 @@
 import { evalIfFunc, valueString } from '@genshin-optimizer/common/util'
+import type { KqmResult } from '@genshin-optimizer/engine/optimizers/kqm'
+import type { BuffRef, TeamDataOverrides } from '@genshin-optimizer/engine/team'
+import {
+  buffRefKey,
+  getTeamDataWith,
+  teamConditionals,
+  teamOptBonusStats,
+  teamOptMembers,
+  teamRuleConditionals,
+} from '@genshin-optimizer/engine/team'
 import type {
   ArtifactSetKey,
   CharacterKey,
@@ -28,10 +38,7 @@ import {
 } from '@genshin-optimizer/gi/sheets'
 import { getCharStat } from '@genshin-optimizer/gi/stats'
 import type { TeamData } from '@genshin-optimizer/gi/ui'
-import type { KqmResult } from '@genshin-optimizer/engine/optimizers/kqm'
-import type { BuffRef, TeamDataOverrides } from '@genshin-optimizer/engine/team'
 import { resolveInfo } from '@genshin-optimizer/gi/ui'
-import { buffRefKey, getTeamDataWith, teamConditionals, teamOptBonusStats, teamOptMembers, teamRuleConditionals } from '@genshin-optimizer/engine/team'
 import type { UIData } from '@genshin-optimizer/gi/uidata'
 import { uiDataForTeam } from '@genshin-optimizer/gi/uidata'
 import { input } from '@genshin-optimizer/gi/wr'

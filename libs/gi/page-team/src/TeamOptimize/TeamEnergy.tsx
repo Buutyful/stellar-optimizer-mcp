@@ -3,7 +3,24 @@ import {
   useDataManagerValues,
 } from '@genshin-optimizer/common/database-ui'
 import { InfoTooltipInline } from '@genshin-optimizer/common/ui'
+import type { RotationEnergy } from '@genshin-optimizer/engine/energy'
+import {
+  isCalcEnergyWeapon,
+  isFavonius,
+  syncEnergyCalculator,
+  withRotationEnergy,
+} from '@genshin-optimizer/engine/energy'
 import { startsWithoutEnergy } from '@genshin-optimizer/engine/fight'
+import type { TeamOptMember } from '@genshin-optimizer/engine/team'
+import {
+  canWield,
+  isWeaponExcludedFor,
+  teamCalculatorEnergy,
+  teamCalculatorTargets,
+  teamEnergyAuto,
+  teamOptCurrentWeapons,
+  teamOptWeaponCandidates,
+} from '@genshin-optimizer/engine/team'
 import type { CharacterKey, WeaponKey } from '@genshin-optimizer/gi/consts'
 import type {
   ArtCharDatabase,
@@ -13,10 +30,6 @@ import type {
 } from '@genshin-optimizer/gi/db'
 import { useDatabase, useDBMeta, useTeam } from '@genshin-optimizer/gi/db-ui'
 import { giCtaSx } from '@genshin-optimizer/gi/theme'
-import type { RotationEnergy } from '@genshin-optimizer/engine/energy'
-import type { TeamOptMember } from '@genshin-optimizer/engine/team'
-import { isCalcEnergyWeapon, isFavonius, syncEnergyCalculator, withRotationEnergy } from '@genshin-optimizer/engine/energy'
-import { canWield, isWeaponExcludedFor, teamCalculatorEnergy, teamCalculatorTargets, teamEnergyAuto, teamOptCurrentWeapons, teamOptWeaponCandidates } from '@genshin-optimizer/engine/team'
 import CloseIcon from '@mui/icons-material/Close'
 import { Box, Button, Drawer, IconButton, Typography } from '@mui/material'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'

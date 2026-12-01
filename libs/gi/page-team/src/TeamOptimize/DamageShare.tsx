@@ -1,5 +1,6 @@
 import { InfoTooltipInline } from '@genshin-optimizer/common/ui'
 import { objPathValue } from '@genshin-optimizer/common/util'
+import type { TeamOptEvaluation } from '@genshin-optimizer/engine/optimizers/team'
 import type {
   CharacterKey,
   ElementWithPhyKey,
@@ -8,7 +9,6 @@ import type { TeamOptAttack } from '@genshin-optimizer/gi/db'
 import { getCharEle } from '@genshin-optimizer/gi/stats'
 import { ElementIcon } from '@genshin-optimizer/gi/svgicons'
 import type { TeamData } from '@genshin-optimizer/gi/ui'
-import type { TeamOptEvaluation } from '@genshin-optimizer/engine/optimizers/team'
 import { resolveInfo } from '@genshin-optimizer/gi/ui'
 import type { CalcResult } from '@genshin-optimizer/gi/uidata'
 import { Box, Tooltip, Typography } from '@mui/material'

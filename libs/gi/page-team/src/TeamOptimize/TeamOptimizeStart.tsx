@@ -1,7 +1,10 @@
+import {
+  type RotationTemplate,
+  templatesForTeam,
+} from '@genshin-optimizer/engine/sim'
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import { useDatabase, useTeam } from '@genshin-optimizer/gi/db-ui'
 import { giTokens } from '@genshin-optimizer/gi/theme'
-import { type RotationTemplate, templatesForTeam } from '@genshin-optimizer/engine/sim'
 import AddRoundedIcon from '@mui/icons-material/AddRounded'
 import ArrowForwardRoundedIcon from '@mui/icons-material/ArrowForwardRounded'
 import { alpha, Box, ButtonBase, Tooltip, Typography } from '@mui/material'

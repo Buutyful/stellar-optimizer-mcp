@@ -1,3 +1,51 @@
+import {
+  calculateEnergyRecharge,
+  isCalcEnergyWeapon,
+  isFavonius,
+  syncEnergyCalculator,
+  withRotationEnergy,
+} from '@genshin-optimizer/engine/energy'
+import type {
+  KqmBuild,
+  KqmResult,
+  KqmStep,
+  KqmWeapon,
+} from '@genshin-optimizer/engine/optimizers/kqm'
+import {
+  kqmBuildWorkers,
+  kqmMemberConstellation,
+  optimizeTeamKqm,
+} from '@genshin-optimizer/engine/optimizers/kqm'
+import type { RotationScenario } from '@genshin-optimizer/engine/optimizers/rotation'
+import { withScenarioBurstEvery } from '@genshin-optimizer/engine/optimizers/rotation'
+import type {
+  TeamOptEvaluation,
+  TeamOptResult,
+  TeamOptStep,
+} from '@genshin-optimizer/engine/optimizers/team'
+import {
+  optimizeTeam,
+  teamOptRunGear,
+  teamOptUIData,
+} from '@genshin-optimizer/engine/optimizers/team'
+import type {
+  FrameData,
+  RotationMember,
+  RotationTimingSettings,
+} from '@genshin-optimizer/engine/sim'
+import type {
+  BonusStats,
+  RunAttackState,
+  TeamOptMember,
+} from '@genshin-optimizer/engine/team'
+import {
+  simTeamOf,
+  simulateWritten,
+  teamCalculatorTargets,
+  teamOptCurrentWeapons,
+  teamOptMembers,
+  writtenTeamReplay,
+} from '@genshin-optimizer/engine/team'
 import type {
   ArtifactSetKey,
   CharacterKey,
@@ -12,16 +60,6 @@ import type {
 import { defaultTeamOptKqm } from '@genshin-optimizer/gi/db'
 import { nextPaint } from '@genshin-optimizer/gi/solver'
 import { getWeaponStat } from '@genshin-optimizer/gi/stats'
-import type { KqmBuild, KqmResult, KqmStep, KqmWeapon } from '@genshin-optimizer/engine/optimizers/kqm'
-import type { RotationScenario } from '@genshin-optimizer/engine/optimizers/rotation'
-import type { TeamOptEvaluation, TeamOptResult, TeamOptStep } from '@genshin-optimizer/engine/optimizers/team'
-import type { FrameData, RotationMember, RotationTimingSettings } from '@genshin-optimizer/engine/sim'
-import type { BonusStats, RunAttackState, TeamOptMember } from '@genshin-optimizer/engine/team'
-import { calculateEnergyRecharge, isCalcEnergyWeapon, isFavonius, syncEnergyCalculator, withRotationEnergy } from '@genshin-optimizer/engine/energy'
-import { kqmBuildWorkers, kqmMemberConstellation, optimizeTeamKqm } from '@genshin-optimizer/engine/optimizers/kqm'
-import { withScenarioBurstEvery } from '@genshin-optimizer/engine/optimizers/rotation'
-import { optimizeTeam, teamOptRunGear, teamOptUIData } from '@genshin-optimizer/engine/optimizers/team'
-import { simTeamOf, simulateWritten, teamCalculatorTargets, teamOptCurrentWeapons, teamOptMembers, writtenTeamReplay } from '@genshin-optimizer/engine/team'
 import { uiInput } from '@genshin-optimizer/gi/wr'
 import type { i18n } from 'i18next'
 import { kqmEnergyEstimate } from './KqmEnergyCalculator'

@@ -7,6 +7,12 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 import { SandboxStorage } from '@genshin-optimizer/common/database'
+import {
+  kitModels,
+  parseRotation,
+  simulateRotation,
+} from '@genshin-optimizer/engine/sim'
+import { getTeamDataWith } from '@genshin-optimizer/engine/team'
 import type { CharacterKey, WeaponKey } from '@genshin-optimizer/gi/consts'
 import {
   allWeaponKeys,
@@ -21,10 +27,6 @@ import {
 } from '@genshin-optimizer/gi/stats'
 import { uiDataForTeam } from '@genshin-optimizer/gi/uidata'
 import { describe, expect, it } from 'vitest'
-import { getTeamDataWith } from '@genshin-optimizer/engine/team'
-import { kitModels } from '@genshin-optimizer/engine/sim'
-import { parseRotation } from '@genshin-optimizer/engine/sim'
-import { simulateRotation } from '@genshin-optimizer/engine/sim'
 
 const only = process.env['KIT']?.split(',')
 const keys = (Object.keys(kitModels) as CharacterKey[]).filter(
@@ -61,7 +63,8 @@ function formulaHalf(dir: string) {
       ? readFiles(join(FORMULAS, 'characters/traveler'))
       : readFile(join(FORMULAS, `characters/${a}.ts`))
   if (kind === 'Artifacts') return readFile(join(FORMULAS, `artifacts/${a}.ts`))
-  if (kind === 'Weapons') return readFile(join(FORMULAS, `weapons/${a}/${b}.ts`))
+  if (kind === 'Weapons')
+    return readFile(join(FORMULAS, `weapons/${a}/${b}.ts`))
   return ''
 }
 const readDir = (dir: string) => {

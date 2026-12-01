@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
 import { SandboxStorage } from '@genshin-optimizer/common/database'
+import {
+  evaluateTeamRotation,
+  recalculateTeamOpt,
+} from '@genshin-optimizer/engine/optimizers/team'
+import { teamOptMembers } from '@genshin-optimizer/engine/team'
 import { ArtCharDatabase } from '@genshin-optimizer/gi/db'
 import type { TeamLinkJson } from '@genshin-optimizer/gi/ui'
 import { readTeamLink } from '@genshin-optimizer/gi/ui'
-import { evaluateTeamRotation, recalculateTeamOpt } from '@genshin-optimizer/engine/optimizers/team'
-import { teamOptMembers } from '@genshin-optimizer/engine/team'
 import { describe, expect, it } from 'vitest'
 import {
   kqmRotationId,

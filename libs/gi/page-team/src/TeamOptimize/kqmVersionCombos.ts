@@ -1,11 +1,20 @@
+import { kqmMemberConstellation } from '@genshin-optimizer/engine/optimizers/kqm'
+import type { RotationTemplate } from '@genshin-optimizer/engine/sim'
+import {
+  mainPart,
+  mainPartSuggestions,
+  memberSteps,
+  parseRotation,
+  rotationTemplates,
+  supportPart,
+  supportPartSuggestions,
+  templatesForTeam,
+} from '@genshin-optimizer/engine/sim'
+import { teamOptMembers } from '@genshin-optimizer/engine/team'
 import type { CharacterKey, GenderKey } from '@genshin-optimizer/gi/consts'
 import { charKeyToLocCharKey } from '@genshin-optimizer/gi/consts'
 import type { ArtCharDatabase } from '@genshin-optimizer/gi/db'
 import { getCharEle } from '@genshin-optimizer/gi/stats'
-import type { RotationTemplate } from '@genshin-optimizer/engine/sim'
-import { kqmMemberConstellation } from '@genshin-optimizer/engine/optimizers/kqm'
-import { mainPart, mainPartSuggestions, memberSteps, parseRotation, rotationTemplates, supportPart, supportPartSuggestions, templatesForTeam } from '@genshin-optimizer/engine/sim'
-import { teamOptMembers } from '@genshin-optimizer/engine/team'
 import type { i18n } from 'i18next'
 import type { VersionSwap } from './kqmVersions'
 import {

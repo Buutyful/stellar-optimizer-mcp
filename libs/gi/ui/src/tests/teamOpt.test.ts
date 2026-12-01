@@ -1,5 +1,53 @@
 import { SandboxStorage } from '@genshin-optimizer/common/database'
 import { objPathValue } from '@genshin-optimizer/common/util'
+import { defaultEnergyCalculator } from '@genshin-optimizer/engine/energy'
+import {
+  kqmWeapons,
+  runInvestmentJob,
+} from '@genshin-optimizer/engine/optimizers/kqm'
+import type {
+  TeamOptResult,
+  TeamOptSession,
+  TeamOptSolver,
+} from '@genshin-optimizer/engine/optimizers/team'
+import {
+  clearTeamOptSolveMemo,
+  evaluateTeamRotation,
+  hitFormulaParts,
+  initStatus,
+  meetsSetRules,
+  optimizeTeam,
+  partTerms,
+  recalculateTeamOpt,
+  runTeamOpt,
+  statGains,
+  TeamOptRequirementsUnmet,
+  TeamOptSetRulesUnmet,
+  teamOptArtValues,
+  teamOptPool,
+  teamOptResultGear,
+  teamOptRunGear,
+  teamOptScreen,
+  teamOptUIData,
+  teamSensitivity,
+} from '@genshin-optimizer/engine/optimizers/team'
+import {
+  attackDamageOutcomes,
+  attackHitData,
+  attackSegments,
+  canAssignTeamWeapons,
+  rotationCalculation,
+  teamEnergyAuto,
+  teamOptBonusStats,
+  teamOptMembers,
+  teamOptWeaponCandidates,
+  teamRotationHits,
+  teamRotationNodes,
+  teamRuleOptions,
+  weaponCalculatorImpact,
+  withAttackStates,
+  wolfsGravestoneStates,
+} from '@genshin-optimizer/engine/team'
 import type {
   ArtifactSetKey,
   ArtifactSlotKey,
@@ -29,14 +77,7 @@ import {
   sum,
   uiInput,
 } from '@genshin-optimizer/gi/wr'
-import type { TeamOptResult, TeamOptSession, TeamOptSolver } from '@genshin-optimizer/engine/optimizers/team'
 import { getTeamDataCalc } from '../'
-import { defaultEnergyCalculator } from '@genshin-optimizer/engine/energy'
-import { kqmWeapons, runInvestmentJob } from '@genshin-optimizer/engine/optimizers/kqm'
-import { clearTeamOptSolveMemo, evaluateTeamRotation, hitFormulaParts, initStatus, meetsSetRules, optimizeTeam, partTerms, recalculateTeamOpt, runTeamOpt, statGains, TeamOptRequirementsUnmet, TeamOptSetRulesUnmet, teamOptArtValues, teamOptPool, teamOptResultGear, teamOptRunGear, teamOptScreen, teamOptUIData, teamSensitivity } from '@genshin-optimizer/engine/optimizers/team'
-import { attackDamageOutcomes, attackHitData, attackSegments, canAssignTeamWeapons, teamEnergyAuto, teamOptBonusStats, teamOptMembers, teamOptWeaponCandidates, teamRotationHits, teamRotationNodes, weaponCalculatorImpact, withAttackStates, wolfsGravestoneStates } from '@genshin-optimizer/engine/team'
-import { rotationCalculation } from '@genshin-optimizer/engine/team'
-import { teamRuleOptions } from '@genshin-optimizer/engine/team'
 
 // (these check that the rotation is computed as the app computes each attack, with the members'
 // own switches: the gear effects decided by rule are teamOptAutoGear.test.ts's)

@@ -1,4 +1,15 @@
 import { objPathValue } from '@genshin-optimizer/common/util'
+import type { TeamOptResult } from '@genshin-optimizer/engine/optimizers/team'
+import {
+  teamOptResultGear,
+  teamOptUIData,
+} from '@genshin-optimizer/engine/optimizers/team'
+import type { TeamOptHit } from '@genshin-optimizer/engine/team'
+import {
+  teamOptBonusStats,
+  teamOptMembers,
+  teamRotationHitsAsync,
+} from '@genshin-optimizer/engine/team'
 import {
   allLunarReactionKeys,
   allStellarReactionKeys,
@@ -10,11 +21,12 @@ import { useDatabase, useDBMeta } from '@genshin-optimizer/gi/db-ui'
 import { yieldTask } from '@genshin-optimizer/gi/solver'
 import { getCharEle } from '@genshin-optimizer/gi/stats'
 import type { TeamData } from '@genshin-optimizer/gi/ui'
-import type { TeamOptResult } from '@genshin-optimizer/engine/optimizers/team'
-import type { TeamOptHit } from '@genshin-optimizer/engine/team'
-import { DataContext, FieldDisplayList, NodeFieldDisplay, resolveInfo } from '@genshin-optimizer/gi/ui'
-import { teamOptResultGear, teamOptUIData } from '@genshin-optimizer/engine/optimizers/team'
-import { teamOptBonusStats, teamOptMembers, teamRotationHitsAsync } from '@genshin-optimizer/engine/team'
+import {
+  DataContext,
+  FieldDisplayList,
+  NodeFieldDisplay,
+  resolveInfo,
+} from '@genshin-optimizer/gi/ui'
 import type { CalcResult, UIData } from '@genshin-optimizer/gi/uidata'
 import { input, type NumNode } from '@genshin-optimizer/gi/wr'
 import {
