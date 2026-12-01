@@ -23,7 +23,7 @@ import type { ToggleButtonGroupProps } from '@mui/material'
 import { ToggleButton } from '@mui/material'
 import { useContext } from 'react'
 import { useTranslation } from 'react-i18next'
-import { DataContext } from '../context'
+import { DataContext } from '../../context'
 import { AdditiveReactionModeText } from './AdditiveReactionModeText'
 import { AmpReactionModeText } from './AmpReactionModeText'
 

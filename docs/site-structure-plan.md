@@ -52,13 +52,16 @@ libs/gi/page-team/src/
   team/                  team settings, loadouts, build dropdowns (TeamSetting and the loose root files)
 ```
 
-Checked on the import graph: this order has no upward import once `RotationWriter.tsx`'s ~20
-non-visual helpers and hooks (`useSimTeam`, `teamRotationEnergy`, `kqmRotationId`, the saved
-rotation and replay-key functions; nine logic files use them) move into `model/`, with
-`DamageShare.tsx`'s `attackElement` and `auras.ts`. The two cycles today
-(`AttackEditor`/`MemberRotation`/`ResultDetails`, `KqmVersionList`/`VersionCombosDialog`) stay
-inside one folder each. Three components the area takes from `CharacterDisplay` (artifact set
-config and editor, stat filter card) move to `gi/ui`.
+Checked on the import graph: this order has no upward import once the logic kept in component
+files is in modules of its own, which phase 2 did (`RotationWriter.tsx`'s store and replay, the
+attack element, the energy estimate, the template text, the search base; see Progress). The two
+cycles today (`AttackEditor`/`MemberRotation`/`ResultDetails`, `KqmVersionList`/
+`VersionCombosDialog`) stay inside one folder each. A third runs between the area and the
+character page: Team optimize takes three pieces from `CharacterDisplay` (artifact set config and
+editor, stat filter card), and the set config takes the area's UI kit (`ui`, `OptionTile`) back.
+Phase 3 puts those pieces, with the `CharacterDisplay` parts they use (`SettingsCard`,
+`OptimizationTargetEditorList`, `ArtifactSetEditor`), on the area's side, so the character page
+imports the area and not the other way.
 
 Separate libraries per layer would add little; one library with checked layers keeps the area
 whole. If it should be its own library later, `optimize/` moves out as one (`gi/team-optimize`).
@@ -85,11 +88,11 @@ browser smoke's team DPS unchanged, the production build's lazy chunks the same 
 | 1 | Housekeeping | `migrations.json` and `babel.config.json` gone (the React plugin no longer uses Babel); the `zz*` harnesses out of the tree; the 41 old type errors fixed; the Nx boilerplate READMEs replaced by one line each. `tools/` as `workers/`, `data/`, `release/` goes with phase 3's window: the other sessions' deploy and release scripts live there | small | low |
 | 2 | Logic out of components | `RotationWriter.tsx`'s helpers and hooks, `attackElement`, into model modules (no behaviour change) | small | low |
 | 3 | page-team folders | `optimize/` in its layers, `character/`, `enemy/`, `team/`; the layer check on | medium | moves files other sessions edit daily |
-| 4 | Shared UI | loose `gi/ui` components into their domain folders; `teamLink.ts` to the engine (`model/db`, compression through `common/util`); `tests/teamOpt.test.ts` to the engine's team optimizer tests, split by area; the three `CharacterDisplay` pieces to `gi/ui` | small | low |
+| 4 | Shared UI | loose `gi/ui` components into their domain folders. With phase 3's window: `teamLink.ts` to the engine (`model/db`) and `tests/teamOpt.test.ts` to the engine's team optimizer tests, each split by area (both over the engine's 800 lines, and edited most days) | small | low |
 | 5 | Names | `upopt` renamed for what it is (the artifact upgrade optimizer); the engine's packages imported by `engine/…` aliases instead of `gi/…` (a codemod over every import) | small, wide | touches every in-flight branch |
 | 6 | Big files | the 37 files over 800 lines split, largest first, each with screenshots before and after | large, ongoing | per file |
 
-Phases 0, 1, 2 and 4 can go now. Phase 3 and the alias rename in 5 touch files other sessions edit
+Phases 0, 1, 2 and 4's folders can go now. Phase 3 and the alias rename in 5 touch files other sessions edit
 every day: they go in one announced window, after the engine branch is on main, and the other
 sessions get a script that moves their changes to the new paths. Phase 6 goes file by file, when
 the session that owns that screen isn't changing it.
@@ -115,3 +118,11 @@ the session that owns that screen isn't changing it.
   `KqmEnergyCalculator`), `rotationText.ts` (from `RotationTemplates`), and `RotationSearchBase`
   into `rotationSearchSource.ts`. One type import stays, `timelineModel.ts` taking `BuffEffect`
   from `buffs.tsx`, which is in `shared/`, below `model/`.
+- Phase 4, 2026-12-01: `gi/ui`'s `components/` is domain folders only: the 18 loose files went
+  to `artifact/`, `team/`, `enemy/`, `weapon/`, `build/` and three new folders, `calc/` (hit and
+  reaction modes, the optimization target), `sheet/` (a sheet's documents and fields) and `stat/`
+  (`util.ts`, whose one export is `statPercent`, is `stat/statPercent.ts`). Each folder's
+  `index.ts` exports its files, and the library's exports are unchanged. `teamLink.ts` and
+  `tests/teamOpt.test.ts` wait for phase 3's window: both are edited most days and must be split
+  to move into the engine, which would lose git's tracking of those edits. The three
+  `CharacterDisplay` pieces stay in page-team: phase 3 settles them (see above).

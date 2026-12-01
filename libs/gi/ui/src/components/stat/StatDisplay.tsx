@@ -5,7 +5,7 @@ import type { StatKey } from '@genshin-optimizer/gi/keymap'
 import { KeyMap } from '@genshin-optimizer/gi/keymap'
 import { StatIcon } from '@genshin-optimizer/gi/svgicons'
 import { Box } from '@mui/material'
-import { statName } from '../util/statName'
+import { statName } from '../../util/statName'
 
 export function StatWithUnit({
   statKey,

@@ -24,8 +24,8 @@ import {
 } from '@mui/material'
 import { useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { statName } from '../util/statName'
-import { statPercent } from './util'
+import { statName } from '../../util/statName'
+import { statPercent } from './statPercent'
 
 export function StatEditorList({
   statKeys,

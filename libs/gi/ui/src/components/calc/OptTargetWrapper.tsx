@@ -4,13 +4,13 @@ import type { OptNode } from '@genshin-optimizer/gi/wr'
 import { forEachNodes } from '@genshin-optimizer/gi/wr'
 import type { ReactNode } from 'react'
 import { useContext, useMemo } from 'react'
-import { DataContext } from '../context/DataContext'
-import type { OptTargetContextObj } from '../context/OptTargetContext'
+import { DataContext } from '../../context/DataContext'
+import type { OptTargetContextObj } from '../../context/OptTargetContext'
 import {
   defOptTargetContextObj,
   OptTargetContext,
-} from '../context/OptTargetContext'
-import { optimizeNodesForScaling } from '../util'
+} from '../../context/OptTargetContext'
+import { optimizeNodesForScaling } from '../../util'
 
 export function OptTargetWrapper({ children }: { children: ReactNode }) {
   const {

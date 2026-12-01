@@ -44,7 +44,7 @@ A library uses only libraries below it. Nothing imports a page (the app loads th
 
 | Folder | What |
 |---|---|
-| `libs/gi/ui` | Shared components by domain: artifact, weapon, character, team, database, enemy, build card |
+| `libs/gi/ui` | Shared components, one folder per domain under `components/`: artifact, weapon, character, team, build (cards and tiles), loadout, enemy, database, calc (hit and reaction modes, the optimization target), sheet (a sheet's documents and fields), stat, conditional, toggles, changelog |
 | `libs/gi/sheets` | The display half of every character, weapon and artifact sheet (talent text, documents, images); the formulas are in `engine/packages/formulas` |
 | `libs/gi/db-ui` | React hooks and context for the database |
 | `libs/gi/theme` | The MUI theme and design tokens |

@@ -24,7 +24,7 @@ import { useCallback, useContext, useMemo } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router-dom'
 import { BuildEditContext, DataContext } from '../../../context'
-import { AddTeamInfo } from '../../AddTeamInfo'
+import { AddTeamInfo } from '../../team/AddTeamInfo'
 import { BuildCardButton } from '../buildCard'
 import { CharacterLevelSelect } from '../CharacterLevelSelect'
 import {

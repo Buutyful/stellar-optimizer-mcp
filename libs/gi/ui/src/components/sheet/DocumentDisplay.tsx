@@ -15,8 +15,8 @@ import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown'
 import type { SxProps } from '@mui/material'
 import { Box, Collapse, Divider, Typography } from '@mui/material'
 import { useContext, useState } from 'react'
-import { DataContext } from '../context'
-import { ConditionalDisplay } from './conditional/ConditionalDisplay'
+import { DataContext } from '../../context'
+import { ConditionalDisplay } from '../conditional/ConditionalDisplay'
 import { FieldsDisplay } from './FieldDisplay'
 
 export function DocumentDisplay({

@@ -22,7 +22,7 @@ import {
 } from '@mui/material'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { statName } from '../util/statName'
+import { statName } from '../../util/statName'
 
 /**
  * Rotating "expand" chevron, sized like a small IconButton. It is not a button itself: it sits

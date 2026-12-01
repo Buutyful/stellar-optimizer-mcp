@@ -34,9 +34,9 @@ import type React from 'react'
 import type { ReactNode } from 'react'
 import { Suspense, useCallback, useContext, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { DataContext, FormulaDataContext } from '../context'
-import { GetCalcDisplay, resolveInfo } from '../util'
-import { AmpReactionModeText } from './AmpReactionModeText'
+import { DataContext, FormulaDataContext } from '../../context'
+import { GetCalcDisplay, resolveInfo } from '../../util'
+import { AmpReactionModeText } from '../calc/AmpReactionModeText'
 
 export function FieldsDisplay({
   fields,

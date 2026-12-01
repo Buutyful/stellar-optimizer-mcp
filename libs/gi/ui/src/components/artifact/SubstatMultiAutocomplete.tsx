@@ -4,7 +4,7 @@ import { StatIcon } from '@genshin-optimizer/gi/svgicons'
 import { Chip } from '@mui/material'
 import { useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { statPercent } from './util'
+import { statPercent } from '../stat/statPercent'
 
 export function SubstatMultiAutocomplete<
   SubstatKeyParam extends SubstatKey | WeaponSubstatKey,

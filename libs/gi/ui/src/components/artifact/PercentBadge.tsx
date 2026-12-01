@@ -1,7 +1,7 @@
 import { SqBadge } from '@genshin-optimizer/common/ui'
 import { clamp } from '@genshin-optimizer/common/util'
 import type { ButtonProps } from '@mui/material'
-import type { RollColorKey } from './artifact'
+import type { RollColorKey } from './'
 /**
  * Note, all inputs should be in decimals, and this component will output percentages.
  * @param param0
