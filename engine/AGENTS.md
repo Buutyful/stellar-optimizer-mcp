@@ -138,7 +138,10 @@ Every change adds one line at the top of `CHANGELOG.md`, in the same commit:
 
 ## Standalone repo
 
-The site holds the engine at `engine/`; the standalone history comes from it:
+The engine is developed in the site, in its `engine/` folder: a change to the engine and the UI
+that uses it is one commit there. A standalone repo is made from it when one is needed (to share
+the engine, or for a team of its own); until then there is none to keep in step. Its history comes
+from the site's `engine/`:
 
 ```
 git subtree split --prefix=engine -b engine-split     in the site
@@ -146,8 +149,9 @@ git clone -b engine-split <site> stellar-engine        once; later: git pull <si
 yarn install && node tools/changelog.mjs stamp --all   then commit the re-stamped ids
 ```
 
-Changes are made in the site's `engine/` and split again. Once the engine has its own remote,
-the site takes changes back with `git subtree pull --prefix=engine <remote> main`.
+Changes are made in the site's `engine/` and split again. Once the engine has its own remote and its
+own team, engine changes are made there instead (never in both at once), and the site takes them
+with `git subtree pull --prefix=engine <remote> main`.
 
 `package.json` pins exact versions, the ones the site runs, so both test against the same tools
 and runtime packages: change a version in both together and refresh `yarn.lock`
