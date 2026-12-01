@@ -27,6 +27,7 @@ import {
   GEAR_KEYS,
   kitModels,
   lastRotation,
+  MAX_LOOPS,
   needsRotationCalculation,
   openerCounted as openerIsCounted,
   parseRotation,
@@ -56,10 +57,11 @@ import { teamRuleConditionals } from './ruleConditionals'
 
 /**
  * An ER calculator's "Burst: Every 2nd" / "Every 3rd": members whose Burst plays only every Nth
- * rotation (`energySource === 'calculator'`), as set by hand; undefined when every member bursts
- * every rotation. A cadence the calculator filled in from the rotation describes how it played
- * (an optional "Q?" it skipped): played again as "every Nth", the rotation would be repeated N
- * times over for the same result (12 times for a "Q?" that fires once in 12)
+ * rotation (`energySource === 'calculator'`); undefined when every member bursts every rotation.
+ * A cadence the calculator filled in from the rotation plays too, as its Energy is counted: an
+ * optional "Q?" it counts every 2nd rotation plays every 2nd. One past `MAX_LOOPS` rotations does
+ * not: that "Q?" is one its cooldown skips as played already (once in 12.2 rotations), and played
+ * again as "every 12th" the rotation would be repeated 12 times over for the same result.
  */
 function burstEveryOf(
   energySource: TeamOpt['energySource'] | undefined,
@@ -67,20 +69,23 @@ function burstEveryOf(
 ) {
   if (energySource !== 'calculator' || !calculator) return undefined
   const every = Object.fromEntries(
-    Object.entries(calculator.members).map(([k, m]) => [
-      k,
-      m?.edited?.includes('burstEvery') ? (m.burstEvery ?? 1) : 1,
-    ])
+    Object.entries(calculator.members).map(([k, m]) => {
+      const n = m?.burstEvery ?? 1
+      return [
+        k,
+        m?.edited?.includes('burstEvery') || Math.round(n) <= MAX_LOOPS ? n : 1,
+      ]
+    })
   ) as Partial<Record<CharacterKey, number>>
   return Object.values(every).some((n) => n !== 1) ? every : undefined
 }
 
-/** KQM theorycrafting's ER calculator "Burst: Every 2nd / 3rd / Skip" per member, as set by hand */
+/** KQM theorycrafting's ER calculator "Burst: Every 2nd / 3rd / Skip" per member */
 export function kqmBurstEvery(kqm: TeamOptKqm | undefined) {
   return burstEveryOf(kqm?.energySource, kqm?.energyCalculator)
 }
 
-/** Team optimize's ER calculator "Burst: Every 2nd / 3rd / Skip" per member, as set by hand */
+/** Team optimize's ER calculator "Burst: Every 2nd / 3rd / Skip" per member */
 export function teamBurstEvery(teamOpt: TeamOpt | undefined) {
   return burstEveryOf(teamOpt?.energySource, teamOpt?.energyCalculator)
 }
