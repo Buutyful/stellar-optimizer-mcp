@@ -441,6 +441,33 @@ describe('team rotation', () => {
     expect(result!.builds[shenhe]!.flower).toBe(ids.crit.flower)
   })
 
+  it('removes starting artifacts outside a member’s pool (a main stat it does not allow) without relying on a better replacement', async () => {
+    const { database, teamId, ayakaId, ids } = setup()
+    const optConfigId = database.teamChars.get(ayakaId)!.optConfigId
+    // (her circlet is ATK%: only Crit DMG allowed there)
+    database.optConfigs.set(optConfigId, {
+      mainStatKeys: { sands: [], goblet: [], circlet: ['critDMG_'] },
+    })
+    const result = await optimizeTeam({
+      database,
+      teamId,
+      gender: 'F',
+      teamOpt: {
+        ...initTeamOpt(),
+        attacks: {
+          [ayaka]: [attack(['skill', 'press'], 1)],
+          [shenhe]: [attack(['skill', 'press'], 1)],
+        },
+        keep: [shenhe],
+      },
+      maxRounds: 0,
+      solve: async () => undefined,
+    })
+    expect(result).toBeDefined()
+    expect(result!.builds[ayaka]!.circlet).toBeUndefined()
+    expect(result!.builds[ayaka]!.sands).toBe(ids.atk.sands)
+  })
+
   it('counts each attack as the app computes it', () => {
     const { database, teamId } = setup()
     const attacks: TeamOpt['attacks'] = {

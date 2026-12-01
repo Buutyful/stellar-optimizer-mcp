@@ -52,7 +52,7 @@ import type {
   TeamOptSolver,
 } from './solveTypes'
 import type { TeamState } from './teamState'
-import { buildsOf, copyState } from './teamState'
+import { buildsOf, copyState, teamOptPool } from './teamState'
 
 /** A run's members, gear pools, evaluation, solver problems and set rules, from its request */
 export function createTeamSetup({
@@ -254,14 +254,25 @@ export function createTeamSetup({
     : shownBonusStats
 
   // The starting state: the members' current builds (an artifact in two of them stays with the
-  // first) and weapons. An optimized member's excluded artifacts (the team's list, and its own
-  // Optimize-tab list unless the team uses those) are left out: kept, they would stay whenever
-  // nothing without them beats the current build. Kept members' builds stay whole.
-  const excludedFrom = (member: TeamOptMember, id: string) =>
-    !teamOpt.keep.includes(member.characterKey) &&
-    (!!teamOpt.excludedArts?.includes(id) ||
-      (!teamOpt.useExcludedArts &&
-        !!optConfigs[member.characterKey]?.artExclusion.includes(id)))
+  // first) and weapons. An optimized member's pieces outside its pool are left out (`teamOptPool`:
+  // the team's excluded list, its own Optimize-tab list unless the team uses those, the levels and
+  // main stats the run allows it): kept, they would stay whenever nothing allowed beats the current
+  // build. Kept members' builds stay whole.
+  const teamLocations = new Set(members.map((m) => m.location as string))
+  const leftOut = (member: TeamOptMember, id: string) => {
+    if (teamOpt.keep.includes(member.characterKey)) return false
+    const art = database.arts.get(id)
+    const optConfig = optConfigs[member.characterKey]
+    if (!art || !optConfig) return !!teamOpt.excludedArts?.includes(id)
+    return !teamOptPool(
+      [art],
+      member,
+      optConfig,
+      teamOpt,
+      teamLocations,
+      new Set()
+    ).length
+  }
   const state: TeamState = { builds: {}, weaponIds: {} }
   const claimed = new Set<string>()
   for (const member of members) {
@@ -271,7 +282,7 @@ export function createTeamSetup({
       (slotKey) => {
         const id = member.artifactIds[slotKey]
         if (!id || claimed.has(id) || !database.arts.get(id)) return undefined
-        if (excludedFrom(member, id)) return undefined
+        if (leftOut(member, id)) return undefined
         claimed.add(id)
         return id
       }
@@ -422,7 +433,6 @@ export function createTeamSetup({
         (before.members[b.characterKey] ?? 0) -
           (before.members[a.characterKey] ?? 0)
     )
-  const teamLocations = new Set(members.map((m) => m.location as string))
   const allArts = database.arts.values
   const shouldFold = ({ path: [p] }: { path: readonly string[] }) => p !== 'dyn'
 
