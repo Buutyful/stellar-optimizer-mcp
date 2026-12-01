@@ -56,7 +56,10 @@ import { teamRuleConditionals } from './ruleConditionals'
 
 /**
  * An ER calculator's "Burst: Every 2nd" / "Every 3rd": members whose Burst plays only every Nth
- * rotation (`energySource === 'calculator'`); undefined when every member bursts every rotation.
+ * rotation (`energySource === 'calculator'`), as set by hand; undefined when every member bursts
+ * every rotation. A cadence the calculator filled in from the rotation describes how it played
+ * (an optional "Q?" it skipped): played again as "every Nth", the rotation would be repeated N
+ * times over for the same result (12 times for a "Q?" that fires once in 12)
  */
 function burstEveryOf(
   energySource: TeamOpt['energySource'] | undefined,
@@ -64,29 +67,22 @@ function burstEveryOf(
 ) {
   if (energySource !== 'calculator' || !calculator) return undefined
   const every = Object.fromEntries(
-    Object.entries(calculator.members).map(([k, m]) => [k, m?.burstEvery ?? 1])
+    Object.entries(calculator.members).map(([k, m]) => [
+      k,
+      m?.edited?.includes('burstEvery') ? (m.burstEvery ?? 1) : 1,
+    ])
   ) as Partial<Record<CharacterKey, number>>
   return Object.values(every).some((n) => n !== 1) ? every : undefined
 }
 
-/**
- * Team optimize's ER calculator "Burst: Every 2nd / 3rd / Skip" per member;
- * none unless the ER comes from the calculator with a non-1 cadence.
- */
+/** KQM theorycrafting's ER calculator "Burst: Every 2nd / 3rd / Skip" per member, as set by hand */
 export function kqmBurstEvery(kqm: TeamOptKqm | undefined) {
   return burstEveryOf(kqm?.energySource, kqm?.energyCalculator)
 }
 
+/** Team optimize's ER calculator "Burst: Every 2nd / 3rd / Skip" per member, as set by hand */
 export function teamBurstEvery(teamOpt: TeamOpt | undefined) {
-  const calculator =
-    teamOpt?.energySource === 'calculator'
-      ? teamOpt.energyCalculator
-      : undefined
-  if (!calculator) return undefined
-  const every = Object.fromEntries(
-    Object.entries(calculator.members).map(([k, m]) => [k, m?.burstEvery ?? 1])
-  ) as Partial<Record<CharacterKey, number>>
-  return Object.values(every).some((n) => n !== 1) ? every : undefined
+  return burstEveryOf(teamOpt?.energySource, teamOpt?.energyCalculator)
 }
 
 /** A rotation's saved timing (none: no edits) */
