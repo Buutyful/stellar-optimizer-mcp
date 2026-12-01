@@ -90,7 +90,9 @@ Shrink-only lists; a file leaves its list when it is fixed, and no file joins on
 - Single closures still too big to read at once, next in line to split as `gearEffects`,
   `elementalReactions` and `optimizeTeam` were, and the only files left on the size baseline:
   `simulateRotation` (sim/simulate.ts; `ctxAt` and `land` call each other, as do `gearFx` and
-  `refreshGeoResonance`, and its `let`s are written from `ctxAt`, `land` and `play`) and `runKqm`
+  `refreshGeoResonance`, and its `let`s are written from `ctxAt`, `land` and `play`; moving only
+  its `let`-free statements is unsafe too: 967 lines, with `reactions ??=` assigning a parameter
+  and warnings pushed in an order the rest depends on) and `runKqm`
   (optimizers/kqm/kqm.ts; `played`, `calculator` and `work` are reassigned by `replayFor` near the
   end, and the setup calls `sacrificialPlay` and `playBuilds`, hoisted from below). What worked: move the part that touches no mutable state (or a
   synchronous setup prefix, in order) into a factory whose type is inferred (`ReturnType`), then
