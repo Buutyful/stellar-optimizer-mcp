@@ -141,6 +141,11 @@ yarn install && node tools/changelog.mjs stamp --all   then commit the re-stampe
 Changes are made in the site's `engine/` and split again. Once the engine has its own remote,
 the site takes changes back with `git subtree pull --prefix=engine <remote> main`.
 
+`package.json` pins exact versions, the ones the site runs, so both test against the same tools
+and runtime packages: change a version in both together and refresh `yarn.lock`
+(`yarn install --mode=update-lockfile`). A clone whose `node_modules` links to the site's hides
+missing dependencies; check a real install (`yarn install --immutable`) before relying on it.
+
 `node tools/check.mjs` fails if:
 - a line is malformed or out of order;
 - an id does not match the commit that added its line;
