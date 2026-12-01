@@ -163,16 +163,17 @@ function maidEnergyFromRotation(
   const out: Partial<Record<CharacterKey, number>> = {}
   let last = Number.NEGATIVE_INFINITY
   let c1 = 0
+  // (a gain before the window still holds its cooldown in it)
   for (const a of [...sim.actions].sort((x, y) => x.start - y.start))
     if (
       a.characterKey === owner &&
-      a.start >= start &&
       a.start < end &&
       (a.text === 'Entry' || a.variant?.key === 'battleMaid') &&
       a.start >= last + 840
     ) {
-      c1++
       last = a.start
+      if (a.start < start) continue
+      c1++
       onGain?.(a.start, owner, 20)
     }
   if (c1) out[owner] = (20 * c1) / per
@@ -192,7 +193,6 @@ function maidEnergyFromRotation(
   let c4 = 0
   for (const h of [...sim.hits].sort((x, y) => x.t - y.t))
     if (
-      h.t >= start &&
       h.t < end &&
       h.tag === 'directStellarConduct' &&
       h.characterKey === h.onField &&
@@ -200,8 +200,9 @@ function maidEnergyFromRotation(
       h.t >= last + 210 &&
       aegis.some(([from, to]) => from <= h.t && h.t < to)
     ) {
-      c4++
       last = h.t
+      if (h.t < start) continue
+      c4++
       if (onGain) for (const key of keys) if (key !== owner) onGain(h.t, key, 3)
     }
   if (c4)
