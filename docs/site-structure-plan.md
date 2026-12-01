@@ -82,7 +82,7 @@ browser smoke's team DPS unchanged, the production build's lazy chunks the same 
 | # | Phase | What | Effort | Risk |
 |---|---|---|---|---|
 | 0 | Map and checks | `docs/ARCHITECTURE.md`; the site `tools/check.mjs` (library layers, the map, the size baseline) | small | none |
-| 1 | Housekeeping | `tools/` as `workers/`, `data/`, `release/`; `migrations.json` gone; `babel.config.json` gone if nothing needs it; the `zz*` harnesses out of the tree; the 36 old type errors fixed | small | low |
+| 1 | Housekeeping | `migrations.json` and `babel.config.json` gone (the React plugin no longer uses Babel); the `zz*` harnesses out of the tree; the 36 old type errors fixed; the Nx boilerplate READMEs replaced by one line each. `tools/` as `workers/`, `data/`, `release/` goes with phase 3's window: the other sessions' deploy and release scripts live there | small | low |
 | 2 | Logic out of components | `RotationWriter.tsx`'s helpers and hooks, `attackElement`, into model modules (no behaviour change) | small | low |
 | 3 | page-team folders | `optimize/` in its layers, `character/`, `enemy/`, `team/`; the layer check on | medium | moves files other sessions edit daily |
 | 4 | Shared UI | loose `gi/ui` components into their domain folders; `teamLink.ts` to the engine (`model/db`, compression through `common/util`); `tests/teamOpt.test.ts` to the engine's team optimizer tests, split by area; the three `CharacterDisplay` pieces to `gi/ui` | small | low |
