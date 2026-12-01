@@ -290,9 +290,31 @@ export const TURRET_MARKED = new Set<CharacterKey>([
 /**
  * Kits that mark every particle drop they make (`particleMarker`): 0 markers in the rotation
  * means 0 particle-generating uses (do not fall back to Skill cooldown starts when e.g. Faruzan
- * casts E without firing a Hurricane Arrow and has no C6 triggers).
+ * casts E without firing a Hurricane Arrow and has no C6 triggers, or a 0-Energy opening ends
+ * before Amber's Baron Bunny or Mona's phantom explodes)
  */
-export const PARTICLE_MARKED = new Set<CharacterKey>(['Faruzan'])
+export const PARTICLE_MARKED = new Set<CharacterKey>([
+  'Alhaitham',
+  'Amber',
+  'Chevreuse',
+  'Cyno',
+  'Danica',
+  'Durin',
+  'Faruzan',
+  'Flins',
+  'Freminet',
+  'Jahoda',
+  'Kirara',
+  'Mavuika',
+  'Mona',
+  'Sandrone',
+  'Skirk',
+  'TravelerPyro',
+  'Varesa',
+  'Wanderer',
+  'Wriothesley',
+  'Xilonen',
+])
 
 /** The sheet option a kit's particle markers count as, when not its Skill's (one entry per line) */
 export const MARKER_OPTIONS: Partial<Record<CharacterKey, string>> = {
