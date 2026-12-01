@@ -75,3 +75,20 @@ describe('Shimenawa’s Reminiscence', () => {
     expect(value(true)).toBeUndefined()
   })
 })
+
+describe('effects of the wearer’s own reactions', () => {
+  it('need a teammate of an element its own reacts with (Dendro with Anemo and Geo cannot)', () => {
+    const on = (element: string, elements: string[], key: string) =>
+      itemConditionals(
+        ctx({ element, elements, otherElements: elements.length - 1 }),
+        { sets: [key as never], weapons: [key as never] }
+      ).picked.some((p) => p.path[0] === key)
+    expect(on('dendro', ['dendro', 'anemo', 'geo'], 'GildedDreams')).toBe(false)
+    expect(on('dendro', ['dendro', 'anemo', 'hydro'], 'GildedDreams')).toBe(
+      true
+    )
+    expect(on('cryo', ['cryo', 'dendro'], 'GildedDreams')).toBe(false)
+    expect(on('anemo', ['anemo', 'pyro'], 'GildedDreams')).toBe(true)
+    expect(on('dendro', ['dendro', 'geo'], 'FreedomSworn')).toBe(false)
+  })
+})

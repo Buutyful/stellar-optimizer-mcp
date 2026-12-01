@@ -49,6 +49,29 @@ export type ItemConditionalCtx = {
   rotationTime?: number
 }
 
+/** The elements each element reacts with when it is applied (Anemo and Geo: Swirl, Crystallize) */
+const REACTS_WITH: Record<string, readonly string[]> = {
+  pyro: ['hydro', 'cryo', 'electro', 'dendro'],
+  hydro: ['pyro', 'cryo', 'electro', 'dendro'],
+  electro: ['pyro', 'hydro', 'cryo', 'dendro'],
+  cryo: ['pyro', 'hydro', 'electro'],
+  dendro: ['pyro', 'hydro', 'electro'],
+  anemo: ['pyro', 'hydro', 'electro', 'cryo'],
+  geo: ['pyro', 'hydro', 'electro', 'cryo'],
+}
+
+/**
+ * Whether the member can trigger an elemental reaction itself: a teammate of an element its own
+ * reacts with (Dendro with only Anemo or Geo cannot), or its own Stellar reactions; unknown elements
+ * or none of another element: by the count of other elements
+ */
+function canReact(ctx: ItemConditionalCtx) {
+  if (ctx.ownStellar) return true
+  const partners = ctx.element ? REACTS_WITH[ctx.element] : undefined
+  if (!partners || !ctx.elements) return (ctx.otherElements ?? 3) > 0
+  return ctx.elements.some((e) => e !== ctx.element && partners.includes(e))
+}
+
 /**
  * The party's combined maximum Energy as the Watatsumi weapons' state (steps of 10, 40 to 350),
  * as kqmsim counts it at the start: undefined when unknown
@@ -144,13 +167,9 @@ const OVERRIDES: Partial<
         ? 'cryo'
         : null,
   // Gilded Dreams' team counts follow the team; its 4-piece after the wearer's own reactions
-  // (off the field too): any team with another element to react with
+  // (off the field too): a team with an element to react with
   GildedDreams: (ctx, cond) =>
-    cond.startsWith('override')
-      ? null
-      : (ctx.otherElements ?? 3) > 0
-        ? 'on'
-        : null,
+    cond.startsWith('override') ? null : canReact(ctx) ? 'on' : null,
   // its CRIT Rate on enemies under Superconduct or Stellar-Conduct: both need Cryo and Electro
   DisenchantmentInDeepShadow: (ctx) =>
     ctx.auras.includes('cryo') && ctx.auras.includes('electro') ? 'on' : null,
@@ -286,7 +305,7 @@ const OVERRIDES: Partial<
   StarsealedEdict: (ctx, cond) =>
     !ctx.attacks.includes('skill')
       ? null
-      : cond === 'lawOfCombustion' && (ctx.otherElements ?? 3) === 0
+      : cond === 'lawOfCombustion' && !canReact(ctx)
         ? null
         : undefined,
   // its Bond of Life must be cleared by healing first
@@ -308,10 +327,9 @@ const OVERRIDES: Partial<
   NewBough: (ctx) => (ctx.attacks.includes('skill') ? undefined : null),
   // Sacred Wine after the wielder's own Lunar reactions or Lunar DMG
   NocturnesCurtainCall: (ctx) => ((ctx.ownLunar ?? true) ? undefined : null),
-  // from the wielder's own reactions: a team with another element to react with
-  FruitOfFulfillment: (ctx) =>
-    (ctx.otherElements ?? 3) > 0 ? undefined : null,
-  FreedomSworn: (ctx) => ((ctx.otherElements ?? 3) > 0 ? undefined : null),
+  // from the wielder's own reactions: a team with an element to react with
+  FruitOfFulfillment: (ctx) => (canReact(ctx) ? undefined : null),
+  FreedomSworn: (ctx) => (canReact(ctx) ? undefined : null),
   // only the wielder's own Electro-Charged, Lunar-Charged, Bloom, Lunar-Bloom, Crystallize or
   // Lunar-Crystallize
   FlameForgedInsight: (ctx) => {
