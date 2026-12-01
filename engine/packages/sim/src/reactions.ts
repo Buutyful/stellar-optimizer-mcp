@@ -156,6 +156,8 @@ export function elementalReactions({
     }
   }
   const burningTick = (ctx: SimContext, src: number, counter: number) => {
+    // (the auras decayed to now first, as Electro-Charged's tick does: a stale gauge kept burning)
+    advance(ctx.now)
     if (burningTickSrc !== src) return
     if (aura('burningFuel') < ZERO || aura('burning') < ZERO) return
     if (counter !== 9 && burningOwner)
@@ -203,7 +205,8 @@ export function elementalReactions({
       }
     )
     if (aura('electro') < ZERO || aura('hydro') < ZERO) return
-    ctx.at(6, () => {
+    ctx.at(6, (c) => {
+      advance(c.now)
       reduceMod('electro', 10)
       reduceMod('hydro', 10)
       checkEc()
