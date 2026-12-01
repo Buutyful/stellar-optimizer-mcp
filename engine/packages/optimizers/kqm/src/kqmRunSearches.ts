@@ -414,7 +414,13 @@ export function createKqmRunSearches(
     state: Partial<Record<CharacterKey, KqmBuild>>
   ) => {
     const own = state[ck]
-    if (!own || own.weapon.key === weapon.key) return []
+    // (another refinement of the same weapon is another weapon: Favonius R1 and R5 proc unlike)
+    if (
+      !own ||
+      (own.weapon.key === weapon.key &&
+        own.weapon.refinement === weapon.refinement)
+    )
+      return []
     const candidate = { ...state, [ck]: { ...own, weapon } }
     const before = filtersFor(
       state,

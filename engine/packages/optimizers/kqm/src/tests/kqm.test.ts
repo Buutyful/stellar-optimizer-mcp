@@ -1077,6 +1077,45 @@ describe('KQM Standards builds', () => {
     expect(changed.total).toBeCloseTo(picked.after.total, -1)
   }, 300_000)
 
+  it('searches a teammate again when only the refinement changes its ER requirement (Favonius R1 against R5)', async () => {
+    const { database, teamId, teamOpt } = setup()
+    const settings = defaultEnergyCalculator([ayaka, shenhe], 20)
+    settings.members[ayaka]!.skillUses = 2
+    settings.members[shenhe]!.skillUses = 2
+    settings.members[shenhe]!.burstEvery = 0
+    settings.members[shenhe]!.favoniusProcs = 2
+    teamOpt.kqm!.energySource = 'calculator'
+    teamOpt.kqm!.energyCalculator = settings
+    teamOpt.kqm!.energyRecharge = calculateEnergyRecharge(
+      [ayaka, shenhe],
+      settings
+    ).targets
+    teamOpt.kqm!.excludedWeapons = [
+      ...kqmWeapons(ayaka, undefined, { all: true })
+        .map((w) => w.key)
+        .filter((key) => key !== 'PrototypeRancour'),
+      ...kqmWeapons(shenhe, undefined, { all: true })
+        .map((w) => w.key)
+        .filter((key) => key !== 'FavoniusLance'),
+    ]
+    // (R1 ranked for comparison, the builds at R5)
+    teamOpt.kqm!.compareRefinements = {
+      [kqmWeaponGroup('FavoniusLance')!]: [1],
+    }
+    const result = (await run(database, teamId, teamOpt))!
+    expect(result.builds[shenhe]!.weapon).toMatchObject({
+      key: 'FavoniusLance',
+      refinement: 5,
+    })
+    const r1 = result.rankings[shenhe]!.weapons.find(
+      (o) => o.weapon.key === 'FavoniusLance' && o.weapon.refinement === 1
+    )!
+    expect(r1.compare).toBe(true)
+    // fewer procs at R1: Ayaka needs more ER, so her artifacts are searched again for it
+    expect(r1.team?.[ayaka]).toBeTruthy()
+    expect(r1.unmet).toBe(false)
+  }, 300_000)
+
   it('quick search keeps Favonius among the contenders (what it frees teammates shows only later), and picks as a full search does', async () => {
     const { database, teamId, teamOpt } = setup()
     const settings = defaultEnergyCalculator([ayaka, shenhe], 20)
