@@ -5,7 +5,7 @@
   "targets": {
     "check": {
       "command": "node tools/check.mjs",
-      "options": { "cwd": "engine" }
+      "options": { "cwd": "{projectRoot}" }
     }
   }
 }
