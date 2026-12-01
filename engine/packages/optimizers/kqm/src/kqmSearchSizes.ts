@@ -81,6 +81,51 @@ export function weaponScreen<W extends { key: string; refinement: number }>(
     .sort((a, b) => compareScores(a.score, b.score))
 }
 
+/** A score's distance from its requirements against another's: lower first, alike within 1e-9 */
+const byDeficit = (a: KqmScore, b: KqmScore) =>
+  a.deficit < b.deficit - 1e-9 ? -1 : b.deficit < a.deficit - 1e-9 ? 1 : 0
+
+/**
+ * A member's 2-piece bonuses by their worth to it, best first, alike ones in one class (a bonus
+ * worth the same counts once): closer to its requirements first (a 2-piece ER set for a member
+ * short of ER, which adds no damage on its current stats), then more damage, then `pref`.
+ * `gains`: worth more than no bonus at all.
+ */
+export function twoPieceClasses<K extends string>(
+  sets: readonly K[],
+  worth: (set: K) => KqmScore,
+  none: KqmScore,
+  pref: (set: K) => number
+): { score: KqmScore; sets: K[]; gains: boolean }[] {
+  const classes: { score: KqmScore; sets: K[]; gains: boolean }[] = []
+  for (const x of sets
+    .map((k) => ({ k, score: worth(k) }))
+    .sort(
+      (a, b) =>
+        byDeficit(a.score, b.score) ||
+        b.score.total - a.score.total ||
+        pref(a.k) - pref(b.k)
+    )) {
+    const same = classes.find(
+      (c) =>
+        !byDeficit(c.score, x.score) &&
+        Math.abs(c.score.total - x.score.total) <=
+          1e-9 * Math.abs(x.score.total)
+    )
+    if (same) same.sets.push(x.k)
+    else
+      classes.push({
+        score: x.score,
+        sets: [x.k],
+        gains:
+          byDeficit(x.score, none) < 0 ||
+          (!byDeficit(x.score, none) &&
+            x.score.total > none.total + 1e-9 * Math.abs(none.total)),
+      })
+  }
+  return classes
+}
+
 /** Members' builds per team step (search breadth) */
 export const WEAPONS_SEARCHED = 4
 

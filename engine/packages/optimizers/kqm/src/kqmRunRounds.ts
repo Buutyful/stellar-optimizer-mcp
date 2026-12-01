@@ -29,6 +29,7 @@ import {
   QUICK_WEAPONS,
   teamSet,
   teamWeapon,
+  twoPieceClasses,
   WEAPON_OPTION,
   WEAPONS_SEARCHED,
   weaponScreen,
@@ -240,16 +241,12 @@ export function createKqmRunRounds(
             compareScores(a.score, b.score) || pref(a.item) - pref(b.item)
         )
       // (2-piece bonuses alike count once, as in `setCombos`: two sets of each kept, for its 2+2)
-      const classes: { v: number; sets: ArtifactSetKey[] }[] = []
-      for (const x of space.two
-        .map((k) => ({ k, v: value({ [k]: 2 }).total }))
-        .sort((a, b) => b.v - a.v || pref(a.k) - pref(b.k))) {
-        const same = classes.find(
-          (c) => Math.abs(c.v - x.v) <= 1e-9 * Math.abs(x.v)
-        )
-        if (same) same.sets.push(x.k)
-        else classes.push({ v: x.v, sets: [x.k] })
-      }
+      const classes = twoPieceClasses(
+        space.two,
+        (k) => value({ [k]: 2 }),
+        value({}),
+        pref
+      )
       // (the team's sets too: one may be handed over to this member later)
       const held = optimized.flatMap(
         ({ characterKey: k }) =>

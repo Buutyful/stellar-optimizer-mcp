@@ -1,7 +1,7 @@
 import { TeamOptCancelled } from '@genshin-optimizer/engine/optimizers/team'
 import { isSacrificialWeapon } from '@genshin-optimizer/engine/sim'
 import type { KqmPlayed } from '@genshin-optimizer/engine/team'
-import type { ArtifactSetKey, CharacterKey } from '@genshin-optimizer/gi/consts'
+import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import type {
   KqmMains,
   KqmSetSearch,
@@ -26,6 +26,7 @@ import {
   SEARCHES_KEPT,
   SETS_SEARCHED,
   TWO_PIECE_CLASSES,
+  twoPieceClasses,
 } from './kqmSearchSizes'
 import type { MemberSpace, Problem, Score } from './kqmSpace'
 import { better, compile } from './kqmSpace'
@@ -217,25 +218,18 @@ export function createKqmRunSearches(
       scoreOf(
         problem,
         kqmValues({ sets, mains: current.mains, rolls, standard })
-      ).total
-    const none = value({})
-    const scored = space.two
-      .map((k) => ({ k, v: value({ [k]: 2 }) }))
-      .sort((a, b) => b.v - a.v || pref(a.k) - pref(b.k))
-    const classes: { v: number; sets: ArtifactSetKey[] }[] = []
-    for (const x of scored) {
-      const same = classes.find(
-        (c) => Math.abs(c.v - x.v) <= 1e-9 * Math.abs(x.v)
       )
-      if (same) same.sets.push(x.k)
-      else classes.push({ v: x.v, sets: [x.k] })
-    }
-    const kept = classes.slice(0, TWO_PIECE_CLASSES)
+    const kept = twoPieceClasses(
+      space.two,
+      (k) => value({ [k]: 2 }),
+      value({}),
+      pref
+    ).slice(0, TWO_PIECE_CLASSES)
     return [
       ...space.four.map((k) => ({ [k]: 4 }) as KqmSets),
       ...kept.flatMap((a, i) => [
         // (a bonus worth nothing to the member is not doubled)
-        ...(a.sets.length > 1 && a.v > none + 1e-9 * Math.abs(none)
+        ...(a.sets.length > 1 && a.gains
           ? [{ [a.sets[0]]: 2, [a.sets[1]]: 2 } as KqmSets]
           : []),
         ...kept
