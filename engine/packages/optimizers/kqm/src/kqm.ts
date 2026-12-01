@@ -14,6 +14,7 @@ import { createKqmRunSettings } from './kqmRunSettings'
 import { ADOPT_PASSES, ADOPT_ROUNDS, REPLAYS } from './kqmSearchSizes'
 import { better } from './kqmSpace'
 import type { KqmBuild, KqmResult, KqmRunArgs, KqmWeapon } from './kqmTypes'
+import { KQM_ONE_COPY } from './kqmWeaponSources'
 
 export const optimizeTeamKqm = (args: KqmRunArgs) => runKqm(args)
 
@@ -169,6 +170,7 @@ async function runKqm({
     missedHandoff,
     missedOneCopy,
     missedPair,
+    rankOneCopy,
     replayFor,
     settlePlay,
     warmUp,
@@ -256,6 +258,25 @@ async function runKqm({
         )
       )
         throw new Error('This artifact set is not allowed by the run settings.')
+      // (a one-copy weapon a teammate holds: the teammate takes its best other weapon, as the
+      // ranking's option for it has them)
+      const holder = KQM_ONE_COPY.includes(weapon.key)
+        ? optimized.find(
+            (m) =>
+              m.characterKey !== characterKey &&
+              builds[m.characterKey]?.weapon.key === weapon.key
+          )?.characterKey
+        : undefined
+      if (holder) {
+        const swap = comparison.result.rankings[characterKey]?.weapons.find(
+          (o) =>
+            o.takenFrom === holder &&
+            o.weapon.key === weapon.key &&
+            o.weapon.refinement === weapon.refinement
+        )
+        if (!swap?.team) throw new Error('A teammate holds this weapon.')
+        Object.assign(builds, swap.team)
+      }
       // the rotation played again with the picked weapon and sets on (their effects, and what
       // they change for the team: a set's debuff, a weapon's buff for the next member)
       await replayFor(
@@ -308,6 +329,7 @@ async function runKqm({
       if (!comparison && maxRounds > 0) await settlePlay()
       if (skipRankings) break
       await rankAll()
+      await rankOneCopy()
       if (comparison || pass >= ADOPT_PASSES) break
       // (the builds so far, with these rankings, while a better one is looked for: later
       // rankings replace these, not change them)

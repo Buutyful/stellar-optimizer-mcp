@@ -899,7 +899,7 @@ function Behind({ gap, rank }: { gap?: KqmCatchUp; rank: number }) {
 /** A ranked option as the rankings show it (KQM's, or Team optimize's from the inventory) */
 export type RankOption = Pick<
   KqmOption,
-  'weapon' | 'sets' | 'total' | 'unmet' | 'behind' | 'shortfalls'
+  'weapon' | 'sets' | 'total' | 'unmet' | 'behind' | 'shortfalls' | 'takenFrom'
 >
 
 /** Copies a ranking as a Markdown table (Discord, sheets, docs) */
@@ -1063,6 +1063,7 @@ export function RankList<O extends RankOption>({
   disabled: boolean
 }) {
   const { t } = useTranslation('page_team')
+  const { gender } = useDBMeta()
   const [expanded, setExpanded] = useState(false)
   const best = options.find((o) => !o.unmet)?.total ?? options[0]?.total ?? 0
   // the bars' zero: a little under the lowest option (from 0, options within a few percent of
@@ -1152,6 +1153,17 @@ export function RankList<O extends RankOption>({
         </Box>
         <Box sx={{ minWidth: 0 }}>
           {label(option)}
+          {/* (a one-copy weapon a teammate holds: its total is the team's after the swap) */}
+          {option.takenFrom && (
+            <Typography
+              component="p"
+              noWrap
+              sx={{ fontSize: 12, color: 'text.secondary' }}
+            >
+              {t('teamOpt.kqm.takenFrom', 'Taken from')}{' '}
+              <CharacterName characterKey={option.takenFrom} gender={gender} />
+            </Typography>
+          )}
           {/* (KQM's: how many rolls it is from #1, under its name) */}
           {!!option.behind && i > 0 && !option.unmet && (
             <Box

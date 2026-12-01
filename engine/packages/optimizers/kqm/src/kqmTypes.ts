@@ -68,6 +68,11 @@ export interface KqmOption extends KqmBuild {
    * (`TeamOptKqm.compareRefinements`), never one the builds may take
    */
   compare?: true
+  /**
+   * A one-copy weapon (`KQM_ONE_COPY`) a teammate holds: the option takes it from them, and they
+   * take their best other weapon (in `team`). Its `total` is the team's after the swap.
+   */
+  takenFrom?: CharacterKey
 }
 
 export interface KqmRanking {

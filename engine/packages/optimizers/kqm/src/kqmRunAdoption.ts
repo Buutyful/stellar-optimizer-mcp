@@ -7,7 +7,11 @@ import type {
   CharacterKey,
   WeaponKey,
 } from '@genshin-optimizer/gi/consts'
-import { KQM_TIER_MODEL, scoreOf } from '@genshin-optimizer/gi/solver'
+import {
+  DEFICIT_TOL,
+  KQM_TIER_MODEL,
+  scoreOf,
+} from '@genshin-optimizer/gi/solver'
 import type { KqmRunRequest } from './kqm'
 import { buildId, kqmSetsId, kqmValues } from './kqmArtifacts'
 import type { KqmRunProblems } from './kqmRunProblems'
@@ -281,9 +285,45 @@ export function createKqmRunAdoption(
   }
 
   /**
-   * A weapon handed over: `to` takes `given` (its build with the weapon), `from` takes one of
-   * `others`, and everyone else's artifacts are searched again for the Energy Recharge that moves.
-   * The best of them that beats `current` (requirements first, then damage).
+   * A weapon handed over: `to` takes `given` (its build with the weapon), `from` takes `weapon`,
+   * and everyone else's artifacts are searched again for the Energy Recharge that moves
+   */
+  const playHandOver = async (
+    from: CharacterKey,
+    to: CharacterKey,
+    given: KqmBuild,
+    weapon: KqmWeapon
+  ) => {
+    const next = { ...builds, [to]: given }
+    const [mine] = await searchArtifacts(from, weapon, next)
+    if (!mine) return undefined
+    next[from] = mine.build
+    // (the others' artifacts for the Energy Recharge the move frees or takes away)
+    const team: Partial<Record<CharacterKey, KqmBuild>> = {}
+    for (const { characterKey: j } of optimized) {
+      if (j === from) continue
+      const theirs = next[j]!
+      const problem = await problemFor(j, theirs.weapon, next)
+      if (!problem) continue
+      const [top] = await searchArtifacts(j, theirs.weapon, next, {
+        setsList: [theirs.sets],
+        setsKept: 1,
+      })
+      if (top && better(top.score, scoreOf(problem, kqmValues(theirs))))
+        next[j] = top.build
+      team[j] = next[j]!
+    }
+    const score = await teamScore(next)
+    return score && { build: mine.build, team, score }
+  }
+
+  /** How far `score` is ahead of `current`: requirements first, then damage */
+  const gainOver = (score: Score, current: Score) =>
+    current.deficit - score.deficit + score.total / current.total - 1
+
+  /**
+   * A weapon handed over (see `playHandOver`), `from` taking one of `others`: the best of them that
+   * beats `current` (requirements first, then damage)
    */
   const handOver = async (
     from: CharacterKey,
@@ -301,31 +341,11 @@ export function createKqmRunAdoption(
         }
       | undefined
     for (const weapon of others) {
-      const next = { ...builds, [to]: given }
-      const [mine] = await searchArtifacts(from, weapon, next)
-      if (!mine) continue
-      next[from] = mine.build
-      // (the others' artifacts for the Energy Recharge the move frees or takes away)
-      const team: Partial<Record<CharacterKey, KqmBuild>> = {}
-      for (const { characterKey: j } of optimized) {
-        if (j === from) continue
-        const theirs = next[j]!
-        const problem = await problemFor(j, theirs.weapon, next)
-        if (!problem) continue
-        const [top] = await searchArtifacts(j, theirs.weapon, next, {
-          setsList: [theirs.sets],
-          setsKept: 1,
-        })
-        if (top && better(top.score, scoreOf(problem, kqmValues(theirs))))
-          next[j] = top.build
-        team[j] = next[j]!
-      }
-      const score = await teamScore(next)
-      if (!score || !better(score, current)) continue
-      const gain =
-        current.deficit - score.deficit + score.total / current.total - 1
+      const move = await playHandOver(from, to, given, weapon)
+      if (!move || !better(move.score, current)) continue
+      const gain = gainOver(move.score, current)
       if (!found || gain > found.gain)
-        found = { ck: from, build: mine.build, gain, team }
+        found = { ck: from, build: move.build, gain, team: move.team }
     }
     return found
   }
@@ -381,23 +401,34 @@ export function createKqmRunAdoption(
   }
 
   /**
-   * A one-copy weapon (`KQM_ONE_COPY`, a quest reward like Exaiphanes' Blade) handed to a
-   * teammate: the teammate takes it, the member who held it takes one of its best other weapons,
-   * and everyone's artifacts are searched again for the Energy Recharge that moves. A member's own
-   * step never takes a one-copy weapon a teammate holds, so its first holder would keep it for
-   * good. The best such move over the team that beats the team's builds.
+   * The hand-overs of the one-copy weapons (`KQM_ONE_COPY`, a quest reward like Exaiphanes' Blade)
+   * as the rankings last showed them: their team scores with the builds they replace
    */
-  const missedOneCopy = async () => {
+  let oneCopySwaps: {
+    to: CharacterKey
+    build: KqmBuild
+    team: Partial<Record<CharacterKey, KqmBuild>>
+    score: Score
+  }[] = []
+  /**
+   * Each one-copy weapon in the rankings of the teammates who could hold it: the teammate takes
+   * it, the member holding it takes one of its best other weapons, and everyone's artifacts are
+   * searched again for the Energy Recharge that moves (`takenFrom`, the swap's builds in `team`).
+   * A member's own step never takes a one-copy weapon a teammate holds, so its ranking would
+   * leave it out. After each `rankAll`.
+   */
+  const rankOneCopy = async () => {
+    oneCopySwaps = []
     const current = await teamScore(builds)
-    if (!current) return undefined
-    let found: Awaited<ReturnType<typeof handOver>>
+    if (!current) return
     for (const { characterKey: from } of optimized) {
       const held = builds[from]!.weapon.key
       if (!KQM_ONE_COPY.includes(held)) continue
       const others = otherWeapons(from, (key) => key === held)
       if (!others.length) continue
       for (const { characterKey: to } of optimized) {
-        if (to === from) continue
+        const ranking = rankings[to]
+        if (to === from || !ranking) continue
         // (as if `from` gave it up: a one-copy weapon is no option while a teammate holds it)
         const weapon = weaponsFor(to, { ...builds, [from]: undefined }).find(
           (w) => w.key === held
@@ -405,9 +436,50 @@ export function createKqmRunAdoption(
         if (!weapon) continue
         const [given] = await searchArtifacts(to, weapon, builds)
         if (!given) continue
-        const move = await handOver(from, to, given.build, others, current)
-        if (move && (!found || move.gain > found.gain)) found = move
+        let best: Awaited<ReturnType<typeof playHandOver>>
+        for (const other of others) {
+          const move = await playHandOver(from, to, given.build, other)
+          if (move && (!best || better(move.score, best.score))) best = move
+        }
+        if (!best) continue
+        const build = best.team[to] ?? given.build
+        const team = { ...best.team, [from]: best.build }
+        delete team[to]
+        oneCopySwaps.push({ to, build, team, score: best.score })
+        ranking.weapons = [
+          ...ranking.weapons,
+          {
+            ...build,
+            total: best.score.total,
+            unmet: best.score.deficit > current.deficit + DEFICIT_TOL,
+            team,
+            takenFrom: from,
+          },
+        ].sort((a, b) => b.total - a.total)
       }
+    }
+  }
+
+  /**
+   * A one-copy weapon handed to a teammate (`rankOneCopy`'s swaps): the best of them that beats
+   * the team's builds. Its first holder would keep it for good otherwise.
+   */
+  const missedOneCopy = async () => {
+    const current = await teamScore(builds)
+    if (!current) return undefined
+    let found:
+      | {
+          ck: CharacterKey
+          build: KqmBuild
+          gain: number
+          team?: Partial<Record<CharacterKey, KqmBuild>>
+        }
+      | undefined
+    for (const swap of oneCopySwaps) {
+      if (!better(swap.score, current)) continue
+      const gain = gainOver(swap.score, current)
+      if (!found || gain > found.gain)
+        found = { ck: swap.to, build: swap.build, gain, team: swap.team }
     }
     return found
   }
@@ -625,6 +697,7 @@ export function createKqmRunAdoption(
     missedHandoff,
     missedOneCopy,
     missedPair,
+    rankOneCopy,
     replayFor,
     settlePlay,
     warmUp,

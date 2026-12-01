@@ -17,7 +17,7 @@ import type { LoadoutDatum, TeamOpt } from '@genshin-optimizer/gi/db'
 import { ArtCharDatabase, initTeamOpt } from '@genshin-optimizer/gi/db'
 import { getCharEle } from '@genshin-optimizer/gi/stats'
 import { describe, expect, it } from 'vitest'
-import { optimizeTeamKqm } from '../kqm'
+import { compareTeamKqm, optimizeTeamKqm } from '../kqm'
 import { kqmSets } from '../kqmArtifacts'
 import { kqmProblemAttacks, kqmTopTeams } from '../kqmTeam'
 import type { KqmBuild } from '../kqmTypes'
@@ -233,7 +233,7 @@ describe("a problem's attacks", () => {
 
 describe('one-copy weapons', () => {
   /** Ayaka and the Anemo Traveler with Exaiphanes' Blade (a one-copy weapon) and Iron Sting */
-  const oneCopyRun = async (
+  const oneCopyTeam = (
     lockedWeapons?: Partial<Record<CharacterKey, string>>
   ) => {
     const database = new ArtCharDatabase(1, new SandboxStorage({}))
@@ -281,24 +281,39 @@ describe('one-copy weapons', () => {
         { path: ['skill', 'initial_dmg'], hits: 4, hitMode: 'avgHit' },
       ],
     }
-    return (await optimizeTeamKqm({
-      database,
-      teamId,
-      gender: 'F',
-      teamOpt,
-      maxRounds: 2,
-    }))!
+    return { database, teamId, gender: 'F' as const, teamOpt }
   }
+  const oneCopyRun = async (
+    lockedWeapons?: Partial<Record<CharacterKey, string>>
+  ) => (await optimizeTeamKqm({ ...oneCopyTeam(lockedWeapons), maxRounds: 2 }))!
 
   it('hands a one-copy weapon to the teammate the team does better with', async () => {
     // (the Traveler takes it first, for its passive; the team does better with it on Ayaka, which
     // no member's own step could find while the Traveler held it)
-    const free = await oneCopyRun()
+    const team = oneCopyTeam()
+    const free = (await optimizeTeamKqm({ ...team, maxRounds: 2 }))!
     const onAyaka = await oneCopyRun({ KamisatoAyaka: 'ExaiphanesBlade' })
     expect(free.builds.KamisatoAyaka?.weapon.key).toBe('ExaiphanesBlade')
     expect(free.after.total).toBeGreaterThanOrEqual(
       onAyaka.after.total * (1 - 1e-9)
     )
+    // the Traveler's ranking still has it, taken from Ayaka (who takes Iron Sting), and picking it
+    // compares the team with the swap, not with two copies
+    const taken = free.rankings.TravelerAnemo?.weapons.find(
+      (o) => o.weapon.key === 'ExaiphanesBlade'
+    )
+    expect(taken?.takenFrom).toBe('KamisatoAyaka')
+    expect(taken?.team?.KamisatoAyaka?.weapon.key).toBe('IronSting')
+    expect(taken!.total).toBeLessThanOrEqual(free.after.total * (1 + 1e-9))
+    const compared = (await compareTeamKqm({
+      ...team,
+      result: free,
+      characterKey: 'TravelerAnemo',
+      weapon: taken!.weapon,
+      sets: taken!.sets,
+    }))!
+    expect(compared.builds.TravelerAnemo?.weapon.key).toBe('ExaiphanesBlade')
+    expect(compared.builds.KamisatoAyaka?.weapon.key).toBe('IronSting')
   }, 300_000)
 
   it('gives a quest weapon like Exaiphanes’ Blade to one member at most', async () => {
@@ -357,13 +372,13 @@ describe('one-copy weapons', () => {
       (k) => result.builds[k]?.weapon.key === 'ExaiphanesBlade'
     )
     expect(holders.length).toBeLessThanOrEqual(1)
-    // (and each one's weapon ranking leaves it out while the other has it)
+    // (and each one's weapon ranking has it only as taken from the other, while the other has it)
     for (const k of members) {
       const other = members.find((m) => m !== k)!
       if (result.builds[other]?.weapon.key === 'ExaiphanesBlade')
-        expect(
-          result.rankings[k]?.weapons.map((o) => o.weapon.key)
-        ).not.toContain('ExaiphanesBlade')
+        for (const o of result.rankings[k]?.weapons ?? [])
+          if (o.weapon.key === 'ExaiphanesBlade')
+            expect(o.takenFrom).toBe(other)
     }
   }, 300_000)
 
