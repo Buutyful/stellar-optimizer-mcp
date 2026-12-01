@@ -1,6 +1,6 @@
 import type { ArtCharDatabase } from '../ArtCharDatabase'
 import { DataEntry } from '../DataEntry'
-import type { Team } from '../DataManagers/TeamDataManager'
+import type { Team } from '../DataManagers/Team'
 import type { TeamOpt } from '../DataManagers/TeamOpt'
 import { validateTeamOpt } from '../DataManagers/teamOptSchema'
 

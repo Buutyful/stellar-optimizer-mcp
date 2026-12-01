@@ -1,8 +1,10 @@
+import { DBLocalStorage } from '@genshin-optimizer/common/database'
 import {
   allCharacterKeys,
   type CharacterKey,
 } from '@genshin-optimizer/gi/consts'
-import type { RotationDocumentField } from './TeamDataManager'
+import type { RotationDocumentField } from './Team'
+import type { TeamDataManager } from './TeamDataManager'
 
 export function legacyRotationKey(key: string) {
   const rotation =
@@ -78,4 +80,82 @@ export function legacyRotationMembers(
       }
   }
   return members
+}
+
+/** Stage old rotations and report which source entries are ready to delete after saving. */
+export function migrateLegacyRotations(
+  storage: Storage,
+  managers: readonly [TeamDataManager, ...TeamDataManager[]]
+) {
+  const { database } = managers[0]
+  type Entry = NonNullable<ReturnType<typeof legacyRotationKey>> & {
+    key: string
+    raw: string
+    local: boolean
+  }
+  const groups = new Map<string, Entry[]>()
+  const add = (key: string, local: boolean) => {
+    const rotation = legacyRotationKey(key)
+    if (!rotation) return
+    const raw = local ? storage.getItem(key) : database.storage.getString(key)
+    if (raw == null) return
+    const id = rotation.kqm ? `${rotation.teamId}_kqm` : rotation.teamId
+    const group = groups.get(id) ?? []
+    group.push({ ...rotation, key, raw, local })
+    groups.set(id, group)
+  }
+  for (let index = 0; index < storage.length; index++) {
+    const key = storage.key(index)
+    if (key) add(key, true)
+  }
+  // Older storage upgrades also moved the legacy constellation keys into the app database.
+  if (!(database.storage instanceof DBLocalStorage))
+    for (const key of database.storage.keys) add(key, false)
+
+  const migrated: Entry[] = []
+  const destinations = new Set<TeamDataManager>()
+  for (const [id, group] of groups) {
+    const teamId = group[0]!.teamId
+    const members = legacyRotationMembers(group)
+    const slots = managers.filter((manager) => manager.get(teamId))
+    // (no slot has the team: it was deleted, and its rotation went with it)
+    if (!slots.length) {
+      migrated.push(...group)
+      continue
+    }
+    const candidates = slots.filter((manager) => {
+      const team = manager.get(teamId)!
+      const roster = new Set(
+        team.loadoutData.flatMap((datum) => {
+          const key =
+            datum && manager.database.teamChars.get(datum.teamCharId)?.key
+          return key ? [key as string] : []
+        })
+      )
+      return [...members].every((member) => roster.has(member))
+    })
+    // The old keys were shared by every database slot, so each slot with this team ID showed
+    // the rotation: it goes to the ones whose roster has the members it names, or else to them all
+    const owners = members.size && candidates.length ? candidates : slots
+    for (const entry of group) {
+      const { field, raw, character } = entry
+      for (const owner of owners) {
+        const existing = owner.getRotationField(id, field)
+        let value = raw
+        // (what the team already has is newer than the old copy: it stays)
+        if (character) {
+          const all = readRotationObject(existing) ?? {}
+          const rotation = readRotationObject(raw)
+          value =
+            !rotation || all[character] !== undefined
+              ? (existing ?? '{}')
+              : JSON.stringify({ ...all, [character]: rotation })
+        } else if (existing !== undefined) value = existing
+        if (existing !== value) owner.setRotationField(id, field, value)
+        destinations.add(owner)
+      }
+      migrated.push(entry)
+    }
+  }
+  return { migrated, destinations }
 }

@@ -4,7 +4,7 @@ import {
 } from '@genshin-optimizer/common/database'
 import { ArtCharDatabase } from '../ArtCharDatabase'
 import { initCharTC } from './BuildTcDataManager'
-import { defLoadoutExportSetting, type LoadoutDatum } from './TeamDataManager'
+import { defLoadoutExportSetting, type LoadoutDatum } from './Team'
 
 describe('export and import test', () => {
   const dbStorage = new DBLocalStorage(localStorage)

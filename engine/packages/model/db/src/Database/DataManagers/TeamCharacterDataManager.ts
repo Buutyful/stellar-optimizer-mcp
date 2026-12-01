@@ -25,7 +25,7 @@ import type { IGO, ImportResult } from '../exim'
 import { initCharTC, toBuildTc } from './BuildTcDataManager'
 import type { CustomMultiTarget } from './CustomMultiTarget'
 import { validateCustomMultiTarget } from './CustomMultiTarget'
-import type { LoadoutExportSetting } from './TeamDataManager'
+import type { LoadoutExportSetting } from './Team'
 import { defaultInitialWeaponKey } from './WeaponDataManager'
 
 type CondKey = CharacterKey | ArtifactSetKey | WeaponKey

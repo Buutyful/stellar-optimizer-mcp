@@ -73,22 +73,22 @@ import {
   pandoTeammateMembers,
   pandoTeamSrcKeys,
 } from './PandoTeamDataManager'
-import type { TeamCharacter } from './TeamCharacterDataManager'
 import type {
   ArtifactData,
   LoadoutDataExportSetting,
   LoadoutDatum,
   LoadoutExportSetting,
   Team,
-  TeamFightSettings,
-} from './TeamDataManager'
+} from './Team'
+import { defLoadoutExportSetting } from './Team'
+import type { TeamCharacter } from './TeamCharacterDataManager'
+import type { EnemyOverride, TeamEnemy, TeamFightSettings } from './TeamEnemy'
 import {
-  defLoadoutExportSetting,
   MAX_ENEMY_HP,
+  validateEnemyOverride,
   validateFightSettings,
-} from './TeamDataManager'
-import type { EnemyOverride, TeamEnemy } from './TeamEnemy'
-import { validateEnemyOverride, validateTeamEnemy } from './TeamEnemy'
+  validateTeamEnemy,
+} from './TeamEnemy'
 import type {
   TeamEnergyEvent,
   TeamEnergyTimeline,
@@ -115,7 +115,7 @@ import {
 } from './TeamOpt'
 import { validateTeamOpt } from './teamOptSchema'
 
-export type { RotationDocumentField } from './TeamDataManager'
+export type { RotationDocumentField } from './Team'
 
 import type { TeamRotation } from './TeamRotation'
 import {

@@ -1,4 +1,3 @@
-import { DBLocalStorage } from '@genshin-optimizer/common/database'
 import {
   deepClone,
   objKeyMap,
@@ -6,15 +5,13 @@ import {
   range,
 } from '@genshin-optimizer/common/util'
 import type {
-  ArtifactSetKey,
   ArtifactSlotKey,
-  MainStatKey,
+  CharacterKey,
 } from '@genshin-optimizer/gi/consts'
 import {
   allArtifactSlotKeys,
   allCharacterKeys,
   allElementWithPhyKeys,
-  type CharacterKey,
   charKeyToLocCharKey,
 } from '@genshin-optimizer/gi/consts'
 import type { IGOOD } from '@genshin-optimizer/gi/good'
@@ -23,19 +20,33 @@ import type { ArtCharDatabase } from '../ArtCharDatabase'
 import { DataManager } from '../DataManager'
 import type { IGO, ImportResult } from '../exim'
 import type { ICachedArtifact } from './ArtifactDataManager'
-import type { TeamFightSettings } from './TeamEnemy'
+import type {
+  ArtifactData,
+  BuildTypeKey,
+  LoadoutDataExportSetting,
+  LoadoutDatum,
+  RotationDocumentField,
+  Team,
+} from './Team'
+import {
+  buildTypeKeys,
+  rotationDocumentFields,
+  validateRotationDocuments,
+} from './Team'
 import { MAX_ENEMY_HP, validateFightSettings } from './TeamEnemy'
 import {
-  type TeamBuildSave,
-  type TeamEquipmentUndo,
   teamBuildSaveSchema,
   teamEquipmentUndoSchema,
 } from './TeamEquipmentUndo'
 import type { TeamOpt } from './TeamOpt'
+import { migrateLegacyRotations } from './TeamRotationMigration'
 import { validateTeamOpt } from './teamOptSchema'
+import type { ICachedWeapon } from './WeaponDataManager'
+import { defaultInitialWeapon } from './WeaponDataManager'
 
 /** Serialized JSON of previously validated (frozen) `TeamOpt` objects so unrelated team edits skip re-parsing. */
 const teamOptJsonCache = new WeakMap<TeamOpt, string>()
+
 function teamOptJson(teamOpt: TeamOpt): string {
   let json = teamOptJsonCache.get(teamOpt)
   if (json === undefined) {
@@ -45,140 +56,6 @@ function teamOptJson(teamOpt: TeamOpt): string {
   return json
 }
 
-import {
-  legacyRotationKey,
-  legacyRotationMembers,
-  readRotationObject,
-} from './TeamRotationMigration'
-import type { ICachedWeapon } from './WeaponDataManager'
-import { defaultInitialWeapon } from './WeaponDataManager'
-
-export const rotationDocumentFields = [
-  'Text',
-  'Draft',
-  'Opener',
-  'OpenerDraft',
-  'Timing',
-  'Cons',
-  'Copied',
-  'Played',
-  'Manual',
-  'UseAttacks',
-  'ConstellationRotations',
-  'CombinationRotations',
-] as const
-export type RotationDocumentField = (typeof rotationDocumentFields)[number]
-type RotationDocument = Partial<Record<RotationDocumentField, string>>
-type RotationDocuments = {
-  inventory?: RotationDocument
-  kqm?: RotationDocument
-}
-
-function validateRotationDocuments(
-  value: RotationDocuments | undefined
-): RotationDocuments {
-  const documents: RotationDocuments = {}
-  for (const mode of ['inventory', 'kqm'] as const) {
-    const document = value?.[mode]
-    if (!document) continue
-    const fields: RotationDocument = {}
-    for (const field of rotationDocumentFields)
-      if (typeof document[field] === 'string') fields[field] = document[field]
-    if (Object.keys(fields).length) documents[mode] = fields
-  }
-  return documents
-}
-
-const buildTypeKeys = ['equipped', 'real', 'tc'] as const
-type BuildTypeKey = (typeof buildTypeKeys)[number]
-export type LoadoutDatum = {
-  teamCharId: string
-  buildType: BuildTypeKey
-  buildId: string
-  buildTcId: string
-  compare: boolean
-  compareType: BuildTypeKey
-  compareBuildId: string
-  compareBuildTcId: string
-}
-export interface Team {
-  name: string
-  description: string
-
-  enemyOverride: Partial<
-    Record<
-      EleEnemyResKey | 'enemyLevel' | 'enemyDefRed_' | 'enemyDefIgn_',
-      number
-    >
-  >
-  conditional: {
-    resonance: { [key: string]: string }
-    reaction: { [key: string]: string }
-  }
-  loadoutData: Array<LoadoutDatum | undefined>
-  lastEdit: number
-  rotationDocuments?: RotationDocuments
-  equipmentUndo?: TeamEquipmentUndo
-  savedOptimization?: TeamBuildSave
-  /** Team Optimize settings: only stored once the user sets something there */
-  teamOpt?: TeamOpt
-  /**
-   * The enemy preset last applied (a Stygian Onslaught boss: `stygian:<boss>:<phase>`): shown by
-   * name while `enemyOverride` still has its RES
-   */
-  enemyPreset?: string
-  /**
-   * The enemy's HP, when it is set by hand (a Stygian Onslaught boss's is its preset's): how long
-   * the team takes to defeat it
-   */
-  enemyHp?: number
-  /** How the team plays a boss's mechanics where its fight cannot tell (the Moongecko's) */
-  fightSettings?: TeamFightSettings
-  /** The enemy can't be frozen (see `TeamEnemy.freezeImmune`) */
-  freezeImmune?: boolean
-  /**
-   * The team this one is a version of (KQM's versions: one or two members swapped, compared under
-   * the original's settings): the original's id. Absent: not a version
-   */
-  versionOf?: string
-  /** A version's own constellations, over the original's KQM ones (the rest are shared) */
-  versionCons?: Partial<Record<CharacterKey, number>>
-  /**
-   * Whether a version is also shown on the main Teams tab (absent/false: hidden there so versions
-   * stay in their original's Versions panel without cluttering the Teams list)
-   */
-  showInTeams?: boolean
-  /**
-   * Imported from a team link (another site's): its members start on that site's builds as
-   * theorycraft builds, and Optimize team switches the members the player has to their own gear
-   */
-  importedFrom?: {
-    name?: string
-    url?: string
-    /** The original source’s benchmark DPS. */
-    referenceDps?: number
-    referenceDamage?: number
-    referenceRotationSeconds?: number
-    referenceNote?: string
-    /** The characters the player did not have: the import added them (not theirs until built) */
-    added?: CharacterKey[]
-  }
-}
-export type { TeamFightSettings } from './TeamEnemy'
-export { MAX_ENEMY_HP, validateFightSettings } from './TeamEnemy'
-export type LoadoutExportSetting = {
-  convertEquipped: boolean
-  convertbuilds: string[]
-  convertTcBuilds: string[]
-  exportCustomMultiTarget: number[]
-}
-export const defLoadoutExportSetting = (): LoadoutExportSetting => ({
-  convertEquipped: false,
-  convertbuilds: [],
-  convertTcBuilds: [],
-  exportCustomMultiTarget: [],
-})
-export type LoadoutDataExportSetting = Array<LoadoutExportSetting>
 export class TeamDataManager extends DataManager<
   string,
   'teams',
@@ -518,79 +395,7 @@ export class TeamDataManager extends DataManager<
     storage: Storage,
     extraTeams: readonly TeamDataManager[] = []
   ) {
-    const managers = [this, ...extraTeams]
-    type Entry = NonNullable<ReturnType<typeof legacyRotationKey>> & {
-      key: string
-      raw: string
-      local: boolean
-    }
-    const groups = new Map<string, Entry[]>()
-    const add = (key: string, local: boolean) => {
-      const rotation = legacyRotationKey(key)
-      if (!rotation) return
-      const raw = local
-        ? storage.getItem(key)
-        : this.database.storage.getString(key)
-      if (raw == null) return
-      const id = rotation.kqm ? `${rotation.teamId}_kqm` : rotation.teamId
-      const group = groups.get(id) ?? []
-      group.push({ ...rotation, key, raw, local })
-      groups.set(id, group)
-    }
-    for (let index = 0; index < storage.length; index++) {
-      const key = storage.key(index)
-      if (key) add(key, true)
-    }
-    // Older storage upgrades also moved the legacy constellation keys into the app database.
-    if (!(this.database.storage instanceof DBLocalStorage))
-      for (const key of this.database.storage.keys) add(key, false)
-
-    const migrated: Entry[] = []
-    const destinations = new Set<TeamDataManager>()
-    for (const [id, group] of groups) {
-      const teamId = group[0]!.teamId
-      const members = legacyRotationMembers(group)
-      const slots = managers.filter((manager) => manager.get(teamId))
-      // (no slot has the team: it was deleted, and its rotation went with it)
-      if (!slots.length) {
-        migrated.push(...group)
-        continue
-      }
-      const candidates = slots.filter((manager) => {
-        const team = manager.get(teamId)!
-        const roster = new Set(
-          team.loadoutData.flatMap((datum) => {
-            const key =
-              datum && manager.database.teamChars.get(datum.teamCharId)?.key
-            return key ? [key as string] : []
-          })
-        )
-        return [...members].every((member) => roster.has(member))
-      })
-      // The old keys were shared by every database slot, so each slot with this team ID showed
-      // the rotation: it goes to the ones whose roster has the members it names, or else to them all
-      const owners = members.size && candidates.length ? candidates : slots
-      for (const entry of group) {
-        const { field, raw, character } = entry
-        for (const owner of owners) {
-          const existing = owner.getRotationField(id, field)
-          let value = raw
-          // (what the team already has is newer than the old copy: it stays)
-          if (character) {
-            const all = readRotationObject(existing) ?? {}
-            const rotation = readRotationObject(raw)
-            value =
-              !rotation || all[character] !== undefined
-                ? (existing ?? '{}')
-                : JSON.stringify({ ...all, [character]: rotation })
-          } else if (existing !== undefined) value = existing
-          if (existing !== value) owner.setRotationField(id, field, value)
-          destinations.add(owner)
-        }
-        migrated.push(entry)
-      }
-    }
-    return { migrated, destinations }
+    return migrateLegacyRotations(storage, [this, ...extraTeams])
   }
 
   override remove(key: string, notify = true) {
@@ -987,8 +792,4 @@ export class TeamDataManager extends DataManager<
         return this.database.buildTcs.get(buildTcId)?.name ?? ''
     }
   }
-}
-export type ArtifactData = {
-  setNum?: Partial<Record<ArtifactSetKey, number>>
-  mains?: { sands?: MainStatKey; goblet?: MainStatKey; circlet?: MainStatKey }
 }
