@@ -100,6 +100,38 @@ describe("Wolf's Gravestone over a fight (an enemy under 30% HP)", () => {
     expect(playedAttackStates({ attacks })).toEqual(states)
     expect(playedAttackStates(undefined)).toBeUndefined()
   })
+  it("puts it on an attack's snapshots and reaction contributors too (else a snapshot takes the bonus away)", () => {
+    const states = wolfsGravestoneStates(['Diluc', 'Bennett'], '20')
+    const old = {
+      owner: 'Diluc',
+      path: ['WolfsGravestone', 'WolfishTracker'],
+      value: 'on',
+    }
+    const own = { owner: 'Bennett', path: ['Bennett', 'x'], value: 'on' }
+    const [attack] = withAttackStates(
+      {
+        Bennett: [
+          {
+            path: ['burst', 'dmg'],
+            hits: 1,
+            statSnapshots: [
+              {
+                stat: 'atk',
+                path: ['total', 'atk'],
+                onField: 'Bennett',
+                states: [old, own],
+              },
+            ],
+            reactionContributors: ['Diluc'],
+            reactionContributorStates: { Diluc: [old] },
+          },
+        ],
+      } as never,
+      states
+    ).Bennett!
+    expect(attack.statSnapshots?.[0].states).toEqual([own, ...states])
+    expect(attack.reactionContributorStates?.Diluc).toEqual(states)
+  })
   it("scales the party's ATK bonus by the state: 'on' 40%, '20' 8%, '' none (R1)", () => {
     const atkOf = (state: string | undefined) => {
       const db = new ArtCharDatabase(1, new SandboxStorage({}))
