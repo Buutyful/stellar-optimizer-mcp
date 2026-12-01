@@ -570,6 +570,11 @@ export function sessionOf(
         return settle(team, s, ck, pick, () => false)
       })()
       picked.set(key, next)
+      // (one that failed is made again when picked again)
+      const made = next
+      made.catch(() => {
+        if (picked.get(key) === made) picked.delete(key)
+      })
     }
     return next
   }
