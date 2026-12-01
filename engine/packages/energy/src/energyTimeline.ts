@@ -389,8 +389,10 @@ function countedSpan(trace: TeamEnergyTrace): TeamEnergyTrace {
         .filter((a) => a.frame > from)
         .map((a) => ({ ...a, frame: a.frame - from })),
     ],
+    // (a late arrival past the run's end is left out: repeated, it would land on the span's start
+    // with the one from before the span that stands for it)
     events: trace.events
-      .filter((event) => event.frame >= from)
+      .filter((event) => event.frame >= from && event.frame < trace.frames)
       .map((event) => ({ ...event, frame: event.frame - from })),
   }
 }

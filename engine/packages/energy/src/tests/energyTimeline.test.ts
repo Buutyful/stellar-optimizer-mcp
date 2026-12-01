@@ -218,6 +218,21 @@ describe('the written rotation Energy gauge', () => {
     ).toBe(200)
   })
 
+  it('repeats a steady run’s counted span with each late particle once', () => {
+    // (rotations 3–4 counted, one Burst in the run: the span repeated. The 2nd rotation's late
+    // particles arrive at the span's start, as the 4th's do after its end: once, not twice)
+    const events = [
+      particles(1250, 5),
+      particles(1500, 5),
+      cast(2100),
+      particles(2450, 5),
+    ]
+    const run = { ...trace(events, false), frames: 2400, countedFrom: 1200 }
+    expect(
+      trackEnergyRecharge(run, settings(), {}, false).Bennett?.required
+    ).toBe(200)
+  })
+
   it('credits a particle on the cast frame and respects the selected particle RNG', () => {
     const opening = trace(
       [{ ...particles(180, 20), variance: 0.25 } as TeamEnergyEvent, cast(180)],
