@@ -185,7 +185,11 @@ export function createSimTimeline({
     member: CharacterKey,
     t: number
   ) => {
-    if (!['skill', 'burst', 'skillB', 'coda', 'special'].includes(key))
+    // (a Skill's cooldown under the kit's own key too: Kazuha's and Arlecchino's 'skill<n>')
+    if (
+      !/^skill\d*$/.test(key) &&
+      !['burst', 'skillB', 'coda', 'special'].includes(key)
+    )
       return frames
     const resonance =
       members.filter((m) => elements[m] === 'anemo').length >= 2 ? -0.05 : 0
