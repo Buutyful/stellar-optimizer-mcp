@@ -112,8 +112,10 @@ describe('team.teamOpt (Team Optimize settings)', () => {
             hitMode: 'avgHit',
             reaction: 'melt',
             limits: [{ owner: 'Shenhe', path: ['Shenhe', 'quill'], hits: 7 }],
+            // (an empty state is the conditional pinned off for these hits: kept)
             states: [
               { owner: 'Shenhe', path: ['Shenhe', 'asc1'], value: 'field' },
+              { owner: 'team', path: ['reaction', 'x'], value: '' },
             ],
             onField: 'Shenhe',
           },
