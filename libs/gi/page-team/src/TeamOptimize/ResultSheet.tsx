@@ -8,7 +8,10 @@ import type {
   CharacterKey,
   WeaponKey,
 } from '@genshin-optimizer/gi/consts'
-import { charKeyToLocGenderedCharKey } from '@genshin-optimizer/gi/consts'
+import {
+  allArtifactSlotKeys,
+  charKeyToLocGenderedCharKey,
+} from '@genshin-optimizer/gi/consts'
 import type { TeamOpt } from '@genshin-optimizer/gi/db'
 import { useDatabase, useDBMeta, useTeam } from '@genshin-optimizer/gi/db-ui'
 import { getCharEle } from '@genshin-optimizer/gi/stats'
@@ -20,9 +23,9 @@ import type {
   TeamOptResult,
 } from '@genshin-optimizer/gi/ui'
 import {
+  ArtifactCardPico,
   ArtifactSetName,
   appliedStygianPreset,
-  BENTO_EASE,
   BETA_LABEL,
   bentoTileInSx,
   bentoTileSx,
@@ -35,7 +38,6 @@ import {
   renderKqmCard,
   safeName,
   stygianBossName,
-  TILE,
   WeaponName,
 } from '@genshin-optimizer/gi/ui'
 import ImageOutlinedIcon from '@mui/icons-material/ImageOutlined'
@@ -44,43 +46,23 @@ import {
   Box,
   Button,
   ButtonBase,
+  Tooltip,
   Typography,
   useTheme,
 } from '@mui/material'
 import { visuallyHidden } from '@mui/utils'
-import type { ReactNode } from 'react'
+import type { MouseEvent, ReactNode } from 'react'
 import { Fragment, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { formatRateFull } from './format'
+import { formatRateFull, mainStatCaption } from './format'
 import { betaOf, rotationTurns, shareStamp } from './KqmShareMenu'
+import { NewDot } from './memberBadges'
 import type { ResultDetailsData } from './ResultDetails'
-import { focusSx, numSx } from './ui'
+import { tcPieces } from './TcBuildGear'
+import { focusSx, numSx, pieceCaptionSx } from './ui'
 
 /** The sheet's grid lines, and a cell's surface tinted toward a color */
 const LINE = alpha(giTokens.parchment, 0.1)
-const tint = (color: string, amount: number) =>
-  `color-mix(in srgb, ${color} ${amount}%, ${TILE})`
-const HEAD = tint(giTokens.parchment, 6)
-/** A block of cells with a line between each (its gaps show the line color) */
-const gridSx = {
-  display: 'grid',
-  gap: '1px',
-  bgcolor: LINE,
-  border: `1px solid ${LINE}`,
-  borderRadius: '12px',
-  overflow: 'hidden',
-  minWidth: 0,
-} as const
-const cellSx = {
-  minWidth: 0,
-  px: 1.25,
-  py: 1,
-  display: 'flex',
-  alignItems: 'center',
-  fontSize: { xs: 12.5, sm: 14 },
-  ...numSx,
-} as const
-
 type Row = {
   characterKey: CharacterKey
   color: string
@@ -91,6 +73,39 @@ type Row = {
   share: number
   field?: string
   er?: string
+}
+
+/**
+ * A tab's written rotation as its turns (a member written by its key, "TravelerCryo": by its
+ * name), and the names used; none when the tab plays the attacks entered
+ */
+export function useRotationTurns(
+  teamId: string,
+  members: readonly TeamOptMember[],
+  document: 'inventory' | 'kqm'
+) {
+  const { t } = useTranslation('charNames_gen')
+  const { gender } = useDBMeta()
+  const rotation = useTeam(teamId)?.rotationDocuments?.[document]
+  const names = members.map(
+    ({ characterKey }) =>
+      [
+        characterKey,
+        t(
+          `charNames_gen:${charKeyToLocGenderedCharKey(characterKey, gender)}`
+        ) as string,
+      ] as const
+  )
+  const turns = rotationTurns(
+    rotation?.UseAttacks === '1' ? undefined : rotation?.Text
+  ).map((turn) =>
+    names.reduce(
+      (text, [key, name]) =>
+        text.replace(new RegExp(`\\b${key}\\b`, 'g'), name),
+      turn
+    )
+  )
+  return { names, turns }
 }
 
 /** What the sheet shows (its picture too): the members' rows, the written rotation, the totals */
@@ -109,31 +124,10 @@ function useSheetData({
   runTeamOpt: TeamOpt
   rotationTime?: number
 }) {
-  const { t } = useTranslation(['page_team', 'charNames_gen'])
   const theme = useTheme()
   const database = useDatabase()
-  const { gender } = useDBMeta()
   const team = useTeam(teamId)
-  const document = team?.rotationDocuments?.inventory
-  // (a member written by its key, "TravelerCryo": by its name)
-  const names = members.map(
-    ({ characterKey }) =>
-      [
-        characterKey,
-        t(
-          `charNames_gen:${charKeyToLocGenderedCharKey(characterKey, gender)}`
-        ) as string,
-      ] as const
-  )
-  const turns = rotationTurns(
-    document?.UseAttacks === '1' ? undefined : document?.Text
-  ).map((turn) =>
-    names.reduce(
-      (text, [key, name]) =>
-        text.replace(new RegExp(`\\b${key}\\b`, 'g'), name),
-      turn
-    )
-  )
+  const { names, turns } = useRotationTurns(teamId, members, 'inventory')
   const { total } = result.after
   const fieldTimes = runTeamOpt.energyCalculator?.members
   const rows: Row[] = members.map(({ characterKey, isTc, loadoutDatum }) => {
@@ -160,6 +154,7 @@ function useSheetData({
       }
     const damage = result.after.members[characterKey] ?? 0
     const fieldTime = fieldTimes?.[characterKey]?.fieldTime
+    const playedField = result.fieldTime?.[characterKey]
     const er = details?.after[characterKey]?.find(
       ([k]) => k === 'enerRech_'
     )?.[1]
@@ -176,10 +171,13 @@ function useSheetData({
         .sort(([, a], [, b]) => b - a),
       damage,
       share: total > 0 ? damage / total : 0,
+      // (as the rotation played with the result's weapons; an older result: the ER calculator's)
       field:
-        rotationTime && fieldTime !== undefined
-          ? `${((fieldTime / 100) * rotationTime).toFixed(1)}s`
-          : undefined,
+        playedField !== undefined
+          ? `${playedField.toFixed(1)}s`
+          : rotationTime && fieldTime !== undefined
+            ? `${((fieldTime / 100) * rotationTime).toFixed(1)}s`
+            : undefined,
       er: er && `${Math.round(er.value * 100)}%`,
     }
   })
@@ -189,9 +187,9 @@ function useSheetData({
 }
 
 /**
- * A result as a theorycrafting sheet (the simple view): the members' faces with their weapon and
- * sets, beside a table of their damage, share, time on the field and ER, the team's totals, then
- * the written rotation and what the result is. A member opens its stats.
+ * A Team optimize result as a theorycrafting sheet: one row per member (its weapon, sets and
+ * artifacts, its damage, share, field time and ER), the totals, the written rotation and notes. A
+ * row picks its member for the equipment compared below; the name opens its stats.
  */
 export function ResultSheet({
   teamId,
@@ -206,6 +204,7 @@ export function ResultSheet({
   onPicture,
   selected,
   onSelect,
+  compare,
 }: {
   teamId: string
   /** In the team's order */
@@ -224,9 +223,11 @@ export function ResultSheet({
   selected?: CharacterKey
   /** Picks a member for it (undefined for one it can't compare: kept, TC) */
   onSelect?: (characterKey: CharacterKey) => (() => void) | undefined
+  /** The pieces new to a member against what it has equipped are marked */
+  compare?: boolean
 }) {
   const { t } = useTranslation('page_team')
-  const { gender } = useDBMeta()
+  const database = useDatabase()
   const { team, turns, rows, total, hasField, optimized } = useSheetData({
     teamId,
     members,
@@ -236,321 +237,48 @@ export function ResultSheet({
     rotationTime,
   })
   const viewLabel = t('teamOpt.result.viewStats', 'View stats')
-
+  const views: SheetRowView[] = rows.map((row) => {
+    const pick = onSelect?.(row.characterKey)
+    return {
+      characterKey: row.characterKey,
+      color: row.color,
+      constellation: row.constellation,
+      weapon: row.weapon && <SheetWeapon weapon={row.weapon} />,
+      sets: <SheetSets sets={row.sets} />,
+      gear: (
+        <SheetPieces
+          member={members.find((m) => m.characterKey === row.characterKey)}
+          build={result.builds[row.characterKey]}
+          compare={!!compare && result.optimized.includes(row.characterKey)}
+          database={database}
+        />
+      ),
+      damage: row.damage,
+      share: row.share,
+      field: row.field,
+      er: row.er,
+      selected: row.characterKey === selected,
+      // (a member it can't compare opens its stats)
+      onPick: pick ?? (() => onViewStats(row.characterKey)),
+      pickTitle: pick
+        ? t('teamOpt.sheet.compareTip', 'Compare its equipment below')
+        : viewLabel,
+      onName: () => onViewStats(row.characterKey),
+    }
+  })
   return (
-    <Box
-      className="bento-full"
-      sx={{
-        ...bentoTileSx,
-        ...(reveal && { ...bentoTileInSx, animationDelay: '120ms' }),
-        p: { xs: 1.5, sm: 2.5 },
-        containerType: 'inline-size',
-        display: 'grid',
-        // (one column the tile's width: a long team name truncates, not widens the page)
-        gridTemplateColumns: 'minmax(0, 1fr)',
-        gap: 1.5,
-      }}
-    >
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
-        <Typography
-          component="h3"
-          noWrap
-          sx={{
-            flex: 1,
-            minWidth: 0,
-            fontSize: { xs: 15, sm: 17 },
-            fontWeight: 700,
-          }}
-        >
-          {team?.name}
-        </Typography>
-        <Button
-          size="small"
-          color="inherit"
-          startIcon={<ImageOutlinedIcon sx={{ fontSize: 17 }} />}
-          onClick={onPicture}
-          sx={{
-            flexShrink: 0,
-            color: 'text.secondary',
-            '&:hover': { color: 'text.primary' },
-          }}
-        >
-          {t('teamOpt.sheet.pictureButton', 'Picture')}
-        </Button>
-      </Box>
-      <Box
-        sx={{
-          display: 'grid',
-          gap: 1.5,
-          gridTemplateColumns: 'minmax(0, 1fr)',
-          '@container (min-width: 900px)': {
-            gridTemplateColumns: 'minmax(0, 1.15fr) minmax(0, 1fr)',
-            alignItems: 'start',
-          },
-        }}
-      >
-        {/* the members: face, weapon, sets, one column each */}
-        <Box
-          sx={{
-            ...gridSx,
-            gridTemplateColumns: `repeat(${rows.length}, minmax(0, 1fr))`,
-            gridTemplateRows: 'auto auto auto',
-            gridAutoFlow: 'column',
-          }}
-        >
-          {rows.map((row) => (
-            <Fragment key={row.characterKey}>
-              <ButtonBase
-                onClick={() => onViewStats(row.characterKey)}
-                sx={{
-                  aspectRatio: '230 / 190',
-                  minWidth: 0,
-                  overflow: 'hidden',
-                  bgcolor: tint(row.color, 22),
-                  backgroundImage: `radial-gradient(80% 70% at 50% 35%, ${alpha(row.color, 0.28)}, transparent 75%)`,
-                  transition: 'background-color .2s, filter .2s',
-                  '& img': { transition: `transform .35s ${BENTO_EASE}` },
-                  '@media (hover: hover)': {
-                    '&:hover': { filter: 'brightness(1.12)' },
-                    '&:hover img': {
-                      transform: 'translateY(-3px) scale(1.04)',
-                    },
-                  },
-                  '&:active img': { transform: 'scale(.98)' },
-                  ...focusSx,
-                  '&.Mui-focusVisible': { outlineOffset: -2 },
-                  '@media (prefers-reduced-motion: reduce)': {
-                    '& img': { transition: 'none' },
-                    '&:hover img, &:active img': { transform: 'none' },
-                  },
-                }}
-              >
-                <Box component="span" sx={visuallyHidden}>
-                  {viewLabel}:{' '}
-                  <CharacterName
-                    characterKey={row.characterKey}
-                    gender={gender}
-                  />
-                </Box>
-                <Box
-                  component="img"
-                  src={characterAsset(row.characterKey, 'icon', gender)}
-                  alt=""
-                  loading="lazy"
-                  sx={{
-                    height: '100%',
-                    width: 'auto',
-                    maxWidth: '100%',
-                    objectFit: 'contain',
-                    display: 'block',
-                  }}
-                />
-              </ButtonBase>
-              <ItemCell
-                color={row.color}
-                icon={row.weapon && weaponAsset(row.weapon.key, true)}
-              >
-                {row.weapon && (
-                  <>
-                    <WeaponName weaponKey={row.weapon.key} /> R
-                    {row.weapon.refinement}
-                  </>
-                )}
-              </ItemCell>
-              <ItemCell
-                color={row.color}
-                icons={row.sets.map(([key]) => artifactDefIcon(key))}
-              >
-                {row.sets.map(([key], i) => (
-                  <Fragment key={key}>
-                    {i > 0 && <br />}
-                    <ArtifactSetName setKey={key} />
-                  </Fragment>
-                ))}
-              </ItemCell>
-            </Fragment>
-          ))}
-        </Box>
-
-        {/* their damage, share, field time and ER; the team's damage per rotation and per second */}
-        <Box
-          role="table"
-          aria-label={t('teamOpt.sheet.table', 'Team damage')}
-          sx={{
-            ...gridSx,
-            gridTemplateColumns: hasField
-              ? 'minmax(0, 1.5fr) minmax(0, 1.2fr) minmax(0, .8fr) minmax(0, .7fr) minmax(0, .7fr)'
-              : 'minmax(0, 1.5fr) minmax(0, 1.2fr) minmax(0, .85fr) minmax(0, .75fr)',
-            '& [role="row"]': { display: 'contents' },
-          }}
-        >
-          <Box role="row">
-            {[
-              t('teamOpt.kqm.share.colTeam', 'Team'),
-              t('teamOpt.kqm.share.colDamage', 'Damage'),
-              t('teamOpt.kqm.share.colShare', 'Share'),
-              ...(hasField ? [t('teamOpt.kqm.share.colField', 'Field')] : []),
-              'ER',
-            ].map((label) => (
-              <Box
-                key={label}
-                role="columnheader"
-                sx={{
-                  ...cellSx,
-                  justifyContent: 'center',
-                  bgcolor: HEAD,
-                  fontWeight: 700,
-                }}
-              >
-                {label}
-              </Box>
-            ))}
-          </Box>
-          {rows.map((row) => (
-            // (a row picks its member for the equipment compared below; one it can't compare
-            // opens its stats)
-            <Box
-              key={row.characterKey}
-              role="row"
-              aria-selected={row.characterKey === selected}
-              onClick={
-                onSelect?.(row.characterKey) ??
-                (() => onViewStats(row.characterKey))
-              }
-              sx={{
-                cursor: 'pointer',
-                '&:hover > *': { filter: 'brightness(1.15)' },
-                ...(row.characterKey === selected && {
-                  '& > *': { bgcolor: `${tint(row.color, 22)} !important` },
-                }),
-              }}
-            >
-              <ButtonBase
-                role="cell"
-                aria-pressed={row.characterKey === selected}
-                title={
-                  onSelect?.(row.characterKey)
-                    ? t(
-                        'teamOpt.sheet.compareTip',
-                        'Compare its equipment below'
-                      )
-                    : viewLabel
-                }
-                sx={{
-                  ...cellSx,
-                  justifyContent: 'flex-start',
-                  textAlign: 'left',
-                  fontWeight: 650,
-                  bgcolor: tint(row.color, 12),
-                  boxShadow:
-                    row.characterKey === selected
-                      ? `inset 3px 0 0 ${giTokens.parchment}`
-                      : 'none',
-                  transition: 'filter .15s, box-shadow .15s',
-                  ...focusSx,
-                  '&.Mui-focusVisible': { outlineOffset: -2 },
-                }}
-              >
-                <Box component="span" sx={{ minWidth: 0 }}>
-                  {row.constellation !== undefined && `C${row.constellation} `}
-                  <CharacterName
-                    characterKey={row.characterKey}
-                    gender={gender}
-                  />
-                </Box>
-              </ButtonBase>
-              <Cell color={row.color}>
-                {formatRateFull(row.damage, undefined)}
-              </Cell>
-              <Cell
-                color={row.color}
-              >{`${(row.share * 100).toFixed(1)}%`}</Cell>
-              {hasField && <Cell color={row.color}>{row.field ?? '–'}</Cell>}
-              <Cell color={row.color}>{row.er ?? '…'}</Cell>
-            </Box>
-          ))}
-          <Box role="row">
-            <TotalCell>{t('teamOpt.kqm.share.total', 'Total')}</TotalCell>
-            <TotalCell end>{formatRateFull(total, undefined)}</TotalCell>
-            <TotalCell span={hasField ? 3 : 2} center>
-              DPR
-            </TotalCell>
-          </Box>
-          {!!rotationTime && (
-            <Box role="row">
-              <TotalCell>
-                {t('teamOpt.kqm.share.seconds', {
-                  defaultValue: '{{seconds}}s rotation',
-                  seconds: rotationTime,
-                })}
-              </TotalCell>
-              <TotalCell end>{formatRateFull(total, rotationTime)}</TotalCell>
-              <TotalCell span={hasField ? 3 : 2} center>
-                DPS
-              </TotalCell>
-            </Box>
-          )}
-        </Box>
-      </Box>
-
-      {/* the rotation as written, and what the result is */}
-      <Box
-        sx={{
-          ...gridSx,
-          gridTemplateColumns: {
-            xs: 'minmax(84px, auto) minmax(0, 1fr)',
-            sm: '160px minmax(0, 1fr)',
-          },
-        }}
-      >
-        {!!turns.length && (
-          <>
-            <LabelCell>{t('teamOpt.kqm.share.rotation', 'Rotation')}</LabelCell>
-            <Box
-              sx={{
-                ...cellSx,
-                justifyContent: 'center',
-                flexWrap: 'wrap',
-                columnGap: 1.25,
-                rowGap: 0.5,
-                py: 1.5,
-                bgcolor: TILE,
-                fontSize: { xs: 13.5, sm: 16 },
-                fontWeight: 700,
-                textAlign: 'center',
-              }}
-            >
-              {turns.map((turn, i) => (
-                // biome-ignore lint/suspicious/noArrayIndexKey: the rotation's turns in order (a member can come twice)
-                <Fragment key={i}>
-                  {i > 0 && (
-                    <Box
-                      component="span"
-                      aria-hidden
-                      sx={{ color: 'text.disabled', fontWeight: 500 }}
-                    >
-                      ›
-                    </Box>
-                  )}
-                  <span>{turn}</span>
-                </Fragment>
-              ))}
-            </Box>
-          </>
-        )}
-        <LabelCell>{t('teamOpt.kqm.share.notes', 'Notes')}</LabelCell>
-        <Box
-          sx={{
-            ...cellSx,
-            justifyContent: 'center',
-            flexWrap: 'wrap',
-            columnGap: 0.75,
-            bgcolor: TILE,
-            color: 'text.secondary',
-            fontSize: 13,
-            textAlign: 'center',
-          }}
-        >
+    <SheetBody
+      title={team?.name}
+      onPicture={onPicture}
+      gearLabel={t('teamOpt.sheet.colArtifacts', 'Artifacts')}
+      rows={views}
+      total={total}
+      rotationTime={rotationTime}
+      hasField={hasField}
+      turns={turns}
+      reveal={reveal}
+      notes={
+        <>
           <span>
             {optimized
               ? t(
@@ -566,137 +294,737 @@ export function ResultSheet({
               <EnemySummary enemy={enemy} />
             </>
           )}
+        </>
+      }
+    />
+  )
+}
+
+/** A member's row in a sheet, as its tab makes it */
+export interface SheetRowView {
+  characterKey: CharacterKey
+  color: string
+  constellation?: number
+  weapon?: ReactNode
+  sets?: ReactNode
+  /** Its artifacts (Team optimize) or rolls (KQM) */
+  gear?: ReactNode
+  damage: number
+  share: number
+  field?: string
+  er?: string
+  /** Its ER is short of what it needs */
+  erShort?: boolean
+  selected?: boolean
+  /** The row picks its member (absent: it can't be picked) */
+  onPick?: () => void
+  pickTitle?: string
+  /** Its name opens its stats */
+  onName?: () => void
+}
+
+const RULE = giTokens.hairline
+const headSx = {
+  minWidth: 0,
+  px: 1.25,
+  py: 1,
+  display: 'flex',
+  alignItems: 'center',
+  fontSize: 11,
+  fontWeight: 700,
+  letterSpacing: '0.07em',
+  textTransform: 'uppercase',
+  color: 'text.secondary',
+  bgcolor: alpha(giTokens.parchment, 0.035),
+  borderBottom: `1px solid ${LINE}`,
+} as const
+const bodySx = {
+  minWidth: 0,
+  px: 1.25,
+  py: 1.25,
+  display: 'flex',
+  alignItems: 'center',
+  borderBottom: `1px solid ${RULE}`,
+  fontSize: { xs: 12.5, sm: 14 },
+  ...numSx,
+} as const
+
+/**
+ * A sheet's body, the same on both tabs: its title, a table of the members (one row each: who,
+ * weapon, sets, artifacts or rolls; damage, share, field time, ER), the team's totals, then the
+ * written rotation and what the result is
+ */
+export function SheetBody({
+  title,
+  onPicture,
+  gearLabel,
+  rows,
+  total,
+  rotationTime,
+  hasField,
+  turns,
+  notes,
+  reveal,
+}: {
+  title?: ReactNode
+  onPicture?: () => void
+  gearLabel: string
+  rows: SheetRowView[]
+  total: number
+  rotationTime?: number
+  hasField: boolean
+  turns: string[]
+  notes?: ReactNode
+  reveal?: boolean
+}) {
+  const { t } = useTranslation('page_team')
+  const { gender } = useDBMeta()
+  const figureHeads = [
+    t('teamOpt.kqm.share.colDamage', 'Damage'),
+    t('teamOpt.kqm.share.colShare', 'Share'),
+    ...(hasField ? [t('teamOpt.kqm.share.colField', 'Field')] : []),
+    'ER',
+  ]
+  return (
+    <Box
+      className="bento-full"
+      sx={{
+        ...bentoTileSx,
+        ...(reveal && { ...bentoTileInSx, animationDelay: '120ms' }),
+        p: { xs: 1.5, sm: 2.5 },
+        containerType: 'inline-size',
+        display: 'grid',
+        // (one column the tile's width: a long team name truncates, not widens the page)
+        gridTemplateColumns: 'minmax(0, 1fr)',
+        gap: 2,
+      }}
+    >
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
+        <Typography
+          component="h3"
+          noWrap
+          sx={{
+            flex: 1,
+            minWidth: 0,
+            fontSize: { xs: 15, sm: 17 },
+            fontWeight: 700,
+          }}
+        >
+          {title}
+        </Typography>
+        {onPicture && (
+          <Button
+            size="small"
+            color="inherit"
+            startIcon={<ImageOutlinedIcon sx={{ fontSize: 17 }} />}
+            onClick={onPicture}
+            sx={{
+              flexShrink: 0,
+              color: 'text.secondary',
+              '&:hover': { color: 'text.primary' },
+            }}
+          >
+            {t('teamOpt.sheet.pictureButton', 'Picture')}
+          </Button>
+        )}
+      </Box>
+      <Box
+        role="table"
+        aria-label={t('teamOpt.sheet.table', 'Team damage')}
+        sx={sheetTableSx(hasField)}
+      >
+        <Box role="row">
+          <Box role="columnheader" className="sheet-team-head" sx={headSx}>
+            {t('teamOpt.kqm.share.colTeam', 'Team')}
+          </Box>
+          {[
+            t('teamOpt.sheet.colWeapon', 'Weapon'),
+            t('teamOpt.sheet.colSets', 'Sets'),
+            gearLabel,
+          ].map((label) => (
+            <Box
+              key={label}
+              role="columnheader"
+              className="sheet-gear-col"
+              sx={headSx}
+            >
+              {label}
+            </Box>
+          ))}
+          {figureHeads.map((label) => (
+            <Box
+              key={label}
+              role="columnheader"
+              sx={{ ...headSx, justifyContent: 'flex-end' }}
+            >
+              {label}
+            </Box>
+          ))}
         </Box>
+        {rows.map((row) => (
+          <Box
+            key={row.characterKey}
+            role="row"
+            aria-selected={!!row.selected}
+            title={row.pickTitle}
+            onClick={row.onPick}
+            sx={{
+              cursor: row.onPick ? 'pointer' : 'default',
+              '& > *': { transition: 'background-color .15s' },
+              ...(row.selected
+                ? { '& > *': { bgcolor: alpha(giTokens.parchment, 0.06) } }
+                : row.onPick && {
+                    '@media (hover: hover)': {
+                      '&:hover > *': {
+                        bgcolor: alpha(giTokens.parchment, 0.03),
+                      },
+                    },
+                  }),
+            }}
+          >
+            <Box
+              role="cell"
+              className="sheet-member"
+              sx={{
+                ...bodySx,
+                flexDirection: 'column',
+                alignItems: 'stretch',
+                justifyContent: 'center',
+                gap: 1,
+                // (its element's color at its edge; picked: parchment)
+                boxShadow: `inset 3px 0 0 ${row.selected ? giTokens.parchment : alpha(row.color, 0.85)}`,
+              }}
+            >
+              <Box
+                {...(row.onName && {
+                  component: ButtonBase,
+                  onClick: (e: MouseEvent) => {
+                    e.stopPropagation()
+                    row.onName?.()
+                  },
+                  title: t('teamOpt.result.viewStats', 'View stats'),
+                })}
+                sx={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  alignSelf: 'flex-start',
+                  maxWidth: '100%',
+                  gap: 1,
+                  borderRadius: 1,
+                  justifyContent: 'flex-start',
+                  ...(row.onName && {
+                    '@media (hover: hover)': {
+                      '&:hover .sheet-name': { textDecoration: 'underline' },
+                    },
+                    ...focusSx,
+                  }),
+                }}
+              >
+                <Box
+                  component="img"
+                  src={characterAsset(row.characterKey, 'icon', gender)}
+                  alt=""
+                  loading="lazy"
+                  sx={{
+                    width: 32,
+                    height: 32,
+                    flexShrink: 0,
+                    borderRadius: '50%',
+                    objectFit: 'cover',
+                    bgcolor: alpha(row.color, 0.2),
+                    boxShadow: `0 0 0 1.5px ${alpha(row.color, 0.55)}`,
+                  }}
+                />
+                <Typography
+                  component="span"
+                  noWrap
+                  className="sheet-name"
+                  sx={{
+                    minWidth: 0,
+                    fontSize: { xs: 13, sm: 14 },
+                    fontWeight: 700,
+                    textUnderlineOffset: 3,
+                  }}
+                >
+                  {row.constellation !== undefined && (
+                    <Box
+                      component="span"
+                      sx={{
+                        mr: 0.625,
+                        fontSize: 12,
+                        fontWeight: 650,
+                        color: 'text.secondary',
+                        ...numSx,
+                      }}
+                    >
+                      C{row.constellation}
+                    </Box>
+                  )}
+                  <CharacterName
+                    characterKey={row.characterKey}
+                    gender={gender}
+                  />
+                </Typography>
+              </Box>
+              <Box
+                className="sheet-gear-inline"
+                sx={{ display: 'grid', gap: 0.875, minWidth: 0 }}
+              >
+                <Box
+                  sx={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 1.25,
+                    minWidth: 0,
+                  }}
+                >
+                  {row.weapon}
+                  {row.sets}
+                </Box>
+                {row.gear}
+              </Box>
+            </Box>
+            <GearCell>{row.weapon}</GearCell>
+            <GearCell>{row.sets}</GearCell>
+            <GearCell>{row.gear}</GearCell>
+            <Box
+              role="cell"
+              sx={{ ...bodySx, justifyContent: 'flex-end', fontWeight: 650 }}
+            >
+              {formatRateFull(row.damage, undefined)}
+            </Box>
+            <Box
+              role="cell"
+              sx={{
+                ...bodySx,
+                flexDirection: 'column',
+                alignItems: 'flex-end',
+                justifyContent: 'center',
+                gap: 0.625,
+              }}
+            >
+              {`${(row.share * 100).toFixed(1)}%`}
+              <Box
+                aria-hidden
+                sx={{
+                  width: 56,
+                  height: 3,
+                  borderRadius: 2,
+                  overflow: 'hidden',
+                  bgcolor: alpha(giTokens.parchment, 0.08),
+                }}
+              >
+                <Box
+                  sx={{
+                    height: '100%',
+                    width: `${Math.min(100, row.share * 100)}%`,
+                    bgcolor: row.color,
+                  }}
+                />
+              </Box>
+            </Box>
+            {hasField && (
+              <Box
+                role="cell"
+                sx={{
+                  ...bodySx,
+                  justifyContent: 'flex-end',
+                  color: 'text.secondary',
+                }}
+              >
+                {row.field ?? '–'}
+              </Box>
+            )}
+            <Box
+              role="cell"
+              sx={{
+                ...bodySx,
+                justifyContent: 'flex-end',
+                ...(row.erShort && { color: 'warning.main', fontWeight: 650 }),
+              }}
+            >
+              {row.er ?? '–'}
+            </Box>
+          </Box>
+        ))}
+        <SheetTotal
+          label={t('teamOpt.kqm.share.total', 'Total')}
+          value={formatRateFull(total, undefined)}
+          unit="DPR"
+          span={hasField ? 3 : 2}
+          last={!rotationTime}
+        />
+        {!!rotationTime && (
+          <SheetTotal
+            label={t('teamOpt.kqm.share.seconds', {
+              defaultValue: '{{seconds}}s rotation',
+              seconds: rotationTime,
+            })}
+            value={formatRateFull(total, rotationTime)}
+            unit="DPS"
+            span={hasField ? 3 : 2}
+            last
+          />
+        )}
+      </Box>
+      {/* the rotation as written, and what the result is */}
+      {(!!turns.length || notes) && (
+        <Box sx={{ display: 'grid', gap: 1.25, minWidth: 0 }}>
+          {!!turns.length && (
+            <Box
+              sx={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                columnGap: 0.75,
+                rowGap: 0.75,
+                minWidth: 0,
+              }}
+            >
+              <Typography
+                component="span"
+                sx={{
+                  ...headSx,
+                  p: 0,
+                  bgcolor: 'transparent',
+                  border: 0,
+                  mr: 0.75,
+                }}
+              >
+                {t('teamOpt.kqm.share.rotation', 'Rotation')}
+              </Typography>
+              {turns.map((turn, i) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: the rotation's turns in order (a member can come twice)
+                <Fragment key={i}>
+                  {i > 0 && (
+                    <Box
+                      component="span"
+                      aria-hidden
+                      sx={{ color: 'text.disabled', fontSize: 13 }}
+                    >
+                      ›
+                    </Box>
+                  )}
+                  <Box
+                    component="span"
+                    sx={{
+                      px: 1.125,
+                      py: 0.375,
+                      borderRadius: 999,
+                      fontSize: { xs: 12.5, sm: 13.5 },
+                      fontWeight: 600,
+                      bgcolor: alpha(giTokens.parchment, 0.05),
+                      boxShadow: `inset 0 0 0 1px ${RULE}`,
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {turn}
+                  </Box>
+                </Fragment>
+              ))}
+            </Box>
+          )}
+          {notes && (
+            <Typography
+              component="div"
+              sx={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                columnGap: 0.75,
+                rowGap: 0.25,
+                fontSize: 12.5,
+                color: 'text.secondary',
+              }}
+            >
+              {notes}
+            </Typography>
+          )}
+        </Box>
+      )}
+    </Box>
+  )
+}
+
+/** A total row of the sheet: its label, the team's figure, its unit across the rest */
+function SheetTotal({
+  label,
+  value,
+  unit,
+  span,
+  last,
+}: {
+  label: ReactNode
+  value: ReactNode
+  unit: string
+  span: number
+  last?: boolean
+}) {
+  const cell = {
+    ...bodySx,
+    bgcolor: alpha(giTokens.parchment, 0.035),
+    ...(last && { borderBottom: 0 }),
+  } as const
+  return (
+    <Box role="row">
+      <Box
+        role="cell"
+        className="sheet-label"
+        sx={{ ...cell, fontWeight: 650, color: 'text.secondary' }}
+      >
+        {label}
+      </Box>
+      <Box
+        role="cell"
+        sx={{ ...cell, justifyContent: 'flex-end', fontWeight: 750 }}
+      >
+        {value}
+      </Box>
+      <Box
+        role="cell"
+        sx={{
+          ...cell,
+          gridColumn: `span ${span}`,
+          fontSize: 11,
+          fontWeight: 700,
+          letterSpacing: '0.07em',
+          color: 'text.secondary',
+        }}
+      >
+        {unit}
       </Box>
     </Box>
   )
 }
 
-/** A member's weapon or sets: its icons, then its name in the rest of the cell */
-function ItemCell({
-  color,
-  icon,
-  icons,
-  children,
+/**
+ * A member's five artifacts in the sheet (a theorycraft build: its pieces as it sets them), each
+ * with its main stat; the ones new to it (comparing) ringed with a dot
+ */
+function SheetPieces({
+  member,
+  build,
+  compare,
+  database,
 }: {
-  color: string
-  icon?: string
-  icons?: string[]
-  children: ReactNode
+  member: TeamOptMember | undefined
+  build: TeamOptResult['builds'][CharacterKey]
+  compare: boolean
+  database: ReturnType<typeof useDatabase>
 }) {
-  const shown = icon ? [icon] : (icons ?? [])
+  const { t } = useTranslation('page_team')
+  const tc =
+    !build && member?.isTc
+      ? database.buildTcs.get(member.loadoutDatum.buildTcId)
+      : undefined
+  const tcSet =
+    tc &&
+    !tc.directStats &&
+    Object.keys(tc.artifact.sets).length > 0 &&
+    tcPieces(tc.artifact)
+  if (!build && !tcSet) return null
   return (
     <Box
       sx={{
-        minWidth: 0,
-        minHeight: { xs: 48, sm: 56 },
-        px: { xs: 0.5, sm: 1 },
-        py: 0.75,
-        display: 'flex',
-        alignItems: 'center',
-        gap: { xs: 0.5, sm: 1 },
-        bgcolor: tint(color, 8),
+        display: 'grid',
+        gridTemplateColumns: 'repeat(5, minmax(0, 32px))',
+        gap: 0.5,
       }}
     >
-      {!!shown.length && (
-        <Box
-          aria-hidden
+      {allArtifactSlotKeys.map((slotKey) => {
+        const id = build?.[slotKey]
+        const artifact = tcSet
+          ? tcSet[slotKey]
+          : id
+            ? database.arts.get(id)
+            : undefined
+        const isNew =
+          compare && !!build && !!member && id !== member.artifactIds[slotKey]
+        return (
+          <Box key={slotKey} sx={{ minWidth: 0 }}>
+            <Box
+              sx={{
+                position: 'relative',
+                borderRadius: 1,
+                outline: isNew ? `2px solid ${giTokens.signal}` : undefined,
+                outlineOffset: 1,
+              }}
+            >
+              {isNew && <NewDot />}
+              <ArtifactCardPico
+                artifactObj={artifact}
+                slotKey={slotKey}
+                hideMaxLevel
+                hideMainStat
+              />
+            </Box>
+            {artifact && (
+              <Typography
+                sx={{
+                  ...pieceCaptionSx,
+                  px: 0,
+                  py: 0.25,
+                  fontSize: 10,
+                  letterSpacing: 0,
+                  whiteSpace: 'nowrap',
+                  overflow: 'visible',
+                }}
+              >
+                {mainStatCaption(artifact.mainStatKey, t)}
+              </Typography>
+            )}
+          </Box>
+        )
+      })}
+    </Box>
+  )
+}
+
+/** A member's weapon in the sheet: its icon, its name (one line) and refinement */
+export function SheetWeapon({
+  weapon,
+}: {
+  weapon: { key: WeaponKey; refinement: number }
+}) {
+  return (
+    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
+      <Box
+        component="img"
+        src={weaponAsset(weapon.key, true)}
+        alt=""
+        loading="lazy"
+        sx={{ width: 32, height: 32, flexShrink: 0, objectFit: 'contain' }}
+      />
+      <Box sx={{ minWidth: 0 }}>
+        <Typography
+          component="span"
+          noWrap
           sx={{
-            display: { xs: 'none', sm: 'flex' },
-            flexShrink: 0,
-            '& img + img': { ml: '-14px' },
+            display: 'block',
+            fontSize: { xs: 12, sm: 13 },
+            fontWeight: 600,
+            lineHeight: 1.3,
           }}
         >
-          {shown.map((src) => (
+          <WeaponName weaponKey={weapon.key} />
+        </Typography>
+        <Typography
+          component="span"
+          sx={{
+            display: 'block',
+            fontSize: 11.5,
+            lineHeight: 1.3,
+            color: 'text.secondary',
+            ...numSx,
+          }}
+        >
+          R{weapon.refinement}
+        </Typography>
+      </Box>
+    </Box>
+  )
+}
+
+/** A member's sets in the sheet as their icons, the piece count on each; its name on hover */
+export function SheetSets({ sets }: { sets: [ArtifactSetKey, number][] }) {
+  return (
+    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
+      {sets.map(([key, n]) => (
+        <Tooltip key={key} arrow title={<ArtifactSetName setKey={key} />}>
+          <Box
+            sx={{ position: 'relative', width: 34, height: 34, flexShrink: 0 }}
+          >
+            <Box component="span" sx={visuallyHidden}>
+              <ArtifactSetName setKey={key} />
+            </Box>
             <Box
-              key={src}
               component="img"
-              src={src}
+              src={artifactDefIcon(key)}
               alt=""
               loading="lazy"
-              sx={{ width: 32, height: 32, objectFit: 'contain' }}
+              sx={{ width: '100%', height: '100%', objectFit: 'contain' }}
             />
-          ))}
-        </Box>
-      )}
-      <Typography
-        component="span"
-        sx={{
-          flex: 1,
-          minWidth: 0,
-          textAlign: 'center',
-          fontSize: { xs: 10.5, sm: 12.5 },
-          fontWeight: 600,
-          lineHeight: 1.3,
-          overflowWrap: 'break-word',
-          hyphens: 'auto',
-        }}
-      >
-        {children}
-      </Typography>
+            <Box
+              component="span"
+              aria-hidden
+              sx={{
+                position: 'absolute',
+                right: -3,
+                bottom: -3,
+                minWidth: 17,
+                height: 17,
+                px: 0.375,
+                borderRadius: 999,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontSize: 10.5,
+                fontWeight: 700,
+                color: 'text.primary',
+                bgcolor: alpha('#000', 0.72),
+                boxShadow: `0 0 0 1px ${alpha(giTokens.parchment, 0.18)}`,
+                ...numSx,
+              }}
+            >
+              {n >= 4 ? 4 : 2}
+            </Box>
+          </Box>
+        </Tooltip>
+      ))}
     </Box>
   )
 }
 
-/** A member's figure in the table: right-aligned on its color's tint */
-function Cell({ color, children }: { color: string; children: ReactNode }) {
+/** A member's gear in its own column of the table (wide sheets) */
+function GearCell({ children }: { children: ReactNode }) {
   return (
-    <Box
-      role="cell"
-      sx={{
-        ...cellSx,
-        justifyContent: 'flex-end',
-        bgcolor: tint(color, 6),
-        transition: 'filter .15s',
-      }}
-    >
+    <Box role="cell" className="sheet-gear-col" sx={bodySx}>
       {children}
     </Box>
   )
 }
 
-/** The team's total rows: bold, on the header's surface */
-function TotalCell({
-  children,
-  end,
-  center,
-  span,
-}: {
-  children: ReactNode
-  end?: boolean
-  center?: boolean
-  span?: number
-}) {
-  return (
-    <Box
-      role="cell"
-      sx={{
-        ...cellSx,
-        justifyContent: end ? 'flex-end' : center ? 'center' : 'flex-start',
-        bgcolor: HEAD,
-        fontWeight: 700,
-        ...(span && { gridColumn: `span ${span}` }),
-      }}
-    >
-      {children}
-    </Box>
-  )
-}
-
-/** A label at the left of the rotation and notes rows */
-function LabelCell({ children }: { children: ReactNode }) {
-  return (
-    <Box
-      sx={{
-        ...cellSx,
-        justifyContent: 'center',
-        bgcolor: HEAD,
-        fontWeight: 700,
-      }}
-    >
-      {children}
-    </Box>
-  )
+/**
+ * The sheet's table: one row per member (rows are `display: contents`), then the totals. A phone:
+ * each member's name and gear across the table (`.sheet-member`), their figures under it; wider:
+ * the name and gear in the first column; wide: the gear in its three columns (`.sheet-gear-col`)
+ */
+function sheetTableSx(hasField: boolean) {
+  const figures = hasField ? 4 : 3
+  return {
+    display: 'grid',
+    minWidth: 0,
+    borderRadius: '12px',
+    border: `1px solid ${LINE}`,
+    overflow: 'hidden',
+    gridTemplateColumns: `repeat(${figures}, minmax(0, 1fr))`,
+    '& [role="row"]': { display: 'contents' },
+    '& .sheet-gear-col, & .sheet-team-head': { display: 'none' },
+    '& .sheet-member, & .sheet-label': { gridColumn: '1 / -1' },
+    // (a phone: the member's line and its figures read as one row)
+    '& .sheet-member': { borderBottom: 'none', pb: 0.5 },
+    '@container (min-width: 600px)': {
+      gridTemplateColumns: `minmax(0, 1fr) repeat(${figures}, max-content)`,
+      '& .sheet-team-head': { display: 'flex' },
+      '& .sheet-member, & .sheet-label': { gridColumn: 'span 1' },
+      '& .sheet-member': { borderBottom: `1px solid ${RULE}`, pb: 1.25 },
+    },
+    '@container (min-width: 900px)': {
+      gridTemplateColumns: [
+        'minmax(140px, 1fr)',
+        'minmax(150px, 1.25fr)',
+        'max-content',
+        'max-content',
+        'minmax(96px, .8fr)',
+        'minmax(72px, .55fr)',
+        ...(hasField ? ['minmax(60px, .5fr)'] : []),
+        'minmax(60px, .5fr)',
+      ].join(' '),
+      '& .sheet-gear-col': { display: 'flex' },
+      '& .sheet-gear-inline': { display: 'none' },
+      '& .sheet-label': { gridColumn: 'span 4' },
+    },
+  } as const
 }
 
 /**

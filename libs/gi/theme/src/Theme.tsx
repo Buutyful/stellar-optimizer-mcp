@@ -235,6 +235,11 @@ export const giTokens = {
   goldDark: '#bdb6aa',
   /** kept for components written against the first token set */
   starlight: gold,
+  /**
+   * A state that must read at a glance (a switch on, a piece new to a build): parchment on
+   * parchment did not
+   */
+  signal: '#34d399',
   hairline: 'rgba(236, 229, 216, 0.08)',
   hairlineStrong: 'rgba(236, 229, 216, 0.16)',
   fontFamily: [
@@ -539,6 +544,24 @@ const components: ThemeOptions['components'] = {
     defaultProps: { disableElevation: true },
     styleOverrides: {
       grouped: { borderColor: `${hairline} !important` },
+    },
+  },
+  // (on: a solid emerald track and a white thumb; off: a muted thumb on a faint track)
+  MuiSwitch: {
+    styleOverrides: {
+      switchBase: {
+        color: '#8c877f',
+        '&.MuiSwitch-colorPrimary.Mui-checked': { color: '#ffffff' },
+        '&.MuiSwitch-colorPrimary.Mui-checked + .MuiSwitch-track': {
+          backgroundColor: '#34d399',
+          opacity: 1,
+        },
+        '&.Mui-disabled + .MuiSwitch-track': { opacity: 0.3 },
+      },
+      track: {
+        backgroundColor: 'rgba(236, 229, 216, 0.2)',
+        opacity: 1,
+      },
     },
   },
   MuiToggleButton: {

@@ -114,7 +114,10 @@ export function MemberArt({
             top: 0,
             right: 0,
             height: '100%',
-            width: 'auto',
+            // (a tall card: wide enough to show the face, cropped to its upper part)
+            width: 'max(55%, 160px)',
+            objectFit: 'cover',
+            objectPosition: '50% 18%',
             maskImage: 'linear-gradient(90deg, transparent, #000 35%)',
           }}
         />
