@@ -344,7 +344,8 @@ export function createTeamSetup({
       let id = s.weaponIds[m.characterKey]
       if (wielder && own) {
         if (m.characterKey === wielder) id = own.id
-        else if (id === own.id) id = s.weaponIds[wielder]
+        else if (id === own.id && !teamOpt.shareWeapons)
+          id = s.weaponIds[wielder]
       }
       const weapon = id ? database.weapons.get(id) : undefined
       if (weapon) result[m.characterKey] = weapon

@@ -90,6 +90,14 @@ export interface GearEffects {
    * now (Navia's Skill pulls them): picked up then, with their shield; how many
    */
   takeShards(ctx: SimContext, who: CharacterKey, arrive: number): number
+  /**
+   * "E!": `k`'s Sacrificial weapon resets its Skill now, as a proc would: whether it did, or why
+   * not (no Sacrificial weapon, or the weapon's own cooldown not over)
+   */
+  assumeSacrificialReset(
+    ctx: SimContext,
+    k: CharacterKey
+  ): 'reset' | 'none' | 'cooldown'
 }
 
 export function gearEffects(
@@ -128,5 +136,14 @@ export function gearEffects(
     end: (t) => endEffects(g, t),
     shieldedAt: (k, t) => shieldedAt(g, k, t),
     takeShards: (ctx, who, arrive) => takeShards(g, ctx, who, arrive),
+    assumeSacrificialReset(ctx, k) {
+      const passive = g.sac?.get(k)
+      if (!g.sacrificial || !passive) return 'none'
+      const clock = ctx.characterFrame(k)
+      if (clock < (g.sacReady.get(k) ?? 0)) return 'cooldown'
+      g.sacReady.set(k, clock + passive.cooldown)
+      g.sacrificial.reset(k, ctx.now)
+      return 'reset'
+    },
   }
 }

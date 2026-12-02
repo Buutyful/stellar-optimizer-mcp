@@ -2316,7 +2316,7 @@ export function KqmResults({
               arrow
               title={t(
                 'teamOpt.invest.jumpTip',
-                'Compare pull budgets across constellations, R1 signatures, and conditional rotations'
+                'Compare pull budgets across constellations, signature refinements, and conditional rotations'
               )}
             >
               <span>

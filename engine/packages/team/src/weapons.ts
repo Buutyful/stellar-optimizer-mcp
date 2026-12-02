@@ -154,14 +154,16 @@ export function teamOptWeaponCandidates(
   }
   const rarity = (weapon: ICachedWeapon) =>
     getWeaponStat(weapon.key)?.rarity ?? 0
+  // (shared: a teammate's weapon is a copy of its own, whoever holds or took it)
+  const free = (weapon: ICachedWeapon) =>
+    teamOpt.shareWeapons || (!taken.has(weapon.id) && holderCanSwap(weapon))
   const others = database.weapons.values
     .filter(
       (weapon) =>
         weapon.id !== currentWeaponId &&
         canWield(member.characterKey, weapon) &&
         !excludedFor(member.characterKey, weapon) &&
-        !taken.has(weapon.id) &&
-        holderCanSwap(weapon)
+        free(weapon)
     )
     .sort(
       (a, b) =>
@@ -171,7 +173,7 @@ export function teamOptWeaponCandidates(
     )
   const keepCurrent =
     current &&
-    !taken.has(current.id) &&
+    (teamOpt.shareWeapons || !taken.has(current.id)) &&
     (!excludedFor(member.characterKey, current) || !others.length)
   const candidates = keepCurrent ? [current, ...others] : others
   // Copies of the same weapon (key, level, ascension, refinement, energy and member settings) give

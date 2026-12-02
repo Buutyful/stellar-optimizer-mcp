@@ -150,7 +150,8 @@ export function sessionOf(
     const s = copyState(found)
     for (const { ck, weaponId } of choices) s.weaponIds[ck] = weaponId
     const ids = Object.values(s.weaponIds).filter(notEmpty)
-    if (new Set(ids).size !== ids.length) return undefined
+    if (!teamOpt.shareWeapons && new Set(ids).size !== ids.length)
+      return undefined
     return s
   }
   const seedAssignment = (choices: CompareChoice[]) => {

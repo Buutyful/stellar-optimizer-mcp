@@ -266,6 +266,7 @@
       "dps": "Team DPS",
       "ownDps": "own DPS",
       "constellation": "Constellation {{value}}",
+      "talents": "Talents: Normal Attack {{auto}}, Elemental Skill {{skill}}, Elemental Burst {{burst}}",
       "share": "Its share of the team’s damage",
       "shareDps": "Its share of the team’s DPS",
       "untickedWeapon": "Not ticked: kept, no ticked weapon was free",

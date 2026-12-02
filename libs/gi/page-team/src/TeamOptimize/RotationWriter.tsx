@@ -1633,7 +1633,7 @@ function WriterModal({
                   members={members}
                   constellations={ownTeam.constellations}
                   onInsert={insert}
-                  optionalSkill={sacHolders.length > 0}
+                  sacrificial={sacHolders}
                   into={
                     openerShown
                       ? target === 'opener'
@@ -2749,7 +2749,7 @@ export function WriterQuickRow({
   into,
   trailing,
   bar,
-  optionalSkill,
+  sacrificial,
 }: {
   members: readonly { characterKey: CharacterKey }[]
   constellations?: Partial<Record<CharacterKey, number>>
@@ -2761,7 +2761,8 @@ export function WriterQuickRow({
   trailing?: ReactNode
   /** The writer's code panel: a bar along its bottom */
   bar?: boolean
-  optionalSkill?: boolean
+  /** The members holding a Sacrificial weapon: an E? word and a hint for them */
+  sacrificial?: readonly CharacterKey[]
 }) {
   const { t, i18n } = useTranslation(['page_team', 'charNames_gen'])
   const { gender } = useDBMeta()
@@ -2910,7 +2911,7 @@ export function WriterQuickRow({
           </ButtonBase>
         </Tooltip>
       ))}
-      {optionalSkill && (
+      {!!sacrificial?.length && (
         <Tooltip
           arrow
           title={t('teamOpt.writer.sacOptionalTip', 'Use Skill again if ready')}
@@ -2928,11 +2929,46 @@ export function WriterQuickRow({
           </ButtonBase>
         </Tooltip>
       )}
+      {!!sacrificial?.length && (
+        <Tooltip
+          arrow
+          title={t(
+            'teamOpt.writer.sacAssumedTip',
+            'Use Skill again as if Sacrificial reset it'
+          )}
+        >
+          <ButtonBase
+            aria-label={t(
+              'teamOpt.writer.sacAssumedTip',
+              'Use Skill again as if Sacrificial reset it'
+            )}
+            onClick={() => onInsert('E!')}
+            onMouseDown={keepFocus}
+            sx={chip}
+          >
+            E!
+          </ButtonBase>
+        </Tooltip>
+      )}
       {(draft || trailing) && (
         <Box sx={{ ml: 'auto', display: 'flex', alignItems: 'center' }}>
           {draft}
           {trailing}
         </Box>
+      )}
+      {!!sacrificial?.length && (
+        <Typography
+          sx={{ width: '100%', color: 'text.secondary', fontSize: 12 }}
+        >
+          {t('teamOpt.writer.sacrificialHint', {
+            defaultValue:
+              '{{names}}: a Sacrificial weapon can reset the Skill. Write E? after it to cast it again when it does (its chance is averaged in), or E! to take the reset as given.',
+            names: memberNames
+              .filter((m) => sacrificial.includes(m.characterKey))
+              .map((m) => m.name)
+              .join(', '),
+          })}
+        </Typography>
       )}
       {members.some(
         ({ characterKey }) => characterKey === 'YumemizukiMizuki'

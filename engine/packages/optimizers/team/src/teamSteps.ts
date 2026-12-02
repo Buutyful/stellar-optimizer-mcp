@@ -298,12 +298,13 @@ export function createTeamSteps(
     }
     const currentWeaponId = s.weaponIds[characterKey] ?? member.weaponId
     if (weaponId && weaponId !== currentWeaponId) {
-      for (const other of members)
-        if (
-          other.characterKey !== characterKey &&
-          s.weaponIds[other.characterKey] === weaponId
-        )
-          s.weaponIds[other.characterKey] = currentWeaponId
+      if (!teamOpt.shareWeapons)
+        for (const other of members)
+          if (
+            other.characterKey !== characterKey &&
+            s.weaponIds[other.characterKey] === weaponId
+          )
+            s.weaponIds[other.characterKey] = currentWeaponId
       s.weaponIds[characterKey] = weaponId
     }
   }
@@ -657,7 +658,8 @@ export function createTeamSteps(
               await recompile()
             }
           }
-      if (teamOpt.optimizeWeapons) {
+      // (shared: a member takes another's weapon in its own step, and keeps its own too)
+      if (teamOpt.optimizeWeapons && !teamOpt.shareWeapons) {
         for (const [i, a] of order.entries())
           for (const b of order.slice(i + 1)) {
             const weaponA = database.weapons.get(

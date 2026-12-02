@@ -619,6 +619,7 @@ describe('team.teamOpt (Team Optimize settings)', () => {
       levelHigh: 20,
       assumeMaxMain: true,
       optimizeWeapons: true,
+      shareWeapons: true,
       excludedWeapons: ['weapon_9'],
       weaponEnergy: { weapon_1: { Shenhe: 20, KamisatoAyaka: 12.5 } },
       onField: 'Shenhe',

@@ -741,6 +741,44 @@ describe('rotation gear activation', () => {
       ).toBe(false)
     })
 
+    it('takes "E!" as a Sacrificial reset: a recast whatever the roll, once per weapon cooldown', () => {
+      const run = (text: string, weapon = 'SacrificialFragments') => {
+        const rotation = parseRotation(text, [
+          { characterKey: 'YumemizukiMizuki', name: 'YumemizukiMizuki' },
+        ])
+        expect(rotation.warnings).toEqual([])
+        return simulateRotation({
+          rotation,
+          members: ['YumemizukiMizuki'] as CharacterKey[],
+          constellations: { YumemizukiMizuki: 0 },
+          elements: { YumemizukiMizuki: 'anemo' as const },
+          repeats: 1,
+          gear: { YumemizukiMizuki: { weapon, refinement: 5 } },
+          // (every roll fails: only "!" recasts)
+          sacrificialRandom: () => 0.99,
+        })
+      }
+      const played = (sim: ReturnType<typeof run>) =>
+        sim.optionalSkills?.map((s) => s.played)
+      expect(played(run('YumemizukiMizuki E W2 E E?'))).toEqual([false])
+      expect(played(run('YumemizukiMizuki E W2 E E!'))).toEqual([true])
+      // (the weapon's 16 s cooldown at R5: nothing to reset with again so soon)
+      const twice = run('YumemizukiMizuki E W2 E E! W2 E E!')
+      expect(played(twice)).toEqual([true, false])
+      expect(
+        [...twice.notes].some((n) => n.includes('own cooldown was not over'))
+      ).toBe(true)
+      // (without a Sacrificial weapon it is an E?)
+      const plain = run(
+        'YumemizukiMizuki E W2 E E!',
+        'ThrillingTalesOfDragonSlayers'
+      )
+      expect(played(plain)).toEqual([false])
+      expect(
+        [...plain.notes].some((n) => n.includes('no Sacrificial weapon'))
+      ).toBe(true)
+    })
+
     it('keeps the weapon cooldown across loops', () => {
       const config = {
         rotation: parseRotation('Diona hE hE? W12 -> Diona', [

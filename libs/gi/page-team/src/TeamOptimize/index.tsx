@@ -1945,7 +1945,7 @@ export default function TeamBuildWorkspace({
           />
         </Box>
       )}
-      {/* compare extra 5★ pulls (constellations, R1 signatures, and conditional alt rotations) */}
+      {/* compare extra 5★ pulls (constellations, signature refinements, and conditional alt rotations) */}
       {mode === 'inventory' && result && shown && !result.optionsRunning && (
         <TeamInvestment
           teamId={teamId}

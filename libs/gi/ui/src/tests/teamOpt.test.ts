@@ -613,7 +613,7 @@ describe('team rotation', () => {
     expect(total()).toBeCloseTo(shenheAtk, 6)
   })
 
-  it("values a change against the attacks the result played, not the ones saved before it", () => {
+  it('values a change against the attacks the result played, not the ones saved before it', () => {
     const { database, teamId, ids } = setup()
     const teamOpt: TeamOpt = {
       ...initTeamOpt(),
@@ -2127,6 +2127,58 @@ describe('team optimize', () => {
     })
     expect(noneTicked.weapons[ayaka]).toBe(mistsplitter.id)
     expect(noneTicked.untickedWeapons).toEqual([ayaka])
+  })
+
+  it('lets members use the same weapon when weapons are shared, as if each had a copy', async () => {
+    const { database, teamId, ayakaId } = setup()
+    const kaeya = 'Kaeya'
+    database.chars.set(kaeya, {
+      key: kaeya,
+      level: 90,
+      ascension: 6,
+      talent: { auto: 9, skill: 9, burst: 9 },
+      constellation: 0,
+    })
+    const dullBlade = database.weapons.new({
+      key: 'DullBlade',
+      level: 1,
+      ascension: 0,
+      refinement: 1,
+      location: kaeya,
+      lock: false,
+    })
+    database.teams.set(teamId, {
+      loadoutData: [
+        { teamCharId: ayakaId },
+        { teamCharId: database.teamChars.new(kaeya) },
+      ],
+    })
+    const mistsplitter = database.chars.get(ayaka)!.equippedWeapon
+    const run = (shareWeapons?: true) =>
+      optimizeTeam({
+        database,
+        teamId,
+        gender: 'F',
+        solve: bruteForce,
+        teamOpt: {
+          ...initTeamOpt(),
+          optimizeWeapons: true,
+          includedWeapons: [dullBlade],
+          ...(shareWeapons && { shareWeapons }),
+          attacks: {
+            [ayaka]: [attack(['burst', 'cutting'], 19)],
+            [kaeya]: [attack(['burst', 'dmg'], 10)],
+          },
+        },
+      }) as Promise<TeamOptResult>
+    const alone = await run()
+    expect(
+      Object.values(alone.weapons).filter((id) => id === mistsplitter)
+    ).toHaveLength(1)
+    const shared = await run(true)
+    expect(shared.weapons[ayaka]).toBe(mistsplitter)
+    expect(shared.weapons[kaeya]).toBe(mistsplitter)
+    expect(shared.after.total).toBeGreaterThan(alone.after.total)
   })
 
   it('Quick searches only the weapons a climb puts near the best, Full every one, to the same team', async () => {
