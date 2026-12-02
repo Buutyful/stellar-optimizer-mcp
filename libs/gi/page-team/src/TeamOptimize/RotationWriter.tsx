@@ -102,7 +102,7 @@ import {
   timingPing,
 } from './RotationTiming'
 import {
-  applySavedRotation,
+  applySavedRotationAsync,
   applyWritten,
   cadencePrint,
   cadenceReplay,
@@ -238,7 +238,7 @@ export function useRotationWriter({
     if (legacyImport()) {
       const id = setTimeout(() => {
         if (legacyImport())
-          applySavedRotation(database, teamId, { i18n, gender })
+          void applySavedRotationAsync(database, teamId, { i18n, gender })
       }, 0)
       return () => clearTimeout(id)
     }
@@ -253,8 +253,8 @@ export function useRotationWriter({
       return
     }
     // (marked as played at these only once it is: a render before then cancels and starts over)
-    const id = setTimeout(() => {
-      writeStored(database, key, consSig)
+    let cancelled = false
+    const id = setTimeout(async () => {
       const savedBefore = database.teams.get(teamId)?.teamOpt
       const before =
         savedBefore && (kqm ? kqmRotationView(savedBefore) : savedBefore)
@@ -262,24 +262,30 @@ export function useRotationWriter({
       const beforeTime = before?.rotationTime
       let result: WrittenRotation | undefined
       try {
-        result = simulateWritten({
-          kqm: isKqm,
-          text: appliedText,
-          opener,
-          timing,
-          frameData,
-          team: ownTeam,
-          names,
-          members,
-          database,
-          teamId,
-          gender,
-          openerWarning: (warning) => warning,
-          burstEvery: tabBurstEvery(database, teamId, isKqm),
-        })
+        result = await simulateWrittenAsync(
+          {
+            kqm: isKqm,
+            text: appliedText,
+            opener,
+            timing,
+            frameData,
+            team: ownTeam,
+            names,
+            members,
+            database,
+            teamId,
+            gender,
+            openerWarning: (warning) => warning,
+            burstEvery: tabBurstEvery(database, teamId, isKqm),
+          },
+          () => cancelled
+        )
       } catch {
+        if (!cancelled) writeStored(database, key, consSig)
         return
       }
+      if (cancelled) return
+      writeStored(database, key, consSig)
       if (!result?.sim) return
       const next = applyWritten({
         database,
@@ -362,7 +368,10 @@ export function useRotationWriter({
             })
       )
     }, 0)
-    return () => clearTimeout(id)
+    return () => {
+      cancelled = true
+      clearTimeout(id)
+    }
     // (the rest read as they are when the constellations change)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isKqm, consSig, appliedText, rid])
@@ -378,7 +387,11 @@ export function useRotationWriter({
       const needed = cadenceReplay(database, teamId, isKqm)
       if (needed === 'record') writeStored(database, cadenceKey(rid), cadence)
       else if (needed === 'replay')
-        applySavedRotation(database, teamId, { kqm: isKqm, i18n, gender })
+        void applySavedRotationAsync(database, teamId, {
+          kqm: isKqm,
+          i18n,
+          gender,
+        })
     }, 0)
     return () => clearTimeout(id)
     // eslint-disable-next-line react-hooks/exhaustive-deps

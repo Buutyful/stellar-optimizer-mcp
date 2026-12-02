@@ -35,7 +35,7 @@ export {
   teamRuleOptions,
 } from './ruleConditionals'
 export { tabStartsWithoutEnergy } from './teamEnemy'
-export { replayTeamAttacks, writtenTeamReplay } from './teamReplay'
+export { writtenTeamReplay } from './teamReplay'
 export type { TeamOptHit } from './teamRotationHits'
 export {
   attackDamageOutcomes,

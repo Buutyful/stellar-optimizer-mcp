@@ -43,7 +43,7 @@ import {
   teamEquipmentUndoSchema,
 } from './TeamEquipmentUndo'
 import { migrateLegacyRotations } from './TeamRotationMigration'
-import { teamOptJson, validateTeamOpt } from './teamOptSchema'
+import { validateTeamOpt, validateTeamOptFrom } from './teamOptSchema'
 import type { ICachedWeapon } from './WeaponDataManager'
 import { defaultInitialWeapon } from './WeaponDataManager'
 
@@ -203,15 +203,9 @@ export class TeamDataManager extends DataManager<
     // (e.g. saving builds, renaming, editing enemy) skip re-parsing attacks and keep its reference.
     const previous = this.get(key)
     const rawTeamOpt = (obj as Team).teamOpt
-    const teamOpt =
-      previous?.teamOpt &&
-      rawTeamOpt &&
-      typeof rawTeamOpt === 'object' &&
-      (rawTeamOpt === previous.teamOpt ||
-        JSON.stringify(rawTeamOpt) === teamOptJson(previous.teamOpt))
-        ? previous.teamOpt
-        : validateTeamOpt(rawTeamOpt)
-    if (teamOpt && teamOpt !== previous?.teamOpt) teamOptJson(teamOpt)
+    const teamOpt = previous?.teamOpt
+      ? validateTeamOptFrom(rawTeamOpt, previous.teamOpt)
+      : validateTeamOpt(rawTeamOpt)
     const {
       enemyPreset,
       enemyHp,

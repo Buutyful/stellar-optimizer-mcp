@@ -39,7 +39,7 @@ import type { EnergyGear } from './energyEstimate'
 import { energyEstimate } from './energyEstimate'
 import { calculatorDrawerZ, KqmEnergyCalculator } from './KqmEnergyCalculator'
 import {
-  teamRotationEnergy,
+  teamRotationEnergyAsync,
   useMemberNames,
   useSimTeam,
 } from './rotationReplay'
@@ -48,6 +48,11 @@ import { focusSx, hairline, quickSx, tokens, type } from './ui'
 import type { TeamOptUpdate } from './useTeamOpt'
 
 const ER_PATH = JSON.stringify(['basic', 'enerRech_'])
+/** The last play of each team's written rotation for its ER inputs (by its play key) */
+const playedEnergy = new WeakMap<
+  ReturnType<typeof useDatabase>,
+  Map<string, { for: string; energy?: RotationEnergy; rotationTime?: number }>
+>()
 
 /** How a ticked energy weapon changes a member's Min ER (shown under Min ER in RunDialog) */
 export interface MemberErHint {
@@ -123,11 +128,16 @@ function useTeamEnergyAuto(
       setWorked(undefined)
       return
     }
+    // (played before with the same inputs: that play at once)
+    const seen = playedEnergy.get(database)?.get(teamId)
+    if (seen?.for === playKey) {
+      setWorked(seen)
+      return
+    }
     let cancelled = false
     const id = setTimeout(() => {
-      let result: ReturnType<typeof teamRotationEnergy>
-      try {
-        result = teamRotationEnergy({
+      void teamRotationEnergyAsync(
+        {
           database,
           teamId,
           members: latest.current.members,
@@ -135,15 +145,21 @@ function useTeamEnergyAuto(
           names: latest.current.names,
           team: latest.current.own,
           burstEvery: latest.current.burstEvery,
-        })
-      } catch {
-        result = undefined
-      }
-      if (!cancelled)
-        setWorked({
-          for: playKey,
-          energy: result?.energy,
-          rotationTime: result?.rotationTime,
+        },
+        () => cancelled
+      )
+        .catch(() => undefined)
+        .then((result) => {
+          if (cancelled) return
+          const next = {
+            for: playKey,
+            energy: result?.energy,
+            rotationTime: result?.rotationTime,
+          }
+          const byTeam = playedEnergy.get(database) ?? new Map()
+          playedEnergy.set(database, byTeam)
+          byTeam.set(teamId, next)
+          setWorked(next)
         })
     }, 0)
     return () => {

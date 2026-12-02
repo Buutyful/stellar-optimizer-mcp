@@ -2,6 +2,7 @@ import { deepClone, layeredAssignment } from '@genshin-optimizer/common/util'
 import type { RotationEnergy } from '@genshin-optimizer/engine/energy'
 import type { KqmBuild } from '@genshin-optimizer/engine/optimizers/kqm'
 import {
+  backgroundTeamReplay,
   kqmLockedWeapon,
   kqmMemberConstellation,
   kqmSimGear,
@@ -29,7 +30,6 @@ import {
   parseFrameData,
   parseTiming,
   perRotation,
-  replayTeamAttacks,
   simTeamOf,
   simulateWritten,
   simulateWrittenAsync,
@@ -143,7 +143,10 @@ export function applySavedRotation(
   return playback.apply(result)
 }
 
-/** Play the same saved rotation while yielding between sampled timelines. */
+/**
+ * `applySavedRotation`, yielding between sampled timelines; not used when what it plays changed
+ * meanwhile (the rotation, its timing, the members or their constellations)
+ */
 export async function applySavedRotationAsync(
   database: Database,
   teamId: string,
@@ -157,6 +160,11 @@ export async function applySavedRotationAsync(
   } catch {
     return false
   }
+  if (
+    savedRotationPlayback(database, teamId, settings)?.inputs !==
+    playback.inputs
+  )
+    return false
   return playback.apply(result)
 }
 
@@ -179,7 +187,17 @@ function savedRotationPlayback(
       ? (database.teams.get(teamId)?.teamOpt?.kqm ?? defaultTeamOptKqm)
       : undefined
   )
+  const burstEvery = tabBurstEvery(database, teamId, kqm)
   return {
+    inputs: JSON.stringify([
+      text,
+      opener,
+      timing,
+      frameData,
+      team,
+      members.map((m) => m.characterKey),
+      burstEvery,
+    ]),
     options: {
       kqm,
       text,
@@ -193,7 +211,7 @@ function savedRotationPlayback(
       teamId,
       gender,
       openerWarning: (warning: string) => warning,
-      burstEvery: tabBurstEvery(database, teamId, kqm),
+      burstEvery,
       // KQM builds its attack list once in applyWritten, against its saved buff defaults.
       timelineOnly: kqm,
     },
@@ -352,22 +370,7 @@ export function kqmRotationReplayOptions({
   }
 }
 
-/**
- * Team optimize's written rotation played with the members' own constellations and gear, as KQM's
- * replay plays its own: the ER calculator's inputs as it plays them, and its length (s). Nothing
- * written: undefined.
- */
-export function teamRotationEnergy({
-  database,
-  teamId,
-  members,
-  gender,
-  names,
-  team,
-  text: given,
-  burstEvery: givenBurstEvery,
-  saved,
-}: {
+type TeamRotationEnergyArgs = {
   database: Database
   teamId: string
   members: TeamOptMember[]
@@ -384,7 +387,42 @@ export function teamRotationEnergy({
     timing: RotationTimingSettings
     frameData: FrameData
   }
-}): { energy: RotationEnergy; rotationTime: number } | undefined {
+}
+
+/**
+ * Team optimize's written rotation played with the members' own constellations and gear, as KQM's
+ * replay plays its own: the ER calculator's inputs as it plays them, and its length (s). Nothing
+ * written: undefined.
+ */
+export function teamRotationEnergy(
+  args: TeamRotationEnergyArgs
+): { energy: RotationEnergy; rotationTime: number } | undefined {
+  const playArgs = teamEnergyPlay(args)
+  return playArgs && teamEnergyOf(args, playArgs, simulateWritten(playArgs))
+}
+
+/** `teamRotationEnergy`, yielding between the sampled timelines (the page stays responsive) */
+export async function teamRotationEnergyAsync(
+  args: TeamRotationEnergyArgs,
+  isCancelled: () => boolean
+): Promise<{ energy: RotationEnergy; rotationTime: number } | undefined> {
+  const playArgs = teamEnergyPlay(args)
+  if (!playArgs) return undefined
+  const played = await simulateWrittenAsync(playArgs, isCancelled)
+  return isCancelled() ? undefined : teamEnergyOf(args, playArgs, played)
+}
+
+function teamEnergyPlay({
+  database,
+  teamId,
+  members,
+  gender,
+  names,
+  team,
+  text: given,
+  burstEvery: givenBurstEvery,
+  saved,
+}: TeamRotationEnergyArgs) {
   if (
     given === undefined &&
     readStored(database, manualAttacksKey(teamId)) === '1'
@@ -396,7 +434,7 @@ export function teamRotationEnergy({
     givenBurstEvery !== undefined
       ? givenBurstEvery
       : teamBurstEvery(database.teams.get(teamId)?.teamOpt)
-  const playArgs = {
+  return {
     text,
     opener: saved?.opener ?? readStored(database, openerKey(teamId)) ?? '',
     timing:
@@ -416,7 +454,13 @@ export function teamRotationEnergy({
     burstEvery,
     sacrificial: false,
   }
-  const played = simulateWritten(playArgs)
+}
+
+function teamEnergyOf(
+  { database, teamId }: TeamRotationEnergyArgs,
+  playArgs: NonNullable<ReturnType<typeof teamEnergyPlay>>,
+  played: ReturnType<typeof simulateWritten> | undefined
+) {
   if (!played?.sim || played.sim.frames <= 0) return undefined
   const counted = played.fromStart ?? KQM_COUNTED * (played.loops ?? 1)
   return {
@@ -505,32 +549,10 @@ function timedKey(teamId: string, teamOpt: TeamOpt) {
   return key
 }
 
-/**
- * The set effects (`set.condition`) the written rotation turns on and off for each member, for any
- * set it may wear: in a Team optimize run they follow the rotation, not the member's switches.
- * Undefined without a written rotation. Kept per saved rotation (`timedKey`).
- */
-export function teamTimedSetEffects(
-  database: Database,
-  gender: GenderKey,
-  i18n: i18n,
-  teamId: string,
-  teamOpt: TeamOpt
+function keepTimed(
+  key: string,
+  timed: Partial<Record<CharacterKey, Set<string>>> | undefined
 ) {
-  const key = timedKey(teamId, teamOpt)
-  if (timedSetEffects.has(key)) return timedSetEffects.get(key)
-  const rotation = teamRunRotation(database, gender, i18n, teamId)
-  const attacks =
-    rotation &&
-    replayTeamAttacks(database, teamId, gender, teamOpt, rotation, (own) =>
-      Object.fromEntries(
-        Object.entries(own).map(([k, gear]) => [
-          k,
-          { ...gear, candidates: { sets: allArtifactSetKeys, weapons: [] } },
-        ])
-      )
-    )
-  const timed = attacks && timedRefs(attacks)
   timedSetEffects.set(key, timed)
   // (a few rotations kept: the ones a session goes back and forth between)
   if (timedSetEffects.size > 8)
@@ -538,27 +560,110 @@ export function teamTimedSetEffects(
   return timed
 }
 
-/** `teamTimedSetEffects`, worked out after the page paints while `enabled` (undefined until then) */
+type TimedSets = Partial<Record<CharacterKey, ReadonlySet<string>>>
+/** The plays under way, per saved rotation (`timedKey`): whoever asks next waits for the same */
+const timedJobs = new Map<string, Promise<TimedSets | undefined>>()
+
+/**
+ * The set effects (`set.condition`) the written rotation turns on and off for each member, for any
+ * set it may wear: in a Team optimize run they follow the rotation, not the member's switches.
+ * Undefined without a written rotation. Kept per saved rotation (`timedKey`); played in a
+ * background worker (a team's play with every set as a candidate can take seconds), once however
+ * many ask.
+ */
+export function teamTimedSetEffects(
+  database: Database,
+  gender: GenderKey,
+  i18n: i18n,
+  teamId: string,
+  teamOpt: TeamOpt
+): Promise<TimedSets | undefined> {
+  const key = timedKey(teamId, teamOpt)
+  if (timedSetEffects.has(key)) return Promise.resolve(timedSetEffects.get(key))
+  const running = timedJobs.get(key)
+  if (running) return running
+  const job = playTimedSetEffects(database, gender, i18n, teamId, teamOpt)
+    .catch(() => undefined)
+    .then((attacks) => keepTimed(key, attacks && timedRefs(attacks)))
+    .finally(() => timedJobs.delete(key))
+  timedJobs.set(key, job)
+  return job
+}
+
+async function playTimedSetEffects(
+  database: Database,
+  gender: GenderKey,
+  i18n: i18n,
+  teamId: string,
+  teamOpt: TeamOpt
+) {
+  const rotation = teamRunRotation(database, gender, i18n, teamId)
+  if (!rotation) return undefined
+  const members = teamOptMembers(database, teamId)
+  const { replay, close } = backgroundTeamReplay({
+    database,
+    teamId,
+    members,
+    gender,
+    teamOpt,
+    ...rotation,
+    includeEnergy: false,
+  })
+  try {
+    const own = simTeamOf(members, database).gear
+    const played = await replay?.({
+      gear: Object.fromEntries(
+        Object.entries(own).map(([k, gear]) => [
+          k,
+          { ...gear, candidates: { sets: allArtifactSetKeys, weapons: [] } },
+        ])
+      ),
+      overrides: {},
+    })
+    return played?.attacks
+  } finally {
+    close()
+  }
+}
+
+/**
+ * `teamTimedSetEffects`, worked out after the page paints (`now`: for the Optimize gear dialog),
+ * or ahead once the page is idle (`idle`: so that the dialog opens on it); undefined until then
+ */
 export function useTimedSetEffects(
   teamId: string,
   teamOpt: TeamOpt,
-  enabled = true
+  when: 'now' | 'idle' | 'never' = 'now'
 ) {
   const database = useDatabase()
   const { gender } = useDBMeta()
   const { i18n } = useTranslation('charNames_gen')
-  const [timed, setTimed] = useState<
-    Partial<Record<CharacterKey, ReadonlySet<string>>> | undefined
-  >(() => timedSetEffects.get(timedKey(teamId, teamOpt)))
+  const [timed, setTimed] = useState<TimedSets | undefined>(() =>
+    timedSetEffects.get(timedKey(teamId, teamOpt))
+  )
   useEffect(() => {
-    if (!enabled) return undefined
-    const id = setTimeout(
-      () =>
-        setTimed(teamTimedSetEffects(database, gender, i18n, teamId, teamOpt)),
-      0
-    )
-    return () => clearTimeout(id)
-  }, [database, gender, i18n, teamId, teamOpt, enabled])
+    if (when === 'never') return undefined
+    let cancelled = false
+    const start = () => {
+      void teamTimedSetEffects(database, gender, i18n, teamId, teamOpt).then(
+        (next) => {
+          if (!cancelled) setTimed(next)
+        }
+      )
+    }
+    if (when === 'now' || typeof requestIdleCallback !== 'function') {
+      const id = setTimeout(start, when === 'now' ? 0 : 3000)
+      return () => {
+        cancelled = true
+        clearTimeout(id)
+      }
+    }
+    const id = requestIdleCallback(start, { timeout: 8000 })
+    return () => {
+      cancelled = true
+      cancelIdleCallback(id)
+    }
+  }, [database, gender, i18n, teamId, teamOpt, when])
   return timed
 }
 

@@ -128,7 +128,7 @@ import { KqmTopTeams } from './KqmTopTeams'
 import { KqmWeaponLock } from './KqmWeaponLock'
 import {
   kqmEnergyUpdate,
-  kqmRotationEnergyOf,
+  kqmRotationEnergyInBackground,
   teamCalculator,
 } from './kqmEnergy'
 import { MemberAvatar } from './MemberAvatar'
@@ -302,8 +302,9 @@ function useRotationEnergy(
       return
     }
     let cancelled = false
+    let cancelReplay = () => {}
     const run = () => {
-      const { energy: next, rotationTime: seconds } = kqmRotationEnergyOf(
+      const job = kqmRotationEnergyInBackground(
         database,
         gender,
         i18n,
@@ -311,34 +312,39 @@ function useRotationEnergy(
         latest.current.teamOpt,
         latest.current.members
       )
-      if (cancelled) return
-      const result = {
-        for: rotation,
-        replayKey,
-        energy: next,
-        rotationTime: seconds,
-      }
-      const byTeam = workedReplays.get(database) ?? new Map()
-      workedReplays.set(database, byTeam)
-      byTeam.set(teamId, {
-        key: replayKey,
-        sources: replaySources(database, teamId),
-        worked: result,
+      cancelReplay = job.cancel
+      void job.result.then(({ energy: next, rotationTime: seconds }) => {
+        if (cancelled) return
+        const result = {
+          for: rotation,
+          replayKey,
+          energy: next,
+          rotationTime: seconds,
+        }
+        const byTeam = workedReplays.get(database) ?? new Map()
+        workedReplays.set(database, byTeam)
+        byTeam.set(teamId, {
+          key: replayKey,
+          sources: replaySources(database, teamId),
+          worked: result,
+        })
+        setWorked(result)
       })
-      setWorked(result)
     }
-    // (after the page paints: a full replay)
+    // (after the page paints: a full replay, in a background worker)
     if (typeof requestIdleCallback === 'function') {
       const id = requestIdleCallback(run, { timeout: 1000 })
       return () => {
         cancelled = true
         cancelIdleCallback(id)
+        cancelReplay()
       }
     }
     const id = setTimeout(run, 50)
     return () => {
       cancelled = true
       clearTimeout(id)
+      cancelReplay()
     }
   }, [database, gender, i18n, teamId, rotation, replayKey])
   return {

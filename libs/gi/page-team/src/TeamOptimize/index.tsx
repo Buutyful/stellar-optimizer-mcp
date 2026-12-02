@@ -128,6 +128,7 @@ import {
   teamRunRotationForRun,
   useMemberNames,
   useSimTeam,
+  useTimedSetEffects,
 } from './rotationReplay'
 import type { RotationSearchBase } from './rotationSearchSource'
 import {
@@ -450,6 +451,12 @@ export default function TeamBuildWorkspace({
   const importSource = team?.importedFrom
   const importReference = importSource?.referenceDps
   const [runDialog, setRunDialog] = useState(false)
+  // (the Optimize gear dialog's timed set effects, worked out ahead: it opens on them)
+  useTimedSetEffects(
+    teamId,
+    teamOpt,
+    mode === 'inventory' && !runDialog ? 'idle' : 'never'
+  )
   const startedHere = useRef<{ previous?: number; scroll: number }>()
   useEffect(() => setRunDialog(false), [mode])
   // (the members' attacks shown: a flag of its own, so flipping it doesn't re-render the page)
