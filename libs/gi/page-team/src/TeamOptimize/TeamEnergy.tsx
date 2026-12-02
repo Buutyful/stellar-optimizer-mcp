@@ -86,12 +86,11 @@ export function setOptConfigEr(
 }
 
 /**
- * Team optimize's Energy Recharge, Automatic or Manual as chosen. Automatic: the ER calculator, as
- * KQM theorycrafting has it, filled in from the written rotation (played with the members' own
- * constellations and gear) unless set by hand, applied by itself once a rotation is written, and
- * worked out in a run for the weapons each build holds. Manual: each member's own minimum.
+ * Automatic ER's inputs worked out from the written rotation, and the calculator applied by itself
+ * when they change. Its Burst cadence is what the rotation's attacks, preview and runs play, so it
+ * runs on the page too (`TeamEnergySync`), not only in the run window.
  */
-export function useTeamEnergy(
+function useTeamEnergyAuto(
   teamId: string,
   members: TeamOptMember[],
   teamOpt: TeamOpt,
@@ -100,36 +99,8 @@ export function useTeamEnergy(
   const database = useDatabase()
   const { gender } = useDBMeta()
   const zeroEnergy = startsWithoutEnergy(useTeam(teamId))
-  const inventoryWeapons = useDataManagerValues(database.weapons)
-  const optConfigs = useDataManagerEntries(database.optConfigs)
   const keys = useMemo(() => members.map((m) => m.characterKey), [members])
   const own = useSimTeam(members)
-  // the weapons a member may hold in a run: its own, or (weapons chosen too) those it may wield
-  const gear = useMemo<EnergyGear>(() => {
-    const locations = new Set(members.map((m) => m.location as string))
-    return {
-      constellation: (key) => own.constellations[key] ?? 0,
-      weapons: (key) => {
-        const member = members.find((m) => m.characterKey === key)
-        if (!member) return []
-        const current = database.weapons.get(member.weaponId)
-        const list =
-          teamOpt.optimizeWeapons && !member.isTc && !teamOpt.keep.includes(key)
-            ? teamOptWeaponCandidates(
-                database,
-                member,
-                member.weaponId,
-                teamOpt,
-                locations,
-                new Set()
-              )
-            : current
-              ? [current]
-              : []
-        return list.map((w) => ({ key: w.key, refinement: w.refinement }))
-      },
-    }
-  }, [database, members, own, teamOpt])
 
   // the written rotation's inputs, worked out after the page shows (it is a full replay)
   const text = useAppliedRotation(teamId)
@@ -244,6 +215,69 @@ export function useTeamEnergy(
       if (ready) o.energyRotation = written
     })
   }, [teamOpt, ready, written, calculatorOf, setTeamOpt])
+
+  return { keys, own, zeroEnergy, written, ready, updating, calculatorOf }
+}
+
+/** Automatic ER kept up to date while the run window (which does it itself) is closed */
+export function TeamEnergySync({
+  teamId,
+  members,
+  teamOpt,
+  setTeamOpt,
+}: {
+  teamId: string
+  members: TeamOptMember[]
+  teamOpt: TeamOpt
+  setTeamOpt: (update: TeamOptUpdate) => void
+}) {
+  useTeamEnergyAuto(teamId, members, teamOpt, setTeamOpt)
+  return null
+}
+
+/**
+ * Team optimize's Energy Recharge, Automatic or Manual as chosen. Automatic: the ER calculator, as
+ * KQM theorycrafting has it, filled in from the written rotation (played with the members' own
+ * constellations and gear) unless set by hand, applied by itself once a rotation is written, and
+ * worked out in a run for the weapons each build holds. Manual: each member's own minimum.
+ */
+export function useTeamEnergy(
+  teamId: string,
+  members: TeamOptMember[],
+  teamOpt: TeamOpt,
+  setTeamOpt: (update: TeamOptUpdate) => void
+) {
+  const database = useDatabase()
+  const inventoryWeapons = useDataManagerValues(database.weapons)
+  const optConfigs = useDataManagerEntries(database.optConfigs)
+  const { keys, own, zeroEnergy, written, ready, updating, calculatorOf } =
+    useTeamEnergyAuto(teamId, members, teamOpt, setTeamOpt)
+  // the weapons a member may hold in a run: its own, or (weapons chosen too) those it may wield
+  const gear = useMemo<EnergyGear>(() => {
+    const locations = new Set(members.map((m) => m.location as string))
+    return {
+      constellation: (key) => own.constellations[key] ?? 0,
+      weapons: (key) => {
+        const member = members.find((m) => m.characterKey === key)
+        if (!member) return []
+        const current = database.weapons.get(member.weaponId)
+        const list =
+          teamOpt.optimizeWeapons && !member.isTc && !teamOpt.keep.includes(key)
+            ? teamOptWeaponCandidates(
+                database,
+                member,
+                member.weaponId,
+                teamOpt,
+                locations,
+                new Set()
+              )
+            : current
+              ? [current]
+              : []
+        return list.map((w) => ({ key: w.key, refinement: w.refinement }))
+      },
+    }
+  }, [database, members, own, teamOpt])
 
   const calculated = teamEnergyAuto(teamOpt)
   // (the members' targets with the weapons they hold now; a run works them out per weapon)

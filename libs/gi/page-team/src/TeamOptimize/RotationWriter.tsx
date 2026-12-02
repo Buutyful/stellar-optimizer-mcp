@@ -104,12 +104,15 @@ import {
 import {
   applySavedRotation,
   applyWritten,
+  cadencePrint,
+  cadenceReplay,
   tabBurstEvery,
   useMemberNames,
   useSimTeam,
 } from './rotationReplay'
 import type { WriterUndo } from './rotationStore'
 import {
+  cadenceKey,
   consKey,
   copiedKey,
   editedByHand,
@@ -363,6 +366,23 @@ export function useRotationWriter({
     // (the rest read as they are when the constellations change)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isKqm, consSig, appliedText, rid])
+  // The Burst cadence its runs play changed (Automatic ER measures it once the rotation is used):
+  // the saved attacks are played again with it, as the preview shows
+  const tabTeamOpt = useTeam(teamId)?.teamOpt
+  const cadence = cadencePrint(
+    isKqm ? kqmBurstEvery(tabTeamOpt?.kqm) : teamBurstEvery(tabTeamOpt)
+  )
+  // biome-ignore lint/correctness/useExhaustiveDependencies: replay only when the cadence or the applied rotation change.
+  useEffect(() => {
+    const id = setTimeout(() => {
+      const needed = cadenceReplay(database, teamId, isKqm)
+      if (needed === 'record') writeStored(database, cadenceKey(rid), cadence)
+      else if (needed === 'replay')
+        applySavedRotation(database, teamId, { kqm: isKqm, i18n, gender })
+    }, 0)
+    return () => clearTimeout(id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isKqm, cadence, appliedText, rid])
   const undoNow = () => {
     if (!undo) return
     if (JSON.stringify(scopeAttacks(database, teamId, undo.kqm)) === undo.after)

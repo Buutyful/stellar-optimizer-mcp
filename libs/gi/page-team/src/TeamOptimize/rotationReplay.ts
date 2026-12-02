@@ -51,6 +51,7 @@ import { memberNamesOf } from './memberNames'
 import type { Database, WriterUndo } from './rotationStore'
 import {
   attacksPrint,
+  cadenceKey,
   consKey,
   draftKey,
   editedByHand,
@@ -83,6 +84,37 @@ export function tabBurstEvery(
 ) {
   const teamOpt = database.teams.get(teamId)?.teamOpt
   return kqm ? kqmBurstEvery(teamOpt?.kqm) : teamBurstEvery(teamOpt)
+}
+export const cadencePrint = (
+  every: Partial<Record<CharacterKey, number>> | undefined
+) =>
+  JSON.stringify(
+    Object.entries(every ?? {}).sort(([a], [b]) => a.localeCompare(b))
+  )
+const NO_CADENCE = cadencePrint(undefined)
+
+/**
+ * Whether a tab's saved attacks are to be played again with the Burst cadence its runs play
+ * (Automatic ER measures it from the rotation once it is used): "record" for a rotation played
+ * before the cadence was saved, with none to play
+ */
+export function cadenceReplay(
+  database: Database,
+  teamId: string,
+  kqm?: boolean
+): 'replay' | 'record' | undefined {
+  const rid = rotationIdOf(teamId, kqm)
+  if (!readStored(database, storageKey(rid))?.trim()) return undefined
+  const cadence = cadencePrint(tabBurstEvery(database, teamId, kqm))
+  const played = readStored(database, cadenceKey(rid))
+  if (played === cadence) return undefined
+  if (played === null && cadence === NO_CADENCE) return 'record'
+  if (
+    readStored(database, manualAttacksKey(rid)) === '1' ||
+    editedByHand(database, teamId, kqm)
+  )
+    return undefined
+  return 'replay'
 }
 
 type SavedRotationSettings = {
@@ -625,6 +657,7 @@ export function applyWritten({
             openerKey(rid),
             timingKey(rid),
             consKey(rid),
+            cadenceKey(rid),
             playedKey(rid),
             frameDataKey,
           ].map((k) => [k, readStored(database, k)])
@@ -696,6 +729,7 @@ export function applyWritten({
     Opener: opener,
     Timing: JSON.stringify(timing),
     Cons: JSON.stringify(constellations),
+    Cadence: cadencePrint(tabBurstEvery(database, teamId, kqm)),
     Played: (kqm ? '' : timedGearPrintPrefix) + attacksPrint(after),
   })
   writeStored(database, frameDataKey, JSON.stringify(frameData))
