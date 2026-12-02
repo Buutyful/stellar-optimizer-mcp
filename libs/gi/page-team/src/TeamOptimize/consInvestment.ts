@@ -575,14 +575,18 @@ export async function planInvestments({
       if (c.exact) evaluated.push(toPath(c.state, cost, c.exact))
       else pending.push(c)
     }
-    evaluated.sort((a, b) => b.dps - a.dps)
+    // (a path that misses a requirement ranks after every one that meets them, and never sets the
+    // bar the other candidates must reach)
+    const byOrder = (a: InvestmentPath, b: InvestmentPath) =>
+      Number(!!a.unmet) - Number(!!b.unmet) || b.dps - a.dps
+    evaluated.sort(byOrder)
 
     let tried = 0
     let pendingIdx = 0
     while (tried < most && pendingIdx < pending.length) {
       if (isCancelled()) return undefined
-      const threshold =
-        evaluated.length >= topK ? evaluated[topK - 1]?.dps : undefined
+      const bar = evaluated[topK - 1]
+      const threshold = bar && !bar.unmet ? bar.dps : undefined
       // Collect up to `workers` surviving candidates for one parallel wave
       const wave: typeof candidates = []
       while (
@@ -606,7 +610,7 @@ export async function planInvestments({
         remember(state, cost, ev)
         evaluated.push(toPath(state, cost, ev))
       }
-      evaluated.sort((a, b) => b.dps - a.dps)
+      evaluated.sort(byOrder)
     }
 
     const top = evaluated.slice(0, topK)
@@ -754,6 +758,7 @@ export async function evaluateInventoryInvestment({
         builds: result.builds,
         weapons: result.weapons,
         attackStates: result.attackStates,
+        attacks: result.attacks,
         rotationTime: result.rotationTime,
         writtenRotation: result.writtenRotation,
       },

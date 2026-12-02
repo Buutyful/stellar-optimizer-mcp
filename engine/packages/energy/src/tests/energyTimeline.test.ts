@@ -8,6 +8,7 @@ import {
   UNREACHABLE_OPENING_ER,
 } from '../energyCalc'
 import { trackEnergyRecharge } from '../energyTimeline'
+import { energyWeaponFlat } from '../energyWeapons'
 
 const members = ['Bennett'] as const
 const cast = (frame: number, drainDelay?: number): TeamEnergyEvent => ({
@@ -352,6 +353,50 @@ describe('the written rotation Energy gauge', () => {
     expect(bare.Bennett?.required).toBe(200)
     expect(first.Bennett?.required).toBe(188.7)
     expect(fifth.Bennett?.required).toBe(181.9)
+  })
+
+  it('pays a weapon drain right after a refunded Burst from the refund, looping', () => {
+    // (Jean's Burst costs 80 and gives 16 back after it: Katsuragikiri Nagamasa's Skill drain of 3
+    // just after comes out of those 16, and is not floored at 0 as if the gauge were empty)
+    const jean = (nagamasa: boolean): TeamEnergyTrace => ({
+      members: ['Jean'],
+      frames: 900,
+      repeat: true,
+      active: [{ frame: 0, character: 'Jean' }],
+      events: [
+        { kind: 'burst', frame: 100, character: 'Jean', amount: 64 },
+        ...(nagamasa
+          ? [
+              {
+                kind: 'weapon' as const,
+                frame: 150,
+                character: 'Jean' as const,
+                weapon: 'KatsuragikiriNagamasa' as const,
+              },
+            ]
+          : []),
+        {
+          kind: 'particle',
+          frame: 600,
+          amount: 10,
+          catcher: 'Jean',
+          element: 'anemo',
+        },
+      ],
+    })
+    const config = {
+      ...defaultEnergyCalculator(['Jean'], 15),
+      enemyParticles: 0,
+    }
+    const loadout = {
+      weapons: { Jean: 'KatsuragikiriNagamasa' as const },
+      refinements: { Jean: 1 },
+    }
+    const need = (nagamasa: boolean) =>
+      trackEnergyRecharge(jean(nagamasa), config, loadout, false).Jean!.required
+    // (64 a loop from particles without it; with it, 64 less its net Energy: the drain paid)
+    const own = energyWeaponFlat('KatsuragikiriNagamasa', 1)
+    expect(need(true) / need(false)).toBeCloseTo((64 - own) / 64, 2)
   })
 
   it('floors the weapon drain at zero and credits only the refund ticks before the Burst', () => {

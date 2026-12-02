@@ -467,16 +467,20 @@ export function trackEnergyRecharge(
     for (const [key, gauge] of gauges) {
       const data = energyCalcData[key]
       if (!data) continue
-      // (a Burst that gives some of its cost back after it, Jean's, Venti's and Razor's, spends
-      // the rest a loop; from 0 Energy its first cast still takes the whole gauge)
-      const refund = opening ? data.burstDiscount : 0
-      const capacity = Math.max(0, data.burstCost - data.burstDiscount + refund)
-      const events = refund ? withRefund(gauge, refund) : gauge
+      // (a Burst that gives some of its cost back after it, Jean's, Venti's and Razor's: its
+      // whole cost, and the refund after it; from 0 Energy its first cast takes the whole gauge,
+      // and a loop spends the rest, but a drain right after the cast is paid from the refund)
+      const refund = data.burstDiscount
+      const capacity = Math.max(0, data.burstCost)
+      const refunded = (events: readonly GaugeEvent[]) =>
+        refund ? withRefund(events, refund) : events
+      const events = refunded(gauge)
+      const span = spanGauges?.get(key)
       const required =
         (steady &&
           steadyRequirement(events, capacity, key, er, trace.countedFrom!)) ||
         gaugeRequirement(
-          spanGauges?.get(key) ?? events,
+          span ? refunded(span) : events,
           capacity,
           key,
           er,

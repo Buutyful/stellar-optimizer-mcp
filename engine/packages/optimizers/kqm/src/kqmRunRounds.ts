@@ -17,6 +17,7 @@ import {
   estimateKqmCatchUp,
   kqmSetsId,
   kqmValues,
+  optionOrder,
   pref,
 } from './kqmArtifacts'
 import type { KqmRunProblems } from './kqmRunProblems'
@@ -560,10 +561,8 @@ export function createKqmRunRounds(
         (await Promise.all(byWeaponFound)).map(keptIfBetter),
         true
       )
-      const order = (a: KqmOption, b: KqmOption) =>
-        Number(a.unmet) - Number(b.unmet) || b.total - a.total
       const withCatchUp = async (options: KqmOption[]) => {
-        options.sort(order)
+        options.sort(optionOrder)
         // (every option against the ranking's best: one measure that reads the same on every row)
         const best = options[0]
         for (let i = 1; i < options.length; i++) {

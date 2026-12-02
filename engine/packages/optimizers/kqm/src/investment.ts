@@ -51,6 +51,7 @@ import type {
 } from '@genshin-optimizer/gi/db'
 import { defaultTeamOptKqm } from '@genshin-optimizer/gi/db'
 import { optimizeTeamKqm } from './kqm'
+import { kqmSetsId } from './kqmArtifacts'
 import { kqmEnergyRequirement, kqmMemberConstellation } from './kqmSettings'
 import { kqmEnergyRelief } from './kqmTeam'
 import type { KqmBuild } from './kqmTypes'
@@ -155,7 +156,12 @@ export interface InventoryInvestJob {
   teamOpt: TeamOpt
   result: Pick<
     TeamOptResult,
-    'builds' | 'weapons' | 'attackStates' | 'rotationTime' | 'writtenRotation'
+    | 'builds'
+    | 'weapons'
+    | 'attackStates'
+    | 'attacks'
+    | 'rotationTime'
+    | 'writtenRotation'
   >
   cons: Partial<Record<CharacterKey, number>>
   signatures?: Partial<Record<CharacterKey, number>>
@@ -325,6 +331,9 @@ async function runKqmInvestJob(
           activeText,
           rotation.opener,
           rotation.timing,
+          // (what else plays the rotation: the frames, the Burst cadences, the sets' effects)
+          rotation.frameData,
+          teamOpt.kqm?.energyCalculator,
           members.map(({ characterKey: ck }) => {
             const c = kqmMemberConstellation(ck, teamOpt.kqm)
             const w = fromBuilds[ck]?.weapon
@@ -332,7 +341,8 @@ async function runKqmInvestJob(
               w && (hasCalcSim || weaponAffectsSimulation(undefined, w.key))
                 ? `${w.key}@${w.refinement}`
                 : ''
-            return [ck, simEquivCons(ck, c, hasCalcSim), simW]
+            const sets = fromBuilds[ck] ? kqmSetsId(fromBuilds[ck]!.sets) : ''
+            return [ck, simEquivCons(ck, c, hasCalcSim), simW, sets]
           }),
         ])
       : undefined
@@ -537,7 +547,8 @@ function runInventoryInvestJob(
   }
 
   const bonusStats = teamOptBonusStats(teamOpt, memberKeys)
-  let attacks = teamOpt.attacks
+  // (as the result played them over its `rotationTime`: its weapons may play differently)
+  let attacks = result.attacks ?? teamOpt.attacks
   let seconds = result.rotationTime ?? teamOpt.rotationTime
   let playedEnergy: RotationEnergy | undefined
   let energyRotationTime: number | undefined

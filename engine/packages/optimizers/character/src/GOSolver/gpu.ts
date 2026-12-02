@@ -768,17 +768,20 @@ export class GPUSolver {
       offset += sizes[i]
     })
     this.device.queue.submit([enc.finish()])
-    await dst.mapAsync(MAP_READ)
-    const all = dst.getMappedRange()
-    offset = 0
-    const out = parts.map(([, size], i) => {
-      const data = all.slice(offset, offset + size)
-      offset += sizes[i]
-      return data
-    })
-    dst.unmap()
-    dst.destroy()
-    return out
+    try {
+      await dst.mapAsync(MAP_READ)
+      const all = dst.getMappedRange()
+      offset = 0
+      const out = parts.map(([, size], i) => {
+        const data = all.slice(offset, offset + size)
+        offset += sizes[i]
+        return data
+      })
+      dst.unmap()
+      return out
+    } finally {
+      dst.destroy()
+    }
   }
 }
 

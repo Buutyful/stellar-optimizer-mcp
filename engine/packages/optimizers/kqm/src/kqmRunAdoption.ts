@@ -12,7 +12,7 @@ import {
   scoreOf,
 } from '@genshin-optimizer/gi/solver'
 import type { KqmRunRequest } from './kqm'
-import { buildId, kqmSetsId, kqmValues } from './kqmArtifacts'
+import { buildId, kqmSetsId, kqmValues, optionOrder } from './kqmArtifacts'
 import type { KqmRunProblems } from './kqmRunProblems'
 import { playedKey } from './kqmRunProblems'
 import type { KqmRunSearches } from './kqmRunSearches'
@@ -20,10 +20,28 @@ import type { KqmRunSettings } from './kqmRunSettings'
 import { HANDOFF_WEAPONS, PAIR_SETS, PAIR_WEAPONS } from './kqmSearchSizes'
 import { kqmEnergyRequirement } from './kqmSettings'
 import type { Score } from './kqmSpace'
-import { better } from './kqmSpace'
+import { better, gainOver } from './kqmSpace'
 import { kqmOwnSettings } from './kqmTeam'
 import type { KqmBuild, KqmResult, KqmWeapon } from './kqmTypes'
 import { KQM_ONE_COPY } from './kqmWeaponSources'
+
+/** A build a member's own step missed, with the teammates' builds that go with it */
+type Missed = {
+  ck: CharacterKey
+  build: KqmBuild
+  gain: number
+  team?: Partial<Record<CharacterKey, KqmBuild>>
+}
+
+/**
+ * The missed build that gains most (`gainOver`), the first one on a tie: searches finish in any
+ * order, so they are judged in the order they started
+ */
+export const bestMissed = (found: readonly (Missed | undefined)[]) =>
+  found.reduce<Missed | undefined>(
+    (best, m) => (m && (!best || m.gain > best.gain) ? m : best),
+    undefined
+  )
 
 /**
  * What the run settles before its result: the passes for builds a member's own step missed (best,
@@ -146,15 +164,7 @@ export function createKqmRunAdoption(
    * best one over the team that beats its member's build
    */
   const missedPair = async () => {
-    let found:
-      | {
-          ck: CharacterKey
-          build: KqmBuild
-          gain: number
-          team?: Partial<Record<CharacterKey, KqmBuild>>
-        }
-      | undefined
-    const searches: Promise<void>[] = []
+    const searches: Promise<Missed | undefined>[] = []
     for (const { characterKey: ck } of rankedMembers) {
       const own = builds[ck]!
       const problem = await problemFor(ck, own.weapon, builds)
@@ -192,22 +202,23 @@ export function createKqmRunAdoption(
           setsList: pairs,
           setsKept: pairs.length,
         }).then(async (results) => {
+          let found: Missed | undefined
           for (const { build, score: found1 } of results) {
             // (with the teammates whose ER requirement its weapon changes searched again)
             const withTeam = await settleTeammates(ck, build, builds)
             const s = withTeam?.score ?? found1
             if (!better(s, score)) continue
-            const gain = s.total / score.total - 1
-            if (gain > 1e-9 && (!found || gain > found.gain))
+            const gain = gainOver(s, score)
+            if (!found || gain > found.gain)
               found = { ck, build, gain, team: withTeam?.team }
           }
+          return found
         })
         search.catch(() => undefined)
         searches.push(search)
       }
     }
-    await Promise.all(searches)
-    return found
+    return bestMissed(await Promise.all(searches))
   }
 
   /**
@@ -219,15 +230,7 @@ export function createKqmRunAdoption(
    * the team's builds.
    */
   const missedHandoff = async () => {
-    let found:
-      | {
-          ck: CharacterKey
-          build: KqmBuild
-          gain: number
-          team?: Partial<Record<CharacterKey, KqmBuild>>
-        }
-      | undefined
-    const searches: Promise<void>[] = []
+    const searches: Promise<Missed | undefined>[] = []
     for (const { characterKey: from } of optimized) {
       const own = builds[from]!
       const [[set, count] = []] = Object.entries(own.sets)
@@ -243,26 +246,23 @@ export function createKqmRunAdoption(
         const search = searchArtifacts(to, theirs.weapon, builds, {
           setsList: [own.sets],
           setsKept: 1,
-        }).then(async ([taken]) => {
-          if (!taken) return
+        }).then(async ([taken]): Promise<Missed | undefined> => {
+          if (!taken) return undefined
           const next = { ...builds, [to]: taken.build }
           const [top] = await searchArtifacts(from, own.weapon, next)
-          if (!top || !better(top.score, score)) return
-          const gain = top.score.total / score.total - 1
-          if (gain > 1e-9 && (!found || gain > found.gain))
-            found = {
-              ck: from,
-              build: top.build,
-              gain,
-              team: { [to]: taken.build },
-            }
+          if (!top || !better(top.score, score)) return undefined
+          return {
+            ck: from,
+            build: top.build,
+            gain: gainOver(top.score, score),
+            team: { [to]: taken.build },
+          }
         })
         search.catch(() => undefined)
         searches.push(search)
       }
     }
-    await Promise.all(searches)
-    return found
+    return bestMissed(await Promise.all(searches))
   }
 
   /**
@@ -317,10 +317,6 @@ export function createKqmRunAdoption(
     const score = await teamScore(next)
     return score && { build: mine.build, team, score }
   }
-
-  /** How far `score` is ahead of `current`: requirements first, then damage */
-  const gainOver = (score: Score, current: Score) =>
-    current.deficit - score.deficit + score.total / current.total - 1
 
   /**
    * A weapon handed over (see `playHandOver`), `from` taking one of `others`: the best of them that
@@ -460,7 +456,7 @@ export function createKqmRunAdoption(
             team,
             takenFrom: from,
           },
-        ].sort((a, b) => b.total - a.total)
+        ].sort(optionOrder)
       }
     }
   }

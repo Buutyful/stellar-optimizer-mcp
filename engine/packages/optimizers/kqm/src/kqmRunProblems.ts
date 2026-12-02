@@ -9,6 +9,7 @@ import type { KqmPlayed } from '@genshin-optimizer/engine/team'
 import {
   teamOptBonusStats,
   withEnergyRelief,
+  withErTarget,
 } from '@genshin-optimizer/engine/team'
 import type {
   ArtifactSetKey,
@@ -372,6 +373,8 @@ export function createKqmRunProblems(
   const builds: Partial<Record<CharacterKey, KqmBuild>> = comparison
     ? structuredClone(comparison.result.builds)
     : {}
+  // (a one-copy weapon one member starts with: not the next one's start)
+  const claimed = new Set<string>()
   if (!comparison)
     for (const m of optimized) {
       const space = spaces.get(m.characterKey)!
@@ -387,7 +390,9 @@ export function createKqmRunProblems(
             w.refinement === start.weapon.refinement
         )
           ? structuredClone(start)
-          : startBuild(space, standard)
+          : startBuild(space, standard, claimed)
+      const held = builds[m.characterKey]!.weapon.key
+      if (KQM_ONE_COPY.includes(held)) claimed.add(held)
     }
 
   const gearOf = (state: Partial<Record<CharacterKey, KqmBuild>>) => {
@@ -428,16 +433,9 @@ export function createKqmRunProblems(
     return Object.fromEntries(
       Object.entries(baseFilters).map(([ck, f]) => [
         ck,
+        // (a member the calculator has no target for: no requirement, as in Team optimize)
         targets
-          ? {
-              ...f,
-              [JSON.stringify(['basic', 'enerRech_'])]: [
-                {
-                  value: targets[ck as CharacterKey]!,
-                  disabled: false,
-                },
-              ],
-            }
+          ? withErTarget(f ?? {}, targets[ck as CharacterKey])
           : withEnergyRelief(f ?? {}, relief[ck as CharacterKey] ?? 0),
       ])
     ) as Partial<Record<CharacterKey, StatFilters>>

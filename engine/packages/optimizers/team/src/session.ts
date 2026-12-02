@@ -287,7 +287,9 @@ export function sessionOf(
         break
       }
       if (!complete) continue
-      await searchMember(state, ordered[0])
+      // (each again but the last, which saw everyone's: the others searched before it was built)
+      for (const choice of ordered.slice(0, -1))
+        await searchMember(state, choice)
       if (isCancelled()) return undefined
       const result = scoreAssignment(state, choices)
       if (result) return result

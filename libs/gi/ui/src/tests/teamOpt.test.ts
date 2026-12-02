@@ -449,24 +449,28 @@ describe('team rotation', () => {
     database.optConfigs.set(optConfigId, {
       mainStatKeys: { sands: [], goblet: [], circlet: ['critDMG_'] },
     })
+    const attacks = {
+      [ayaka]: [attack(['skill', 'press'], 1)],
+      [shenhe]: [attack(['skill', 'press'], 1)],
+    }
     const result = await optimizeTeam({
       database,
       teamId,
       gender: 'F',
-      teamOpt: {
-        ...initTeamOpt(),
-        attacks: {
-          [ayaka]: [attack(['skill', 'press'], 1)],
-          [shenhe]: [attack(['skill', 'press'], 1)],
-        },
-        keep: [shenhe],
-      },
+      teamOpt: { ...initTeamOpt(), attacks, keep: [shenhe] },
       maxRounds: 0,
       solve: async () => undefined,
     })
     expect(result).toBeDefined()
     expect(result!.builds[ayaka]!.circlet).toBeUndefined()
     expect(result!.builds[ayaka]!.sands).toBe(ids.atk.sands)
+    // (what the team wears now, circlet included, as the page shows it)
+    const worn = evaluateTeamRotation(database, teamId, 'F', {
+      arts: {},
+      attacks,
+    })!
+    expect(result!.before.total).toBeCloseTo(worn.total, 6)
+    expect(result!.before.total).toBeGreaterThan(result!.after.total)
   })
 
   it('counts each attack as the app computes it', () => {
@@ -607,6 +611,26 @@ describe('team rotation', () => {
     // the same as the bonus stats of Shenhe's own loadout
     database.teamChars.set(shenheId, { bonusStats: { atk: 500 } })
     expect(total()).toBeCloseTo(shenheAtk, 6)
+  })
+
+  it("values a change against the attacks the result played, not the ones saved before it", () => {
+    const { database, teamId, ids } = setup()
+    const teamOpt: TeamOpt = {
+      ...initTeamOpt(),
+      attacks: { [ayaka]: [attack(['burst', 'cutting'], 19)] },
+    }
+    const builds = { [ayaka]: ids.crit, [shenhe]: ids.atk }
+    const saved = teamSensitivity(database, teamId, 'F', teamOpt, {
+      builds,
+      weapons: {},
+    }).base!
+    // (its weapons played the rotation again: twice the hits)
+    const played = teamSensitivity(database, teamId, 'F', teamOpt, {
+      builds,
+      weapons: {},
+      attacks: { [ayaka]: [attack(['burst', 'cutting'], 38)] },
+    }).base!
+    expect(played / saved).toBeCloseTo(2, 6)
   })
 
   it('values one change to a member at a time, buffs to others included', () => {
@@ -2736,6 +2760,29 @@ describe('team optimize', () => {
         solve: bruteForce,
       }) as Promise<TeamOptResult>
     await expect(run({})).rejects.toBeInstanceOf(TeamOptRequirementsUnmet)
+    // a weapon Ayaka may take gives her teammates Energy Recharge: no stop before the search (its
+    // end says what is still missing)
+    const xiphos = database.weapons.new({
+      key: 'XiphosMoonlight',
+      level: 90,
+      ascension: 6,
+      refinement: 5,
+      location: '',
+      lock: false,
+    })
+    let steps = 0
+    await expect(
+      optimizeTeam({
+        database,
+        teamId,
+        gender: 'F',
+        teamOpt,
+        solve: bruteForce,
+        onStep: () => void steps++,
+      })
+    ).rejects.toBeInstanceOf(TeamOptRequirementsUnmet)
+    expect(steps).toBeGreaterThan(0)
+    database.weapons.remove(xiphos)
     // the Favonius Lance is worth 200% Energy Recharge to Shenhe: only with it is her
     // requirement met
     const relieved = await run({

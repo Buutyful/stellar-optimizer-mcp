@@ -138,7 +138,8 @@ describe('WebGPU shader', () => {
       0
     )!
     expect(src).not.toContain('min(min(')
-    expect(src).toContain('2.5*l0')
     expect(src).toContain('2.5*h0')
+    // only the high end is checked
+    expect(src).not.toContain('2.5*l0')
   })
 })

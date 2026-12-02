@@ -346,7 +346,9 @@ export function reactionAttackNode(
   hitMode: string,
   snapshotFor: ReturnType<typeof snapshotReader>,
   source: TeamSource,
-  collectRoll?: (damage: NumNode, probability: NumNode) => void
+  collectRoll?: (damage: NumNode, probability: NumNode) => void,
+  /** Who is on the field for an attack that does not say (its group's) */
+  active?: CharacterKey
 ): NumNode | undefined {
   const current = view.team[characterKey]?.target.data[0]
   if (!current) return undefined
@@ -374,9 +376,10 @@ export function reactionAttackNode(
         : 'electro'
   const contributions = attack.reactionContributors.flatMap((key) => {
     const capturedStates = attack.reactionContributorStates?.[key]
+    const onField = attack.onField ?? active
     const from =
-      capturedStates && attack.onField
-        ? source.captured(capturedStates, attack.onField)
+      capturedStates && onField
+        ? source.captured(capturedStates, onField)
         : view
     const own = from?.team[key]?.target.data[0]
     if (!own || !from) return []

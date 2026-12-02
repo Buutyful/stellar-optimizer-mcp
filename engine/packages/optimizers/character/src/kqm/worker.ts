@@ -42,13 +42,14 @@ self.onmessage = ({ data }: MessageEvent<KqmWorkerCommand>) => {
       mainValues = data.mainValues
       return
     case 'set': {
-      const problem = problemFor(data.problem)
-      if (!problem) {
-        postMessage({ type: 'missing', id: data.id })
-        return
-      }
       let result: KqmSetSearch | undefined
       try {
+        // (a problem that does not compile fails its own search, not the worker)
+        const problem = problemFor(data.problem)
+        if (!problem) {
+          postMessage({ type: 'missing', id: data.id })
+          return
+        }
         result = searchSet(
           problem,
           data.sets,

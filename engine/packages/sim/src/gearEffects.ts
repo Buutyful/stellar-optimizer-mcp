@@ -33,15 +33,22 @@ const equippedWeaponEffects = new Set(
   )
 )
 
+/**
+ * A weapon whose play is its own when worn, not only a candidate's buff windows: a Sacrificial
+ * one's extra Skill, a damage proc, a custom effect, Prototype Amber's heals
+ */
+export const playsOwnRotation = (weapon: string | undefined) =>
+  !!weapon &&
+  (equippedWeaponEffects.has(weapon) ||
+    weapon === 'PrototypeAmber' ||
+    isSacrificialWeapon(weapon))
+
 /** The equipped identity that can change a rotation with a fixed list of candidates. */
 export function rotationWeaponKey(gear?: SimGear) {
   const weapon = gear?.weapon
   const equippedMatters =
     weapon &&
-    (!gear?.candidates?.weapons?.includes(weapon) ||
-      equippedWeaponEffects.has(weapon) ||
-      weapon === 'PrototypeAmber' ||
-      isSacrificialWeapon(weapon))
+    (!gear?.candidates?.weapons?.includes(weapon) || playsOwnRotation(weapon))
   // Candidate passives may read the equipped refinement even when they only create buff windows.
   return [equippedMatters ? weapon : undefined, gear?.refinement ?? 1] as const
 }

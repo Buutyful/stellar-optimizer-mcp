@@ -257,7 +257,7 @@ export function createTeamSetup({
   // first) and weapons. An optimized member's pieces outside its pool are left out (`teamOptPool`:
   // the team's excluded list, its own Optimize-tab list unless the team uses those, the levels and
   // main stats the run allows it): kept, they would stay whenever nothing allowed beats the current
-  // build. Kept members' builds stay whole.
+  // build. Kept members' builds stay whole. `worn` keeps every piece: the result's "before".
   const teamLocations = new Set(members.map((m) => m.location as string))
   const leftOut = (member: TeamOptMember, id: string) => {
     if (teamOpt.keep.includes(member.characterKey)) return false
@@ -273,22 +273,34 @@ export function createTeamSetup({
       new Set()
     ).length
   }
-  const state: TeamState = { builds: {}, weaponIds: {} }
-  const claimed = new Set<string>()
-  for (const member of members) {
-    if (member.isTc) continue
-    state.builds[member.characterKey] = objKeyMap(
-      allArtifactSlotKeys,
-      (slotKey) => {
-        const id = member.artifactIds[slotKey]
-        if (!id || claimed.has(id) || !database.arts.get(id)) return undefined
-        if (leftOut(member, id)) return undefined
-        claimed.add(id)
-        return id
-      }
-    )
-    if (database.weapons.get(member.weaponId))
+  const ownBuilds = (keeps: (member: TeamOptMember, id: string) => boolean) => {
+    const claimed = new Set<string>()
+    const builds: TeamState['builds'] = {}
+    for (const member of members) {
+      if (member.isTc) continue
+      builds[member.characterKey] = objKeyMap(
+        allArtifactSlotKeys,
+        (slotKey) => {
+          const id = member.artifactIds[slotKey]
+          if (!id || claimed.has(id) || !database.arts.get(id)) return undefined
+          if (!keeps(member, id)) return undefined
+          claimed.add(id)
+          return id
+        }
+      )
+    }
+    return builds
+  }
+  const state: TeamState = {
+    builds: ownBuilds((member, id) => !leftOut(member, id)),
+    weaponIds: {},
+  }
+  for (const member of members)
+    if (!member.isTc && database.weapons.get(member.weaponId))
       state.weaponIds[member.characterKey] = member.weaponId
+  const worn: TeamState = {
+    builds: ownBuilds(() => true),
+    weaponIds: { ...state.weaponIds },
   }
   const ownWeaponIds = { ...state.weaponIds }
   if (from) {
@@ -296,12 +308,16 @@ export function createTeamSetup({
       CharacterKey,
       TeamOptBuilds[CharacterKey],
     ][])
-      if (build) state.builds[ck] = { ...build }
+      if (build) {
+        state.builds[ck] = { ...build }
+        worn.builds[ck] = { ...build }
+      }
     for (const [ck, id] of Object.entries(from.weapons) as [
       CharacterKey,
       string | undefined,
     ][])
-      if (id && database.weapons.get(id)) state.weaponIds[ck] = id
+      if (id && database.weapons.get(id))
+        state.weaponIds[ck] = worn.weaponIds[ck] = id
   }
   const artsIn = (s: TeamState, characterKey: CharacterKey) =>
     Object.values(s.builds[characterKey] ?? {})
@@ -477,6 +493,8 @@ export function createTeamSetup({
       weaponEnergy: teamOpt.weaponEnergy,
       attacks,
       rotationKey,
+      // (what a play of other weapons is ranked over: the members' own weapons' play)
+      baseTime,
       bonusStats,
       statFilters,
       teamCond: teamEntry?.conditional,
@@ -651,6 +669,7 @@ export function createTeamSetup({
     state,
     teamLocations,
     weaponsIn,
+    worn,
   }
 }
 

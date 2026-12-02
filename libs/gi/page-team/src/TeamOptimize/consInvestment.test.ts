@@ -156,6 +156,26 @@ describe('constellation investment', () => {
     )
   })
 
+  it('ranks a path that misses a requirement after the ones that meet them', async () => {
+    // the carry's signature adds the most damage but leaves a requirement unmet
+    const plan = await planInvestments({
+      baseCons: [0, 0],
+      maxCons: [6, 6],
+      canAddSig: [true, false],
+      baseDps: 100,
+      maxBudget: 1,
+      topK: 1,
+      most: 2,
+      evaluate: async ({ cons, sig }) =>
+        sig[0]
+          ? { dps: 200, unmet: true }
+          : { dps: 100 + cons[0] * 10 + cons[1] * 5 },
+    })
+    expect(plan!.byBudget[1][0].cons).toEqual([1, 0])
+    expect(plan!.byBudget[1][0].unmet).toBeFalsy()
+    expect(plan!.bestByCost[1].dps).toBe(110)
+  })
+
   it('executes single upgrades and combination waves in parallel when concurrency > 1', async () => {
     const consGain = [
       [0, 0.14, 0.28, 0.35],

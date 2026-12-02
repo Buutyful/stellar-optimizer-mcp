@@ -282,17 +282,22 @@ function toSeed({
 }
 
 /**
- * What `problem` reaches from `start` (a build in slot order) by changing one slot at a time: a
- * quick estimate of what it is worth near a known build
+ * What `problem` reaches from each of `starts` (builds in slot order) by changing one slot at a
+ * time: a quick estimate of what it is worth near a known build (the problem compiled once)
  */
-export async function climbFrom(
+export async function climbsFrom(
   problem: PrefilterProblem,
-  start: readonly (ICachedArtifact | undefined)[]
-): Promise<SeedBuild> {
+  starts: readonly (readonly (ICachedArtifact | undefined)[])[]
+): Promise<SeedBuild[]> {
   const bySlot = allArtifactSlotKeys.map((slot) =>
     problem.arts.filter((a) => a.slotKey === slot)
   )
-  return toSeed(await climb(bySlot, [...start], evaluator(problem), pacer()))
+  const ev = evaluator(problem)
+  return Promise.all(
+    starts.map(async (start) =>
+      toSeed(await climb(bySlot, [...start], ev, pacer()))
+    )
+  )
 }
 
 /** The artifacts with the highest `score`, `count` of them (all when there are no more) */

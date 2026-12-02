@@ -1,6 +1,7 @@
 import type { OptNode } from '@genshin-optimizer/gi/wr'
 import type { ArtifactsBySlot } from '../common.js'
 import type { PlotConfig } from '../type.js'
+import { type Line, liveLines } from './kernelParts.js'
 import { readKeys } from './SolverWorker.js'
 
 export const WORKGROUP = 64
@@ -60,6 +61,20 @@ function chain(
     e = join(e, ops[j])
   }
   return e
+}
+
+/** The `let` statements of generated lines, one each */
+function statementsOf(lines: string[]): Line[] {
+  return lines.flatMap((line) =>
+    line
+      .split(';')
+      .map((statement) => statement.trim())
+      .filter((statement) => statement)
+      .map((statement) => ({
+        code: `${statement};`,
+        decl: [/^let (\w+)/.exec(statement)![1]],
+      }))
+  )
 }
 
 export function shaderSource(
@@ -281,9 +296,10 @@ export function shaderSource(
           lo = `select(-3.0e38,${x[0]}/${y}s,${y}k)`
           hi = `select(3.0e38,${x[1]}/${y}t,${y}k)`
         } else {
+          // the corners of the box: monotone in x for each c and in c for each x
           ilines.push(
             `let ${y}s:f32=${x[0]}+${c[0]}; let ${y}t:f32=${x[1]}+${c[1]}; let ${y}k:bool=${y}s>0.0||${y}t<0.0;`,
-            `let ${y}a:f32=${x[0]}/${y}s; let ${y}b:f32=${x[0]}/${y}t; let ${y}c:f32=${x[1]}/${y}s; let ${y}d:f32=${x[1]}/${y}t;`
+            `let ${y}a:f32=${x[0]}/${y}s; let ${y}b:f32=${x[0]}/(${x[0]}+${c[1]}); let ${y}c:f32=${x[1]}/(${x[1]}+${c[0]}); let ${y}d:f32=${x[1]}/${y}t;`
           )
           lo = `select(-3.0e38,min(min(${y}a,${y}b),min(${y}c,${y}d)),${y}k)`
           hi = `select(3.0e38,max(max(${y}a,${y}b),max(${y}c,${y}d)),${y}k)`
@@ -302,10 +318,16 @@ export function shaderSource(
   // Emit cheap constraint interval bounds first, then target interval bounds only when needed.
   ilines = []
   const iCons = cheapNodes.map(ivisit)
-  const cheapIlines = ilines.join('\n    ')
+  const cheapStatements = statementsOf(ilines)
   ilines = []
   const iTarget = ivisit(nodes[0])
-  const targetIlines = ilines.join('\n      ')
+  // only the high ends are checked
+  const [cheapLive, targetLive] = liveLines(
+    [cheapStatements, statementsOf(ilines)],
+    [iCons.map(([, h]) => h), [iTarget[1]]]
+  )
+  const cheapIlines = cheapLive.map((l) => l.code).join('\n    ')
+  const targetIlines = targetLive.map((l) => l.code).join('\n      ')
 
   const below4 = (m: number) => wlit(m - (Math.abs(m) * 1e-4 + 1e-6))
   const cheapDeadConds = mins.map((m, j) => `(${iCons[j][1]}<${below4(m)})`)

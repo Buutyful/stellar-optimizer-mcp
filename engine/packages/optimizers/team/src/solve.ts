@@ -5,6 +5,7 @@ import type {
   TeamOptMember,
 } from '@genshin-optimizer/engine/team'
 import {
+  givesTeamEnergyRecharge,
   hasEnergyRequirement,
   isErFilter,
   isWeaponExcludedFor,
@@ -184,6 +185,7 @@ export async function optimizeTeam({
     state,
     teamLocations,
     weaponsIn,
+    worn,
   } = setup
   const steps = createTeamSteps(setup, {
     database,
@@ -223,12 +225,33 @@ export async function optimizeTeam({
   // search, unless the team's energy weapons may lower it (the ER calculator's, or a weapon's Energy
   // for the member): the run sees those.
   const outOfReach: Partial<Record<CharacterKey, TeamOptShortfall[]>> = {}
+  // (a member the run gives other gear who holds or may take a weapon that gives its teammates
+  // Energy Recharge: their requirements move with that gear)
+  const givesTeamEr = order.filter((member) =>
+    [
+      start.weaponIds[member.characterKey] ?? member.weaponId,
+      ...(teamOpt.optimizeWeapons
+        ? teamOptWeaponCandidates(
+            database,
+            member,
+            start.weaponIds[member.characterKey] ?? member.weaponId,
+            teamOpt,
+            teamLocations,
+            new Set()
+          ).map((w) => w.id)
+        : []),
+    ].some((id) => {
+      const weapon = database.weapons.get(id)
+      return !!weapon && givesTeamEnergyRecharge(weapon.key)
+    })
+  )
   for (const member of order) {
     const { characterKey } = member
     const optConfig = optConfigs[characterKey]
     if (
       !optConfig ||
       erMayDrop(characterKey) ||
+      givesTeamEr.some((m) => m.characterKey !== characterKey) ||
       !hasEnergyRequirement(statFilters[characterKey])
     )
       continue
@@ -473,7 +496,7 @@ export async function optimizeTeam({
   const result: TeamOptResult = {
     builds: state.builds,
     weapons: { ...state.weaponIds },
-    before: shownIn(start, before),
+    before: shownIn(worn, evaluateIn(worn) ?? before),
     after: shownIn(state, after),
     rounds: roundsRun(),
     optimized: order.map((m) => m.characterKey),

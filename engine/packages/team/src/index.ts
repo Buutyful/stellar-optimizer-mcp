@@ -49,6 +49,7 @@ export {
   canWield,
   DEFAULT_WEAPON_MIN_LEVEL,
   DEFAULT_WEAPON_MIN_RARITY,
+  givesTeamEnergyRecharge,
   hasEnergyRequirement,
   isDefaultTeamOptWeapon,
   isEnergyWeapon,
@@ -65,6 +66,7 @@ export {
   teamStatFilters,
   weaponCalculatorImpact,
   withEnergyRelief,
+  withErTarget,
 } from './weapons'
 export type {
   KqmPlayed,

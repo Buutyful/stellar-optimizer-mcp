@@ -289,7 +289,9 @@ function rotationNodes(
                   def,
                   teamChar.hitMode,
                   snapshotFor,
-                  source
+                  source,
+                  undefined,
+                  active
                 ) ?? constant(0)
               ) as NumNode,
               workerData
