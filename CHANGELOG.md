@@ -4,6 +4,29 @@ Every release of [Stellar Optimizer](https://gi-beta73.github.io/). The app show
 (home page, and the version in the footer). Generated from
 `libs/gi/ui/src/changelog/changelog.json` by `tools/site/release.mjs`: edit that file, not this one.
 
+## [v1.60.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.60.0) (2026-12-02)
+
+### New
+
+- KQM's Top Teams also show teams where a one-copy weapon goes to another member, with its holder on its next-best weapon.
+
+### Improved
+
+- Optimize and Team optimize searches are much faster in browsers without WebGPU.
+- KQM searches and "What raises team damage" finish sooner on big teams.
+- A Full search in Team optimize compares weapons with effects of their own as they play: Skyward Harp's procs, Song of Broken Pines' attack speed, Prototype Amber's heals.
+
+### Fixed
+
+- Team optimize no longer keeps a piece the run's settings leave out (such as one below the chosen level) just because a member wears it.
+- Kazuha's and Arlecchino's Skill cooldowns count resonance, resets and cooldown cuts.
+- Favonius weapons no longer proc for Kokomi, who cannot crit.
+- Shimenawa's Reminiscence only triggers when its wearer has Energy to spend, and Dori's passive gives at most 15 Energy per Skill.
+- Energy Recharge checks count a Burst's Energy refund in every Energy mode.
+- Wolf's Gravestone's uptime also counts for snapshotted hits.
+- Buffs turned off for some of a saved rotation's hits stay off after a reload.
+- A rotation that fails to play no longer stops the whole search, and a rare search that never finished now does.
+
 ## [v1.59.3](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.59.3) (2026-12-02)
 
 ### Fixed
