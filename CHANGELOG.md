@@ -4,6 +4,23 @@ Every release of [Stellar Optimizer](https://gi-beta73.github.io/). The app show
 (home page, and the version in the footer). Generated from
 `libs/gi/ui/src/changelog/changelog.json` by `tools/site/release.mjs`: edit that file, not this one.
 
+## [v1.61.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.61.0) (2026-12-02)
+
+### New
+
+- Team optimize result cards show each member's talent levels (Normal Attack · Skill · Burst), with the ones raised by constellations highlighted.
+- Share weapons in Team optimize: several members may use the same weapon, as if each had a copy, to see whether another copy is worth getting. Equip gives it to one of them.
+- Write E! in a rotation to recast a Skill as if a Sacrificial weapon reset it, whenever the weapon could have (E? still averages in the chance).
+- The investment comparison can raise a signature weapon's refinement up to R5.
+
+### Improved
+
+- The rotation writer offers E? and E! with a hint for members holding a Sacrificial weapon, on the page as well as in the writer.
+
+### Fixed
+
+- The rotation search no longer suggests a Sandrone Charged Attack that fires no condensed beams (a second one in a row at C0), and writing one shows a warning.
+
 ## [v1.60.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.60.0) (2026-12-02)
 
 ### New

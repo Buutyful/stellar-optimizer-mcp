@@ -1,5 +1,21 @@
 [
   {
+    "version": "1.61.0",
+    "date": "2026-12-02",
+    "new": [
+      "Team optimize result cards show each member's talent levels (Normal Attack · Skill · Burst), with the ones raised by constellations highlighted.",
+      "Share weapons in Team optimize: several members may use the same weapon, as if each had a copy, to see whether another copy is worth getting. Equip gives it to one of them.",
+      "Write E! in a rotation to recast a Skill as if a Sacrificial weapon reset it, whenever the weapon could have (E? still averages in the chance).",
+      "The investment comparison can raise a signature weapon's refinement up to R5."
+    ],
+    "improved": [
+      "The rotation writer offers E? and E! with a hint for members holding a Sacrificial weapon, on the page as well as in the writer."
+    ],
+    "fixed": [
+      "The rotation search no longer suggests a Sandrone Charged Attack that fires no condensed beams (a second one in a row at C0), and writing one shows a warning."
+    ]
+  },
+  {
     "version": "1.60.0",
     "date": "2026-12-02",
     "new": [
