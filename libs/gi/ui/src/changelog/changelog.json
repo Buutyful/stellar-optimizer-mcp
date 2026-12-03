@@ -1,5 +1,20 @@
 [
   {
+    "version": "1.62.0",
+    "date": "2026-12-03",
+    "new": [
+      "Danica C2: a Charged Attack within 6 s of her C2 entry is the Cleansing Edict's Will to Purge (150% DMG), as in the game. Her C2 entry is the fight's first swap-in, so it shows when the first rotation is counted."
+    ],
+    "improved": [
+      "The site opens faster and uses much less memory when you have saved Team optimize results: each team's result is stored compactly and only loaded when you open that team. With several large saved results the home page used over 1 GB of memory; it now needs under 400 MB. The \"What raises team damage\" table of a result saved before this update is worked out once more."
+    ],
+    "fixed": [
+      "Vesna: the damage split by element counts her Stellar Swirl Spirit Blades as Stellar Anemo (they showed as Anemo).",
+      "KQM rankings: the warning on a weapon or set says which requirement it misses, also when no build can meet it (it was empty).",
+      "Sucrose: a note explains why her Skill waits in later rotations: at C1 her two charges come back one at a time, 15 s each."
+    ]
+  },
+  {
     "version": "1.61.0",
     "date": "2026-12-02",
     "new": [
