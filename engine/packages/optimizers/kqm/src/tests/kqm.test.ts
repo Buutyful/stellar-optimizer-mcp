@@ -980,6 +980,11 @@ describe('KQM Standards builds', () => {
     const ranked = impossible.rankings[ayaka]!
     expect([...ranked.sets, ...ranked.weapons].some((o) => !o.unmet)).toBe(true)
     expect(ranked.sets[0].total).toBeCloseTo(impossible.after.total, 0)
+    // (one further from it than the chosen build is marked, and says so: its ER)
+    const further = [...ranked.sets, ...ranked.weapons].filter((o) => o.unmet)
+    expect(further.length).toBeGreaterThan(0)
+    for (const o of further)
+      expect(o.shortfalls?.map((s) => s.path.at(-1))).toContain('enerRech_')
   }, 300_000)
 
   it('uses calculator ER constraints for the actual weapons without applying manual reductions twice', async () => {

@@ -449,11 +449,15 @@ export function createKqmRunRounds(
       const plan = plans.get(ck)
       if (!plan) return undefined
       const { problem, allSets, weapons, compareFrom } = plan
-      // An option misses its requirements when it misses one the chosen build meets: one nobody
-      // meets (another member's that no build of this one reaches) marks none of them
+      // An option misses its requirements when it misses one the chosen build meets, or is further
+      // from them in all; its shortfalls are the ones it misses by more than the chosen build
       const chosen = scoreOf(problem, kqmValues(best))
       const chosenCons = problem.run(kqmValues(best)).cons
-      const chosenMeets = problem.mins.map((min, j) => chosenCons[j] >= min)
+      const missedBy = (value: number, min: number) =>
+        value >= min ? 0 : (min - (value || 0)) / Math.max(Math.abs(min), 1e-9)
+      const chosenMissed = problem.mins.map((min, j) =>
+        missedBy(chosenCons[j], min)
+      )
       const meetsAsChosen = (score: Score) =>
         score.deficit <= chosen.deficit + DEFICIT_TOL
       // (the rounds keep a build that a search from scratch may not find again: the row with the
@@ -478,12 +482,19 @@ export function createKqmRunRounds(
         own: Problem | undefined
       ): KqmOption => {
         const cons = own?.run(kqmValues(r.build)).cons ?? []
-        const shortfalls = (own?.mins ?? []).flatMap((min, j) =>
-          cons[j] >= min || !chosenMeets[j]
+        const worse = (own?.mins ?? []).flatMap((min, j) =>
+          missedBy(cons[j], min) <= (chosenMissed[j] ?? 0) + DEFICIT_TOL
             ? []
-            : [{ path: own!.paths[j], value: cons[j], min }]
+            : [{ j, path: own!.paths[j], value: cons[j], min }]
         )
-        const unmet = !meetsAsChosen(r.score) || shortfalls.length > 0
+        const shortfalls = worse.map(({ path, value, min }) => ({
+          path,
+          value,
+          min,
+        }))
+        const unmet =
+          !meetsAsChosen(r.score) ||
+          worse.some(({ j }) => chosenMissed[j] === 0)
         const team = r.team && Object.keys(r.team).length ? r.team : undefined
         return {
           ...r.build,
