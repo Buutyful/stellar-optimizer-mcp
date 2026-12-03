@@ -1726,19 +1726,21 @@ export default function TeamBuildWorkspace({
             onView={setKqmView}
             teamData={teamData}
             timeline={
-              <KqmTimeline
-                teamId={teamId}
-                members={members}
-                teamData={teamData}
-                kqm={teamOpt.kqm ?? defaultTeamOptKqm}
-                kqmBuilds={kqmShown?.builds}
-                kqmBuffs={kqmBuffs}
-                kqmAttacks={kqmAttacks}
-                kqmDamage={kqmShown?.after.attacks}
-                overrides={kqmOverrides}
-                onField={onField}
-                mainStatAssumptionLevel={teamOpt.assumeMaxMain ? 20 : 0}
-              />
+              kqmRunning ? undefined : (
+                <KqmTimeline
+                  teamId={teamId}
+                  members={members}
+                  teamData={teamData}
+                  kqm={teamOpt.kqm ?? defaultTeamOptKqm}
+                  kqmBuilds={kqmShown?.builds}
+                  kqmBuffs={kqmBuffs}
+                  kqmAttacks={kqmAttacks}
+                  kqmDamage={kqmShown?.after.attacks}
+                  overrides={kqmOverrides}
+                  onField={onField}
+                  mainStatAssumptionLevel={teamOpt.assumeMaxMain ? 20 : 0}
+                />
+              )
             }
             onDiscard={() => {
               kqm.clear()

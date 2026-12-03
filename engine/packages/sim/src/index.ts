@@ -25,6 +25,7 @@ export type {
 export { memberSteps, parseRotation, swapRotationMembers } from './parse'
 export { actionVariants } from './parseActions'
 export { icdTracker } from './reactionIcd'
+export type { AuraTrace } from './reactionTables'
 export { polestarBonus } from './reactionTables'
 export {
   lastRotation,
