@@ -81,6 +81,18 @@ describe('databaseSnapshot scoping & stability', () => {
     expect(snap.entries[`teamKqmRun_${team2}`]).toBeUndefined()
     expect(snap.entries['teamOptResults']).toBeUndefined()
 
+    db.teamOptResults.setRun(team1, {
+      savedAt: 3000,
+      seconds: 1,
+      teamOpt: db.teams.get(team1)!.teamOpt,
+      result: { builds: { Arlecchino: {} }, weapons: {} },
+    })
+    expect(db.storage.getString(`teamOptRun_${team1}`)).toBeDefined()
+    const whole = databaseSnapshot(db)
+    expect(whole.entries[team2]).toBeDefined()
+    expect(whole.entries[`teamOptRun_${team1}`]).toBeUndefined()
+    expect(whole.entries[`teamKqmRun_${team1}`]).toBeUndefined()
+
     const copy = new ArtCharDatabase(
       snap.dbIndex,
       new SandboxStorage(snap.entries)

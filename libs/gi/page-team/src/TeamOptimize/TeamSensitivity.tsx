@@ -15,6 +15,7 @@ import type {
   TeamOptResult,
 } from '@genshin-optimizer/engine/optimizers/team'
 import {
+  hash53,
   sensitivityLevels,
   sensitivitySubstats,
   sensitivityTalents,
@@ -115,15 +116,27 @@ function useTeamSensitivity(
   // (its builds: the same while the run's other builds come in, which give a new result each)
   const subject: object = kqm ?? (result as TeamOptResult).builds
   // what the cells depend on besides the result (a KQM run's settings are its own, and its played
-  // attacks, every candidate's buffs on them, can be megabytes)
-  const key = kqm
-    ? 'kqm'
-    : JSON.stringify([
-        teamOpt.attacks,
-        teamOpt.onField ?? '',
-        teamOpt.bonusStats ?? {},
-        teamOpt.assumeMaxMain,
-      ])
+  // attacks, every candidate's buffs on them, can be megabytes); hashed: it is saved with the result
+  const key = useMemo(
+    () =>
+      kqm
+        ? 'kqm'
+        : hash53(
+            JSON.stringify([
+              teamOpt.attacks,
+              teamOpt.onField ?? '',
+              teamOpt.bonusStats ?? {},
+              teamOpt.assumeMaxMain,
+            ])
+          ),
+    [
+      kqm,
+      teamOpt.attacks,
+      teamOpt.onField,
+      teamOpt.bonusStats,
+      teamOpt.assumeMaxMain,
+    ]
+  )
   /** What is known for this result: of this visit, else the saved result's */
   const known = (): Sensitivity | undefined => {
     const hit = cache.get(subject)
