@@ -168,7 +168,9 @@ function maidEnergyFromRotation(
     if (
       a.characterKey === owner &&
       a.start < end &&
-      (a.text === 'Entry' || a.variant?.key === 'battleMaid') &&
+      (a.text === 'Entry' ||
+        a.variant?.key === 'battleMaid' ||
+        a.variant?.key === 'cleansingEdict') &&
       a.start >= last + 840
     ) {
       last = a.start
