@@ -34,6 +34,7 @@ import {
   validateRotationDocuments,
 } from './Team'
 import {
+  isInnateAura,
   MAX_ENEMY_HP,
   validateCustomEnemy,
   validateFightSettings,
@@ -214,6 +215,7 @@ export class TeamDataManager extends DataManager<
       showInTeams,
       importedFrom,
       freezeImmune,
+      innateAura,
     } = obj as Team
     const fightSettings = validateFightSettings((obj as Team).fightSettings)
     const customEnemy = validateCustomEnemy((obj as Team).customEnemy)
@@ -239,6 +241,7 @@ export class TeamDataManager extends DataManager<
         : {}),
       ...(fightSettings ? { fightSettings } : {}),
       ...(typeof freezeImmune === 'boolean' ? { freezeImmune } : {}),
+      ...(isInnateAura(innateAura) ? { innateAura } : {}),
       ...(customEnemy ? { customEnemy } : {}),
       ...(typeof versionOf === 'string' &&
       versionOf.startsWith('team_') &&

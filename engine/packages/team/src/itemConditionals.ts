@@ -18,6 +18,8 @@ export type ItemConditionalCtx = {
   auras: string[]
   /** The enemy can't be frozen: Hydro and Cryo never make it Frozen */
   freezeImmune?: boolean
+  /** The enemy's own element (in `auras` too): it reacts with whatever the member applies */
+  innateAura?: string
   /** Teammates of another element than its own (default 3) */
   otherElements?: number
   /** Its own element (unknown: effects that need its own reactions are counted) */
@@ -68,6 +70,7 @@ const REACTS_WITH: Record<string, readonly string[]> = {
 function canReact(ctx: ItemConditionalCtx) {
   if (ctx.ownStellar) return true
   const partners = ctx.element ? REACTS_WITH[ctx.element] : undefined
+  if (ctx.innateAura && partners?.includes(ctx.innateAura)) return true
   if (!partners || !ctx.elements) return (ctx.otherElements ?? 3) > 0
   return ctx.elements.some((e) => e !== ctx.element && partners.includes(e))
 }

@@ -1,6 +1,6 @@
 import { SandboxStorage } from '@genshin-optimizer/common/database'
 import type { LoadoutDatum } from '@genshin-optimizer/gi/db'
-import { ArtCharDatabase } from '@genshin-optimizer/gi/db'
+import { ArtCharDatabase, initTeamOpt } from '@genshin-optimizer/gi/db'
 import { describe, expect, it } from 'vitest'
 import { databaseSnapshot } from '../databaseSnapshot'
 import { teamOptMembers } from '../members'
@@ -84,7 +84,7 @@ describe('databaseSnapshot scoping & stability', () => {
     db.teamOptResults.setRun(team1, {
       savedAt: 3000,
       seconds: 1,
-      teamOpt: db.teams.get(team1)!.teamOpt,
+      teamOpt: initTeamOpt(),
       result: { builds: { Arlecchino: {} }, weapons: {} },
     })
     expect(db.storage.getString(`teamOptRun_${team1}`)).toBeDefined()

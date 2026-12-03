@@ -205,6 +205,8 @@ function useRotationDocument(rid: string) {
 export const consKey = (teamId: string) => `teamOptRotationCons_${teamId}`
 /** The Burst cadence it was last played with (`tabBurstEvery`) */
 export const cadenceKey = (teamId: string) => `teamOptRotationCadence_${teamId}`
+/** The enemy it was last played on, as its reactions go (`enemyPrint`: freezing, its own element) */
+export const enemyKey = (teamId: string) => `teamOptRotationEnemy_${teamId}`
 
 /** Set while the KQM tab's rotation is a fresh copy of Team optimize's (its first play says so) */
 export const copiedKey = (teamId: string) => `teamOptRotationCopied_${teamId}`
@@ -316,7 +318,7 @@ const storageEvent = 'teamOpt.rotationStorage'
 
 function rotationField(key: string) {
   const match =
-    /^teamOptRotation(Text|Draft|Opener|OpenerDraft|Timing|Cons|Cadence|Copied|Played|UseAttacks)_(.+)$/.exec(
+    /^teamOptRotation(Text|Draft|Opener|OpenerDraft|Timing|Cons|Cadence|Enemy|Copied|Played|UseAttacks)_(.+)$/.exec(
       key
     )
   return match && { field: match[1] as RotationDocumentField, id: match[2]! }

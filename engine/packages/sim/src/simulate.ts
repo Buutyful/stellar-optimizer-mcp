@@ -1,4 +1,5 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
+import type { InnateAura } from '@genshin-optimizer/gi/db'
 import { Health } from './health'
 import { kitModels } from './kits'
 import type { ParsedRotation } from './parse'
@@ -39,7 +40,8 @@ function kitBuffs(
   members: CharacterKey[],
   constellations: Partial<Record<CharacterKey, number>>,
   elements: Partial<Record<CharacterKey, HitElement>>,
-  kits: Partial<Record<CharacterKey, KitModel>>
+  kits: Partial<Record<CharacterKey, KitModel>>,
+  innateAura: SimulationRequest['innateAura']
 ) {
   // (only the shipped kits: a test's own kit records what it plays)
   if (!members.every((m) => kits[m] === kitModels[m])) return []
@@ -47,6 +49,7 @@ function kitBuffs(
     members,
     members.map((m) => constellations[m] ?? 0),
     members.map((m) => elements[m]),
+    innateAura ?? null,
   ])
   const cached = kitBuffCache.get(key)
   if (cached) return cached
@@ -70,6 +73,7 @@ function kitBuffs(
           kits,
           repeats: 1,
           keep: 'all',
+          innateAura,
         },
         true
       )
@@ -146,6 +150,8 @@ export interface SimulationRequest {
   skipOptionalBursts?: boolean
   /** The enemy can't be frozen (see `ReactionOptions.freezeImmune`) */
   freezeImmune?: boolean
+  /** The enemy's own element (see `ReactionOptions.innateAura`) */
+  innateAura?: InnateAura
   /** Each Normal Attack string a kit plays: its member and how many hits the whole string has */
   normalStrings?: (characterKey: CharacterKey, length: number) => void
 }
@@ -186,6 +192,7 @@ function simulateWith(
     openerCounted = false,
     skipOptionalBursts = false,
     freezeImmune = false,
+    innateAura,
     normalStrings,
   }: SimulationRequest,
   probing: boolean
@@ -198,6 +205,7 @@ function simulateWith(
     constellations,
     elements,
     freezeImmune,
+    innateAura,
     kits,
     members,
     reactions: reactionsOption,
@@ -389,7 +397,9 @@ function simulateWith(
           path,
         }))
       ),
-      ...(probing ? [] : kitBuffs(members, constellations, elements, kits)),
+      ...(probing
+        ? []
+        : kitBuffs(members, constellations, elements, kits, innateAura)),
     ],
     nightsoulSpans,
     hitlagEvents: all.filter((h) => h.path.join('.') === '_marker.hitlag'),

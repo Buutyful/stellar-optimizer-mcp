@@ -106,6 +106,8 @@ import {
   applyWritten,
   cadencePrint,
   cadenceReplay,
+  enemyPrint,
+  enemyReplay,
   tabBurstEvery,
   useMemberNames,
   useSimTeam,
@@ -116,6 +118,7 @@ import {
   consKey,
   copiedKey,
   editedByHand,
+  enemyKey,
   exampleRotation,
   frameDataKey,
   manualAttacksKey,
@@ -377,7 +380,8 @@ export function useRotationWriter({
   }, [isKqm, consSig, appliedText, rid])
   // The Burst cadence its runs play changed (Automatic ER measures it once the rotation is used):
   // the saved attacks are played again with it, as the preview shows
-  const tabTeamOpt = useTeam(teamId)?.teamOpt
+  const tabTeam = useTeam(teamId)
+  const tabTeamOpt = tabTeam?.teamOpt
   const cadence = cadencePrint(
     isKqm ? kqmBurstEvery(tabTeamOpt?.kqm) : teamBurstEvery(tabTeamOpt)
   )
@@ -396,6 +400,24 @@ export function useRotationWriter({
     return () => clearTimeout(id)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isKqm, cadence, appliedText, rid])
+  // The enemy's reactions changed (whether it can be frozen, its innate aura): the saved attacks
+  // are played again on it, as the preview shows
+  const enemy = enemyPrint(tabTeam, isKqm)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: replay only when the enemy or the applied rotation change.
+  useEffect(() => {
+    const id = setTimeout(() => {
+      const needed = enemyReplay(database, teamId, isKqm)
+      if (needed === 'record') writeStored(database, enemyKey(rid), enemy)
+      else if (needed === 'replay')
+        void applySavedRotationAsync(database, teamId, {
+          kqm: isKqm,
+          i18n,
+          gender,
+        })
+    }, 0)
+    return () => clearTimeout(id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isKqm, enemy, appliedText, rid])
   const undoNow = () => {
     if (!undo) return
     if (JSON.stringify(scopeAttacks(database, teamId, undo.kqm)) === undo.after)

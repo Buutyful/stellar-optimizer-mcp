@@ -41,6 +41,7 @@ export function createSimTimeline({
   constellations,
   elements,
   freezeImmune,
+  innateAura,
   kits,
   members,
   reactions: reactionsOption,
@@ -51,6 +52,7 @@ export function createSimTimeline({
   constellations: SimulationRequest['constellations']
   elements: SimulationRequest['elements']
   freezeImmune: NonNullable<SimulationRequest['freezeImmune']>
+  innateAura: SimulationRequest['innateAura']
   kits: NonNullable<SimulationRequest['kits']>
   members: SimulationRequest['members']
   reactions: SimulationRequest['reactions']
@@ -239,6 +241,7 @@ export function createSimTimeline({
         ? (t, auras) => auraLog.push({ t, auras })
         : undefined,
       freezeImmune,
+      innateAura,
     })
   // The player's own auras (gcsim's ApplySelfInfusion): durability decaying over its frames; a
   // refill tops it up at the same rate

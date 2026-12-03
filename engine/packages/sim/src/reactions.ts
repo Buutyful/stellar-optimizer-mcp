@@ -29,11 +29,17 @@ export function elementalReactions({
   trace,
   watch,
   freezeImmune = false,
+  innateAura,
 }: ReactionOptions): RotationReactions & {
   moondriftsAt: (t: number) => number
   verdantDewAt: (t: number) => number
 } {
-  const core = createReactionCore({ domainActive, freezeImmune, members })
+  const core = createReactionCore({
+    domainActive,
+    freezeImmune,
+    innateAura,
+    members,
+  })
   const {
     lunarCharged,
     lunarBloom,
@@ -45,6 +51,7 @@ export function elementalReactions({
     dur,
     decay,
     aura,
+    memberAura,
     auraSnapshot,
     set,
     reduceMod,
@@ -86,11 +93,12 @@ export function elementalReactions({
   const checkEc = () => {
     if (aura('electro') < ZERO || aura('hydro') < ZERO) ecTickSrc = -1
   }
+  // (the members' gauges decay: the enemy's own element never does)
   const tick = () => {
     for (const m of DECAYING_MODS)
-      if (decay[m] !== 0 && aura(m) > ZERO) {
+      if (decay[m] !== 0 && memberAura(m) > ZERO) {
         reduceMod(m, decay[m])
-        if (aura(m) <= ZERO) decay[m] = 0
+        if (memberAura(m) <= ZERO) decay[m] = 0
       }
     if (burningTickSrc > -1 && aura('burningFuel') < ZERO) {
       burningTickSrc = -1
@@ -99,14 +107,14 @@ export function elementalReactions({
       removeMod('quicken')
     }
     for (const m of DENDRO_MODS) {
-      if (aura(m) < ZERO) continue
+      if (memberAura(m) < ZERO) continue
       let rate = decay[m]
       if (aura('burningFuel') > ZERO) {
         rate = decay.burningFuel
         if (m === 'dendro') rate = Math.max(rate, decay[m] * 2)
       }
       reduceMod(m, rate)
-      if (aura(m) <= ZERO) decay[m] = 0
+      if (memberAura(m) <= ZERO) decay[m] = 0
     }
     if (aura('frozen') > ZERO) {
       decay.frozen += FRZ_DELTA

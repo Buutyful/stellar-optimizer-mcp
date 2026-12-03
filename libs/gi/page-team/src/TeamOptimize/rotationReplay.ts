@@ -1,5 +1,6 @@
 import { deepClone, layeredAssignment } from '@genshin-optimizer/common/util'
 import type { RotationEnergy } from '@genshin-optimizer/engine/energy'
+import { enemyFreezeImmune } from '@genshin-optimizer/engine/fight'
 import type { KqmBuild } from '@genshin-optimizer/engine/optimizers/kqm'
 import {
   backgroundTeamReplay,
@@ -41,7 +42,7 @@ import {
 } from '@genshin-optimizer/engine/team'
 import type { CharacterKey, GenderKey } from '@genshin-optimizer/gi/consts'
 import { allArtifactSetKeys } from '@genshin-optimizer/gi/consts'
-import type { TeamOpt, TeamOptKqm } from '@genshin-optimizer/gi/db'
+import type { Team, TeamOpt, TeamOptKqm } from '@genshin-optimizer/gi/db'
 import { defaultTeamOptKqm, initTeamOpt } from '@genshin-optimizer/gi/db'
 import { useDatabase, useDBMeta } from '@genshin-optimizer/gi/db-ui'
 import type { i18n } from 'i18next'
@@ -55,6 +56,7 @@ import {
   consKey,
   draftKey,
   editedByHand,
+  enemyKey,
   frameDataKey,
   kqmRotationId,
   manualAttacksKey,
@@ -109,6 +111,43 @@ export function cadenceReplay(
   const played = readStored(database, cadenceKey(rid))
   if (played === cadence) return undefined
   if (played === null && cadence === NO_CADENCE) return 'record'
+  if (
+    readStored(database, manualAttacksKey(rid)) === '1' ||
+    editedByHand(database, teamId, kqm)
+  )
+    return undefined
+  return 'replay'
+}
+
+/** A tab's enemy: the team's, or on the KQM tab its own (else the team's) */
+const tabEnemyOf = (team: Team | undefined, kqm?: boolean) =>
+  kqm ? (team?.teamOpt?.kqm?.enemy ?? team) : team
+
+/**
+ * What a tab's enemy does to its reactions, as a rotation was played on it: whether it can be
+ * frozen and its innate aura
+ */
+export function enemyPrint(team: Team | undefined, kqm?: boolean) {
+  const enemy = tabEnemyOf(team, kqm)
+  return JSON.stringify([enemyFreezeImmune(enemy), enemy?.innateAura ?? null])
+}
+
+/**
+ * Whether a tab's saved attacks are to be played again on its enemy as it is now (its freezing or
+ * innate aura changed since): "record" for a rotation played before the enemy was saved with it,
+ * on an enemy without an innate aura (as every enemy was then)
+ */
+export function enemyReplay(
+  database: Database,
+  teamId: string,
+  kqm?: boolean
+): 'replay' | 'record' | undefined {
+  const rid = rotationIdOf(teamId, kqm)
+  if (!readStored(database, storageKey(rid))?.trim()) return undefined
+  const team = database.teams.get(teamId)
+  const played = readStored(database, enemyKey(rid))
+  if (played === enemyPrint(team, kqm)) return undefined
+  if (played === null && !tabEnemyOf(team, kqm)?.innateAura) return 'record'
   if (
     readStored(database, manualAttacksKey(rid)) === '1' ||
     editedByHand(database, teamId, kqm)
@@ -763,6 +802,7 @@ export function applyWritten({
             timingKey(rid),
             consKey(rid),
             cadenceKey(rid),
+            enemyKey(rid),
             playedKey(rid),
             frameDataKey,
           ].map((k) => [k, readStored(database, k)])
@@ -835,6 +875,7 @@ export function applyWritten({
     Timing: JSON.stringify(timing),
     Cons: JSON.stringify(constellations),
     Cadence: cadencePrint(tabBurstEvery(database, teamId, kqm)),
+    Enemy: enemyPrint(database.teams.get(teamId), kqm),
     Played: (kqm ? '' : timedGearPrintPrefix) + attacksPrint(after),
   })
   writeStored(database, frameDataKey, JSON.stringify(frameData))

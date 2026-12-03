@@ -36,6 +36,7 @@ import {
 import type { CharacterKey, GenderKey } from '@genshin-optimizer/gi/consts'
 import type {
   ArtCharDatabase,
+  InnateAura,
   TeamOpt,
   TeamOptAttack,
   TeamOptKqm,
@@ -45,7 +46,11 @@ import type { TeamDataOverrides } from './data'
 import type { TeamOptMember } from './members'
 import { rotationCalculation } from './rotationCalculation'
 import { teamRuleConditionals } from './ruleConditionals'
-import { tabEnemyFreezeImmune, tabStartsWithoutEnergy } from './teamEnemy'
+import {
+  tabEnemyFreezeImmune,
+  tabEnemyInnateAura,
+  tabStartsWithoutEnergy,
+} from './teamEnemy'
 
 /** The written rotation played for KQM builds: each member's attacks per rotation */
 export interface KqmPlayed {
@@ -236,6 +241,7 @@ function prepareWritten({
   kqm,
   auraTimeline,
   freezeImmune,
+  innateAura,
   burstEvery,
   withoutBursts,
   startingEmpty,
@@ -256,6 +262,8 @@ function prepareWritten({
   auraTimeline?: boolean
   /** The enemy can't be frozen (default: as the tab's enemy is, `tabEnemyFreezeImmune`) */
   freezeImmune?: boolean
+  /** The enemy's own element (default: the tab's enemy's, `tabEnemyInnateAura`); null: none */
+  innateAura?: InnateAura | null
   /**
    * Members that use their Burst only every Nth rotation (KQM's ER calculator): the written
    * rotation is played N in a row with their Burst in one of them (`loops` in the result)
@@ -374,6 +382,10 @@ function prepareWritten({
     auraTimeline,
     sacrificial,
     freezeImmune: freezeImmune ?? tabEnemyFreezeImmune(database, teamId, kqm),
+    innateAura:
+      innateAura === undefined
+        ? tabEnemyInnateAura(database, teamId, kqm)
+        : (innateAura ?? undefined),
   }
   return { options, sampleCount, finish }
 
@@ -686,6 +698,7 @@ export function writtenKqmReplay({
   const burstEvery = kqmBurstEvery(teamOpt.kqm)
   // (the run's own enemy, as its settings have it)
   const freezeImmune = tabEnemyFreezeImmune(database, teamId, true, teamOpt)
+  const innateAura = tabEnemyInnateAura(database, teamId, true, teamOpt) ?? null
   const zeroEnergy = tabStartsWithoutEnergy(database, teamId, true, teamOpt)
   return ({ constellations, gear, overrides, calculate }) => {
     // the state where no attack sets one, as KQM counts it: KQM's own switches ('' off), else
@@ -725,6 +738,7 @@ export function writtenKqmReplay({
       keep: 'last2' as const,
       burstEvery,
       freezeImmune,
+      innateAura,
       // (two rotations kept: fewer samples, as much as the writer's one rotation of 64)
       samples: 32,
     }
