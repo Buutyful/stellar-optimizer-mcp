@@ -47,8 +47,6 @@ export type KqmCardData = {
   rotation?: string[]
   /** the enemy, in one line (`enemyDetails`) */
   enemy?: string
-  /** the members' infusions, in one line (`infusionsText`); absent: none */
-  infusions?: string
   notes: string
   /** it shows unreleased content: this name ("7.3 beta v5") over the whole sheet; absent: none */
   beta?: string
@@ -63,7 +61,6 @@ export type KqmCardData = {
     dps: string
     rotation: string
     enemy?: string
-    infusion?: string
     notes: string
     siteName: string
   }
@@ -132,8 +129,8 @@ function pastel(hex: string, amount = 0.2) {
 /**
  * A KQM result as a theorycrafting sheet to share: the members' faces with their weapon and sets
  * under them; beside them each one's damage per rotation, share, field time and Energy Recharge,
- * the team's damage per rotation and per second; under it all the rotation, the enemy, the members'
- * infusions and the notes.
+ * the team's damage per rotation and per second; under it all the rotation, the enemy and the
+ * notes.
  */
 export async function renderKqmCard(
   data: KqmCardData,
@@ -161,13 +158,9 @@ export async function renderKqmCard(
   const tableW = W - M - tableX
   const rotY = top + blockH + GAP
   const rotH = 84
-  const details = [
-    data.enemy && { label: data.labels.enemy ?? 'Enemy', text: data.enemy },
-    data.infusions && {
-      label: data.labels.infusion ?? 'Infusion',
-      text: data.infusions,
-    },
-  ].filter((row): row is { label: string; text: string } => !!row)
+  const details = data.enemy
+    ? [{ label: data.labels.enemy ?? 'Enemy', text: data.enemy }]
+    : []
   const detailsY = rotY + rotH
   const notesY = detailsY + details.length * ITEM_ROW
   const H = notesY + ITEM_ROW + M
@@ -394,7 +387,7 @@ export async function renderKqmCard(
   if (data.dps)
     totals(totalY + rowH, data.seconds ?? '', data.dps, data.labels.dps)
 
-  // ── the rotation, the enemy, the infusions and the notes, centred in their rows
+  // ── the rotation, the enemy and the notes, centred in their rows
   const fullW = W - 2 * M
   const textX = M + LABEL_W + (fullW - LABEL_W) / 2
   const labelled = (y: number, h: number, label: string) => {

@@ -24,7 +24,6 @@ import {
   ArtifactCardPico,
   ArtifactSetName,
   ArtifactSetTooltip,
-  attackInfusions,
   BETA_LABEL,
   bentoTileInSx,
   bentoTileSx,
@@ -32,7 +31,6 @@ import {
   CharacterName,
   EnemySummary,
   enemyDetails,
-  infusionsText,
   KQM_CARD_HEIGHT,
   KQM_CARD_WIDTH,
   kqmCardFace,
@@ -1083,7 +1081,6 @@ export function SheetPictureDialog({
     'weaponNames_gen',
     'artifactNames_gen',
     'stygian',
-    'sheet',
     'sheet_gen',
   ])
   const { gender } = useDBMeta()
@@ -1097,11 +1094,6 @@ export function SheetPictureDialog({
   })
   const teamName = team?.name ?? ''
   const name = new Map(names)
-  const infusions = infusionsText(
-    t as never,
-    attackInfusions(runTeamOpt.attacks),
-    (characterKey) => name.get(characterKey) ?? characterKey
-  )
   const data: KqmCardData = {
     name: teamName,
     members: rows.map((row) => ({
@@ -1134,7 +1126,6 @@ export function SheetPictureDialog({
       : undefined,
     rotation: turns,
     ...(enemy ? { enemy: enemyDetails(t as never, enemy) } : {}),
-    ...(infusions ? { infusions } : {}),
     notes: optimized
       ? t(
           'page_team:teamOpt.sheet.notesOptimized',
@@ -1161,7 +1152,6 @@ export function SheetPictureDialog({
       dps: 'DPS',
       rotation: t('page_team:teamOpt.kqm.share.rotation', 'Rotation'),
       enemy: t('page_team:teamOpt.kqm.share.enemy', 'Enemy'),
-      infusion: t('page_team:teamOpt.kqm.share.infusion', 'Infusion'),
       notes: t('page_team:teamOpt.kqm.share.notes', 'Notes'),
       siteName: shareStamp(),
     },

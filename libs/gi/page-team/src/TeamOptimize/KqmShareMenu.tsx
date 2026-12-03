@@ -28,7 +28,6 @@ import type {
   KqmCardData,
 } from '@genshin-optimizer/gi/ui'
 import {
-  attackInfusions,
   BETA_KEYS,
   BETA_LABEL,
   CardImageDialog,
@@ -37,7 +36,6 @@ import {
   compareChartSplash,
   currentRelease,
   enemyDetails,
-  infusionsText,
   KQM_CARD_HEIGHT,
   KQM_CARD_WIDTH,
   kqmCardFace,
@@ -442,7 +440,6 @@ function useShareText(props: ShareProps) {
     'charNames_gen',
     'weaponNames_gen',
     'artifactNames_gen',
-    'sheet',
     'sheet_gen',
     'stygian',
   ])
@@ -583,11 +580,6 @@ export function TeamPicture({
     // calculator's, from the rotation or as typed)
     const calc = setup.kqm?.energyCalculator
     const played = result.played?.fieldTime
-    const infusions = infusionsText(
-      s.t,
-      attackInfusions(result.played?.attacks ?? setup.kqm?.attacks ?? {}),
-      s.charName
-    )
     return {
       name: s.teamName,
       members: s.keys.map((ck) => {
@@ -629,7 +621,6 @@ export function TeamPicture({
         : undefined,
       rotation: rotationTurns(rotationText),
       ...(enemy ? { enemy: enemyDetails(s.t, enemy) } : {}),
-      ...(infusions ? { infusions } : {}),
       notes: s.standard,
       beta: s.beta.length ? BETA_LABEL : undefined,
       labels: {
@@ -643,7 +634,6 @@ export function TeamPicture({
         dps: 'DPS',
         rotation: s.t('page_team:teamOpt.kqm.share.rotation', 'Rotation'),
         enemy: s.t('page_team:teamOpt.kqm.share.enemy', 'Enemy'),
-        infusion: s.t('page_team:teamOpt.kqm.share.infusion', 'Infusion'),
         notes: s.t('page_team:teamOpt.kqm.share.notes', 'Notes'),
         siteName: shareStamp(),
       },
