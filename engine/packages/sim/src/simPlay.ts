@@ -456,10 +456,12 @@ export function createSimPlay(
         t: waitStart,
         frames: live.now - waitStart,
       })
-      if (r === Math.min(1, repeats - 1)) {
+      if (r === Math.min(1, repeats - 1))
         notes.add(
           `Waited ${((live.now - waitStart) / FPS).toFixed(1)} s for ${characterKey}'s ${action.text}.`
         )
+      // (a charge spent in the first rotations runs out later: Steady DPS waits from the 3rd)
+      if (r === Math.min(1, repeats - 1) || keep !== 'middle') {
         const why = kit.waitNote?.(
           states.get(characterKey),
           action,
