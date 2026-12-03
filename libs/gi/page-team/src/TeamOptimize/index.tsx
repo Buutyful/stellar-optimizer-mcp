@@ -1993,8 +1993,9 @@ export default function TeamBuildWorkspace({
         />
       )}
       {/* (KQM's: for its builds shown, while its result is for the rotation as it is; saved with
-          the run for its own builds, not for other equipment picked) */}
-      {mode === 'kqm' && kqmRotation && kqmShown && (
+          the run for its own builds, not for other equipment picked; not while a run's early
+          builds are shown: its worker, on top of the run's, can run the tab out of memory) */}
+      {mode === 'kqm' && kqmRotation && kqmShown && !running && (
         <TeamSensitivity
           teamId={teamId}
           members={members}

@@ -172,10 +172,15 @@ function trimIdleBuilders(maxSlots: number) {
   }
 }
 
+/** Problems are queued or being built */
+export function kqmBuildersBusy() {
+  return queue.length > 0 || slots.some((s) => s.job)
+}
+
 /** Ends the builders once a run is over, after `afterMs` unused (what they hold is large) */
 export function releaseKqmBuilders(afterMs = 0) {
   clearTimeout(idleTimer)
-  if (queue.length || slots.some((s) => s.job))
+  if (kqmBuildersBusy())
     idleTimer = setTimeout(() => releaseKqmBuilders(afterMs), 1000)
   else if (afterMs > 0) idleTimer = setTimeout(dropBuilders, afterMs)
   else dropBuilders()
