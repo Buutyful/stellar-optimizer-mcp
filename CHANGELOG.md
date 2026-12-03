@@ -4,6 +4,18 @@ Every release of [Stellar Optimizer](https://gi-beta73.github.io/). The app show
 (home page, and the version in the footer). Generated from
 `libs/gi/ui/src/changelog/changelog.json` by `tools/site/release.mjs`: edit that file, not this one.
 
+## [v1.63.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.63.0) (2026-12-03)
+
+### New
+
+- Enemies can have an innate aura, as Slimes do: pick Pyro, Hydro, Electro, Cryo or Dendro under the enemy's settings, next to Frozen. The aura is always on the enemy and no reaction uses it up, so every hit that applies another element reacts with it, in Team optimize and KQM. Custom enemies and bosses can both have one.
+- Team cards and team sheets show the enemy the damage is for (its level, RES at a glance, DEF changes, boss, freezing and innate aura) and each member's elemental infusion, such as Xiangling's Pyro Infusion from a C6 Bennett.
+
+### Fixed
+
+- Changing whether the enemy can be frozen, or its innate aura, plays the written rotation again, so its damage follows. Before, the attacks played earlier stayed.
+- The Enemy window opened from the KQM tab shows and changes the KQM tab's own enemy. Its Frozen switch seemed not to work there.
+
 ## [v1.62.1](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.62.1) (2026-12-03)
 
 ### Fixed
