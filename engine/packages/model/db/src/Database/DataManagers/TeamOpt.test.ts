@@ -595,7 +595,8 @@ describe('team.teamOpt (Team Optimize settings)', () => {
     const teamOpt: TeamOpt = {
       ...initTeamOpt(),
       attacks: {
-        KamisatoAyaka: [
+        // (a member of the first team: a team keeps only its members' attacks)
+        Arlecchino: [
           {
             path: ['burst', 'cutting'],
             hits: 19,
@@ -672,7 +673,7 @@ describe('team.teamOpt (Team Optimize settings)', () => {
     // a team saved before per-member energy, on-field, buff states, extra buffs and DPS
     ;(old['teams'] as unknown as Record<string, unknown>[])[0]['teamOpt'] = {
       attacks: {
-        KamisatoAyaka: [
+        Arlecchino: [
           { path: ['burst', 'cutting'], hits: 19, hitMode: 'avgHit' },
         ],
       },
@@ -692,7 +693,7 @@ describe('team.teamOpt (Team Optimize settings)', () => {
     expect(loaded).toEqual({
       ...initTeamOpt(),
       attacks: {
-        KamisatoAyaka: [
+        Arlecchino: [
           { path: ['burst', 'cutting'], hits: 19, hitMode: 'avgHit' },
         ],
       },
