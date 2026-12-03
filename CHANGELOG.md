@@ -4,6 +4,12 @@ Every release of [Stellar Optimizer](https://gi-beta73.github.io/). The app show
 (home page, and the version in the footer). Generated from
 `libs/gi/ui/src/changelog/changelog.json` by `tools/site/release.mjs`: edit that file, not this one.
 
+## [v1.62.1](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.62.1) (2026-12-03)
+
+### Fixed
+
+- Team optimize, Full search: finds the better team when two members should trade artifact sets, for example Tenacity of the Millelith on one and a damage set on the other. Each member was improved with the other's set held, so neither moved alone. Full search can take a little longer.
+
 ## [v1.62.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.62.0) (2026-12-03)
 
 ### New
