@@ -37,9 +37,10 @@ import {
   TeamOptSetRulesUnmet,
 } from './solveTypes'
 import { createTeamRounds } from './teamRounds'
+import { createSetSwapStarts } from './teamSetSwaps'
 import { createTeamSetup } from './teamSetup'
 import type { TeamState } from './teamState'
-import { copyState, MIN_GAIN, teamOptPool } from './teamState'
+import { beatOf, copyState, MIN_GAIN, teamOptPool } from './teamState'
 import { createTeamSteps } from './teamSteps'
 
 /**
@@ -95,6 +96,8 @@ export interface OptimizeTeamRequest {
   skipProvisional?: boolean
   /** Max pairwise piece-exchange passes after member rounds (defaults to 2; 0 skips exchanges) */
   maxExchanges?: number
+  /** The rounds again from set swaps between two members (defaults to a Full search with rounds) */
+  setSwaps?: boolean
   /** Restrict candidate weapon IDs considered per member (current weapon is always allowed) */
   weaponFilter?: Partial<Record<CharacterKey, ReadonlySet<string>>>
   rotationForWeapons?: (
@@ -148,6 +151,7 @@ export async function optimizeTeam({
   from,
   skipProvisional,
   maxExchanges = 2,
+  setSwaps = !!teamOpt.fullSearch && maxRounds > 0,
   weaponFilter,
   rotationForWeapons,
   rotationKey,
@@ -219,6 +223,14 @@ export async function optimizeTeam({
     weaponFilter,
   })
   const { rerunWithoutProvisional, roundsRun, runRounds } = teamRounds
+  const setSwapStarts = createSetSwapStarts(setup, {
+    assign,
+    isFull,
+    isCancelled,
+    maxRounds,
+    onStep,
+    teamOpt,
+  })
 
   // Minimums come first. An Energy Recharge minimum no build can reach, whatever the weapon (every
   // stat at its best in each slot, among every piece the member may use), stops the run before any
@@ -345,6 +357,26 @@ export async function optimizeTeam({
     if (!notBelowStart() && !untickedAgainst(start, state).length) {
       state.builds = copyState(start).builds
       state.weaponIds = { ...start.weaponIds }
+    }
+  }
+  // (Full) the rounds again from the best set swaps between two members (teamSetSwaps), the better
+  // team kept (no requirement or set rule it met broken)
+  for (const from of setSwaps ? await setSwapStarts(state, roundsRun()) : []) {
+    const settled = copyState(state)
+    const was = evaluateIn(state)
+    state.builds = from.builds
+    state.weaponIds = from.weaponIds
+    await rerunWithoutProvisional()
+    const now = evaluateIn(state)
+    if (
+      !was ||
+      !now ||
+      !(now.total >= beatOf(was.total)) ||
+      worsened(was, now) ||
+      breaksSetRules(settled, state)
+    ) {
+      state.builds = settled.builds
+      state.weaponIds = settled.weaponIds
     }
   }
   const after = evaluateIn(state)
