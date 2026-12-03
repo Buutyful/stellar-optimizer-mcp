@@ -45,6 +45,10 @@ export type KqmCardData = {
   seconds?: string
   /** the written rotation, its members' turns apart */
   rotation?: string[]
+  /** the enemy, in one line (`enemyDetails`) */
+  enemy?: string
+  /** the members' infusions, in one line (`infusionsText`); absent: none */
+  infusions?: string
   notes: string
   /** it shows unreleased content: this name ("7.3 beta v5") over the whole sheet; absent: none */
   beta?: string
@@ -58,6 +62,8 @@ export type KqmCardData = {
     dpr: string
     dps: string
     rotation: string
+    enemy?: string
+    infusion?: string
     notes: string
     siteName: string
   }
@@ -126,7 +132,8 @@ function pastel(hex: string, amount = 0.2) {
 /**
  * A KQM result as a theorycrafting sheet to share: the members' faces with their weapon and sets
  * under them; beside them each one's damage per rotation, share, field time and Energy Recharge,
- * the team's damage per rotation and per second; under it all the rotation and the notes.
+ * the team's damage per rotation and per second; under it all the rotation, the enemy, the members'
+ * infusions and the notes.
  */
 export async function renderKqmCard(
   data: KqmCardData,
@@ -154,7 +161,15 @@ export async function renderKqmCard(
   const tableW = W - M - tableX
   const rotY = top + blockH + GAP
   const rotH = 84
-  const notesY = rotY + rotH
+  const details = [
+    data.enemy && { label: data.labels.enemy ?? 'Enemy', text: data.enemy },
+    data.infusions && {
+      label: data.labels.infusion ?? 'Infusion',
+      text: data.infusions,
+    },
+  ].filter((row): row is { label: string; text: string } => !!row)
+  const detailsY = rotY + rotH
+  const notesY = detailsY + details.length * ITEM_ROW
   const H = notesY + ITEM_ROW + M
   const { canvas, ctx } = page(W, H, scale)
   ctx.fillStyle = PAGE
@@ -379,7 +394,7 @@ export async function renderKqmCard(
   if (data.dps)
     totals(totalY + rowH, data.seconds ?? '', data.dps, data.labels.dps)
 
-  // ── the rotation and the notes, centred in their rows
+  // ── the rotation, the enemy, the infusions and the notes, centred in their rows
   const fullW = W - 2 * M
   const textX = M + LABEL_W + (fullW - LABEL_W) / 2
   const labelled = (y: number, h: number, label: string) => {
@@ -402,6 +417,11 @@ export async function renderKqmCard(
     }
     say(text, textX, rotY, rotH, { size, weight: 700, maxWidth: avail })
   }
+  details.forEach(({ label, text }, i) => {
+    const y = detailsY + i * ITEM_ROW
+    labelled(y, ITEM_ROW, label)
+    say(text, textX, y, ITEM_ROW, { size: 19, maxWidth: fullW - LABEL_W - 48 })
+  })
   labelled(notesY, ITEM_ROW, data.labels.notes)
   say(data.notes, textX, notesY, ITEM_ROW, {
     size: 19,

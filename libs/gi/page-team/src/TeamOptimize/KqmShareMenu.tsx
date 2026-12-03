@@ -28,6 +28,7 @@ import type {
   KqmCardData,
 } from '@genshin-optimizer/gi/ui'
 import {
+  attackInfusions,
   BETA_KEYS,
   BETA_LABEL,
   CardImageDialog,
@@ -35,6 +36,8 @@ import {
   COMPARE_CHART_WIDTH,
   compareChartSplash,
   currentRelease,
+  enemyDetails,
+  infusionsText,
   KQM_CARD_HEIGHT,
   KQM_CARD_WIDTH,
   kqmCardFace,
@@ -439,6 +442,9 @@ function useShareText(props: ShareProps) {
     'charNames_gen',
     'weaponNames_gen',
     'artifactNames_gen',
+    'sheet',
+    'sheet_gen',
+    'stygian',
   ])
   const { gender } = useDBMeta()
   const team = useTeam(props.teamId)
@@ -566,14 +572,22 @@ export function TeamPicture({
   const database = useDatabase()
   const { result, rotationTime, teamId } = props
   const { setup } = props
-  const rotation = useTeam(teamId)?.rotationDocuments?.kqm
+  const team = useTeam(teamId)
+  const rotation = team?.rotationDocuments?.kqm
   const rotationText = rotation?.UseAttacks === '1' ? undefined : rotation?.Text
+  // (the enemy the run was for: the KQM tab's own as it was set up, else the team's)
+  const enemy = setup.kqm?.enemy ?? team
   const data = useMemo((): KqmCardData => {
     const { total } = result.after
     // (field time: as the run played the rotation; a result saved before it was kept: the ER
     // calculator's, from the rotation or as typed)
     const calc = setup.kqm?.energyCalculator
     const played = result.played?.fieldTime
+    const infusions = infusionsText(
+      s.t,
+      attackInfusions(result.played?.attacks ?? setup.kqm?.attacks ?? {}),
+      s.charName
+    )
     return {
       name: s.teamName,
       members: s.keys.map((ck) => {
@@ -614,6 +628,8 @@ export function TeamPicture({
           })
         : undefined,
       rotation: rotationTurns(rotationText),
+      ...(enemy ? { enemy: enemyDetails(s.t, enemy) } : {}),
+      ...(infusions ? { infusions } : {}),
       notes: s.standard,
       beta: s.beta.length ? BETA_LABEL : undefined,
       labels: {
@@ -626,11 +642,13 @@ export function TeamPicture({
         dpr: 'DPR',
         dps: 'DPS',
         rotation: s.t('page_team:teamOpt.kqm.share.rotation', 'Rotation'),
+        enemy: s.t('page_team:teamOpt.kqm.share.enemy', 'Enemy'),
+        infusion: s.t('page_team:teamOpt.kqm.share.infusion', 'Infusion'),
         notes: s.t('page_team:teamOpt.kqm.share.notes', 'Notes'),
         siteName: shareStamp(),
       },
     }
-  }, [s, result, rotationTime, rotationText, setup])
+  }, [s, result, rotationTime, rotationText, setup, enemy])
   const render = useMemo(() => () => renderKqmCard(data), [data])
   const watermark = () => shareRecord(database, props, s, 'team', s.beta)
   return (

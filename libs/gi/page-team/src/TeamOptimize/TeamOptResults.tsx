@@ -1670,6 +1670,7 @@ export function TeamOptResults({
                       result={result}
                       runTeamOpt={runTeamOpt}
                       rotationTime={rotationTime}
+                      enemy={enemy}
                       onClose={() => setTeamCardOpen(false)}
                     />
                   )}
