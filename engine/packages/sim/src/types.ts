@@ -119,6 +119,7 @@ export interface SimHit {
     recipient?: CharacterKey
     stat: InputPremodKey
     path: string[]
+    level?: 'total'
   })[]
   talentMultiplier?: number
   bonusStats?: TeamOptAttack['bonusStats']
@@ -147,6 +148,24 @@ export interface SimSnapshot {
   states?: { owner: SimBuffOwner; path: string[]; value: string }[]
 }
 
+/**
+ * A buff whose amount the game takes from its owner's stats when it is applied (a modifier
+ * property computed from the caster's stats on attach): each hit it covers takes this node of the
+ * owner's as it was then
+ */
+export interface SimBuffSnapshot {
+  /** The recipient's stat the buff adds to */
+  stat: InputPremodKey
+  /** The owner's node that is the buff's amount (its sheet's display node) */
+  path: string[]
+  /** The buff is a total in the sheet: other effects do not scale off it */
+  level?: 'total'
+  /** The members it reaches (all by default) */
+  recipients?: readonly CharacterKey[]
+  /** It reaches only the member on the field */
+  activeOnly?: true
+}
+
 /** A conditional (buff) that is on during [start, end) */
 export interface SimBuffWindow {
   owner: SimBuffOwner
@@ -173,6 +192,11 @@ export interface SimBuffWindow {
    * saved, so it adds no parts
    */
   offOnly?: true
+  /** Its amounts, taken from the owner's stats at `snapshotT` */
+  snapshot?: readonly SimBuffSnapshot[]
+  /** (set by the simulation) the frame of the snapshot and who was on the field then */
+  snapshotT?: number
+  snapshotOnField?: CharacterKey
 }
 
 /**
@@ -334,10 +358,22 @@ export interface SimContext {
           recipient?: CharacterKey
           hitlag?: 'recipient' | 'enemy'
           offOnly?: true
+          /** Its amounts snapshot the owner's stats (`SimBuffSnapshot`) */
+          snapshot?: readonly SimBuffSnapshot[]
+          /** Frames from now the snapshot is taken (default: when the buff starts) */
+          snapshotDelay?: number
         }
   ): void
-  /** Replace a continuously tracked conditional at this frame, closing its previous interval. */
-  state(owner: SimBuffOwner, path: string[], value: string): void
+  /**
+   * Replace a continuously tracked conditional at this frame, closing its previous interval.
+   * `snapshot`: its amounts snapshot the owner's stats as it turns on (`SimBuffSnapshot`).
+   */
+  state(
+    owner: SimBuffOwner,
+    path: string[],
+    value: string,
+    snapshot?: readonly SimBuffSnapshot[]
+  ): void
   /**
    * Infuse the on-field Sword, Claymore and Polearm users' Physical normal, charged and plunge hits
    * with `element` for `duration` frames from `delay` (Chongyun's field, Candace's burst, Bennett

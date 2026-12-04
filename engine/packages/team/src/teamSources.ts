@@ -255,16 +255,29 @@ export function sharedSource(
   }
 }
 
+/** What an attack's stat snapshots change of its attacker's stats: premod ones and totals */
+type SnapshotAdjustments = Record<
+  'premod' | 'total',
+  Partial<Record<string, NumNode>>
+>
+
 /** An attack's node with its own hit mode, reaction, infusion and bonus stats */
 function attackNode(
   display: Data['display'],
   attack: TeamOptAttack,
   globalHitMode: string,
-  snapshotAdjustments: Partial<Record<string, NumNode>> = {},
+  snapshotAdjustments: SnapshotAdjustments = { premod: {}, total: {} },
   cache?: AttackNodes
 ): NumNode | undefined {
+  const { premod: premodAdjustments, total: totalAdjustments } =
+    snapshotAdjustments
   // (an attack without snapshots is the same node whatever buffs its hits get)
-  if (cache && display && !Object.keys(snapshotAdjustments).length) {
+  if (
+    cache &&
+    display &&
+    !Object.keys(premodAdjustments).length &&
+    !Object.keys(totalAdjustments).length
+  ) {
     let nodes = cache.get(display)
     if (!nodes) {
       nodes = new Map()
@@ -305,7 +318,7 @@ function attackNode(
       [
         ...new Set([
           ...Object.keys(attack.bonusStats ?? {}),
-          ...Object.keys(snapshotAdjustments),
+          ...Object.keys(premodAdjustments),
         ]),
       ].map((key) => [
         key,
@@ -318,10 +331,11 @@ function attackNode(
             : constant(
                 attack.bonusStats?.[key as keyof typeof attack.bonusStats] ?? 0
               ),
-          snapshotAdjustments[key] ?? constant(0)
+          premodAdjustments[key] ?? constant(0)
         ),
       ])
     ),
+    ...(Object.keys(totalAdjustments).length && { total: totalAdjustments }),
     hit: {
       hitMode: constant(hitMode),
       talentMulti: constant(attack.talentMultiplier ?? 1),
@@ -458,8 +472,8 @@ export function snapshotReader(teams: TeamSource) {
     /** The member's data in the hit's own team, and that team */
     current: Data,
     currentView: TeamView
-  ): Partial<Record<string, NumNode>> => {
-    const adjustments: Partial<Record<string, NumNode>> = {}
+  ): SnapshotAdjustments => {
+    const adjustments: SnapshotAdjustments = { premod: {}, total: {} }
     for (const snapshot of attack.statSnapshots ?? []) {
       if (snapshot.recipient && snapshot.recipient !== characterKey) continue
       const source = snapshot.characterKey ?? characterKey
@@ -478,6 +492,7 @@ export function snapshotReader(teams: TeamSource) {
         teams.captured(snapshot.states, snapshot.onField),
         source
       )
+      // (otherwise the source as the hit itself has it: its buffs on and off as at the hit)
       const currentSource = totalSnapshot
         ? dataOf(
             teams.captured(totalSnapshot.states, totalSnapshot.onField),
@@ -485,13 +500,7 @@ export function snapshotReader(teams: TeamSource) {
           )
         : source === characterKey
           ? { view: currentView, data: current }
-          : dataOf(
-              teams.captured(
-                attack.states ?? [],
-                attack.onField ?? snapshot.onField
-              ),
-              source
-            )
+          : dataOf(currentView, source)
       const original =
         currentSource &&
         (objPathValue(currentSource.data, snapshot.path) as NumNode | undefined)
@@ -507,8 +516,9 @@ export function snapshotReader(teams: TeamSource) {
         continue
       const before = currentSource.view.fold([original], currentSource.data)[0]
       const after = captured.view.fold([replacement], captured.data)[0]
-      adjustments[snapshot.stat] = sum(
-        adjustments[snapshot.stat] ?? constant(0),
+      const level = adjustments[snapshot.level ?? 'premod']
+      level[snapshot.stat] = sum(
+        level[snapshot.stat] ?? constant(0),
         after,
         prod(-1, before)
       )

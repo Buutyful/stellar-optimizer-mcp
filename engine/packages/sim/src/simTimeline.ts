@@ -5,7 +5,13 @@ import { elementalReactions } from './reactions'
 import { refKey } from './rotationAttacks'
 import type { SimulationRequest } from './simulate'
 import type { SimulationResult } from './simulationTypes'
-import type { HitElement, SimBuffOwner, SimBuffWindow, SimHit } from './types'
+import type {
+  HitElement,
+  SimBuffOwner,
+  SimBuffSnapshot,
+  SimBuffWindow,
+  SimHit,
+} from './types'
 
 /** Native queues run enemy tasks, character tasks, then core tasks each frame. */
 export type Event = {
@@ -135,18 +141,22 @@ export function createSimTimeline({
     t: number,
     owner: SimBuffOwner,
     path: string[],
-    value: string
+    value: string,
+    snapshot?: readonly SimBuffSnapshot[]
   ) => {
     const key = `${owner}.${path.join('.')}`
     const previous = liveStates.get(key)
     if (previous?.value === value) return
     if (previous) previous.end = t
-    const next = {
+    const next: SimBuffWindow = {
       owner,
       path,
       value,
       start: t,
       end: Number.MAX_SAFE_INTEGER,
+      ...(value && snapshot?.length
+        ? { snapshot, snapshotT: t, snapshotOnField: live.onField }
+        : {}),
     }
     liveStates.set(key, next)
     addWindow(next)

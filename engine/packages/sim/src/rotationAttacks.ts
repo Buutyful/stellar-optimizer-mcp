@@ -2,6 +2,7 @@ import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import type { TeamOptAttack } from '@genshin-optimizer/gi/db'
 import type { InputPremodKey } from '@genshin-optimizer/gi/wr-types'
 import { GEAR_KEYS } from './gearEffects'
+import { ownerSnapshots } from './ownerSnapshots'
 import type { SimulationResult } from './simulationTypes'
 import type { SimBuffOwner, SimBuffWindow, SimHit } from './types'
 
@@ -293,18 +294,31 @@ function buffStates(
       return windowsValue(ref.path, on)
     })
   }
+  const givenSnapshots = ownerSnapshots({
+    windows: sim.buffWindows,
+    refs,
+    stateAt,
+    endAt,
+    keyOf: refKey,
+  })
+  const valuesOf = new WeakMap<object, string[]>()
   /** A list of states as each buff's value (the first one for a buff; '' if none) */
   const valuesFrom = (
     states: { owner: string; path: string[]; value: string }[]
   ) => {
+    // (an owner's snapshot is one list shared by every hit that takes it: read once)
+    const known = valuesOf.get(states)
+    if (known) return [...known]
     const by = new Map<string, string>()
     for (const s of states) {
       const key = refKey(s)
       if (!by.has(key)) by.set(key, s.value)
     }
-    return keys.map((key) => by.get(key) ?? '')
+    const values = keys.map((key) => by.get(key) ?? '')
+    valuesOf.set(states, values)
+    return [...values]
   }
-  return { refs, keys, stateAt, valuesFrom, lateAt, offOnly }
+  return { refs, keys, stateAt, valuesFrom, lateAt, offOnly, givenSnapshots }
 }
 
 /**
@@ -398,11 +412,8 @@ export function rotationAttacks(
       (out[member] ??= []).push(attack)
     return out
   }
-  const { refs, keys, stateAt, valuesFrom, lateAt, offOnly } = buffStates(
-    sim,
-    declared,
-    current
-  )
+  const { refs, keys, stateAt, valuesFrom, lateAt, offOnly, givenSnapshots } =
+    buffStates(sim, declared, current)
   const groups = new Map<
     string,
     {
@@ -586,7 +597,20 @@ export function rotationAttacks(
   sim.hits.forEach((h, index) => {
     if (h.path[0].startsWith('_')) return
     const states = stateAt(h, index)
-    const hit = withCastSnapshot(h, states, index)
+    const cast = withCastSnapshot(h, states, index)
+    const given = givenSnapshots(h, states)
+    const hit = given.snapshots.length
+      ? {
+          ...cast,
+          statSnapshots: [...(cast.statSnapshots ?? []), ...given.snapshots],
+        }
+      : cast
+    // (grouped by what the owners' snapshots take, not by when their buffs were applied)
+    if (given.snapshots.length)
+      snapshotKeys.set(
+        hit,
+        `${snapshotKeys.get(cast) ?? JSON.stringify(cast.statSnapshots ?? [])}|${given.key}`
+      )
     const w = hit.weight ?? 1
     // (a reaction with contributors stays on its trigger: they roll crit independently before
     // ranking, so a static split of average damage cannot represent the native expectation)
@@ -654,6 +678,7 @@ export function rotationAttacks(
                 ...(snapshot.recipient
                   ? { recipient: snapshot.recipient }
                   : {}),
+                ...(snapshot.level ? { level: snapshot.level } : {}),
                 stat: snapshot.stat,
                 path: snapshot.path,
                 onField: snapshot.onField,

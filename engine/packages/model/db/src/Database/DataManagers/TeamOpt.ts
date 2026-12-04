@@ -78,6 +78,8 @@ export interface TeamOptAttack {
     stat: InputPremodKey
     /** Formula path in the character's data, e.g. ['display', 'burst', 'defConv']. */
     path: string[]
+    /** Added to the attacker's total stat instead of its premod one (a buff the sheet gives as a total). */
+    level?: 'total'
     onField: CharacterKey
     states: TeamOptBuffState[]
   }[]

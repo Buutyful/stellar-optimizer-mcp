@@ -179,6 +179,52 @@ describe('team.teamOpt (Team Optimize settings)', () => {
     expect(restored.teams.values[0].teamOpt!.attacks).toEqual(settings.attacks)
   })
 
+  it('keeps the owners’ snapshots of a shared reaction’s four contributors under several buffs, total-level ones included', () => {
+    const contributors = [
+      'KaedeharaKazuha',
+      'Sucrose',
+      'Mitya',
+      'Anastasya',
+    ] as const
+    const statSnapshots = contributors.flatMap((recipient) =>
+      (['pyro', 'hydro', 'electro', 'cryo', 'anemo'] as const).flatMap(
+        (element) => [
+          {
+            characterKey: 'KaedeharaKazuha' as const,
+            recipient,
+            stat: `${element}_dmg_` as const,
+            path: ['display', 'passive2', `${element}_dmg_`],
+            level: 'total' as const,
+            onField: 'KaedeharaKazuha' as const,
+            states: [],
+          },
+          {
+            characterKey: 'Sucrose' as const,
+            recipient,
+            stat: 'eleMas' as const,
+            path: ['display', 'passive2', 'asc4OptNode'],
+            level: 'total' as const,
+            onField: 'Sucrose' as const,
+            states: [],
+          },
+        ]
+      )
+    )
+    const attacks = {
+      KaedeharaKazuha: [
+        {
+          path: ['reaction', 'stellarswirl'],
+          hits: 1,
+          hitMode: 'avgHit' as const,
+          reactionContributors: [...contributors],
+          statSnapshots,
+        },
+      ],
+    }
+    expect(statSnapshots).toHaveLength(40)
+    expect(validateTeamOpt({ attacks })!.attacks).toEqual(attacks)
+  })
+
   it('keeps KQM constellations of 0 to 6 for known characters only', () => {
     const kqm = validateTeamOpt({
       kqm: {
