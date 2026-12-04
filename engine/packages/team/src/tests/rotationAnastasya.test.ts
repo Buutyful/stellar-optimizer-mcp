@@ -78,12 +78,12 @@ describe('Anastasya', () => {
     expect(windowAt(sim, 'blessing', 100)).toBe('honor')
   })
 
-  it('Blessed Spear N3 D spam takes 82 frames a round (footage: 80 at best) and keeps each N3 hit', () => {
+  it('Blessed Spear N3 D spam takes 78 frames a round (kqmsim 14 + 28 + 14 + a 14-frame dash, 8 of hitlag; footage: 80 at best) and keeps each N3 hit', () => {
     const sim = run('Anastasya hE N3 D N3 D N3 D', ['Anastasya'])
     const n3 = sim.actions.filter((a) => a.text === 'N3').map((a) => a.start)
     expect(n3).toHaveLength(3)
-    expect(n3[1] - n3[0]).toBe(82)
-    expect(n3[2] - n3[1]).toBe(82)
+    expect(n3[1] - n3[0]).toBe(78)
+    expect(n3[2] - n3[1]).toBe(78)
     // every round's N3 thrust still lands, after the dash has started
     expect(
       sim.hits.filter((h) => h.label.startsWith('Blessed Spear N3'))
@@ -93,7 +93,7 @@ describe('Anastasya', () => {
     const [n, burst] = ['N3', 'Q'].map(
       (text) => q.actions.find((a) => a.text === text)!.start
     )
-    expect(burst - n).toBe(26 + 33 + 2)
+    expect(burst - n).toBe(14 + 2 + 28 + 4 + 14 + 2)
   })
 
   it('Evernight Seals the others, Blessed Spear hits shorten it, then Doom runs its three stages', () => {
