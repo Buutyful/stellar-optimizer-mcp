@@ -262,7 +262,7 @@ export interface TeamOptOpeningEnergy {
 }
 
 export interface TeamOptEnergyCalculator {
-  /** Existing saves use the rotation average until timed tracking is selected. */
+  /** Absent: Timed rotation (the default since v1.69.0); 'average' only when chosen */
   method?: 'average' | 'timed'
   rotationTime: number
   clearTime: number

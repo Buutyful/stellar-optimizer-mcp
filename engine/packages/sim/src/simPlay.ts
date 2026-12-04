@@ -1,4 +1,5 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
+import { waitForEnergy } from './energyWait'
 import { kitFramesInto } from './kits'
 import type { RotationAction } from './parse'
 import type { SimCore } from './simCore'
@@ -479,32 +480,7 @@ export function createSimPlay(
         if (why) notes.add(why)
       }
     }
-    // a Burst short of Energy waits for it (`energyWaits`, by the member's Bursts played so far)
-    if (action.kind === 'burst' && energyWaits?.[characterKey]) {
-      const played = actions.filter(
-        (a) =>
-          a.characterKey === characterKey && a.frameKey?.startsWith('burst')
-      ).length
-      const frames = Math.round(energyWaits[characterKey]![played] ?? 0)
-      if (frames > 0) {
-        const from = live.now
-        const until = from + frames
-        while (live.now < until) {
-          live.now = Math.max(
-            live.now + 1,
-            Math.min(until, ...events.map((e) => e.t))
-          )
-          runUntil(live.now, true)
-        }
-        live.now = until
-        stalled.push({
-          label: `${characterKey} ${action.text}`,
-          t: from,
-          frames,
-          energy: true,
-        })
-      }
-    }
+    waitForEnergy(timeline, energyWaits, characterKey, action, actions, stalled)
     if (action.group !== undefined) groupsPlayed.set(action.group, true)
     const actCtx = ctxAt(live.now, characterKey)
     // a mode or stance's version of the action has its own frame data and edits

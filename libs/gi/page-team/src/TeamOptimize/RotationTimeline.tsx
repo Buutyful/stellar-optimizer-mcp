@@ -713,6 +713,7 @@ export const RotationTimeline = memo(function RotationTimeline({
             total={total}
             brief={detail}
             panel={!detail && !!pin}
+            energy={energy}
             onUnpin={() => setPin(undefined)}
           />
         </Box>
@@ -948,16 +949,22 @@ export const RotationTimeline = memo(function RotationTimeline({
                           arrow
                           disableInteractive
                           title={
-                            <Box sx={{ fontVariantNumeric: 'tabular-nums' }}>
-                              <Box sx={{ fontWeight: 700 }}>
-                                {w.energy
-                                  ? t('teamOpt.timeline.waitsEnergy', {
-                                      defaultValue:
-                                        'Waits {{seconds}} s for Energy to {{action}}',
-                                      seconds: seconds(w.frames),
-                                      action: w.action,
-                                    })
-                                  : w.action
+                            w.energy ? (
+                              <TipCard
+                                title={t('teamOpt.timeline.energyWait', {
+                                  defaultValue:
+                                    'Waits {{seconds}} s for Energy',
+                                  seconds: seconds(w.frames),
+                                })}
+                                note={t('teamOpt.timeline.energyWaitNote', {
+                                  defaultValue: '{{action}} needs a full gauge',
+                                  action: w.action,
+                                })}
+                              />
+                            ) : (
+                              <Box sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                                <Box sx={{ fontWeight: 700 }}>
+                                  {w.action
                                     ? t('teamOpt.timeline.waitsFor', {
                                         defaultValue:
                                           'Waits {{seconds}} s for {{action}}',
@@ -969,19 +976,15 @@ export const RotationTimeline = memo(function RotationTimeline({
                                           'Waits {{seconds}} s to swap in',
                                         seconds: seconds(w.frames),
                                       })}
+                                </Box>
+                                <Box sx={{ color: 'text.secondary' }}>
+                                  {t(
+                                    'teamOpt.timeline.waitsWhy',
+                                    'Not ready again yet: the team stands idle.'
+                                  )}
+                                </Box>
                               </Box>
-                              <Box sx={{ color: 'text.secondary' }}>
-                                {w.energy
-                                  ? t(
-                                      'teamOpt.timeline.waitsEnergyWhy',
-                                      'Its Burst needs a full gauge at the build’s ER: the team stands idle while the particles already on their way arrive.'
-                                    )
-                                  : t(
-                                      'teamOpt.timeline.waitsWhy',
-                                      'Not ready again yet: the team stands idle.'
-                                    )}
-                              </Box>
-                            </Box>
+                            )
                           }
                         >
                           <Box
@@ -1001,9 +1004,12 @@ export const RotationTimeline = memo(function RotationTimeline({
                               fontSize: 10.5,
                               fontWeight: 700,
                               ...numSx,
-                              color: w.energy ? 'info.main' : 'warning.main',
-                              backgroundImage: `repeating-linear-gradient(135deg, ${alpha(w.energy ? theme.palette.info.main : theme.palette.warning.main, 0.22)} 0 4px, transparent 4px 8px)`,
-                              boxShadow: `inset 0 0 0 1px ${alpha(w.energy ? theme.palette.info.main : theme.palette.warning.main, 0.45)}`,
+                              // (an energy wait in its member's colour, a cooldown's in warning)
+                              color: w.energy
+                                ? laneColor(theme, characterKey)
+                                : 'warning.main',
+                              backgroundImage: `repeating-linear-gradient(135deg, ${alpha(w.energy ? laneColor(theme, characterKey) : theme.palette.warning.main, 0.22)} 0 4px, transparent 4px 8px)`,
+                              boxShadow: `inset 0 0 0 1px ${alpha(w.energy ? laneColor(theme, characterKey) : theme.palette.warning.main, 0.45)}`,
                             })}
                           >
                             {w.energy && <BoltIcon />}
@@ -1321,6 +1327,7 @@ export const RotationTimeline = memo(function RotationTimeline({
                       characterKey={characterKey}
                       gauge={energy.gauges[characterKey]!}
                       er={energy.er[characterKey]}
+                      value={detail}
                       store={store}
                       pin={pin}
                       start={start}
@@ -1542,7 +1549,91 @@ export const RotationTimeline = memo(function RotationTimeline({
 
 /* ---------- each member's Energy ---------- */
 
+/** A short tooltip: its title (a time or state beside it), label and value rows, a short note */
+function TipCard({
+  title,
+  aside,
+  rows,
+  note,
+}: {
+  title: ReactNode
+  aside?: ReactNode
+  rows?: { key: string; label: ReactNode; value: ReactNode; color?: string }[]
+  note?: ReactNode
+}) {
+  return (
+    <Box
+      sx={{
+        display: 'grid',
+        gap: 0.625,
+        minWidth: 132,
+        py: 0.25,
+        ...numSx,
+      }}
+    >
+      <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1.5 }}>
+        <Box sx={{ flex: 1, fontSize: 12.5, fontWeight: 700 }}>{title}</Box>
+        {aside && (
+          <Box
+            sx={{
+              fontSize: 11.5,
+              color: 'text.secondary',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {aside}
+          </Box>
+        )}
+      </Box>
+      {!!rows?.length && (
+        <Box
+          sx={{
+            display: 'grid',
+            gridTemplateColumns: 'auto auto',
+            columnGap: 2.5,
+            rowGap: 0.375,
+            fontSize: 12,
+          }}
+        >
+          {rows.flatMap((row) => [
+            <Box key={`${row.key}-label`} sx={{ color: 'text.secondary' }}>
+              {row.label}
+            </Box>,
+            <Box
+              key={`${row.key}-value`}
+              sx={{
+                textAlign: 'right',
+                fontWeight: 650,
+                color: row.color ?? 'text.primary',
+              }}
+            >
+              {row.value}
+            </Box>,
+          ])}
+        </Box>
+      )}
+      {note && <Box sx={{ fontSize: 11, color: 'text.secondary' }}>{note}</Box>}
+    </Box>
+  )
+}
+
 const energyFigure = (value: number) => Math.floor(value + 1e-6)
+
+/** A gauge's Energy at a frame: after its last change by then (its points in frame order) */
+function energyAt(gauge: EnergyGauge, frame: number) {
+  const { points } = gauge
+  let found = points[0]?.energy ?? 0
+  let low = 0
+  let high = points.length - 1
+  while (low <= high) {
+    const mid = (low + high) >> 1
+    if (points[mid].frame <= frame) {
+      found = points[mid].energy
+      low = mid + 1
+    } else high = mid - 1
+  }
+  return found
+}
 
 /**
  * A member's Energy under its lane (the timed ER calculator's): its gauge as the rotation fills
@@ -1553,6 +1644,7 @@ function EnergyRow({
   characterKey,
   gauge,
   er,
+  value,
   store,
   pin,
   start,
@@ -1562,6 +1654,8 @@ function EnergyRow({
   characterKey: CharacterKey
   gauge: EnergyGauge
   er: number | undefined
+  /** Its Energy at the moment beside its name (the detailed view; else the readout shows it) */
+  value: boolean
   store: MomentStore
   pin: TimelinePin | undefined
   start: number
@@ -1601,11 +1695,18 @@ function EnergyRow({
         <Tooltip
           arrow
           placement="top-start"
-          title={t('teamOpt.timeline.energyTip', {
-            defaultValue:
-              'Energy at {{er}}% ER, as the rotation fills and spends it. Dots: particles reaching this member (filled: caught on the field). At each Burst, the Energy it had.',
-            er: Math.round((er ?? 1) * 1000) / 10,
-          })}
+          title={
+            <TipCard
+              title={t('teamOpt.timeline.energyAt', {
+                defaultValue: 'Energy at {{er}}% ER',
+                er: Math.round((er ?? 1) * 1000) / 10,
+              })}
+              note={t(
+                'teamOpt.timeline.energyLegend',
+                '● caught  ○ off-field particles'
+              )}
+            />
+          }
         >
           <span>
             {t('teamOpt.timeline.energy', 'Energy')}
@@ -1615,7 +1716,7 @@ function EnergyRow({
           </span>
         </Tooltip>
       }
-      value={<EnergyValue gauge={gauge} store={store} pin={pin} />}
+      value={value && <EnergyValue gauge={gauge} store={store} pin={pin} />}
     >
       <Box
         component="svg"
@@ -1662,35 +1763,32 @@ function EnergyRow({
             arrow
             disableInteractive
             title={
-              <Box sx={{ fontVariantNumeric: 'tabular-nums' }}>
-                <Box sx={{ fontWeight: 700 }}>
-                  {t('teamOpt.timeline.particlesFrom', 'Particles from')}{' '}
-                  <CharacterName characterKey={a.source} gender={gender} /> ·{' '}
-                  {seconds(a.frame - start)} s
-                </Box>
-                {a.after - a.before < 0.05
-                  ? t('teamOpt.timeline.particlesOverflow', {
-                      defaultValue:
-                        '{{how}}: its gauge is full ({{full}}), they give nothing',
-                      how: a.caught
-                        ? t(
-                            'teamOpt.timeline.caughtShort',
-                            'Caught on the field'
-                          )
-                        : t('teamOpt.timeline.offFieldShort', 'Off the field'),
-                      full: gauge.capacity,
-                    })
-                  : t('teamOpt.timeline.particlesGive', {
-                      defaultValue:
-                        '+{{energy}} Energy ({{how}}) → {{after}} / {{full}}',
-                      energy: Math.round((a.after - a.before) * 10) / 10,
-                      how: a.caught
-                        ? t('teamOpt.timeline.caught', 'caught on the field')
-                        : t('teamOpt.timeline.offField', 'off the field'),
-                      after: energyFigure(a.after),
-                      full: gauge.capacity,
-                    })}
-              </Box>
+              <TipCard
+                title={
+                  <>
+                    <CharacterName characterKey={a.source} gender={gender} />{' '}
+                    {t('teamOpt.timeline.particles', 'particles')}
+                  </>
+                }
+                aside={`${seconds(a.frame - start)} s`}
+                rows={[
+                  {
+                    key: 'gain',
+                    label: a.caught
+                      ? t('teamOpt.timeline.caught', 'Caught')
+                      : t('teamOpt.timeline.offField', 'Off-field'),
+                    value:
+                      a.after - a.before < 0.05
+                        ? t('teamOpt.timeline.gaugeFull', 'Full')
+                        : `+${Math.round((a.after - a.before) * 10) / 10}`,
+                  },
+                  {
+                    key: 'gauge',
+                    label: t('teamOpt.timeline.gauge', 'Gauge'),
+                    value: `${energyFigure(a.after)}/${gauge.capacity}`,
+                  },
+                ]}
+              />
             }
           >
             <Box
@@ -1727,23 +1825,26 @@ function EnergyRow({
               arrow
               disableInteractive
               title={
-                <Box sx={{ fontVariantNumeric: 'tabular-nums' }}>
-                  <Box sx={{ fontWeight: 700 }}>
-                    {t('teamOpt.timeline.burstEnergy', {
-                      defaultValue:
-                        'Burst at {{at}} s: {{energy}} / {{cost}} Energy',
-                      at: seconds(c.frame - start),
-                      energy: energyFigure(c.energy),
-                      cost: c.cost,
-                    })}
-                  </Box>
-                  {short &&
-                    t('teamOpt.timeline.burstShort', {
-                      defaultValue:
-                        '{{short}} short, and not enough on its way within 30 s',
-                      short: Math.ceil(c.short),
-                    })}
-                </Box>
+                <TipCard
+                  title={t('teamOpt.timeline.burst', 'Burst')}
+                  aside={`${seconds(c.frame - start)} s`}
+                  rows={[
+                    {
+                      key: 'energy',
+                      label: t('teamOpt.timeline.energy', 'Energy'),
+                      value: `${energyFigure(c.energy)}/${c.cost}`,
+                      color: short ? 'error.main' : undefined,
+                    },
+                  ]}
+                  note={
+                    short
+                      ? t(
+                          'teamOpt.timeline.burstNever',
+                          'Never enough within 30 s'
+                        )
+                      : undefined
+                  }
+                />
               }
             >
               <Box
@@ -1787,10 +1888,7 @@ function EnergyValue({
 }) {
   const frame = useMoment(store)?.frame ?? pin?.frame
   if (frame === undefined) return null
-  const energy =
-    gauge.points.filter((p) => p.frame <= frame).at(-1)?.energy ??
-    gauge.points[0]?.energy ??
-    0
+  const energy = energyAt(gauge, frame)
   return (
     <Box component="span" sx={{ ...valueSx, color: 'text.primary' }}>
       {energyFigure(energy)}/{gauge.capacity}
@@ -1833,26 +1931,29 @@ function EnergyToggle({
     <SuspenseTooltip
       arrow
       title={
-        <Box sx={{ fontVariantNumeric: 'tabular-nums' }}>
-          <Box sx={{ fontWeight: 700, mb: ready ? 0.25 : 0 }}>
-            {on
-              ? t(
-                  'teamOpt.timeline.energyOnTip',
-                  'Energy as the timed rotation gives it, at each build’s ER: a Burst without enough waits for it. Click to hide it.'
-                )
-              : t(
-                  'teamOpt.timeline.energyOffTip',
-                  'Show each member’s Energy at its build’s ER: the gauge, the particles reaching it, the Energy at each Burst, and how long a Burst without enough waits.'
-                )}
-          </Box>
-          {ready &&
-            members.map((k) => (
-              <Box key={k}>
-                <CharacterName characterKey={k} gender={gender} />:{' '}
-                {Math.round((energy.er[k] ?? 1) * 1000) / 10}%
-              </Box>
-            ))}
-        </Box>
+        !on ? (
+          <TipCard
+            title={t('teamOpt.timeline.energyShow', 'Show Energy')}
+            note={t('teamOpt.timeline.energyShowNote', 'At each build’s ER')}
+          />
+        ) : !ready ? (
+          <TipCard
+            title={t(
+              'teamOpt.timeline.energyWorkingTip',
+              'Working out Energy…'
+            )}
+          />
+        ) : (
+          <TipCard
+            title={t('teamOpt.timeline.buildEr', 'Build ER')}
+            rows={members.map((k) => ({
+              key: k,
+              label: <CharacterName characterKey={k} gender={gender} />,
+              value: `${Math.round((energy.er[k] ?? 1) * 1000) / 10}%`,
+            }))}
+            note={t('teamOpt.timeline.energyHide', 'Click to hide')}
+          />
+        )
       }
     >
       <ButtonBase
@@ -1873,15 +1974,13 @@ function EnergyToggle({
             : never
               ? 'error.main'
               : waited
-                ? 'info.main'
+                ? 'warning.main'
                 : 'text.primary',
-          border: `1px solid ${on ? alpha(theme.palette.info.main, 0.45) : tokens.hairlineStrong}`,
-          bgcolor: on ? alpha(theme.palette.info.main, 0.1) : 'transparent',
+          border: `1px solid ${on ? alpha(theme.palette.text.primary, 0.28) : tokens.hairlineStrong}`,
+          bgcolor: on ? tokens.raised : 'transparent',
           ...quickSx,
           ...focusSx,
-          '&:hover': {
-            bgcolor: on ? alpha(theme.palette.info.main, 0.16) : tokens.hover,
-          },
+          '&:hover': { bgcolor: tokens.hover },
           '& svg': { fontSize: 14 },
         })}
       >
@@ -2423,9 +2522,12 @@ function Readout({
   total,
   brief,
   panel,
+  energy,
   onUnpin,
 }: {
   store: MomentStore
+  /** Each member's Energy: the pointed lane's member's, beside the time */
+  energy?: TimelineEnergy
   /**
    * The moment's panel is open under the strip (the writer, pinned): pointing at nothing else,
    * the readout leaves the moment to it (its time, hit and enemy) and keeps the damage so far
@@ -2480,6 +2582,11 @@ function Readout({
     )
   const hit = pointed ? hitAt(pointed) : pin?.hit
   const frame = hit && pointed ? hit.t : moment.frame
+  const lane = pointed?.lane
+  const gauge = lane && energy?.gauges[lane]
+  const laneEnergy = lane && gauge && (
+    <EnergyReadout characterKey={lane} gauge={gauge} frame={frame} />
+  )
   const soFar = damage && total > 0 && (
     <Typography noWrap sx={{ ...readoutLabelSx, ...numSx, flexShrink: 0 }}>
       {t('teamOpt.timeline.soFar', {
@@ -2530,6 +2637,7 @@ function Readout({
           height: 28,
         }}
       >
+        {laneEnergy}
         {pin ? (
           <Typography noWrap sx={{ ...readoutLabelSx, ml: 0.5 }}>
             {t('teamOpt.timeline.pinnedAt', {
@@ -2538,7 +2646,7 @@ function Readout({
             })}
           </Typography>
         ) : (
-          hint
+          !laneEnergy && hint
         )}
         <Box sx={{ flexGrow: 1 }} />
         {soFar}
@@ -2576,6 +2684,7 @@ function Readout({
       >
         {seconds(frame - sim.start)} s
       </Typography>
+      {laneEnergy}
       {onField && (
         <Box
           sx={{ display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0 }}
@@ -2636,6 +2745,51 @@ function Readout({
       <Box sx={{ flexGrow: 1 }} />
       {soFar}
       {unpin}
+    </Box>
+  )
+}
+
+/** The pointed member's Energy then, out of its full gauge */
+function EnergyReadout({
+  characterKey,
+  gauge,
+  frame,
+}: {
+  characterKey: CharacterKey
+  gauge: EnergyGauge
+  frame: number
+}) {
+  return (
+    <Box
+      sx={{ display: 'flex', alignItems: 'center', gap: 0.5, flexShrink: 0 }}
+    >
+      <MemberAvatar characterKey={characterKey} size={18} />
+      <Box
+        sx={(theme) => {
+          const color = laneColor(theme, characterKey)
+          return {
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 0.25,
+            px: 0.75,
+            height: 22,
+            borderRadius: 999,
+            fontSize: 12.5,
+            fontWeight: 700,
+            ...numSx,
+            color,
+            bgcolor: alpha(color, 0.12),
+            boxShadow: `inset 0 0 0 1px ${alpha(color, 0.3)}`,
+            '& svg': { fontSize: 13 },
+          }
+        }}
+      >
+        <BoltIcon />
+        {energyFigure(energyAt(gauge, frame))}
+        <Box component="span" sx={{ color: 'text.secondary', fontWeight: 600 }}>
+          /{gauge.capacity}
+        </Box>
+      </Box>
     </Box>
   )
 }

@@ -8,6 +8,7 @@ export {
 export {
   calculateEnergyRecharge,
   energyCalcWeapons,
+  energyMethod,
   energySkillConstellation,
   solverEnergyTargets,
   timedEnergyStatus,

@@ -17,6 +17,7 @@ const KEEP_LOCAL_KEYS = new Set([
   'snow_intensity',
   'share_sheet_theme',
   'timeline_energy',
+  'notice_timed_er',
   'num_opt_workers',
   // (i18next's check that localStorage works: written and removed at once)
   'i18next.translate.boo',

@@ -178,6 +178,7 @@ import {
 } from './TeamOptResults'
 import { TeamOptTopBuilds } from './TeamOptTopBuilds'
 import { TeamSensitivity } from './TeamSensitivity'
+import { TimedErNotice } from './TimedErNotice'
 import {
   Disclosure,
   FieldLabel,
@@ -1175,6 +1176,7 @@ export default function TeamBuildWorkspace({
         gap: mode === 'kqm' ? { xs: 2.5, sm: 3.5 } : 2,
       }}
     >
+      <TimedErNotice />
       {kqmTheorycraftingEnabled && mode === 'kqm' && (
         <>
           <Box sx={{ alignSelf: { xs: 'flex-start', sm: 'flex-end' } }}>

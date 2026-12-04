@@ -1,3 +1,4 @@
+import { energyMethod } from '@genshin-optimizer/engine/energy'
 import { startsWithoutEnergy } from '@genshin-optimizer/engine/fight'
 import { keptRotations, lastRotation } from '@genshin-optimizer/engine/sim'
 import type {
@@ -147,7 +148,7 @@ export function useEnergyTimeline(
 ) {
   const team = useTeam(teamId)
   const settings = kqm ? kqm.energyCalculator : team?.teamOpt?.energyCalculator
-  const timed = settings?.method === 'timed'
+  const timed = !!settings && energyMethod(settings) === 'timed'
   const er = useBuildEr(
     teamId,
     primed && timed && shown && !!args,
