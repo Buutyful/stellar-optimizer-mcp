@@ -331,6 +331,7 @@ export default function TeamBuildWorkspace({
     cancel,
     clear,
     requirementsKey,
+    inputsKey,
     sessionOf,
     rankEquipment,
   } = useTeamOptRun(teamId)
@@ -737,6 +738,9 @@ export default function TeamBuildWorkspace({
     (result.requirementsKey !== requirementsKey ||
       resultSettingsChanged ||
       enemyChanged(result.enemy))
+  // Recalculate (the gear shown's damage now) only once something it reads changed since the run
+  const recalculable =
+    teamBaseStale || (!!result?.inputsKey && result.inputsKey !== inputsKey)
   // The Team optimize result for the current rotation & settings (absent when none or stale)
   const teamShown =
     mode === 'inventory' && result && shown && (!teamBaseStale || refreshed)
@@ -1802,7 +1806,7 @@ export default function TeamBuildWorkspace({
               running: !!refresh.state?.running,
               error: refresh.state?.error,
               onRefresh:
-                refreshInputs && !result.optionsRunning
+                refreshInputs && !result.optionsRunning && recalculable
                   ? recalculateDps
                   : undefined,
               onReset: refresh.reset,
