@@ -10,7 +10,7 @@ import {
 import { shouldShowDevComponents } from '@genshin-optimizer/common/util'
 import { useDatabase, useDBMeta } from '@genshin-optimizer/gi/db-ui'
 import { FlowerIcon } from '@genshin-optimizer/gi/svgicons'
-import { giTokens } from '@genshin-optimizer/gi/theme'
+import { giTokens, isHolidaySeason } from '@genshin-optimizer/gi/theme'
 import ArticleIcon from '@mui/icons-material/Article'
 import BookIcon from '@mui/icons-material/Book'
 import ConstructionIcon from '@mui/icons-material/Construction'
@@ -50,6 +50,8 @@ import { Link as RouterLink, useMatch } from 'react-router-dom'
 import { BetaBadge } from './BetaSiteLink'
 import { openFeedback } from './Feedback'
 import goLogo from './go_logo.svg'
+import { HolidayCap } from './HolidayCap'
+import { LogoOrbit } from './LogoOrbit'
 
 type NavEntry = {
   i18Key: string
@@ -412,6 +414,7 @@ function Brand({
 }) {
   const { t } = useTranslation('ui')
   const select = useContext(SelectNavContext)
+  const [holiday] = useState(isHolidaySeason)
   return (
     <Box
       component={RouterLink}
@@ -432,21 +435,26 @@ function Brand({
         minWidth: 0,
       }}
     >
-      {/* the logo: gold orbit + polestar mark with the serif wordmark (outlined, no font file) */}
-      <Box
-        component="img"
-        src={goLogo}
-        alt={t('pageTitle')}
-        sx={{
-          height: 22,
-          width: 'auto',
-          maxWidth: '100%',
-          objectFit: 'contain',
-          objectPosition: 'left',
-          display: 'block',
-          minWidth: 0,
-        }}
-      />
+      {/* the logo: gold orbit + polestar mark with the serif wordmark (outlined, no font file);
+          in the winter holidays, a cap on the orbit */}
+      <Box sx={{ position: 'relative', display: 'flex', minWidth: 0 }}>
+        <Box
+          component="img"
+          src={goLogo}
+          alt={t('pageTitle')}
+          sx={{
+            height: 22,
+            width: 'auto',
+            maxWidth: '100%',
+            objectFit: 'contain',
+            objectPosition: 'left',
+            display: 'block',
+            minWidth: 0,
+          }}
+        />
+        <LogoOrbit />
+        {holiday && <HolidayCap />}
+      </Box>
       {shouldShowDevComponents && (
         <Box
           component="span"

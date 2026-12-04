@@ -7,7 +7,7 @@ import { ArtCharDatabase } from '@genshin-optimizer/gi/db'
 import { DatabaseContext } from '@genshin-optimizer/gi/db-ui'
 import { preloadNamespaces } from '@genshin-optimizer/gi/i18n' // also initializes translations
 import { theme } from '@genshin-optimizer/gi/theme'
-import { SnowContext, useSnow } from '@genshin-optimizer/gi/ui'
+import { BusySignal, SnowContext, useSnow } from '@genshin-optimizer/gi/ui'
 import {
   Box,
   Container,
@@ -299,10 +299,13 @@ function Content() {
         >
           <Suspense
             fallback={
-              <Skeleton
-                variant="rectangular"
-                sx={{ width: '100%', height: 1000 }}
-              />
+              <>
+                <BusySignal />
+                <Skeleton
+                  variant="rectangular"
+                  sx={{ width: '100%', height: 1000 }}
+                />
+              </>
             }
           >
             <Routes>

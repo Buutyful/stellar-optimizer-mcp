@@ -17,67 +17,95 @@ const BETA =
 /** The released site, for the beta's visitors */
 const RELEASED_SITE = 'https://stellaroptimizer.com'
 
-const { gold, goldLight, hairlineStrong } = giTokens
+const { gold, goldLight, hairline } = giTokens
 
-/** Beside the logo on the beta: a Beta tag that leads to the released site */
+/**
+ * Beside the logo on the beta: a Beta tag that belongs to this site's name, then (wide screens) a
+ * separate link to the released site. One pill holding both read as if the released site were the
+ * beta.
+ */
 export function BetaBadge() {
   const { t } = useTranslation('ui')
   if (!BETA) return null
   return (
-    <Tooltip
-      title={t(
-        'betaSite.tip',
-        'This beta includes unreleased content. The released site is stellaroptimizer.com.'
-      )}
-    >
-      <Link
-        href={RELEASED_SITE}
-        target="_blank"
-        rel="noopener"
-        underline="none"
-        aria-label={t(
-          'betaSite.label',
-          'Beta site. Open the released site, stellaroptimizer.com'
-        )}
-        sx={{
-          display: 'inline-flex',
-          alignItems: 'center',
-          gap: 0.75,
-          height: 26,
-          pl: 0.5,
-          pr: 1,
-          ml: 0.5,
-          flexShrink: 0,
-          borderRadius: 999,
-          border: `1px solid ${hairlineStrong}`,
-          color: 'text.secondary',
-          fontSize: '0.75rem',
-          fontWeight: 600,
-          whiteSpace: 'nowrap',
-          transition: 'color 120ms, border-color 120ms',
-          '&:hover': { color: goldLight, borderColor: alpha(gold, 0.55) },
-          '&:focus-visible': { outline: `2px solid ${gold}`, outlineOffset: 2 },
-        }}
+    <>
+      <Tooltip
+        title={t('betaSite.tagTip', {
+          defaultValue:
+            'You are on the beta ({{label}}): it includes unreleased content.',
+          label: BETA,
+        })}
       >
         <Box
           component="span"
+          tabIndex={0}
           sx={{
-            px: 0.75,
+            display: 'inline-flex',
+            alignItems: 'center',
+            height: 20,
+            px: 0.875,
+            ml: -0.25,
+            flexShrink: 0,
             borderRadius: 999,
-            bgcolor: alpha(gold, 0.16),
-            color: gold,
-            lineHeight: '18px',
+            fontSize: '0.6875rem',
             fontWeight: 700,
+            letterSpacing: '0.03em',
+            lineHeight: 1,
+            color: goldLight,
+            bgcolor: alpha(gold, 0.1),
+            boxShadow: `inset 0 0 0 1px ${alpha(gold, 0.38)}`,
+            cursor: 'default',
+            '&:focus-visible': {
+              outline: `2px solid ${gold}`,
+              outlineOffset: 2,
+            },
           }}
         >
           {t('betaSite.tag', 'Beta')}
         </Box>
-        <Box component="span" sx={{ display: { xs: 'none', lg: 'inline' } }}>
-          stellaroptimizer.com
-        </Box>
-        <OpenInNewRoundedIcon sx={{ fontSize: 13, opacity: 0.8 }} />
-      </Link>
-    </Tooltip>
+      </Tooltip>
+      <Tooltip
+        title={t(
+          'betaSite.releasedTip',
+          'stellaroptimizer.com: the released site, without unreleased content.'
+        )}
+      >
+        <Link
+          href={RELEASED_SITE}
+          target="_blank"
+          rel="noopener"
+          underline="none"
+          aria-label={t(
+            'betaSite.releasedLabel',
+            'Open the released site, stellaroptimizer.com'
+          )}
+          sx={{
+            display: { xs: 'none', lg: 'inline-flex' },
+            alignItems: 'center',
+            gap: 0.5,
+            height: 26,
+            px: 1,
+            ml: 1,
+            flexShrink: 0,
+            borderRadius: 999,
+            border: `1px solid ${hairline}`,
+            color: 'text.secondary',
+            fontSize: '0.75rem',
+            fontWeight: 600,
+            whiteSpace: 'nowrap',
+            transition: 'color 120ms, border-color 120ms',
+            '&:hover': { color: 'text.primary', borderColor: alpha(gold, 0.3) },
+            '&:focus-visible': {
+              outline: `2px solid ${gold}`,
+              outlineOffset: 2,
+            },
+          }}
+        >
+          {t('betaSite.footer', 'Released site')}
+          <OpenInNewRoundedIcon sx={{ fontSize: 13, opacity: 0.8 }} />
+        </Link>
+      </Tooltip>
+    </>
   )
 }
 
