@@ -1,5 +1,16 @@
 [
   {
+    "version": "1.69.0",
+    "date": "2026-12-05",
+    "improved": [
+      "Tabs now keep each other up to date: a change in one shows in the others without reloading."
+    ],
+    "fixed": [
+      "Buffs that take the giver's stats when they're applied now keep them for their whole duration, as in the game: Sucrose's, Kazuha's, Rosaria's and Chevreuse's A4, Noelle's and Hu Tao's ATK, Nahida's A1 and Yaoyao's C4. They used to follow the giver's current stats, so a Sucrose Skill inside Kazuha's C2 field shared too little EM once the field ended.",
+      "Danica's Royal Guard party ATK keeps her ATK from when it begins, as in the game."
+    ]
+  },
+  {
     "version": "1.68.1",
     "date": "2026-12-05",
     "improved": [

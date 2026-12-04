@@ -4,6 +4,17 @@ Every release of [Stellar Optimizer](https://gi-beta73.github.io/). The app show
 (home page, and the version in the footer). Generated from
 `libs/gi/ui/src/changelog/changelog.json` by `tools/site/release.mjs`: edit that file, not this one.
 
+## [v1.69.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.69.0) (2026-12-05)
+
+### Improved
+
+- Tabs now keep each other up to date: a change in one shows in the others without reloading.
+
+### Fixed
+
+- Buffs that take the giver's stats when they're applied now keep them for their whole duration, as in the game: Sucrose's, Kazuha's, Rosaria's and Chevreuse's A4, Noelle's and Hu Tao's ATK, Nahida's A1 and Yaoyao's C4. They used to follow the giver's current stats, so a Sucrose Skill inside Kazuha's C2 field shared too little EM once the field ended.
+- Danica's Royal Guard party ATK keeps her ATK from when it begins, as in the game.
+
 ## [v1.68.1](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.68.1) (2026-12-05)
 
 ### Improved
