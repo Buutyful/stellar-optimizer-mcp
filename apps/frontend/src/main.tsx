@@ -61,10 +61,13 @@ openStorage().then(
   }
 )
 
-// Another tab saved (see openAppStorage): this one's data are no longer the latest. It saves what
-// it changed so far and nothing after; out of sight, it reloads once shown again, else it says so.
+// A tab of an older build saved, or a newer build opened (see openAppStorage): this one's data are no
+// longer the latest. It saves what it changed so far and nothing after; out of sight, it reloads
+// once shown again, else it says so. (This build's tabs send their saves: taken in, see
+// useRemoteSaves.)
 function handleStorage(this: Window, event: StorageEvent) {
   if (event.key !== 'GONewTabDetection') return
+  if (event.newValue?.startsWith('sync:')) return
   if (mode === 'newtab') return
   mode = 'newtab'
   void stopAppStorage()

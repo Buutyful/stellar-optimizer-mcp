@@ -24,10 +24,12 @@ import { SandboxStorage } from './SandboxStorage'
  * journal in localStorage (written at once), put into IndexedDB first thing at the next start.
  * Only the tab that saved last keeps a journal.
  *
- * Several tabs can be open. Opening one changes nothing for the others: each save tells them
- * (`newTabKey`), and a tab told so stops saving, its data no longer the latest (the site shows the
- * other-tab page, or reloads once it is shown again). Only data still in localStorage (to move, or
- * run on), or a site build opening here for the first time, stop the others as the tab opens.
+ * Several tabs can be open, and they keep each other up to date: each save is sent to the others
+ * (a BroadcastChannel), which hold it as it is now (`applyRemote`, nothing saved again) and tell
+ * the site (`followRemoteSaves`: it builds its database again from them). `newTabKey` tells the
+ * tabs of older builds, which stop (the site shows the other-tab page); a value starting with
+ * `sync:` is one this build sends its saves with. Data still in localStorage (to move, or run on),
+ * or a site build opening here for the first time, stop the others as the tab opens.
  */
 
 /** IndexedDB stores: the entries; facts about the move ("moved"); the backup taken by the move */
@@ -59,6 +61,18 @@ export type AppStorageKind = 'indexeddb' | 'localStorage'
 let appStorage: DBStorage | undefined
 let appKind: AppStorageKind = 'localStorage'
 let backend: IdbBackend | undefined
+const remoteListeners = new Set<(batch: KVBatch) => void>()
+
+/**
+ * Calls `listener` after another tab's save is held here (its keys and values, as that tab saved
+ * them); the returned function stops it
+ */
+export function followRemoteSaves(listener: (batch: KVBatch) => void) {
+  remoteListeners.add(listener)
+  return () => {
+    remoteListeners.delete(listener)
+  }
+}
 
 /** The app's storage (before `openAppStorage`, and in tests: localStorage, as before) */
 export function getAppStorage(): DBStorage {
@@ -152,7 +166,18 @@ export async function openAppStorage({
       // (asked again next time)
     }
   const tab = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
-  const announce = () => announceSave(tab, newTabKey)
+  const channel =
+    typeof BroadcastChannel === 'undefined'
+      ? undefined
+      : new BroadcastChannel(`${name}:saves`)
+  const announce = () => announceSave(tab, newTabKey, !!channel)
+  const share = (batch: KVBatch) => {
+    try {
+      channel?.postMessage({ tab, batch } satisfies SaveMessage)
+    } catch (e) {
+      console.error(e)
+    }
+  }
   const onLocalStorage = (): OpenedAppStorage => {
     appStorage = new DBLocalStorage(localStorage, storageType)
     appKind = 'localStorage'
@@ -194,7 +219,11 @@ export async function openAppStorage({
   let entries: [string, string][] = []
   try {
     // (a journal left by a page that closed with changes not confirmed saved: they go in first)
-    if (await replayJournal(db)) announce()
+    const replayed = await replayJournal(db)
+    if (replayed) {
+      announce()
+      share(replayed)
+    }
     // (another tab saving as this one reads: read again, after its write)
     for (let read = 0; read < 3; read++) {
       const seen = newTabKey && readLocal(newTabKey)
@@ -208,15 +237,21 @@ export async function openAppStorage({
   backend = new IdbBackend(name, db)
   const storage: DBCachedStorage = new DBCachedStorage(
     entries,
-    announcingBackend(
-      backend,
+    announcingBackend(backend, {
       announce,
-      () => storage.stopped,
+      share,
+      stopped: () => storage.stopped,
       // (the active database's own copy, refreshed as a tab opens: its data are saved already)
-      (key) => key === `extraDatabase_${storage.getDBIndex()}`
-    ),
+      quiet: (key) => key === `extraDatabase_${storage.getDBIndex()}`,
+    }),
     storageType
   )
+  if (channel)
+    channel.onmessage = ({ data }: MessageEvent<unknown>) => {
+      if (!isSaveMessage(data) || data.tab === tab || storage.stopped) return
+      if (storage.applyRemote(data.batch))
+        for (const listener of remoteListeners) listener(data.batch)
+    }
   appStorage = storage
   appKind = 'indexeddb'
   keepFromEviction()
@@ -224,25 +259,47 @@ export async function openAppStorage({
   return { storage, kind: appKind, moved: count }
 }
 
+/** A tab's save, as it sends it to the others */
+interface SaveMessage {
+  tab: string
+  batch: KVBatch
+}
+const isSaveMessage = (data: unknown): data is SaveMessage =>
+  typeof data === 'object' &&
+  data !== null &&
+  typeof (data as SaveMessage).tab === 'string' &&
+  typeof (data as SaveMessage).batch?.clear === 'boolean' &&
+  Array.isArray((data as SaveMessage).batch.entries)
+
 /**
- * Saves through `backend`, telling the other tabs first (`announce`): their data are no longer the
- * latest. Not a stopped storage's last save: it was told by another tab, which must not be told
- * back (both would stop). Nor a batch of only `quiet` keys (copies of data saved already).
+ * Saves through `backend`: the other tabs are told first (`announce`), and sent the batch once it
+ * is saved (`share`). Not a stopped storage's last save: it was told by another tab, which must not
+ * be told back. Nor a batch of only `quiet` keys (copies of data saved already).
  */
 export function announcingBackend(
   backend: KVBackend,
-  announce: () => void,
-  stopped: () => boolean,
-  quiet: (key: string) => boolean = () => false
+  {
+    announce,
+    share,
+    stopped,
+    quiet = () => false,
+  }: {
+    announce: () => void
+    share: (batch: KVBatch) => void
+    stopped: () => boolean
+    quiet?: (key: string) => boolean
+  }
 ): KVBackend {
   return {
     write(batch) {
-      if (
+      const told =
         !stopped() &&
         (batch.clear || batch.entries.some(([key]) => !quiet(key)))
-      )
-        announce()
-      return backend.write(batch)
+      if (told) announce()
+      const written = backend.write(batch)
+      // (a failed save is tried again with newer changes: sent then)
+      if (told) written.then(() => share(batch), () => undefined)
+      return written
     },
   }
 }
@@ -250,13 +307,18 @@ export function announcingBackend(
 let saves = 0
 /**
  * This tab saves: it keeps the journal from now on (not as it opens: an older tab saving still
- * needs its own), and the other tabs stop
+ * needs its own), and the tabs of older builds stop (`sync`: this build's tabs get the save itself)
  */
-function announceSave(tab: string, newTabKey: string | undefined) {
+function announceSave(
+  tab: string,
+  newTabKey: string | undefined,
+  sync: boolean
+) {
   try {
     localStorage.setItem(TAB_KEY, tab)
     // (a new value each time: the other tabs' storage event fires only on a change)
-    if (newTabKey) localStorage.setItem(newTabKey, `${tab}:${++saves}`)
+    if (newTabKey)
+      localStorage.setItem(newTabKey, `${sync ? 'sync:' : ''}${tab}:${++saves}`)
   } catch {
     // (the tab check is best effort)
   }
@@ -321,10 +383,10 @@ function keepJournal(storage: DBCachedStorage, tab: string) {
   })
 }
 
-/** Puts a journal's changes into IndexedDB (in one transaction), then removes it; true when it did */
-async function replayJournal(db: IDBDatabase) {
+/** Puts a journal's changes into IndexedDB (in one transaction), then removes it; the changes put in */
+async function replayJournal(db: IDBDatabase): Promise<KVBatch | undefined> {
   const raw = readLocal(JOURNAL_KEY)
-  if (!raw) return false
+  if (!raw) return undefined
   let journal: Journal | undefined
   try {
     const parsed = JSON.parse(raw) as Journal
@@ -355,7 +417,7 @@ async function replayJournal(db: IDBDatabase) {
   } catch {
     // (put in again next start: the same values)
   }
-  return !!journal
+  return journal && { clear: journal.clear, entries: journal.entries }
 }
 
 /**

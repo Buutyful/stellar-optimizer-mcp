@@ -13,6 +13,11 @@ const subscribe = (listener: () => void) => {
   }
 }
 
+/** Whether something is working now (a run) */
+export const isAppBusy = () => busy > 0
+/** Calls `listener` when the app starts or stops being busy; the returned function stops it */
+export const followAppBusy = subscribe
+
 /** While `active`, the app counts as busy (the header logo's ring shows a light orbiting it) */
 export function useBusySignal(active = true) {
   useEffect(() => {

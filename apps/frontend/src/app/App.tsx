@@ -40,6 +40,7 @@ import Header from './Header'
 import { SaveErrorNotice } from './SaveErrorNotice'
 import Snow from './Snow'
 import { UpdateBanner } from './UpdateBanner'
+import { useRemoteSaves } from './useRemoteSaves'
 
 type PageModule = { default: ComponentType<any> }
 /**
@@ -175,6 +176,8 @@ function App() {
   // (the active database's slot, kept with its data)
   const dbIndex = getAppStorage().getDBIndex()
   const [databases, setDatabases] = useDatabases(ArtCharDatabase, dbIndex)
+  // (another tab's saves: the databases are built again from them, no reload)
+  useRemoteSaves(dbIndex, databases, setDatabases)
   const setDatabase = useCallback(
     (index: number, db: ArtCharDatabase) => {
       const dbs = [...databases]
