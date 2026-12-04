@@ -179,7 +179,9 @@ export function energyFromRotation(
     frame: number,
     element: ElementKey,
     amount: number,
-    variance: number
+    variance: number,
+    source: CharacterKey,
+    turret?: boolean
   ) =>
     trace?.add({
       kind: 'particle',
@@ -188,6 +190,8 @@ export function energyFromRotation(
       amount,
       variance,
       catcher: timelineCatcher(frame),
+      source,
+      ...(turret && { turret: true }),
     })
   const field = fieldFrames(sim, keys)
   const total = keys.reduce((n, k) => n + (field.get(k) ?? 0), 0)
@@ -487,7 +491,9 @@ export function energyFromRotation(
               h.t + particleDelay(key),
               getCharEle(key),
               count,
-              data.skills[member.skillMode!]?.variance ?? 0
+              data.skills[member.skillMode!]?.variance ?? 0,
+              key,
+              true
             )
         }
       member.turretParticles = Math.round((made / per) * 100) / 100
@@ -558,14 +564,17 @@ export function energyFromRotation(
               hit + (second + 1) * 60 + particleDelay(key),
               element,
               skill.perSecond * Math.min(1, duration - second),
-              skill.variance
+              skill.variance,
+              key,
+              true
             )
         } else if (skill.particles)
           particlesAt(
             hit + particleDelay(key),
             element,
             skill.particles,
-            skill.variance
+            skill.variance,
+            key
           )
       })
       const flat = SKILL_FLAT_ENERGY[key]

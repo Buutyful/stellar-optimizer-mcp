@@ -4,6 +4,8 @@ export { getTeamDataWith, teamConditionals } from './data'
 export type { Snapshot, SnapshotScope } from './databaseSnapshot'
 export { databaseSnapshot } from './databaseSnapshot'
 export { calibrateDirectStats } from './directStats'
+export type { EnergyReplay } from './energyReplay'
+export { replayWithEnergy } from './energyReplay'
 export type {
   FightApplications,
   PlayedHit,
@@ -86,6 +88,7 @@ export type {
   KqmPlayed,
   KqmReplayInput,
   SimTeam,
+  WrittenOptions,
   WrittenRotation,
 } from './writtenRotation'
 export {

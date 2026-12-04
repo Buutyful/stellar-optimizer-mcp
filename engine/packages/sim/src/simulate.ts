@@ -154,6 +154,11 @@ export interface SimulationRequest {
   innateAura?: InnateAura
   /** Each Normal Attack string a kit plays: its member and how many hits the whole string has */
   normalStrings?: (characterKey: CharacterKey, length: number) => void
+  /**
+   * Frames each of a member's Bursts waits for its Energy once it is otherwise ready, by its
+   * Bursts in the order they play (the opener's first): the energy timeline's replay
+   */
+  energyWaits?: Partial<Record<CharacterKey, number[]>>
 }
 
 /**
@@ -194,6 +199,7 @@ function simulateWith(
     freezeImmune = false,
     innateAura,
     normalStrings,
+    energyWaits,
   }: SimulationRequest,
   probing: boolean
 ): SimulationResult {
@@ -271,6 +277,7 @@ function simulateWith(
     for (const member of members) live.health.ratio(member)
   }
   const player = createSimPlay(timeline, core, {
+    energyWaits,
     frameData,
     frameOverrides,
     keep,

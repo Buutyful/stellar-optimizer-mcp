@@ -20,6 +20,7 @@ export function createSimPlay(
   timeline: SimTimeline,
   core: SimCore,
   {
+    energyWaits,
     frameData,
     frameOverrides,
     keep,
@@ -30,6 +31,7 @@ export function createSimPlay(
     skipOptionalBursts,
     swapFrames,
   }: {
+    energyWaits: SimulationRequest['energyWaits']
     frameData: NonNullable<SimulationRequest['frameData']>
     frameOverrides: NonNullable<SimulationRequest['frameOverrides']>
     keep: NonNullable<SimulationRequest['keep']>
@@ -161,7 +163,7 @@ export function createSimPlay(
   const waits: SimulationResult['actions'] = []
   const swaps: NonNullable<SimulationResult['swaps']> = []
   /** Waits for readiness: what waited, when it began, how long */
-  const stalled: { label: string; t: number; frames: number }[] = []
+  const stalled: NonNullable<SimulationResult['stallSpans']> = []
   const actionData: NonNullable<SimulationResult['actionData']> = {}
   /** Groups ("[Q EEE]?"): whether each one's first action played this time */
   const groupsPlayed = new Map<number, boolean>()
@@ -475,6 +477,32 @@ export function createSimPlay(
             )
         )
         if (why) notes.add(why)
+      }
+    }
+    // a Burst short of Energy waits for it (`energyWaits`, by the member's Bursts played so far)
+    if (action.kind === 'burst' && energyWaits?.[characterKey]) {
+      const played = actions.filter(
+        (a) =>
+          a.characterKey === characterKey && a.frameKey?.startsWith('burst')
+      ).length
+      const frames = Math.round(energyWaits[characterKey]![played] ?? 0)
+      if (frames > 0) {
+        const from = live.now
+        const until = from + frames
+        while (live.now < until) {
+          live.now = Math.max(
+            live.now + 1,
+            Math.min(until, ...events.map((e) => e.t))
+          )
+          runUntil(live.now, true)
+        }
+        live.now = until
+        stalled.push({
+          label: `${characterKey} ${action.text}`,
+          t: from,
+          frames,
+          energy: true,
+        })
       }
     }
     if (action.group !== undefined) groupsPlayed.set(action.group, true)

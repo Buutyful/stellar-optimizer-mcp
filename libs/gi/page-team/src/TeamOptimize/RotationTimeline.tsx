@@ -1,4 +1,5 @@
 import { SuspenseTooltip } from '@genshin-optimizer/common/ui'
+import type { EnergyGauge } from '@genshin-optimizer/engine/energy'
 import type {
   ParsedRotation,
   SimBuffOwner,
@@ -23,6 +24,7 @@ import {
   CharacterName,
   WeaponName,
 } from '@genshin-optimizer/gi/ui'
+import BoltIcon from '@mui/icons-material/Bolt'
 import CloseIcon from '@mui/icons-material/Close'
 import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded'
 import GroupsRoundedIcon from '@mui/icons-material/GroupsRounded'
@@ -77,6 +79,7 @@ import {
   trackValueAt,
 } from './timelineModel'
 import { focusSx, numSx, quickSx, tokens } from './ui'
+import type { TimelineEnergy } from './useEnergyTimeline'
 
 const FPS = 60
 /** Ruler steps, seconds: the first giving at most ten marks */
@@ -208,7 +211,16 @@ export const RotationTimeline = memo(function RotationTimeline({
   onHit,
   control,
   countedFrom,
+  energy,
+  energyToggle,
 }: {
+  /**
+   * Each member's Energy (the timed ER calculator's): under each lane its gauge, the particles
+   * reaching it and its Energy at each Burst; the Bursts' waits for it among the lanes' waits
+   */
+  energy?: TimelineEnergy
+  /** Energy shown or not (`useEnergyShown`): a toggle beside the controls, while it can be shown */
+  energyToggle?: { on: boolean; onChange: (on: boolean) => void }
   /** Beside the detailed view's button: what the timeline shows (the writer's rotations) */
   control?: ReactNode
   /** With several rotations shown: the first counted one (its index), each after it counted too */
@@ -301,7 +313,7 @@ export const RotationTimeline = memo(function RotationTimeline({
   const stalls = useMemo(() => {
     const byMember = new Map<
       CharacterKey,
-      { t: number; frames: number; action?: string }[]
+      { t: number; frames: number; action?: string; energy?: boolean }[]
     >()
     for (const w of sim.stallSpans ?? []) {
       if (w.frames < 6 || w.t < start || w.t >= start + length) continue
@@ -311,7 +323,12 @@ export const RotationTimeline = memo(function RotationTimeline({
       const characterKey = (swap ? rest[0] : first) as CharacterKey
       byMember.set(characterKey, [
         ...(byMember.get(characterKey) ?? []),
-        { t: w.t, frames: w.frames, action: swap ? undefined : rest.join(' ') },
+        {
+          t: w.t,
+          frames: w.frames,
+          action: swap ? undefined : rest.join(' '),
+          energy: w.energy,
+        },
       ])
     }
     return byMember
@@ -675,6 +692,15 @@ export const RotationTimeline = memo(function RotationTimeline({
             </Tooltip>
           )}
           {control}
+          {energyToggle && (
+            <EnergyToggle
+              sim={sim}
+              energy={energy}
+              members={members}
+              on={energyToggle.on}
+              onChange={energyToggle.onChange}
+            />
+          )}
           <Readout
             store={store}
             pin={pin}
@@ -924,24 +950,36 @@ export const RotationTimeline = memo(function RotationTimeline({
                           title={
                             <Box sx={{ fontVariantNumeric: 'tabular-nums' }}>
                               <Box sx={{ fontWeight: 700 }}>
-                                {w.action
-                                  ? t('teamOpt.timeline.waitsFor', {
+                                {w.energy
+                                  ? t('teamOpt.timeline.waitsEnergy', {
                                       defaultValue:
-                                        'Waits {{seconds}} s for {{action}}',
+                                        'Waits {{seconds}} s for Energy to {{action}}',
                                       seconds: seconds(w.frames),
                                       action: w.action,
                                     })
-                                  : t('teamOpt.timeline.waitsSwap', {
-                                      defaultValue:
-                                        'Waits {{seconds}} s to swap in',
-                                      seconds: seconds(w.frames),
-                                    })}
+                                  : w.action
+                                    ? t('teamOpt.timeline.waitsFor', {
+                                        defaultValue:
+                                          'Waits {{seconds}} s for {{action}}',
+                                        seconds: seconds(w.frames),
+                                        action: w.action,
+                                      })
+                                    : t('teamOpt.timeline.waitsSwap', {
+                                        defaultValue:
+                                          'Waits {{seconds}} s to swap in',
+                                        seconds: seconds(w.frames),
+                                      })}
                               </Box>
                               <Box sx={{ color: 'text.secondary' }}>
-                                {t(
-                                  'teamOpt.timeline.waitsWhy',
-                                  'Not ready again yet: the team stands idle.'
-                                )}
+                                {w.energy
+                                  ? t(
+                                      'teamOpt.timeline.waitsEnergyWhy',
+                                      'Its Burst needs a full gauge at the build’s ER: the team stands idle while the particles already on their way arrive.'
+                                    )
+                                  : t(
+                                      'teamOpt.timeline.waitsWhy',
+                                      'Not ready again yet: the team stands idle.'
+                                    )}
                               </Box>
                             </Box>
                           }
@@ -963,11 +1001,12 @@ export const RotationTimeline = memo(function RotationTimeline({
                               fontSize: 10.5,
                               fontWeight: 700,
                               ...numSx,
-                              color: 'warning.main',
-                              backgroundImage: `repeating-linear-gradient(135deg, ${alpha(theme.palette.warning.main, 0.22)} 0 4px, transparent 4px 8px)`,
-                              boxShadow: `inset 0 0 0 1px ${alpha(theme.palette.warning.main, 0.45)}`,
+                              color: w.energy ? 'info.main' : 'warning.main',
+                              backgroundImage: `repeating-linear-gradient(135deg, ${alpha(w.energy ? theme.palette.info.main : theme.palette.warning.main, 0.22)} 0 4px, transparent 4px 8px)`,
+                              boxShadow: `inset 0 0 0 1px ${alpha(w.energy ? theme.palette.info.main : theme.palette.warning.main, 0.45)}`,
                             })}
                           >
+                            {w.energy && <BoltIcon />}
                             {seconds(w.frames)} s
                           </Box>
                         </Tooltip>
@@ -1277,6 +1316,18 @@ export const RotationTimeline = memo(function RotationTimeline({
                       )}
                     </Box>
                   </Box>
+                  {energy?.gauges[characterKey] && (
+                    <EnergyRow
+                      characterKey={characterKey}
+                      gauge={energy.gauges[characterKey]!}
+                      er={energy.er[characterKey]}
+                      store={store}
+                      pin={pin}
+                      start={start}
+                      length={length}
+                      pct={pct}
+                    />
+                  )}
                   {detail && (
                     <TrackGroup
                       tracks={memberTracks(characterKey)}
@@ -1488,6 +1539,372 @@ export const RotationTimeline = memo(function RotationTimeline({
     </SizeContext.Provider>
   )
 })
+
+/* ---------- each member's Energy ---------- */
+
+const energyFigure = (value: number) => Math.floor(value + 1e-6)
+
+/**
+ * A member's Energy under its lane (the timed ER calculator's): its gauge as the rotation fills
+ * and spends it at the member's ER, a dot where particles reach it (filled: caught on the field)
+ * on the gauge, and at each Burst the Energy it had then (short of what it needs: marked)
+ */
+function EnergyRow({
+  characterKey,
+  gauge,
+  er,
+  store,
+  pin,
+  start,
+  length,
+  pct,
+}: {
+  characterKey: CharacterKey
+  gauge: EnergyGauge
+  er: number | undefined
+  store: MomentStore
+  pin: TimelinePin | undefined
+  start: number
+  length: number
+  pct: (frame: number) => string
+}) {
+  const { t } = useTranslation('page_team')
+  const { gender } = useDBMeta()
+  const size = useContext(SizeContext)
+  const height = size.track + 10
+  const end = start + length
+  // (a step line: the Energy at the view's start, then each change in it)
+  const line = useMemo(() => {
+    const x = (frame: number) => ((frame - start) / length) * 1000
+    const y = (energy: number) => 100 - (energy / gauge.capacity) * 100
+    let last =
+      gauge.points.filter((p) => p.frame <= start).at(-1)?.energy ??
+      gauge.points[0]?.energy ??
+      0
+    const points = [`0,${y(last)}`]
+    for (const p of gauge.points) {
+      if (p.frame <= start || p.frame >= end) continue
+      points.push(`${x(p.frame)},${y(last)}`, `${x(p.frame)},${y(p.energy)}`)
+      last = p.energy
+    }
+    points.push(`1000,${y(last)}`)
+    return points.join(' ')
+  }, [gauge, start, end, length])
+  const inView = (frame: number) => frame >= start && frame < end
+  const top = (energy: number) =>
+    `calc(3px + ${(1 - energy / gauge.capacity) * (height - 6)}px)`
+  return (
+    <Row
+      indent
+      height={height}
+      label={
+        <Tooltip
+          arrow
+          placement="top-start"
+          title={t('teamOpt.timeline.energyTip', {
+            defaultValue:
+              'Energy at {{er}}% ER, as the rotation fills and spends it. Dots: particles reaching this member (filled: caught on the field). At each Burst, the Energy it had.',
+            er: Math.round((er ?? 1) * 1000) / 10,
+          })}
+        >
+          <span>
+            {t('teamOpt.timeline.energy', 'Energy')}
+            <Box component="span" sx={{ ml: 0.5, opacity: 0.7, ...numSx }}>
+              {Math.round((er ?? 1) * 1000) / 10}%
+            </Box>
+          </span>
+        </Tooltip>
+      }
+      value={<EnergyValue gauge={gauge} store={store} pin={pin} />}
+    >
+      <Box
+        component="svg"
+        viewBox="0 0 1000 100"
+        preserveAspectRatio="none"
+        sx={(theme) => ({
+          position: 'absolute',
+          inset: '3px 0 3px 0',
+          width: '100%',
+          height: 'calc(100% - 6px)',
+          overflow: 'visible',
+          color: laneColor(theme, characterKey),
+        })}
+      >
+        <line
+          x1="0"
+          y1="0"
+          x2="1000"
+          y2="0"
+          stroke="currentColor"
+          strokeOpacity="0.25"
+          strokeDasharray="4 4"
+          vectorEffect="non-scaling-stroke"
+        />
+        <polygon
+          points={`${line} 1000,100 0,100`}
+          fill="currentColor"
+          fillOpacity="0.14"
+        />
+        <polyline
+          points={line}
+          fill="none"
+          stroke="currentColor"
+          strokeOpacity="0.9"
+          strokeWidth="1.25"
+          vectorEffect="non-scaling-stroke"
+        />
+      </Box>
+      {gauge.arrivals
+        .filter((a) => inView(a.frame))
+        .map((a) => (
+          <SuspenseTooltip
+            key={`${a.frame}-${a.source}-${a.energy}`}
+            arrow
+            disableInteractive
+            title={
+              <Box sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                <Box sx={{ fontWeight: 700 }}>
+                  {t('teamOpt.timeline.particlesFrom', 'Particles from')}{' '}
+                  <CharacterName characterKey={a.source} gender={gender} /> ·{' '}
+                  {seconds(a.frame - start)} s
+                </Box>
+                {a.after - a.before < 0.05
+                  ? t('teamOpt.timeline.particlesOverflow', {
+                      defaultValue:
+                        '{{how}}: its gauge is full ({{full}}), they give nothing',
+                      how: a.caught
+                        ? t(
+                            'teamOpt.timeline.caughtShort',
+                            'Caught on the field'
+                          )
+                        : t('teamOpt.timeline.offFieldShort', 'Off the field'),
+                      full: gauge.capacity,
+                    })
+                  : t('teamOpt.timeline.particlesGive', {
+                      defaultValue:
+                        '+{{energy}} Energy ({{how}}) → {{after}} / {{full}}',
+                      energy: Math.round((a.after - a.before) * 10) / 10,
+                      how: a.caught
+                        ? t('teamOpt.timeline.caught', 'caught on the field')
+                        : t('teamOpt.timeline.offField', 'off the field'),
+                      after: energyFigure(a.after),
+                      full: gauge.capacity,
+                    })}
+              </Box>
+            }
+          >
+            <Box
+              sx={(theme) => {
+                const color = laneColor(theme, a.source)
+                // (on a full gauge they give nothing: faint and small)
+                const wasted = a.after - a.before < 0.05
+                const dot = wasted ? 5 : 7
+                return {
+                  position: 'absolute',
+                  left: pct(a.frame),
+                  top: top(a.after),
+                  width: dot,
+                  height: dot,
+                  ml: `${-dot / 2}px`,
+                  mt: `${-dot / 2}px`,
+                  borderRadius: '50%',
+                  bgcolor: a.caught ? color : theme.palette.contentDark.main,
+                  border: `1.5px solid ${color}`,
+                  opacity: wasted ? 0.35 : 1,
+                  zIndex: 1,
+                }
+              }}
+            />
+          </SuspenseTooltip>
+        ))}
+      {gauge.casts
+        .filter((c) => inView(c.frame))
+        .map((c) => {
+          const short = c.short > 0.05
+          return (
+            <Tooltip
+              key={c.frame}
+              arrow
+              disableInteractive
+              title={
+                <Box sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                  <Box sx={{ fontWeight: 700 }}>
+                    {t('teamOpt.timeline.burstEnergy', {
+                      defaultValue:
+                        'Burst at {{at}} s: {{energy}} / {{cost}} Energy',
+                      at: seconds(c.frame - start),
+                      energy: energyFigure(c.energy),
+                      cost: c.cost,
+                    })}
+                  </Box>
+                  {short &&
+                    t('teamOpt.timeline.burstShort', {
+                      defaultValue:
+                        '{{short}} short, and not enough on its way within 30 s',
+                      short: Math.ceil(c.short),
+                    })}
+                </Box>
+              }
+            >
+              <Box
+                component="span"
+                sx={{
+                  position: 'absolute',
+                  left: pct(c.frame),
+                  top: 0,
+                  transform: 'translateX(calc(-100% - 2px))',
+                  px: 0.375,
+                  borderRadius: 0.75,
+                  fontSize: 9.5,
+                  fontWeight: 700,
+                  lineHeight: '13px',
+                  whiteSpace: 'nowrap',
+                  ...numSx,
+                  color: short ? 'error.main' : 'text.secondary',
+                  bgcolor: (theme) =>
+                    alpha(theme.palette.contentDark.main, 0.85),
+                  zIndex: 1,
+                }}
+              >
+                {energyFigure(c.energy)}/{c.cost}
+              </Box>
+            </Tooltip>
+          )
+        })}
+    </Row>
+  )
+}
+
+/** A member's Energy at the pointed (else the pinned) moment */
+function EnergyValue({
+  gauge,
+  store,
+  pin,
+}: {
+  gauge: EnergyGauge
+  store: MomentStore
+  pin: TimelinePin | undefined
+}) {
+  const frame = useMoment(store)?.frame ?? pin?.frame
+  if (frame === undefined) return null
+  const energy =
+    gauge.points.filter((p) => p.frame <= frame).at(-1)?.energy ??
+    gauge.points[0]?.energy ??
+    0
+  return (
+    <Box component="span" sx={{ ...valueSx, color: 'text.primary' }}>
+      {energyFigure(energy)}/{gauge.capacity}
+    </Box>
+  )
+}
+
+/**
+ * Beside the timeline's controls: Energy shown or not (`energyToggle`), and while shown how long
+ * the Bursts in view waited for it at the members' ER (each member's ER in its tooltip), that none
+ * did, or that it is still being worked out
+ */
+function EnergyToggle({
+  sim,
+  energy,
+  members,
+  on,
+  onChange,
+}: {
+  sim: SimulationResult
+  energy: TimelineEnergy | undefined
+  members: CharacterKey[]
+  on: boolean
+  onChange: (on: boolean) => void
+}) {
+  const { t } = useTranslation('page_team')
+  const { gender } = useDBMeta()
+  const ready = on && !!energy
+  const waited = ready
+    ? (sim.stallSpans ?? [])
+        .filter((w) => w.energy)
+        .reduce((n, w) => n + w.frames, 0)
+    : 0
+  const never =
+    ready &&
+    energy.never.some(
+      (n) => n.frame >= sim.start && n.frame < sim.start + sim.frames
+    )
+  return (
+    <SuspenseTooltip
+      arrow
+      title={
+        <Box sx={{ fontVariantNumeric: 'tabular-nums' }}>
+          <Box sx={{ fontWeight: 700, mb: ready ? 0.25 : 0 }}>
+            {on
+              ? t(
+                  'teamOpt.timeline.energyOnTip',
+                  'Energy as the timed rotation gives it, at each build’s ER: a Burst without enough waits for it. Click to hide it.'
+                )
+              : t(
+                  'teamOpt.timeline.energyOffTip',
+                  'Show each member’s Energy at its build’s ER: the gauge, the particles reaching it, the Energy at each Burst, and how long a Burst without enough waits.'
+                )}
+          </Box>
+          {ready &&
+            members.map((k) => (
+              <Box key={k}>
+                <CharacterName characterKey={k} gender={gender} />:{' '}
+                {Math.round((energy.er[k] ?? 1) * 1000) / 10}%
+              </Box>
+            ))}
+        </Box>
+      }
+    >
+      <ButtonBase
+        aria-pressed={on}
+        onClick={() => onChange(!on)}
+        sx={(theme) => ({
+          gap: 0.375,
+          px: 1,
+          minHeight: 26,
+          flexShrink: 0,
+          borderRadius: 999,
+          fontSize: 12,
+          fontWeight: 650,
+          whiteSpace: 'nowrap',
+          ...numSx,
+          color: !on
+            ? 'text.secondary'
+            : never
+              ? 'error.main'
+              : waited
+                ? 'info.main'
+                : 'text.primary',
+          border: `1px solid ${on ? alpha(theme.palette.info.main, 0.45) : tokens.hairlineStrong}`,
+          bgcolor: on ? alpha(theme.palette.info.main, 0.1) : 'transparent',
+          ...quickSx,
+          ...focusSx,
+          '&:hover': {
+            bgcolor: on ? alpha(theme.palette.info.main, 0.16) : tokens.hover,
+          },
+          '& svg': { fontSize: 14 },
+        })}
+      >
+        <BoltIcon />
+        {!on
+          ? t('teamOpt.timeline.energy', 'Energy')
+          : !energy
+            ? t('teamOpt.timeline.energyWorking', 'Energy…')
+            : never
+              ? t(
+                  'teamOpt.timeline.energyNever',
+                  'A Burst never has the Energy'
+                )
+              : waited
+                ? t('teamOpt.timeline.energyWaited', {
+                    defaultValue: 'Waits {{seconds}} s for Energy',
+                    seconds: seconds(waited),
+                  })
+                : t('teamOpt.timeline.energyEnough', 'Energy enough')}
+      </ButtonBase>
+    </SuspenseTooltip>
+  )
+}
 
 /* ---------- rows of the detailed view ---------- */
 

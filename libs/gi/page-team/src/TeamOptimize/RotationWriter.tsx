@@ -155,6 +155,11 @@ import {
   tokens,
   type,
 } from './ui'
+import {
+  energyShownSim,
+  useEnergyShown,
+  useEnergyTimeline,
+} from './useEnergyTimeline'
 import type { TeamOptUpdate } from './useTeamOpt'
 import { kqmRotationView } from './useTeamOpt'
 
@@ -1015,8 +1020,27 @@ function WriterModal({
     }
     return out
   }, [result, sacSummary, sacHolders])
+  // with the ER calculator's timed method, Energy shown: the play from the start at each build's
+  // ER, its Bursts waiting for their Energy (the last rotation of it, or all of it, as shown)
+  const [energyOn, setEnergyOn] = useEnergyShown()
+  const { energy, available: energyAvailable } = useEnergyTimeline(
+    teamId,
+    primed ? playArgs : undefined,
+    { primed, kqm, overrides: kqmOverrides, shown: energyOn }
+  )
+  const energySim = useMemo(
+    () => energyShownSim(energy, repeating, wholeAsked),
+    [energy, repeating, wholeAsked]
+  )
+  const energyToggle = useMemo(
+    () =>
+      energyAvailable ? { on: energyOn, onChange: setEnergyOn } : undefined,
+    [energyAvailable, energyOn, setEnergyOn]
+  )
   const timelineSim =
-    (!wholeShown && sacView ? examples[sacView] : undefined) ?? shown?.sim
+    (!wholeShown && sacView ? examples[sacView] : undefined) ??
+    energySim ??
+    shown?.sim
   const [sacEnergyPreview, setSacEnergyPreview] = useState<{
     args: typeof playArgs
     noReset?: Partial<Record<CharacterKey, number>>
@@ -1201,7 +1225,12 @@ function WriterModal({
     renderHit,
     onSelect: selectStep,
     control: rotationsControl,
-    countedFrom: wholeShown ? STEADY_REPEATS - STEADY_COUNTED : undefined,
+    countedFrom:
+      wholeShown || (energySim && wholeAsked && repeating)
+        ? STEADY_REPEATS - STEADY_COUNTED
+        : undefined,
+    energy: energySim ? energy : undefined,
+    energyToggle,
   })
   // the members' stats at the timeline's moment and what each buff up then gives: their own
   // builds; on the KQM tab the shown result's (none before a result)

@@ -143,8 +143,11 @@ export interface SimulationResult {
    * shows here
    */
   stalls?: Record<string, number>
-  /** The same waits one by one: what waited, from which frame, for how long */
-  stallSpans?: { label: string; t: number; frames: number }[]
+  /**
+   * The same waits one by one: what waited, from which frame, for how long (`energy`: a Burst
+   * waiting for its Energy, `SimulationRequest.energyWaits`)
+   */
+  stallSpans?: { label: string; t: number; frames: number; energy?: true }[]
   /** Each member's actions' own frame data (before `frameData` edits), by `actionFrameKey` */
   actionData?: Partial<
     Record<

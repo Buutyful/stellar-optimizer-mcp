@@ -239,6 +239,7 @@ function prepareWritten({
   startingEmpty,
   timelineOnly,
   sacrificial = true,
+  energyWaits,
 }: {
   /** The KQM tab's: its own switches are the states where no attack sets one (`current` absent) */
   kqm?: boolean
@@ -250,6 +251,8 @@ function prepareWritten({
   timelineOnly?: boolean
   /** Replay with Composed disabled for an ER target that does not rely on resets. */
   sacrificial?: boolean
+  /** Bursts waiting for their Energy (`SimulationRequest.energyWaits`, `replayWithEnergy`) */
+  energyWaits?: Partial<Record<CharacterKey, number[]>>
   /** Record the enemy's auras over time (the writer's timeline; never KQM's many replays) */
   auraTimeline?: boolean
   /** The enemy can't be frozen (default: as the tab's enemy is, `tabEnemyFreezeImmune`) */
@@ -373,6 +376,7 @@ function prepareWritten({
     skipOptionalBursts: !!startingEmpty,
     auraTimeline,
     sacrificial,
+    ...(energyWaits && { energyWaits }),
     freezeImmune: freezeImmune ?? tabEnemyFreezeImmune(database, teamId, kqm),
     innateAura:
       innateAura === undefined
