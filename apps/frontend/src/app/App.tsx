@@ -33,6 +33,7 @@ import {
   getAppStorage,
 } from '@genshin-optimizer/common/database'
 import { useDatabases } from '@genshin-optimizer/common/database-ui'
+import { AgentBridge } from './AgentBridge'
 import ErrorBoundary from './ErrorBoundary'
 import { FeedbackButton } from './Feedback'
 import Footer from './Footer'
@@ -241,6 +242,7 @@ function App() {
                 <Content />
                 <ScrollTop />
                 <FeedbackButton />
+                <AgentBridge />
               </HashRouter>
               <SaveErrorNotice />
             </ErrorBoundary>
