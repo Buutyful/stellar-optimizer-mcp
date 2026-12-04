@@ -4,6 +4,22 @@ Every release of [Stellar Optimizer](https://gi-beta73.github.io/). The app show
 (home page, and the version in the footer). Generated from
 `libs/gi/ui/src/changelog/changelog.json` by `tools/site/release.mjs`: edit that file, not this one.
 
+## [v1.64.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.64.0) (2026-12-04)
+
+### New
+
+- Team optimize result cards show each member's level next to its constellation: quiet at 90, amber below 90 and red below 80, with the level its ascension allows in the tooltip. The member's stats window shows it too, and the team sheet and its picture mark a member below 90.
+- Each row of a member's Weapons and Artifact sets rankings has a small flower button that shows the row's five artifacts, marking the pieces the build shown now doesn't have, without picking the row.
+
+### Improved
+
+- Compact result cards put the level, constellation, talents and Energy Recharge on one line under the name, so the cards keep one height and their artifacts line up on laptop screens.
+
+### Fixed
+
+- The artifact set and weapon choosers show each member its own passive switches. They used to read the first member's: with a Pyro character first, Scroll of the Hero of Cinder City offered no Pyro reaction switch for the others, so its bonus couldn't be turned on for them.
+- Anastasya's Palestar Edict: Doom attacks take their real lengths (the third is now the longest), so Blessing of Honor rotations run about 0.4 s shorter.
+
 ## [v1.63.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.63.0) (2026-12-03)
 
 ### New
