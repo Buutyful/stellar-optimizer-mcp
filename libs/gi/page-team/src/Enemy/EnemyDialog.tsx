@@ -7,8 +7,8 @@ import { hairline } from '../TeamOptimize/ui'
 import { EnemyPanel } from './EnemyPanel'
 import { useEnemyTeam } from './enemyScope'
 import {
-  EncounterSetting,
   FreezeSetting,
+  GameModeSetting,
   InnateAuraSetting,
 } from './MoongeckoSettings'
 
@@ -47,7 +47,7 @@ export function EnemyDialog({
             <Box sx={{ mt: 2, pt: 2, borderTop: hairline }}>
               <FreezeSetting teamId={teamId} team={team} />
               <InnateAuraSetting teamId={teamId} team={team} />
-              <EncounterSetting teamId={teamId} team={team} />
+              <GameModeSetting teamId={teamId} team={team} />
             </Box>
           )}
         </Box>
