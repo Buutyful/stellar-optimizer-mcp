@@ -27,6 +27,7 @@ export {
   withRotationEnergy,
 } from './rotationEnergy'
 export {
+  energyTraceFromRotation,
   openingEnergyFromRotation,
   trackedEnergyFromRotation,
 } from './trackedEnergy'

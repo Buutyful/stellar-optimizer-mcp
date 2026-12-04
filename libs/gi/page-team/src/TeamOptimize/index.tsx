@@ -1,4 +1,5 @@
 import { InfoTooltipInline, useBottomBar } from '@genshin-optimizer/common/ui'
+import type { FightEnemy, FightTeam } from '@genshin-optimizer/engine/fight'
 import {
   appliedStygianPreset,
   enemyFight,
@@ -155,6 +156,9 @@ import {
   copyRotationToKqm,
   noteHandEdit,
   rotationIdOf,
+  savedTimingOf,
+  saveRotationTiming,
+  setOpenerDraft,
   setRotationDraft,
   useAppliedRotation,
   useEditedByHand,
@@ -735,6 +739,8 @@ export default function TeamBuildWorkspace({
   const attackStatesNow = useRef<readonly RunAttackState[]>()
   /** The bonus stats a run ranks builds with now (`fightBuffs`, set once worked out below) */
   const fightBuffsNow = useRef<Partial<Record<CharacterKey, BonusStats>>>()
+  /** The fight against the tab's enemy shown (`fightNow`, set once worked out below) */
+  const searchFightNow = useRef<{ enemy: FightEnemy; team: FightTeam }>()
   const kqmSearchBase = useMemo<RotationSearchBase | undefined>(
     () =>
       kqmShown && kqmRunTeamOpt
@@ -783,7 +789,7 @@ export default function TeamBuildWorkspace({
   const searchBase = mode === 'kqm' ? kqmSearchBase : teamSearchBase
   const searchBaseStale = mode === 'kqm' ? kqmBaseStale : teamBaseStale
   const searchButton = useCallback<SearchButton>(
-    ({ text, names, setText, saved, close }) => (
+    ({ text, names, setText, setOpener, saved, close }) => (
       <>
         <RotationCompareButton
           tab={mode === 'kqm' ? 'kqm' : 'team'}
@@ -807,8 +813,12 @@ export default function TeamBuildWorkspace({
           base={searchBase}
           teamOpt={teamOpt}
           attackStates={attackStatesNow}
+          fight={searchFightNow}
           savedOverride={saved}
-          onUse={setText}
+          onUse={(chosen, opener) => {
+            setText(chosen)
+            if (opener) setOpener(opener.opener, opener.counted)
+          }}
           onSetup={
             mode === 'inventory' && attackCount
               ? () => {
@@ -1012,6 +1022,8 @@ export default function TeamBuildWorkspace({
       : undefined
   }, [enemyTeam, fightNow, members])
   fightBuffsNow.current = fightBuffs
+  searchFightNow.current =
+    enemyTeam && fightNow ? { enemy: enemyTeam, team: fightNow } : undefined
   // The buffs an attack lists: the KQM builds' when a KQM result is shown; on the KQM tab
   // without one, the team's own without the passives of gear (KQM never shows the members' own
   // builds)
@@ -1458,18 +1470,26 @@ export default function TeamBuildWorkspace({
                     base={searchBase}
                     teamOpt={teamOpt}
                     attackStates={attackStatesNow}
+                    fight={searchFightNow}
                     disabled={running}
                     onSetup={
                       mode === 'inventory' && attackCount
                         ? () => setRunDialog(true)
                         : undefined
                     }
-                    onUse={(chosen) => {
-                      setRotationDraft(
-                        database,
-                        rotationIdOf(teamId, mode === 'kqm'),
-                        chosen
-                      )
+                    onUse={(chosen, opener) => {
+                      const rid = rotationIdOf(teamId, mode === 'kqm')
+                      setRotationDraft(database, rid, chosen)
+                      if (opener) {
+                        setOpenerDraft(database, rid, opener.opener)
+                        // (no opener is saved: counting one changes nothing until this one is used)
+                        const timing = savedTimingOf(database, rid)
+                        if (opener.counted && !timing.countOpener)
+                          saveRotationTiming(database, rid, {
+                            ...timing,
+                            countOpener: true,
+                          })
+                      }
                       writer.openWriter()
                     }}
                   />

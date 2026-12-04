@@ -1,6 +1,12 @@
 import type { ActionResult, SimContext, SimHit } from '../types'
 import { defineKit } from '../types'
-import { KQMSIM, type NormalHit, normalString, templateJump } from './common'
+import {
+  KQMSIM,
+  type NormalHit,
+  normalString,
+  templateJump,
+  warnHeldPress,
+} from './common'
 
 /* Adapted from KQM-git/kqmsim (AGPLv3), commit 7bdf45f, internal/characters/anastasya (Tsaritsa).
  * The pinned source has only the Blessing of Love; the Blessing of Honor (hold Skill, Blessed
@@ -522,9 +528,18 @@ export const kit = defineKit({
         )
         return { frames: 96, framesInto: { dash: 86, jump: 86 } }
       case 'skill': {
-        if (ctx.now < s.triumphUntil) return triumph(ctx, s)
-        if (doomReady(ctx, s)) return doom(ctx, s)
-        if (c6StrikeAt(s, ctx.now)) return c6Strike(ctx, s)
+        if (ctx.now < s.triumphUntil) {
+          warnHeldPress(ctx, 'Anastasya', action, 'Triumph')
+          return triumph(ctx, s)
+        }
+        if (doomReady(ctx, s)) {
+          warnHeldPress(ctx, 'Anastasya', action, 'Palestar Edict: Doom')
+          return doom(ctx, s)
+        }
+        if (c6StrikeAt(s, ctx.now)) {
+          warnHeldPress(ctx, 'Anastasya', action, 'Doom’s C6 strike')
+          return c6Strike(ctx, s)
+        }
         const cons = ctx.constellation('Anastasya')
         s.a1End = ctx.now + 1200
         syncAt(ctx, s, s.a1End)

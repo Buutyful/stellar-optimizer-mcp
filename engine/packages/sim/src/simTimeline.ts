@@ -74,6 +74,8 @@ export function createSimTimeline({
   }
   const notes = new Set<string>()
   const warnings = [...rotation.warnings]
+  /** The warnings of actions that failed: their index in `warnings`, the rotation they failed in */
+  const failedAt: NonNullable<SimulationResult['failedAt']> = []
   const unsupported = members.filter((m) => !kits[m])
   const moonsign = members.reduce((n, m) => n + (kits[m]?.moonsign ?? 0), 0)
   const states = new Map<CharacterKey, unknown>(
@@ -328,6 +330,7 @@ export function createSimTimeline({
     states,
     unsupported,
     warnings,
+    failedAt,
     windows,
     windowsByRef,
   }

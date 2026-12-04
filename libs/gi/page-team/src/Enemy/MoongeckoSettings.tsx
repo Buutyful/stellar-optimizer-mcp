@@ -4,6 +4,7 @@ import {
   MOONGECKO,
   startsWithoutEnergy,
 } from '@genshin-optimizer/engine/fight'
+import { PARTY_HEALERS } from '@genshin-optimizer/engine/team'
 import type {
   InnateAura,
   Team,
@@ -18,7 +19,6 @@ import type { ReactNode } from 'react'
 import { useContext, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AURA_NAME } from '../TeamOptimize/auras'
-import { PARTY_HEALERS } from '../TeamOptimize/fightTeam'
 import {
   focusSx,
   numSx,

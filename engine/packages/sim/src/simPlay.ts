@@ -56,6 +56,7 @@ export function createSimPlay(
     setState,
     states,
     warnings,
+    failedAt,
     windows,
   } = timeline
   const {
@@ -546,8 +547,10 @@ export function createSimPlay(
         keep === 'all' ||
         keep === 'play' ||
         (keep === 'last2' ? r >= repeats - 2 : r === Math.min(1, repeats - 1))
-      )
+      ) {
+        failedAt.push({ warning: warnings.length, rotation: r })
         warnings.push(result.failed)
+      }
       return
     }
     // Moonsign: Ascendant Gleam. With two or more Moonsign members, a member who is not one

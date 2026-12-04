@@ -73,6 +73,11 @@ export interface SimulationResult {
   >[]
   notes: string[]
   warnings: string[]
+  /**
+   * A whole play's (`keep: 'play'`) warnings of actions that failed: their index in `warnings` and
+   * the rotation they failed in (-1: an opener before the loops), so `keptRotations` can cut it
+   */
+  failedAt?: { warning: number; rotation: number }[]
   /** Members without a kit model: their actions were skipped */
   unsupported: CharacterKey[]
   /** The kept rotation's actions: who, which, when it started (frame) and how long it took */

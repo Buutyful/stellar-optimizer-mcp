@@ -32,7 +32,10 @@ import {
   kqmWeapons,
   setKqmBuildThreads,
 } from '@genshin-optimizer/engine/optimizers/kqm'
-import type { TeamOptMember } from '@genshin-optimizer/engine/team'
+import type {
+  FightApplications,
+  TeamOptMember,
+} from '@genshin-optimizer/engine/team'
 import { teamOptMembers } from '@genshin-optimizer/engine/team'
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import type {
@@ -103,7 +106,6 @@ import {
 } from './bento'
 import { DamageShare } from './DamageShare'
 import { kqmEnergyEstimate } from './energyEstimate'
-import type { FightApplications } from './fightTeam'
 import { fightTeamOf, useCocoonEvaluations } from './fightTeam'
 import { formatRateFull, formatRateShort, formatShare } from './format'
 import { KqmGearIcons, KqmRollLine } from './KqmBuildView'

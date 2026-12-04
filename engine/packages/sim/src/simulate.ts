@@ -213,6 +213,7 @@ function simulateWith(
   })
   const {
     auraLog,
+    failedAt,
     hits,
     live,
     notes,
@@ -405,6 +406,7 @@ function simulateWith(
     hitlagEvents: all.filter((h) => h.path.join('.') === '_marker.hitlag'),
     notes: [...notes],
     warnings,
+    ...(keep === 'play' && failedAt.length && { failedAt }),
     unsupported,
     actions: actions.filter((a) => a.start >= start && a.start < end),
     waits: waits.filter((a) => a.start >= start && a.start < end),

@@ -10,7 +10,10 @@ import type {
   TeamOptResult,
   TeamOptShortfall,
 } from '@genshin-optimizer/engine/optimizers/team'
-import type { TeamOptMember } from '@genshin-optimizer/engine/team'
+import type {
+  FightApplications,
+  TeamOptMember,
+} from '@genshin-optimizer/engine/team'
 import { teamEnergyNeeds } from '@genshin-optimizer/engine/team'
 import { artifactAsset } from '@genshin-optimizer/gi/assets'
 import type { ArtifactSetKey, CharacterKey } from '@genshin-optimizer/gi/consts'
@@ -114,7 +117,7 @@ import {
 } from './bento'
 import type { TeamBuff } from './buffs'
 import { expandStore } from './expandStore'
-import type { CocoonEvaluations, FightApplications } from './fightTeam'
+import type { CocoonEvaluations } from './fightTeam'
 import { fightTeamOf } from './fightTeam'
 import {
   formatGain,

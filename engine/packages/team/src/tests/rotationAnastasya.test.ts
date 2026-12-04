@@ -390,6 +390,22 @@ describe('Anastasya', () => {
   })
 })
 
+describe('Anastasya: Doom is pressed', () => {
+  const members: CharacterKey[] = ['Odette', 'Danica', 'Mitya', 'Anastasya']
+  const team = 'Odette E E -> Danica Q -> Mitya N1 E -> Anastasya'
+  const held = (sim: ReturnType<typeof run>) =>
+    sim.warnings.some((w) => w.includes('pressed, not held'))
+  it('a held Skill written for Doom warns: the rotation search left it out', () => {
+    // (a rotation search's find: its second and third hE were Doom's hits)
+    expect(
+      held(run(`${team} hE N1 D N3 Q N5 D N5 D N3 hE N5 hE N1`, members))
+    ).toBe(true)
+    expect(
+      held(run(`${team} hE N1 D N3 Q N5 D N5 D N3 E N5 E N1`, members))
+    ).toBe(false)
+  })
+})
+
 describe('Anastasya: stopping Doom after two stages', () => {
   // (each Doom stage frees one Sealed member: after two, the next swap can go to a freed one;
   // leaving the field ends Doom, so the next rotation's hold Skill is a hold Skill, not stage 3)

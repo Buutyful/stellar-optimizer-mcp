@@ -10,6 +10,7 @@ export {
 } from './gearEffects'
 export { annulusHitChance, diskIntersection } from './geometry'
 export { HEXEREI_CHARACTERS } from './hexerei'
+export { keptRotations } from './keptRotations'
 export { kitModels } from './kits'
 export { normalString, withHitlag } from './kits/common'
 export { lohenWillAfterHit } from './kits/Lohen'
