@@ -116,6 +116,13 @@ export function MemberStatsDialog({
   const shown = characterKey ?? last.current
   const index = members.findIndex((m) => m.characterKey === shown)
   const member = members[index]
+  // (another member: its stats slide in from the side it is on)
+  const lastIndex = useRef(index)
+  const slide = Math.sign(index - lastIndex.current)
+  const slideName = slide > 0 ? 'Next' : slide < 0 ? 'Prev' : ''
+  useEffect(() => {
+    lastIndex.current = index
+  }, [index])
 
   useEffect(() => {
     if (!characterKey || members.length < 2) return undefined
@@ -233,11 +240,17 @@ export function MemberStatsDialog({
         <Box
           key={`${ck}:${tab}`}
           sx={{
-            '@keyframes memberStatsBody': {
-              from: { opacity: 0, transform: 'translateY(4px)' },
+            // (one name per direction: keyframes of one name are one global rule)
+            [`@keyframes memberStatsBody${slideName}`]: {
+              from: {
+                opacity: 0,
+                transform: slide
+                  ? `translateX(${slide * 18}px)`
+                  : 'translateY(4px)',
+              },
               to: { opacity: 1, transform: 'none' },
             },
-            animation: `memberStatsBody .2s ${BENTO_EASE}`,
+            animation: `memberStatsBody${slideName} ${slide ? '.26s' : '.2s'} ${BENTO_EASE}`,
             '@media (prefers-reduced-motion: reduce)': { animation: 'none' },
           }}
         >

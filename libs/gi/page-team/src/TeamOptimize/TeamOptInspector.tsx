@@ -42,6 +42,7 @@ import {
   WeaponLabel,
 } from './KqmComparison'
 import { MemberAvatar } from './MemberAvatar'
+import { workingSx } from './motion'
 import { RankPiecesButton } from './RankPieces'
 import { capsLabelSx, numSx, quickSx, tokens, type } from './ui'
 
@@ -317,7 +318,14 @@ export function TeamOptInspector({
                 )}
           </Typography>
         ) : (
-          <Box sx={{ opacity: busy ? 0.55 : 1, transition: 'opacity .18s' }}>
+          <Box
+            sx={{
+              borderRadius: '12px',
+              opacity: busy ? 0.85 : 1,
+              transition: 'opacity .18s',
+              ...(busy && workingSx),
+            }}
+          >
             <RankList
               options={options}
               rotationTime={rotationTime}

@@ -76,6 +76,7 @@ vi.mock('@genshin-optimizer/gi/db', () => ({
 }))
 vi.mock('@genshin-optimizer/gi/theme', () => ({
   giCtaSx: {},
+  isHolidaySeason: () => false,
   // (the shared building blocks in ./ui read the surface tokens)
   giTokens: {
     hairline: 'rgba(236, 229, 216, 0.08)',
@@ -86,6 +87,7 @@ vi.mock('@genshin-optimizer/gi/theme', () => ({
     panelHover: '#2a2a2e',
     parchment: '#ece5d8',
     gold: '#d3bc8e',
+    signal: '#34d399',
   },
 }))
 vi.mock('@genshin-optimizer/gi/assets', () => ({
@@ -941,6 +943,10 @@ describe('KQM focused results', () => {
       expect(screen.queryByText('team DPS so far')).toBeNull()
       await act(async () => {
         vi.advanceTimersByTime(4500)
+      })
+      // (then it folds away)
+      await act(async () => {
+        vi.advanceTimersByTime(500)
       })
       expect(screen.queryByText('Final builds')).toBeNull()
     } finally {

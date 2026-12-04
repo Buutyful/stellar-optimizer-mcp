@@ -1392,6 +1392,32 @@ export const RotationTimeline = memo(function RotationTimeline({
                     }}
                   />
                 )}
+                {/* a ring where a moment was just pinned */}
+                {pin && (
+                  <Box
+                    key={pin.frame}
+                    aria-hidden
+                    sx={{
+                      position: 'absolute',
+                      top: 14,
+                      left: pct(pin.frame),
+                      width: 12,
+                      height: 12,
+                      ml: '-6px',
+                      borderRadius: '50%',
+                      border: `1.5px solid ${tokens.gold}`,
+                      '@keyframes timelinePinRipple': {
+                        from: { opacity: 0.9, transform: 'scale(.4)' },
+                        to: { opacity: 0, transform: 'scale(2.2)' },
+                      },
+                      animation:
+                        'timelinePinRipple .42s cubic-bezier(.2,.8,.2,1) both',
+                      '@media (prefers-reduced-motion: reduce)': {
+                        display: 'none',
+                      },
+                    }}
+                  />
+                )}
                 <Box
                   ref={lineRef}
                   sx={(theme) => ({
@@ -1400,8 +1426,21 @@ export const RotationTimeline = memo(function RotationTimeline({
                     bottom: 4,
                     width: '1px',
                     opacity: 0,
-                    bgcolor: alpha(theme.palette.text.primary, 0.55),
+                    bgcolor: alpha(theme.palette.text.primary, 0.6),
+                    boxShadow: `0 0 6px ${alpha(theme.palette.text.primary, 0.35)}`,
                     transition: 'opacity .12s',
+                    // the playhead's head
+                    '&::before': {
+                      content: '""',
+                      position: 'absolute',
+                      top: -3,
+                      left: -2.5,
+                      width: 6,
+                      height: 6,
+                      borderRadius: '50%',
+                      bgcolor: theme.palette.text.primary,
+                      boxShadow: `0 0 8px ${alpha(theme.palette.text.primary, 0.6)}`,
+                    },
                   })}
                 />
               </Box>

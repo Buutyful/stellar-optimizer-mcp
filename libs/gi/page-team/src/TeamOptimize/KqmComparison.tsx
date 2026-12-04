@@ -30,7 +30,6 @@ import {
   WeaponName,
   weaponSheetNs,
 } from '@genshin-optimizer/gi/ui'
-import CheckIcon from '@mui/icons-material/Check'
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline'
 import ContentCopyIcon from '@mui/icons-material/ContentCopy'
 import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline'
@@ -48,6 +47,7 @@ import {
   TextField,
   Tooltip,
   Typography,
+  useTheme,
 } from '@mui/material'
 import type { ReactNode } from 'react'
 import { startTransition, useEffect, useState } from 'react'
@@ -56,6 +56,7 @@ import { PassiveTag, useCountedPassives } from './CountedPassives'
 import { formatGain, formatRate, formatRateFull } from './format'
 import { artifactStatValue, KqmBuildView, SetLines } from './KqmBuildView'
 import { MemberAvatar } from './MemberAvatar'
+import { DrawnCheck, ease, finePointer, pressSx, workingSx } from './motion'
 import { WeaponDetails, WeaponThumb } from './TeamOptResults'
 import {
   capsLabelSx,
@@ -673,9 +674,12 @@ export function KqmCompare({
                 </Box>
                 <Box
                   sx={{
-                    // (the rankings shown before, until the pick's: still to pick from)
-                    opacity: busy ? 0.55 : 1,
+                    // (the rankings shown before, until the pick's: still to pick from, a light
+                    // passing over them while the pick's are worked out)
+                    borderRadius: '12px',
+                    opacity: busy ? 0.85 : 1,
                     transition: 'opacity .18s',
+                    ...(busy && workingSx),
                   }}
                 >
                   <RankList
@@ -917,6 +921,7 @@ export function CopyRankingButton({
     'weaponNames_gen',
     'artifactNames_gen',
   ])
+  const theme = useTheme()
   const [copied, setCopied] = useState(false)
   const best = options.find((o) => !o.unmet)?.total ?? options[0]?.total ?? 0
   const copy = () => {
@@ -991,7 +996,7 @@ export function CopyRankingButton({
       aria-label={t('teamOpt.kqm.copyRanking', 'Copy as a table')}
       startIcon={
         copied ? (
-          <CheckIcon sx={{ fontSize: 17 }} />
+          <DrawnCheck size={17} color={theme.palette.success.main} />
         ) : (
           <ContentCopyIcon sx={{ fontSize: 16 }} />
         )
@@ -1001,6 +1006,7 @@ export function CopyRankingButton({
         whiteSpace: 'nowrap',
         color: copied ? 'success.main' : 'text.secondary',
         ...quickSx,
+        ...pressSx,
         ...focusSx,
         '&:hover': { color: copied ? 'success.main' : 'text.primary' },
         '& .MuiButton-startIcon': { mr: { xs: 0, sm: 0.75 }, ml: 0 },
@@ -1131,6 +1137,11 @@ export function RankList<O extends RankOption>({
             bgcolor: alpha(giTokens.parchment, active ? 0.08 : 0.035),
           },
           '&:hover .rank-bar': { filter: 'brightness(1.25)' },
+          '&:active:not(.Mui-disabled)': { transform: 'scale(.99)' },
+          '& img': { transition: `transform .3s ${ease.spring}` },
+          [finePointer]: {
+            '&:hover img:first-of-type': { transform: 'scale(1.06)' },
+          },
           '&.Mui-focusVisible': {
             outline: `2px solid ${alpha(theme.palette.text.primary, 0.8)}`,
             outlineOffset: -2,

@@ -1,6 +1,6 @@
 import { useDataManagerEntries } from '@genshin-optimizer/common/database-ui'
 import { aboveBottomBar, BootstrapTooltip } from '@genshin-optimizer/common/ui'
-import { clamp, objPathValue } from '@genshin-optimizer/common/util'
+import { objPathValue } from '@genshin-optimizer/common/util'
 import {
   calculateEnergyRecharge,
   isCalcEnergyWeapon,
@@ -83,6 +83,7 @@ import {
   TextField,
   Tooltip,
   Typography,
+  useTheme,
 } from '@mui/material'
 import type { SxProps, Theme } from '@mui/material/styles'
 import { visuallyHidden } from '@mui/utils'
@@ -134,6 +135,7 @@ import {
   TagText,
   TalentBadge,
 } from './memberBadges'
+import { AnimatedNumber, DrawnCheck, sheenOnceSx } from './motion'
 import type { ResultDetailsData } from './ResultDetails'
 import { useResultDetails } from './ResultDetails'
 import { ResultLayoutSwitch } from './ResultLayoutSwitch'
@@ -162,22 +164,41 @@ const COLLAPSE_MS = 180
 
 /** What Equip or Save as builds did, in place of its button */
 function AppliedStatus({ children }: { children: ReactNode }) {
+  const theme = useTheme()
   return (
     <Typography
       role="status"
-      sx={{
+      sx={(theme) => ({
+        position: 'relative',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        gap: 0.5,
+        gap: 0.75,
         minHeight: 36,
         px: 1,
         fontSize: 14,
         fontWeight: 600,
         color: 'success.main',
-      }}
+        // (a soft flash behind it as it comes)
+        '&::before': {
+          content: '""',
+          position: 'absolute',
+          inset: -6,
+          borderRadius: 999,
+          pointerEvents: 'none',
+          background: `radial-gradient(closest-side, ${alpha(theme.palette.success.main, 0.22)}, transparent)`,
+          animation: 'appliedFlash .6s ease-out both',
+        },
+        '@keyframes appliedFlash': {
+          from: { opacity: 1, transform: 'scale(.6)' },
+          to: { opacity: 0, transform: 'scale(1.15)' },
+        },
+        '@media (prefers-reduced-motion: reduce)': {
+          '&::before': { display: 'none' },
+        },
+      })}
     >
-      <CheckIcon sx={{ fontSize: 18 }} />
+      <DrawnCheck size={18} color={theme.palette.success.main} />
       {children}
     </Typography>
   )
@@ -511,9 +532,9 @@ export function TeamOptResults({
   const layoutSwitch = <ResultLayoutSwitch />
 
   return (
-    <Panel sx={{ ...(reveal && sheenSx) }}>
+    <Panel sx={{ position: 'relative', ...(reveal && sheenOnceSx) }}>
       <Box sx={{ containerType: 'inline-size' }}>
-        <BentoGrid members={members.length}>
+        <BentoGrid members={members.length} accents={accents}>
           {/* the headline (the team's damage), who deals it, the actions; discard in the corner */}
           <Box
             className={wide ? 'bento-hero bento-full' : 'bento-hero'}
@@ -584,9 +605,11 @@ export function TeamOptResults({
                       fontFeatureSettings: '"tnum", "ss01"',
                     }}
                   >
-                    <CountUp
+                    <AnimatedNumber
                       value={after.total}
-                      animate={reveal}
+                      from={reveal ? 0 : undefined}
+                      duration={reveal ? 900 : 600}
+                      reserve="start"
                       format={(v) => formatRateFull(v, rotationTime)}
                     />
                   </Typography>
@@ -1908,13 +1931,37 @@ export function TeamOptResults({
             pl: 1.5,
             pr: 1,
             py: 0.75,
+            position: 'relative',
+            overflow: 'hidden',
             borderRadius: 2.5,
             bgcolor: tokens.raised,
             border: `1px solid ${tokens.hairlineStrong}`,
             boxShadow: '0 12px 32px rgba(0, 0, 0, 0.55)',
             fontSize: 13.5,
+            // (the time left to undo drains; it waits while pointed at, as the toast does)
+            '&:hover .toast-timer': { animationPlayState: 'paused' },
           }}
         >
+          <Box
+            key={lastExcluded}
+            className="toast-timer"
+            aria-hidden
+            sx={{
+              position: 'absolute',
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: 2,
+              transformOrigin: 'left',
+              bgcolor: alpha(giTokens.parchment, 0.35),
+              '@keyframes toastDrain': {
+                from: { transform: 'scaleX(1)' },
+                to: { transform: 'scaleX(0)' },
+              },
+              animation: 'toastDrain 8s linear both',
+              '@media (prefers-reduced-motion: reduce)': { display: 'none' },
+            }}
+          />
           <ExcludeIcon sx={{ fontSize: 18, color: 'text.secondary' }} />
           <Box component="span" sx={{ flex: '1 1 220px', minWidth: 0 }}>
             {t(
@@ -2487,55 +2534,6 @@ const cardInSx = {
   animation: 'teamOptCardIn .55s cubic-bezier(.2,.7,.2,1) both',
 } as const
 
-/** A light that sweeps the result's panel once as it appears */
-const sheenSx = {
-  position: 'relative',
-  '&::after': {
-    content: '""',
-    position: 'absolute',
-    inset: 0,
-    borderRadius: 'inherit',
-    pointerEvents: 'none',
-    background:
-      'linear-gradient(105deg, transparent 35%, rgba(255, 255, 255, .06) 50%, transparent 65%)',
-    backgroundSize: '260% 100%',
-    animation: 'teamOptSheen 1.2s cubic-bezier(.3,.6,.3,1) .1s both',
-  },
-  '@keyframes teamOptSheen': {
-    from: { backgroundPosition: '130% 0', opacity: 1 },
-    to: { backgroundPosition: '-30% 0', opacity: 0 },
-  },
-} as const
-
-/** `value` counting up from 0 when `animate` (once, as it first shows), else as it is */
-function CountUp({
-  value,
-  animate,
-  format,
-}: {
-  value: number
-  animate: boolean
-  format: (value: number) => string
-}) {
-  const [shown, setShown] = useState(animate ? 0 : value)
-  const counted = useRef(!animate)
-  useEffect(() => {
-    if (counted.current) return setShown(value)
-    const start = performance.now()
-    let frame = 0
-    const step = (now: number) => {
-      const k = clamp((now - start) / COUNT_UP_MS, 0, 1)
-      setShown(value * (1 - (1 - k) ** 3))
-      if (k < 1) frame = requestAnimationFrame(step)
-      else counted.current = true
-    }
-    frame = requestAnimationFrame(step)
-    return () => cancelAnimationFrame(frame)
-  }, [value])
-  return format(shown)
-}
-const COUNT_UP_MS = 900
-
 function MemberResult({
   member,
   variant,
@@ -2787,6 +2785,7 @@ function MemberResult({
   return (
     <Box
       className={`bento-member bento-${variant}`}
+      data-member={member.characterKey}
       sx={(theme) => ({
         ...memberTileSx(theme, selected, revealDelay),
         p: compactCard ? 1.5 : 2,
@@ -3062,9 +3061,9 @@ function MemberResult({
                   sx={{
                     position: 'relative',
                     minWidth: 0,
-                    transition: `transform .2s ${EASE}`,
+                    transition: `filter .2s ${EASE}`,
                     '@media (hover: hover)': {
-                      '&:hover': { transform: 'translateY(-2px)' },
+                      '&:hover': { filter: 'brightness(1.12)' },
                     },
                     '@media (prefers-reduced-motion: reduce)': {
                       transition: 'none',
