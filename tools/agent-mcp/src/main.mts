@@ -29,9 +29,9 @@ const bridge = startBridge({
 const ROTATION_FORMAT = `Rotation text format (the site's simulator): steps separated by "->", each starting with the member's name (character key, or a nickname such as Tsaritsa for Anastasya) followed by actions: E tapped Skill, hE held Skill, Q Burst, N1-N6 a Normal Attack string of that many hits, CA Charged Attack, P plunge, D dash, J jump, W1.5 wait 1.5 s, 2[N5 D] a group repeated, E?/Q? only when ready. A trailing "-> Name" with no actions marks where the rotation loops. Example: "Mitya E -> Danica Q -> Odette E E -> Tsaritsa hE Q 2[N5 D] N3 D E E E -> Mitya".`
 
 const server = new McpServer(
-  { name: 'stellar-optimizer', version: '0.3.0' },
+  { name: 'stellar-optimizer', version: '0.4.0' },
   {
-    instructions: `Drives the user's Stellar Optimizer tab (a Genshin Impact build and team optimizer) so results show on their screen. Typical flow for "team optimize A B C D": list_characters to see what the user owns and how it is built, find_rotations for the team, open_team with the best exact-team template (or a rotation you write), then run_team_optimize, which runs Optimize gear on the team's page and returns each member's best weapon and artifacts from the user's inventory with the team's DPS. Change what is optimized with team_options before running (members, weapons, minimum Energy Recharge, a set a member must wear), and try other constellations, levels or talents with set_character (ask the user first for their own characters). Report what the tools return, including warnings, unmet requirements and members the user does not own; never invent damage numbers. ${ROTATION_FORMAT}`,
+    instructions: `Drives the user's Stellar Optimizer tab (a Genshin Impact build and team optimizer) so results show on their screen. Typical flow for "team optimize A B C D": stellar_status (an empty database needs import_database first), list_characters to see what the user owns and how it is built, find_rotations for the team, open_team with the best exact-team template (or a rotation you write and check with check_rotation first), then run_team_optimize, which runs Optimize gear on the team's page and returns each member's best weapon and artifacts from the user's inventory with the team's DPS. Change what is optimized with team_options before running (members, Quick or Full search, weapons and which weapons each member may get, minimum Energy Recharge, a set a member must wear); try a weapon the user lacks with add_weapon (and remove_weapon after), and other constellations, levels or talents with set_character (ask the user first for their own characters). Every result is kept: give runs a label and compare scenarios with compare_runs, which also names the best team found (one run can beat another with fewer rules: report the best). Report what the tools return, including warnings, notes, unmet requirements and members the user does not own; never invent damage numbers. ${ROTATION_FORMAT}`,
   }
 )
 
@@ -70,11 +70,11 @@ server.registerTool(
   {
     title: 'Stellar Optimizer status',
     description:
-      "Whether the user's Stellar Optimizer tab is connected, the page it shows, and how much is in its database (characters, weapons, artifacts, teams). Call it first when unsure the site is open.",
+      "Whether the user's Stellar Optimizer tab is connected (and in which browser: Team optimize cannot run in the Claude app's browser pane), the page it shows, and how much is in its database (characters, weapons, artifacts, teams), with a hint when it is empty. Several agent sessions share the tab: the first one's server owns the bridge (role hub), the others pass their calls through it (role relay). Call it first when unsure the site is open.",
     inputSchema: {},
   },
   async () => {
-    const connection = bridge.status()
+    const connection = await bridge.status()
     if (!connection.tabConnected)
       return {
         content: [{ type: 'text', text: JSON.stringify({ connection }) }],
@@ -169,15 +169,119 @@ server.registerTool(
 )
 
 server.registerTool(
+  'list_weapons',
+  {
+    title: "List the user's weapons",
+    description:
+      "The weapons in the user's Stellar Optimizer inventory, with ids (team_options memberWeapons and remove_weapon take them), level, refinement, who holds each (heldBy) and whether it is a hypothetical one the agent added. 4★ and up by default.",
+    inputSchema: {
+      member: z
+        .string()
+        .optional()
+        .describe('Only the weapons this character can wield'),
+      type: z
+        .enum(['sword', 'claymore', 'polearm', 'bow', 'catalyst'])
+        .optional(),
+      key: z.string().optional().describe('Only copies of this weapon key'),
+      minRarity: z
+        .number()
+        .int()
+        .min(1)
+        .max(5)
+        .optional()
+        .describe('Lowest rarity listed (default 4)'),
+      hypotheticalOnly: z
+        .boolean()
+        .optional()
+        .describe('Only the weapons the agent added'),
+    },
+    annotations: { readOnlyHint: true },
+  },
+  async (args) => run('list_weapons', args)
+)
+
+server.registerTool(
+  'add_weapon',
+  {
+    title: 'Add a hypothetical weapon',
+    description:
+      "Adds a weapon to the user's inventory, unequipped, for what-ifs (\"with an R1 Staff of Homa\"): a run with optimizeWeapons on can then give it to a member, or team_options memberWeapons can make a member use only it. The agent's weapons are marked hypothetical in results and remove_weapon takes them away without touching the user's own. Remove them once the what-if is answered.",
+    inputSchema: {
+      key: z.string().describe('Weapon key, e.g. "StaffOfHoma"'),
+      level: z.number().int().min(1).max(90).optional().describe('Default 90'),
+      refinement: z
+        .number()
+        .int()
+        .min(1)
+        .max(5)
+        .optional()
+        .describe('Default 1'),
+    },
+  },
+  async (args) => run('add_weapon', args)
+)
+
+server.registerTool(
+  'remove_weapon',
+  {
+    title: 'Remove a weapon',
+    description:
+      "Removes a weapon from the user's inventory: a hypothetical one the agent added (no confirm needed), or all of them with allHypothetical. Nothing else changes. A weapon of the user's own needs confirm: true, after asking the user. An equipped weapon is never removed.",
+    inputSchema: {
+      weaponId: z
+        .string()
+        .optional()
+        .describe('An id from list_weapons or add_weapon'),
+      allHypothetical: z
+        .boolean()
+        .optional()
+        .describe('Remove every weapon the agent added'),
+      confirm: z
+        .boolean()
+        .optional()
+        .describe(
+          'true once the user agreed to remove one of their own weapons'
+        ),
+    },
+    annotations: { destructiveHint: true },
+  },
+  async (args) => run('remove_weapon', args)
+)
+
+server.registerTool(
   'find_rotations',
   {
     title: 'Find rotation templates',
     description:
-      'Built-in rotation templates (from KQM guides and community calcs, each checked in the simulator) for a team: those written for exactly these members first (exactTeam: true), then those sharing the most members. Each has its rotation text, opener, length in seconds and source.',
+      "Built-in rotation templates (from KQM guides and community calcs, each checked in the simulator) for a team: those written for exactly these members first (exactTeam: true), then those sharing the most members. Each has its rotation text, opener, length in seconds and source. Without one for exactly this team it also gives each member's parts (how it plays as main DPS or support in the templates, whether the simulator has its kit) to write one from; check what you write with check_rotation.",
     inputSchema: { members },
     annotations: { readOnlyHint: true },
   },
   async (args) => run('find_rotations', args)
+)
+
+server.registerTool(
+  'check_rotation',
+  {
+    title: 'Check a written rotation',
+    description: `Plays a rotation in the site's simulator for a team, as the site does before it uses one, without creating a team: whether it plays cleanly (ok), the steps it could not read, actions that failed (an action the member cannot do then, a Burst without its Energy...), members the simulator has no kit for, waits of half a second or more (an action not ready yet), its length, each member's actions and field time, and the actions as they played. It uses the user's constellations and equipped weapons and sets unless constellations are given. Check a rotation you wrote before open_team. ${ROTATION_FORMAT}`,
+    inputSchema: {
+      members,
+      rotation: z.string().describe('Rotation text'),
+      opener: z
+        .string()
+        .optional()
+        .describe('The first rotation, when it differs from the loop'),
+      constellations: z
+        .record(z.string(), z.number().int().min(0).max(6))
+        .optional()
+        .describe(
+          'Constellations to play at instead of the user\'s, e.g. {"Mitya": 2}'
+        ),
+    },
+    annotations: { readOnlyHint: true },
+  },
+  async (args) => run('check_rotation', args, 60_000)
 )
 
 server.registerTool(
@@ -232,23 +336,48 @@ server.registerTool(
 )
 
 const teamId = z.string().describe('A teamId from list_teams or open_team')
+const detail = z
+  .enum(['compact', 'full'])
+  .optional()
+  .describe(
+    "compact (default): sets and main stats per member; full: also every artifact's substats"
+  )
 
 server.registerTool(
   'team_options',
   {
     title: 'Team optimize settings',
     description:
-      'Reads a team\'s Optimize gear settings and changes the ones given: which members are optimized (the others keep their current build), whether weapons are chosen too, whether artifacts equipped on characters outside the team may be taken, Energy Recharge minimums, and a 4-piece set a member must wear. Energy "auto" works each minimum out from the rotation; giving minEnergyRecharge switches to "manual". Call it with only teamId to read the settings.',
+      'Reads a team\'s Optimize gear settings and changes the ones given: which members are optimized (the others keep their current build), Quick or Full search, whether weapons are chosen too and which weapons each member may get, whether artifacts equipped on characters outside the team may be taken, Energy Recharge minimums, and a 4-piece set a member must wear. Energy "auto" works each minimum out from the rotation; giving minEnergyRecharge switches to "manual". Its weapons field says, per member, what weapon it can end up with. Call it with only teamId to read the settings.',
     inputSchema: {
       teamId,
       optimize: members
         .optional()
         .describe('The members to optimize; the others keep their build'),
+      search: z
+        .enum(['quick', 'full'])
+        .optional()
+        .describe(
+          'Quick (default) first narrows each slot to the artifacts that can matter and may rarely miss the best build; Full searches every artifact and also tries trading 4-piece sets between members (slower)'
+        ),
       optimizeWeapons: z
         .boolean()
         .optional()
         .describe(
           "Also choose each optimized member's weapon from the inventory"
+        ),
+      memberWeapons: z
+        .record(
+          z.string(),
+          z.union([
+            z.enum(['own', 'any']),
+            z.object({ only: z.array(z.string()).min(1) }).strict(),
+            z.object({ exclude: z.array(z.string()).min(1) }).strict(),
+          ])
+        )
+        .optional()
+        .describe(
+          'Per member, the weapons it may get when optimizeWeapons is on: "own" keeps its weapon (its artifacts are still optimized), "any" allows every weapon allowed for the team, {"only": [...]} or {"exclude": [...]} with weapon ids (list_weapons) or keys (every copy), e.g. {"Danica": "own", "Mitya": {"only": ["StaffOfHoma"]}}. A member left with no allowed weapon keeps its own.'
         ),
       useOtherCharacters: z
         .boolean()
@@ -319,9 +448,16 @@ server.registerTool(
   {
     title: 'Run Team optimize',
     description:
-      'Runs Optimize gear for a team in the user\'s tab (opening its Team optimize page), with its saved settings (see team_options), and waits for the result: the team\'s damage and DPS before and after, and per member its damage share, chosen weapon and artifacts (set, main stat, substats, and which character holds each piece now: "from"), final stats and any unmet requirement. Nothing is equipped: the user sees the result on the page and equips it there. A long run comes back as "running": call team_results later.',
+      'Runs Optimize gear for a team in the user\'s tab (opening its Team optimize page), with its saved settings (see team_options), and waits for the result: the team\'s damage and DPS before and after, and per member its damage share, chosen weapon, artifact sets and main stats (movedFrom: the pieces it takes from another character or the inventory), final stats and any unmet requirement, with notes that explain anything unusual. detail "full" adds every piece\'s substats. Nothing is equipped: the user sees the result on the page and equips it there. Each result is kept with a runId for compare_runs. It cannot run in the Claude app\'s browser pane. A long run comes back as "running": call team_results later.',
     inputSchema: {
       teamId,
+      label: z
+        .string()
+        .optional()
+        .describe(
+          'A name for this scenario in compare_runs, e.g. "Furnace on Danica"'
+        ),
+      detail,
       waitSeconds: z
         .number()
         .optional()
@@ -339,11 +475,29 @@ server.registerTool(
   {
     title: 'Team optimize result',
     description:
-      "A team's latest Optimize gear result, in the same form as run_team_optimize returns it, or the progress of a run still going.",
-    inputSchema: { teamId },
+      "A team's latest Optimize gear result, in the same form as run_team_optimize returns it (kept for compare_runs), or the progress of a run still going.",
+    inputSchema: { teamId, detail },
     annotations: { readOnlyHint: true },
   },
   async (args) => run('team_results', args, 60_000)
+)
+
+server.registerTool(
+  'compare_runs',
+  {
+    title: 'Compare Team optimize results',
+    description:
+      "The Team optimize results kept so far (each run_team_optimize or team_results result, the latest 40), compact: label, settings and constellations it was found with, team DPS, and per member DPS, weapon, sets, main stats and Energy Recharge; the best one marked and how far each is from it. With runIds (2 to 6), also what differs between them, member by member and in their settings. A team's page keeps only its latest result: this is how to compare scenarios.",
+    inputSchema: {
+      teamId: z.string().optional().describe("Only this team's runs"),
+      runIds: z
+        .array(z.string())
+        .optional()
+        .describe('Only these runs, e.g. ["r3", "r5"]'),
+    },
+    annotations: { readOnlyHint: true },
+  },
+  async (args) => run('compare_runs', args)
 )
 
 await server.connect(new StdioServerTransport())

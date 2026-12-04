@@ -40,6 +40,7 @@ import { useTranslation } from 'react-i18next'
 import { readAutoRankEquipment } from './autoRankEquipment'
 import { teamRunRotationForRun } from './rotationReplay'
 import { playedRotationKey } from './rotationStore'
+import { runErrorMessage } from './runErrorMessage'
 import { sameBuildRoster, teamRoster, teamRunKey } from './runScope'
 import { damageInputsKey, inventoryRequirementsKey } from './useTeamOpt'
 
@@ -505,7 +506,10 @@ export function useTeamOptRun(teamId: string) {
             requirementsUnmet: e.shortfalls,
           })
         else
-          setState({ type: 'error', message: (e as Error)?.message ?? `${e}` })
+          setState({
+            type: 'error',
+            message: runErrorMessage((e as Error)?.message ?? `${e}`),
+          })
       } finally {
         stopFollowing()
         if (mine()) cancelRef.current = () => {}
