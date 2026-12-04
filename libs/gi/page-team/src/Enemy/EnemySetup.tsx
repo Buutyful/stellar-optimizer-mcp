@@ -51,6 +51,7 @@ import { EnemyHeadline, levelOf, ResGrid } from './EnemyPanel'
 import { useEnemyTeam, useSetEnemy } from './enemyScope'
 import { formatHp } from './hp'
 import {
+  EncounterSetting,
   FreezeSetting,
   InnateAuraSetting,
   MoongeckoSettings,
@@ -343,6 +344,12 @@ export function EnemySetup({
               inline
             />
             <InnateAuraSetting
+              teamId={teamId}
+              team={team}
+              disabled={disabled}
+              inline
+            />
+            <EncounterSetting
               teamId={teamId}
               team={team}
               disabled={disabled}

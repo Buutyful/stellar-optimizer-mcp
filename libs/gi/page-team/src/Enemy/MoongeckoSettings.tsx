@@ -9,13 +9,13 @@ import type {
   Team,
   TeamFightSettings,
 } from '@genshin-optimizer/gi/db'
-import { innateAuraKeys } from '@genshin-optimizer/gi/db'
+import { initTeamOpt, innateAuraKeys } from '@genshin-optimizer/gi/db'
 import { useDatabase } from '@genshin-optimizer/gi/db-ui'
 import { ElementIcon } from '@genshin-optimizer/gi/svgicons'
 import { giTokens } from '@genshin-optimizer/gi/theme'
 import { alpha, Box, ButtonBase, InputBase, Typography } from '@mui/material'
 import type { ReactNode } from 'react'
-import { useEffect, useState } from 'react'
+import { useContext, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AURA_NAME } from '../TeamOptimize/auras'
 import { PARTY_HEALERS } from '../TeamOptimize/fightTeam'
@@ -27,7 +27,8 @@ import {
   tokens,
   type,
 } from '../TeamOptimize/ui'
-import { useSetEnemy } from './enemyScope'
+import { calculatorEncounter, type Encounter, setEncounter } from './encounter'
+import { EnemyScopeContext, useSetEnemy } from './enemyScope'
 
 /** A ward kept past its 35 s, as set: the most it can be given */
 const NOT_IN_TIME = 60
@@ -424,6 +425,83 @@ export function InnateAuraSetting({
               disabled,
             }
           }),
+        ]}
+      />
+    </Row>
+  )
+}
+
+/**
+ * Spiral Abyss or Stygian Onslaught, as the tab's ER calculator counts enemy particles: the Abyss's
+ * enemies drop some (9 over the clear time), a Stygian boss none
+ */
+export function EncounterSetting({
+  teamId,
+  team,
+  disabled,
+  inline,
+}: {
+  teamId: string
+  team: Team
+  disabled?: boolean
+  inline?: boolean
+}) {
+  const { t } = useTranslation('page_team')
+  const scope = useContext(EnemyScopeContext)
+  const database = useDatabase()
+  const stygian =
+    calculatorEncounter(
+      scope === 'kqm'
+        ? team.teamOpt?.kqm?.energyCalculator
+        : team.teamOpt?.energyCalculator
+    ) === 'stygian'
+  const set = (value: Encounter) =>
+    database.teams.set(teamId, (saved) => {
+      const teamOpt = saved.teamOpt ?? initTeamOpt()
+      const keys = saved.loadoutData.flatMap((datum) => {
+        const key = datum && database.teamChars.get(datum.teamCharId)?.key
+        return key ? [key] : []
+      })
+      setEncounter(teamOpt, scope === 'kqm', keys, value)
+      saved.teamOpt = teamOpt
+    })
+  return (
+    <Row
+      label={t('enemy.encounter', 'Encounter')}
+      inline={inline}
+      hint={
+        stygian
+          ? t(
+              'enemy.encounterStygianHint',
+              'A Stygian boss drops no Energy particles: the ER calculator counts none.'
+            )
+          : undefined
+      }
+    >
+      <Segmented
+        size="small"
+        value={stygian ? 'stygian' : 'abyss'}
+        onChange={set}
+        aria-label={t('enemy.encounter', 'Encounter')}
+        options={[
+          {
+            value: 'abyss',
+            label: t('enemy.encounterAbyss', 'Spiral Abyss'),
+            tip: t(
+              'enemy.encounterAbyssTip',
+              'Enemies drop Energy particles: 9 over the clear time in the ER calculator.'
+            ),
+            disabled,
+          },
+          {
+            value: 'stygian',
+            label: t('enemy.encounterStygian', 'Stygian Onslaught'),
+            tip: t(
+              'enemy.encounterStygianTip',
+              'The boss drops no Energy particles: 0 in the ER calculator.'
+            ),
+            disabled,
+          },
         ]}
       />
     </Row>
