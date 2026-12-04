@@ -1,4 +1,5 @@
 import { openAppStorage } from '@genshin-optimizer/common/database'
+import { currentBuild } from './updateCheck'
 
 /**
  * localStorage keys that stay there when the data move to IndexedDB: this device's settings and
@@ -42,5 +43,6 @@ export function openStorage() {
     name: 'stellar-optimizer',
     keepLocal,
     newTabKey: 'GONewTabDetection',
+    build: currentBuild,
   })
 }

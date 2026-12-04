@@ -174,11 +174,7 @@ function whenIdle(fn: () => void): () => void {
 function App() {
   // (the active database's slot, kept with its data)
   const dbIndex = getAppStorage().getDBIndex()
-  const [databases, setDatabases] = useDatabases(
-    ArtCharDatabase,
-    dbIndex,
-    'GONewTabDetection'
-  )
+  const [databases, setDatabases] = useDatabases(ArtCharDatabase, dbIndex)
   const setDatabase = useCallback(
     (index: number, db: ArtCharDatabase) => {
       const dbs = [...databases]

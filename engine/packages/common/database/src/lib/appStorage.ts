@@ -22,7 +22,12 @@ import { SandboxStorage } from './SandboxStorage'
  * Changes are saved as they are made. A browser can drop a write still under way when the page
  * closes, so then (and when the page is hidden) what is not confirmed saved also goes to a small
  * journal in localStorage (written at once), put into IndexedDB first thing at the next start.
- * Only the newest tab keeps a journal: an older tab's changes never come after a newer tab's.
+ * Only the tab that saved last keeps a journal.
+ *
+ * Several tabs can be open. Opening one changes nothing for the others: each save tells them
+ * (`newTabKey`), and a tab told so stops saving, its data no longer the latest (the site shows the
+ * other-tab page, or reloads once it is shown again). Only data still in localStorage (to move, or
+ * run on), or a site build opening here for the first time, stop the others as the tab opens.
  */
 
 /** IndexedDB stores: the entries; facts about the move ("moved"); the backup taken by the move */
@@ -38,10 +43,12 @@ export const MOVED_KEY = 'go_storage'
 const MOVED = 'indexeddb'
 /** In localStorage: the changes a page had not confirmed saved when it closed (or was hidden) */
 const JOURNAL_KEY = 'go_storage_journal'
-/** In localStorage: the newest tab (its id): only it keeps a journal */
+/** In localStorage: the tab that saved last (its id): only it keeps a journal */
 const TAB_KEY = 'go_storage_tab'
+/** In localStorage: the site's build that last opened here (`build`) */
+const BUILD_KEY = 'go_storage_build'
 /** localStorage keys of the storage itself: never moved */
-const OWN_KEYS = [MOVED_KEY, JOURNAL_KEY, TAB_KEY]
+const OWN_KEYS = [MOVED_KEY, JOURNAL_KEY, TAB_KEY, BUILD_KEY]
 /** How long opening IndexedDB may take before the app gives up on it */
 const OPEN_TIMEOUT_MS = 10000
 /** When moving, how long an older tab (told this one opened) has to stop writing to localStorage */
@@ -100,8 +107,13 @@ export interface OpenAppStorageOptions {
   name: string
   /** localStorage keys that stay there: this device's settings, which the app reads directly */
   keepLocal: (key: string) => boolean
-  /** The localStorage key other tabs watch to stop when a new tab opens */
+  /** The localStorage key other tabs watch: a tab writes it as it saves, and they stop */
   newTabKey?: string
+  /**
+   * The site's build: the first time one opens here it stops the other tabs too (older builds,
+   * which stopped others as they opened, do not tell theirs saves)
+   */
+  build?: string
   storageType?: StorageType
 }
 export interface OpenedAppStorage {
@@ -119,17 +131,28 @@ export async function openAppStorage({
   name,
   keepLocal,
   newTabKey,
+  build,
   storageType,
 }: OpenAppStorageOptions): Promise<OpenedAppStorage> {
-  // older tabs stop now: none of them may write while the data move
-  if (newTabKey)
+  const moved = readLocal(MOVED_KEY) === MOVED
+  const newBuild = build !== undefined && readLocal(BUILD_KEY) !== build
+  // (the data still in localStorage, or a new build: older tabs stop now, none of them may write
+  // while the data move or without telling this one)
+  if (newTabKey && (!moved || newBuild))
     try {
       localStorage.removeItem(newTabKey)
       localStorage.setItem(newTabKey, 'debug')
     } catch {
       // (the tab check is best effort)
     }
-  const moved = readLocal(MOVED_KEY) === MOVED
+  if (newBuild)
+    try {
+      localStorage.setItem(BUILD_KEY, build)
+    } catch {
+      // (asked again next time)
+    }
+  const tab = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
+  const announce = () => announceSave(tab, newTabKey)
   const onLocalStorage = (): OpenedAppStorage => {
     appStorage = new DBLocalStorage(localStorage, storageType)
     appKind = 'localStorage'
@@ -168,22 +191,75 @@ export async function openAppStorage({
     return onLocalStorage()
   }
 
-  let entries: [string, string][]
+  let entries: [string, string][] = []
   try {
     // (a journal left by a page that closed with changes not confirmed saved: they go in first)
-    await replayJournal(db)
-    entries = await readAll(db)
+    if (await replayJournal(db)) announce()
+    // (another tab saving as this one reads: read again, after its write)
+    for (let read = 0; read < 3; read++) {
+      const seen = newTabKey && readLocal(newTabKey)
+      entries = await readAll(db)
+      if (!newTabKey || readLocal(newTabKey) === seen) break
+    }
   } catch (e) {
     db.close()
     throw new StorageUnavailableError(e)
   }
   backend = new IdbBackend(name, db)
-  const storage = new DBCachedStorage(entries, backend, storageType)
+  const storage: DBCachedStorage = new DBCachedStorage(
+    entries,
+    announcingBackend(
+      backend,
+      announce,
+      () => storage.stopped,
+      // (the active database's own copy, refreshed as a tab opens: its data are saved already)
+      (key) => key === `extraDatabase_${storage.getDBIndex()}`
+    ),
+    storageType
+  )
   appStorage = storage
   appKind = 'indexeddb'
   keepFromEviction()
-  if (typeof window !== 'undefined') keepJournal(storage)
+  if (typeof window !== 'undefined') keepJournal(storage, tab)
   return { storage, kind: appKind, moved: count }
+}
+
+/**
+ * Saves through `backend`, telling the other tabs first (`announce`): their data are no longer the
+ * latest. Not a stopped storage's last save: it was told by another tab, which must not be told
+ * back (both would stop). Nor a batch of only `quiet` keys (copies of data saved already).
+ */
+export function announcingBackend(
+  backend: KVBackend,
+  announce: () => void,
+  stopped: () => boolean,
+  quiet: (key: string) => boolean = () => false
+): KVBackend {
+  return {
+    write(batch) {
+      if (
+        !stopped() &&
+        (batch.clear || batch.entries.some(([key]) => !quiet(key)))
+      )
+        announce()
+      return backend.write(batch)
+    },
+  }
+}
+
+let saves = 0
+/**
+ * This tab saves: it keeps the journal from now on (not as it opens: an older tab saving still
+ * needs its own), and the other tabs stop
+ */
+function announceSave(tab: string, newTabKey: string | undefined) {
+  try {
+    localStorage.setItem(TAB_KEY, tab)
+    // (a new value each time: the other tabs' storage event fires only on a change)
+    if (newTabKey) localStorage.setItem(newTabKey, `${tab}:${++saves}`)
+  } catch {
+    // (the tab check is best effort)
+  }
 }
 
 interface Journal {
@@ -198,13 +274,7 @@ interface Journal {
  * localStorage (written at once: a write to IndexedDB started as the page closes is dropped); as
  * saves are confirmed, it shrinks, and goes when everything is saved
  */
-function keepJournal(storage: DBCachedStorage) {
-  const tab = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
-  try {
-    localStorage.setItem(TAB_KEY, tab)
-  } catch {
-    // (no journal without it)
-  }
+function keepJournal(storage: DBCachedStorage, tab: string) {
   let kept = false
   const own = () => {
     try {
@@ -251,10 +321,10 @@ function keepJournal(storage: DBCachedStorage) {
   })
 }
 
-/** Puts a journal's changes into IndexedDB (in one transaction), then removes it */
+/** Puts a journal's changes into IndexedDB (in one transaction), then removes it; true when it did */
 async function replayJournal(db: IDBDatabase) {
   const raw = readLocal(JOURNAL_KEY)
-  if (!raw) return
+  if (!raw) return false
   let journal: Journal | undefined
   try {
     const parsed = JSON.parse(raw) as Journal
@@ -285,6 +355,7 @@ async function replayJournal(db: IDBDatabase) {
   } catch {
     // (put in again next start: the same values)
   }
+  return !!journal
 }
 
 /**

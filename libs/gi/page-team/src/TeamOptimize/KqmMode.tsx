@@ -576,6 +576,7 @@ export function KqmSettings({
       teamOpt,
       written,
       ready: !!written && energyFor === written && !!rotationEnergy,
+      updating: !!written && energyFor !== written,
       rotationEnergy,
       playedTime,
     })
