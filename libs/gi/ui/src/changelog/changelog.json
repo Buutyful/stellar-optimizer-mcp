@@ -1,5 +1,13 @@
 [
   {
+    "version": "1.68.1",
+    "date": "2026-12-05",
+    "improved": [
+      "Opening Stellar Optimizer in another tab no longer interrupts the first one. A tab only steps aside when another tab saves a change, and one left in the background simply reloads when you come back to it.",
+      "Notifications have a cleaner look and a close button."
+    ]
+  },
+  {
     "version": "1.68.0",
     "date": "2026-12-04",
     "new": [

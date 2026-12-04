@@ -4,6 +4,13 @@ Every release of [Stellar Optimizer](https://gi-beta73.github.io/). The app show
 (home page, and the version in the footer). Generated from
 `libs/gi/ui/src/changelog/changelog.json` by `tools/site/release.mjs`: edit that file, not this one.
 
+## [v1.68.1](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.68.1) (2026-12-05)
+
+### Improved
+
+- Opening Stellar Optimizer in another tab no longer interrupts the first one. A tab only steps aside when another tab saves a change, and one left in the background simply reloads when you come back to it.
+- Notifications have a cleaner look and a close button.
+
 ## [v1.68.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.68.0) (2026-12-04)
 
 ### New
