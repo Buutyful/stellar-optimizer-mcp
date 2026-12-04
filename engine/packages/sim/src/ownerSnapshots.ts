@@ -140,6 +140,7 @@ export function ownerSnapshots({
               t: w.snapshotT!,
               onField: w.snapshotOnField!,
               states: then.states,
+              buff: { owner: w.owner, path: w.path },
               ...(amount.level && { level: amount.level }),
             })
             taken.push(

@@ -55,6 +55,7 @@ export type { TeamOptHit } from './teamRotationHits'
 export {
   attackDamageOutcomes,
   attackHitData,
+  momentTargets,
   teamRotationHits,
   teamRotationHitsAsync,
 } from './teamRotationHits'

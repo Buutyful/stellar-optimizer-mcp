@@ -80,6 +80,8 @@ export interface TeamOptAttack {
     path: string[]
     /** Added to the attacker's total stat instead of its premod one (a buff the sheet gives as a total). */
     level?: 'total'
+    /** The buff it snapshots: off for the attack, it adds nothing. */
+    buff?: Omit<TeamOptBuffState, 'value'>
     onField: CharacterKey
     states: TeamOptBuffState[]
   }[]

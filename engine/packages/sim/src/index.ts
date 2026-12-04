@@ -30,6 +30,7 @@ export type { AuraTrace } from './reactionTables'
 export { polestarBonus } from './reactionTables'
 export {
   lastRotation,
+  momentSnapshots,
   REACTION_NAMES,
   rotationAttacks,
   rotationBuffDefaults,

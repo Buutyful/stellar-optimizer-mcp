@@ -130,6 +130,7 @@ const attackSchema = z.object({
         recipient: z.enum(allCharacterKeys).optional(),
         path: z.array(z.string()).min(2).max(7),
         level: z.literal('total').optional(),
+        buff: buffStateSchema.omit({ value: true }).optional(),
         onField: z.enum(allCharacterKeys),
         states: z.array(offOrBuffStateSchema).max(300),
       })

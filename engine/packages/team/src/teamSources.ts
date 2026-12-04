@@ -261,7 +261,77 @@ type SnapshotAdjustments = Record<
   Partial<Record<string, NumNode>>
 >
 
-/** An attack's node with its own hit mode, reaction, infusion and bonus stats */
+/** An attack's own formula in its attacker's display (Ocean-Hued Clam's: from the heals it took) */
+export function attackFormula(
+  display: Data['display'],
+  attack: TeamOptAttack
+): NumNode | undefined {
+  const node = objPathValue(display ?? {}, attack.path) as NumNode | undefined
+  if (
+    attack.path.join('.') === 'artifact:OceanHuedClam.heal' &&
+    attack.healing?.length
+  ) {
+    const healing = attack.healing.map(({ path, count }) => {
+      const heal = objPathValue(display ?? {}, path) as NumNode | undefined
+      return heal?.operation ? prod(heal, count) : constant(0)
+    })
+    return greaterEq(
+      input.artSet.OceanHuedClam,
+      4,
+      prod(0.9, min(30000, sum(...healing)), input.enemy.physical_resMulti_)
+    )
+  }
+  return node?.operation ? node : undefined
+}
+
+/**
+ * What an attack sets in its attacker's data for its hits: its bonus stats and stat snapshots,
+ * its hit mode, talent multiplier and reaction, and the team infusion it is played with. Its
+ * damage is its formula in this data, and so are the stats shown for it.
+ */
+export function attackLayer(
+  attack: TeamOptAttack,
+  globalHitMode: string,
+  { premod, total }: SnapshotAdjustments = { premod: {}, total: {} }
+): Data {
+  const hitMode = attack.hitMode === 'global' ? globalHitMode : attack.hitMode
+  return {
+    premod: Object.fromEntries(
+      [
+        ...new Set([
+          ...Object.keys(attack.bonusStats ?? {}),
+          ...Object.keys(premod),
+        ]),
+      ].map((key) => [
+        key,
+        sum(
+          key.endsWith('_')
+            ? percent(
+                (attack.bonusStats?.[key as keyof typeof attack.bonusStats] ??
+                  0) / 100
+              )
+            : constant(
+                attack.bonusStats?.[key as keyof typeof attack.bonusStats] ?? 0
+              ),
+          premod[key] ?? constant(0)
+        ),
+      ])
+    ),
+    ...(Object.keys(total).length && { total }),
+    hit: {
+      hitMode: constant(hitMode),
+      talentMulti: constant(attack.talentMultiplier ?? 1),
+      simReaction: attack.reaction ? constant(attack.reaction) : none,
+    },
+    // undefined, not `none`: team infusions read the smallest string, and 'none' < 'pyro' would
+    // wipe a Pyro team infusion (Bennett C6)
+    infusion: {
+      team: attack.infusionAura ? constant(attack.infusionAura) : undefined,
+    },
+  }
+}
+
+/** An attack's node: its formula in its own data (`attackLayer`) */
 function attackNode(
   display: Data['display'],
   attack: TeamOptAttack,
@@ -269,14 +339,12 @@ function attackNode(
   snapshotAdjustments: SnapshotAdjustments = { premod: {}, total: {} },
   cache?: AttackNodes
 ): NumNode | undefined {
-  const { premod: premodAdjustments, total: totalAdjustments } =
-    snapshotAdjustments
   // (an attack without snapshots is the same node whatever buffs its hits get)
   if (
     cache &&
     display &&
-    !Object.keys(premodAdjustments).length &&
-    !Object.keys(totalAdjustments).length
+    !Object.keys(snapshotAdjustments.premod).length &&
+    !Object.keys(snapshotAdjustments.total).length
   ) {
     let nodes = cache.get(display)
     if (!nodes) {
@@ -296,57 +364,10 @@ function attackNode(
       nodes.set(key, attackNode(display, attack, globalHitMode))
     return nodes.get(key)
   }
-  let node = objPathValue(display ?? {}, attack.path) as NumNode | undefined
-  if (
-    attack.path.join('.') === 'artifact:OceanHuedClam.heal' &&
-    attack.healing?.length
-  ) {
-    const healing = attack.healing.map(({ path, count }) => {
-      const heal = objPathValue(display ?? {}, path) as NumNode | undefined
-      return heal?.operation ? prod(heal, count) : constant(0)
-    })
-    node = greaterEq(
-      input.artSet.OceanHuedClam,
-      4,
-      prod(0.9, min(30000, sum(...healing)), input.enemy.physical_resMulti_)
-    )
-  }
-  if (!node?.operation) return undefined
-  const hitMode = attack.hitMode === 'global' ? globalHitMode : attack.hitMode
-  return data(node, {
-    premod: Object.fromEntries(
-      [
-        ...new Set([
-          ...Object.keys(attack.bonusStats ?? {}),
-          ...Object.keys(premodAdjustments),
-        ]),
-      ].map((key) => [
-        key,
-        sum(
-          key.endsWith('_')
-            ? percent(
-                (attack.bonusStats?.[key as keyof typeof attack.bonusStats] ??
-                  0) / 100
-              )
-            : constant(
-                attack.bonusStats?.[key as keyof typeof attack.bonusStats] ?? 0
-              ),
-          premodAdjustments[key] ?? constant(0)
-        ),
-      ])
-    ),
-    ...(Object.keys(totalAdjustments).length && { total: totalAdjustments }),
-    hit: {
-      hitMode: constant(hitMode),
-      talentMulti: constant(attack.talentMultiplier ?? 1),
-      simReaction: attack.reaction ? constant(attack.reaction) : none,
-    },
-    // undefined, not `none`: team infusions read the smallest string, and 'none' < 'pyro' would
-    // wipe a Pyro team infusion (Bennett C6)
-    infusion: {
-      team: attack.infusionAura ? constant(attack.infusionAura) : undefined,
-    },
-  })
+  const node = attackFormula(display, attack)
+  return (
+    node && data(node, attackLayer(attack, globalHitMode, snapshotAdjustments))
+  )
 }
 
 /** Native special reactions rank the rolled contributions, rather than their averages.
@@ -460,7 +481,23 @@ export function reactionAttackNode(
   )
 }
 
-/** Fold the snapshot's context, while retaining artifact variables for the optimized member. */
+/** Whether an attack has a buff off for all its hits (a limit of 0, or a state of '') */
+function buffOff(
+  attack: TeamOptAttack,
+  buff: { owner: string; path: string[] }
+) {
+  const same = (b: { owner: string; path: string[] }) =>
+    b.owner === buff.owner && b.path.join('.') === buff.path.join('.')
+  return (
+    !!attack.limits?.some((l) => l.hits === 0 && same(l)) ||
+    !!attack.states?.some((s) => !s.value && same(s))
+  )
+}
+
+/**
+ * Fold the snapshot's context, while retaining artifact variables for the optimized member. A
+ * snapshot of a buff the attack has off adds nothing (a "without this buff" comparison).
+ */
 export function snapshotReader(teams: TeamSource) {
   const dataOf = (view: TeamView | undefined, member: CharacterKey) => {
     const data = view?.team[member]?.target.data[0]
@@ -476,6 +513,7 @@ export function snapshotReader(teams: TeamSource) {
     const adjustments: SnapshotAdjustments = { premod: {}, total: {} }
     for (const snapshot of attack.statSnapshots ?? []) {
       if (snapshot.recipient && snapshot.recipient !== characterKey) continue
+      if (snapshot.buff && buffOff(attack, snapshot.buff)) continue
       const source = snapshot.characterKey ?? characterKey
       // A captured total already contains the buff as it was at that earlier time.
       // Replace a captured component relative to that total's context, not the hit's

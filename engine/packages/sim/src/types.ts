@@ -120,6 +120,8 @@ export interface SimHit {
     stat: InputPremodKey
     path: string[]
     level?: 'total'
+    /** The buff it snapshots (`TeamOptAttack`'s) */
+    buff?: { owner: SimBuffOwner; path: string[] }
   })[]
   talentMultiplier?: number
   bonusStats?: TeamOptAttack['bonusStats']

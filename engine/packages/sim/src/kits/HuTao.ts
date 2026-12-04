@@ -147,6 +147,7 @@ const inStanceHit = (s: HuTaoState, hit: HuTaoHit, on: boolean): HuTaoHit => ({
           stat: 'atk',
           path: ['display', 'skill', 'atk'],
           level: 'total',
+          buff: { owner: 'HuTao', path: stanceState(true).path },
           ...s.paramitaSnapshot,
         },
       ],

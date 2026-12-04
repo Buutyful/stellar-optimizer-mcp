@@ -6,6 +6,7 @@ import type {
   SimHit,
   SimulationResult,
 } from '@genshin-optimizer/engine/sim'
+import { momentSnapshots } from '@genshin-optimizer/engine/sim'
 import type {
   ArtifactSetKey,
   CharacterKey,
@@ -16,6 +17,7 @@ import {
   allCharacterKeys,
   allWeaponKeys,
 } from '@genshin-optimizer/gi/consts'
+import type { TeamOptAttack } from '@genshin-optimizer/gi/db'
 import { useDBMeta } from '@genshin-optimizer/gi/db-ui'
 import { getCharEle } from '@genshin-optimizer/gi/stats'
 import type { TeamData } from '@genshin-optimizer/gi/ui'
@@ -172,6 +174,13 @@ export interface TimelineMoment {
   excluded: { owner: SimBuffOwner; path: string[] }[]
   /** The buffs on all rotation (not timed): only what they give is read */
   always?: { owner: SimBuffOwner; path: string[]; value: string }[]
+  /**
+   * The owners' snapshots each member takes then (`momentSnapshots`): their stats and what a
+   * snapshotted buff gives are read as a hit then takes them
+   */
+  snapshots?: Partial<
+    Record<CharacterKey, NonNullable<TeamOptAttack['statSnapshots']>>
+  >
 }
 
 /** What is pinned: a moment, and the hit picked there (if one is near) */
@@ -620,13 +629,19 @@ export const RotationTimeline = memo(function RotationTimeline({
   const shown = pin ?? (detail ? (rested ?? { frame: start }) : undefined)
   // what is up then, for whoever works out the members' stats at that moment
   const shownFrame = shown?.frame
+  const membersKey = members.join('|')
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `membersKey` stands for `members` (a new array each render)
   useEffect(() => {
     if (!onMoment) return
     if (shownFrame === undefined) return onMoment(undefined)
     const timed = tracks.filter((x) => !x.constant)
+    const onField = onFieldAt(sim, shownFrame)
     onMoment({
       frame: shownFrame,
-      onField: onFieldAt(sim, shownFrame),
+      onField,
+      ...(onField && {
+        snapshots: momentSnapshots(sim, shownFrame, onField, members),
+      }),
       states: timed.flatMap((x) => {
         const value = trackValueAt(x, shownFrame)
         return value ? [{ owner: x.owner, path: x.path, value }] : []
@@ -639,7 +654,7 @@ export const RotationTimeline = memo(function RotationTimeline({
         return value ? [{ owner: x.owner, path: x.path, value }] : []
       }),
     })
-  }, [onMoment, shownFrame, tracks, sim])
+  }, [onMoment, shownFrame, tracks, sim, membersKey])
 
   return (
     <SizeContext.Provider value={size}>

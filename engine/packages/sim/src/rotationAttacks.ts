@@ -322,6 +322,41 @@ function buffStates(
 }
 
 /**
+ * The owners' snapshots (`SimBuffWindow.snapshot`) each member takes at a frame, as a hit of theirs
+ * landing then would (with every buff's state captured): what a timeline's moment shows of their
+ * stats, as the damage then takes them
+ */
+export function momentSnapshots(
+  sim: SimulationResult,
+  t: number,
+  onField: CharacterKey,
+  members: readonly CharacterKey[]
+): Partial<Record<CharacterKey, NonNullable<TeamOptAttack['statSnapshots']>>> {
+  const { stateAt, givenSnapshots } = buffStates(sim)
+  const out: Partial<
+    Record<CharacterKey, NonNullable<TeamOptAttack['statSnapshots']>>
+  > = {}
+  for (const characterKey of members) {
+    const hit: SimHit = {
+      t,
+      characterKey,
+      onField,
+      path: ['_moment'],
+      tag: 'other',
+      element: 'physical',
+      label: '',
+    }
+    const { snapshots } = givenSnapshots(hit, stateAt(hit, -1))
+    if (snapshots.length)
+      out[characterKey] = snapshots.map(({ t: _, states = [], ...s }) => ({
+        ...s,
+        states,
+      }))
+  }
+  return out
+}
+
+/**
  * The state each buff the simulation decides is in for most of the rotation's damage (by hits),
  * among the hits it covers: the team's own conditional is set to it, so the buff shows on in
  * Team Optimize, and the attacks outside it turn it off.
@@ -679,6 +714,7 @@ export function rotationAttacks(
                   ? { recipient: snapshot.recipient }
                   : {}),
                 ...(snapshot.level ? { level: snapshot.level } : {}),
+                ...(snapshot.buff ? { buff: snapshot.buff } : {}),
                 stat: snapshot.stat,
                 path: snapshot.path,
                 onField: snapshot.onField,

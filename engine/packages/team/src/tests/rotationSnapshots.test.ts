@@ -4,6 +4,7 @@ import { characterData } from '@genshin-optimizer/engine/formulas'
 import type { KitModel, SimulationResult } from '@genshin-optimizer/engine/sim'
 import {
   kitModels,
+  momentSnapshots,
   parseRotation,
   rotationAttacks,
   simulateRotation,
@@ -13,9 +14,12 @@ import { charKeyToLocCharKey } from '@genshin-optimizer/gi/consts'
 import type { LoadoutDatum, TeamOptAttack } from '@genshin-optimizer/gi/db'
 import { ArtCharDatabase } from '@genshin-optimizer/gi/db'
 import { getCharEle } from '@genshin-optimizer/gi/stats'
+import { uiDataForTeam } from '@genshin-optimizer/gi/uidata'
 import type { NumNode } from '@genshin-optimizer/gi/wr'
+import { input } from '@genshin-optimizer/gi/wr'
 import { describe, expect, it } from 'vitest'
-import { attackHitData } from '../teamRotationHits'
+import { getTeamDataWith } from '../data'
+import { attackHitData, momentTargets } from '../teamRotationHits'
 
 /** A hit the stand-in schedules from its action: its frame, whose it is, and its node */
 interface ProbeHit {
@@ -69,7 +73,7 @@ function simulate(
   })
 }
 
-function team(
+function teamDb(
   weapons: Partial<Record<CharacterKey, WeaponKey>>,
   constellations: Partial<Record<CharacterKey, number>> = {}
 ) {
@@ -92,7 +96,17 @@ function team(
     })
     return { teamCharId: db.teamChars.new(key) }
   })
-  const teamId = db.teams.new({ loadoutData: loadoutData as LoadoutDatum[] })
+  return {
+    db,
+    teamId: db.teams.new({ loadoutData: loadoutData as LoadoutDatum[] }),
+  }
+}
+
+function team(
+  weapons: Partial<Record<CharacterKey, WeaponKey>>,
+  constellations: Partial<Record<CharacterKey, number>> = {}
+) {
+  const { db, teamId } = teamDb(weapons, constellations)
   return (attack: TeamOptAttack, characterKey: CharacterKey = 'Xiangling') =>
     attackHitData(db, teamId, 'F', { characterKey, attack })!.hit!.value
 }
@@ -377,5 +391,96 @@ describe('buffs that take their owner’s stats when applied (game: a modifier p
         | undefined
       expect(node?.operation, `${owner} ${path.join('.')}`).toBeDefined()
     }
+  })
+})
+
+describe('what the app shows of a hit is what its damage takes', () => {
+  const members: CharacterKey[] = ['KaedeharaKazuha', 'Sucrose', 'Xiangling']
+  const constellations = { KaedeharaKazuha: 2 }
+  /** Sucrose's Skill inside Kazuha's C2 field; Xiangling's hit after it, her A4 snapshotted (+40 EM) */
+  const scene = () => {
+    const sim = simulate(
+      'KaedeharaKazuha Q -> Sucrose W7 E -> Xiangling E W12',
+      members,
+      [{ at: 300 }],
+      constellations
+    )
+    const { db, teamId } = teamDb(
+      {
+        KaedeharaKazuha: 'FreedomSworn',
+        Sucrose: 'SacrificialFragments',
+        Xiangling: 'TheCatch',
+      },
+      constellations
+    )
+    const data = (attack: TeamOptAttack) =>
+      attackHitData(db, teamId, 'F', { characterKey: 'Xiangling', attack })!
+    const em = (attack: TeamOptAttack) =>
+      data(attack).target.get(input.total.eleMas).value as number
+    return { sim, db, teamId, attack: probeAttack(sim, 300), data, em }
+  }
+  /** The attack with Sucrose's A4 off for all its hits (the attack window's "without it") */
+  const withoutA4 = (attack: TeamOptAttack): TeamOptAttack => ({
+    ...attack,
+    limits: [
+      ...(attack.limits ?? []),
+      { owner: 'Sucrose', path: ['Sucrose', 'skillHit'], hits: 0 },
+    ],
+  })
+
+  it('the attack window’s stats: the snapshotted EM and the attack’s own bonus stats in the hit’s', () => {
+    const { attack, em } = scene()
+    expect(em(attack) - em(plain(attack))).toBeCloseTo(40, 6)
+    expect(em(plain(attack, { eleMas: 100 })) - em(plain(attack))).toBeCloseTo(
+      100,
+      6
+    )
+  })
+
+  it('a buff’s gain is what it gives as snapshotted; off, it takes its snapshot with it', () => {
+    const { attack, data, em } = scene()
+    const live = em(plain(attack)) - em(withoutA4(plain(attack)))
+    expect(em(attack) - em(withoutA4(attack))).toBeCloseTo(live + 40, 6)
+    expect(em(withoutA4(attack))).toBeCloseTo(em(withoutA4(plain(attack))), 6)
+    expect(data(withoutA4(attack)).hit!.value).toBeCloseTo(
+      data(withoutA4(plain(attack))).hit!.value as number,
+      6
+    )
+  })
+
+  it('a moment’s stats: the owners’ snapshots a hit then takes', () => {
+    const { sim, db, teamId, attack } = scene()
+    const hit = sim.hits.find((h) => h.label === 'Probe 300')!
+    const snapshots = momentSnapshots(sim, hit.t, hit.onField!, members)
+    expect(
+      snapshots.Xiangling?.some(
+        (s) => s.characterKey === 'Sucrose' && s.stat === 'eleMas'
+      )
+    ).toBe(true)
+    // (her own A4 does not reach her)
+    expect(snapshots.Sucrose ?? []).toEqual([])
+    const states = attack.states ?? []
+    const excluded = (attack.limits ?? []).map(({ owner, path }) => ({
+      owner,
+      path,
+    }))
+    const team = getTeamDataWith(db, teamId, { states, excluded })!
+    const ui = uiDataForTeam(
+      { Xiangling: team.Xiangling, ...team },
+      'F',
+      'Xiangling'
+    )
+    const targets = momentTargets(
+      db,
+      teamId,
+      'F',
+      ui,
+      { onField: 'Xiangling', states, excluded },
+      snapshots
+    )
+    const live = ui.Xiangling!.target.get(input.total.eleMas).value as number
+    expect(
+      (targets.Xiangling!.get(input.total.eleMas).value as number) - live
+    ).toBeCloseTo(40, 6)
   })
 })
