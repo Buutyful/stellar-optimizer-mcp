@@ -1,4 +1,6 @@
-import { Alert, Button, Snackbar } from '@mui/material'
+import { Toast } from '@genshin-optimizer/gi/ui'
+import NewReleasesRoundedIcon from '@mui/icons-material/NewReleasesRounded'
+import { Button } from '@mui/material'
 import { useEffect, useState } from 'react'
 import { newerBuild, newerVersion, onNewerBuild } from './updateCheck'
 
@@ -17,28 +19,29 @@ export function UpdateBanner() {
       }),
     []
   )
+  // (closed: until a newer build than this one)
+  const [closed, setClosed] = useState<string>()
   return (
-    <Snackbar
-      open={!!newer}
-      anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
-    >
-      <Alert
-        severity="info"
-        variant="filled"
-        action={
-          <Button
-            color="inherit"
-            size="small"
-            onClick={() => window.location.reload()}
-          >
-            Reload
-          </Button>
-        }
-      >
-        {version
+    <Toast
+      open={!!newer && newer !== closed}
+      onClose={() => setClosed(newer)}
+      tone="info"
+      icon={<NewReleasesRoundedIcon />}
+      message={
+        version
           ? `Stellar Optimizer v${version} is out.`
-          : 'A newer version of Stellar Optimizer is published.'}
-      </Alert>
-    </Snackbar>
+          : 'A newer version of Stellar Optimizer is published.'
+      }
+      actions={
+        <Button
+          size="small"
+          variant="contained"
+          color="secondary"
+          onClick={() => window.location.reload()}
+        >
+          Reload
+        </Button>
+      }
+    />
   )
 }

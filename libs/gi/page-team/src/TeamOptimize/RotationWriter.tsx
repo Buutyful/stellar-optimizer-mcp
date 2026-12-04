@@ -47,13 +47,14 @@ import type { TeamOptAttack, TeamOptKqm } from '@genshin-optimizer/gi/db'
 import { useDatabase, useDBMeta, useTeam } from '@genshin-optimizer/gi/db-ui'
 import { giCtaSx, giTokens } from '@genshin-optimizer/gi/theme'
 import type { TeamData } from '@genshin-optimizer/gi/ui'
-import { CharacterName } from '@genshin-optimizer/gi/ui'
+import { CharacterName, Toast } from '@genshin-optimizer/gi/ui'
 import type { UIData } from '@genshin-optimizer/gi/uidata'
 import AddIcon from '@mui/icons-material/Add'
 import CloseIcon from '@mui/icons-material/Close'
 import FullscreenExitRoundedIcon from '@mui/icons-material/FullscreenExitRounded'
 import FullscreenRoundedIcon from '@mui/icons-material/FullscreenRounded'
 import HourglassBottomRoundedIcon from '@mui/icons-material/HourglassBottomRounded'
+import PlaylistAddCheckRoundedIcon from '@mui/icons-material/PlaylistAddCheckRounded'
 import TuneIcon from '@mui/icons-material/Tune'
 import type { Theme } from '@mui/material'
 import {
@@ -65,7 +66,6 @@ import {
   Dialog,
   Divider,
   IconButton,
-  Snackbar,
   Tooltip,
   Typography,
   useMediaQuery,
@@ -209,9 +209,12 @@ export function useRotationWriter({
   const [undo, setUndo] = useState<WriterUndo>()
   // (a rotation played again by itself: what changed, said in the toast instead)
   const [replayed, setReplayed] = useState<string>()
+  // (each new toast: its time left starts again)
+  const [toast, setToast] = useState(0)
   const setApplied = useCallback((next: WriterUndo | undefined) => {
     setReplayed(undefined)
     setUndo(next)
+    if (next) setToast((n) => n + 1)
   }, [])
   // A member's own constellation changed (or a TC build's): the written rotation is played again
   // at the new ones and used, as it would have been written with them (Zibai's C1 fifth Stride),
@@ -343,6 +346,7 @@ export function useRotationWriter({
         JSON.stringify(beforeAttacks) === JSON.stringify(after?.attacks ?? {})
       if (sameAttacks && !changes.length) return
       setUndo(next)
+      setToast((n) => n + 1)
       const changed = changes.length
         ? changes.join(' · ')
         : t('teamOpt.writer.replayedHits', 'its hits changed')
@@ -444,54 +448,31 @@ export function useRotationWriter({
         setTeamOpt={setTeamOpt}
         onApplied={setApplied}
       />
-      <Snackbar
+      <Toast
         open={!!undo}
-        autoHideDuration={replayed || undo?.handEdits ? 15000 : 10000}
-        onClose={(_, reason) => reason !== 'clickaway' && setApplied(undefined)}
-        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+        onClose={() => setApplied(undefined)}
+        duration={replayed || undo?.handEdits ? 15000 : 10000}
+        id={toast}
         sx={{ bottom: { xs: aboveBottomBar(8), sm: aboveBottomBar(24) } }}
-        ContentProps={{
-          sx: (theme) => ({
-            bgcolor: theme.palette.contentLight.main,
-            color: 'text.primary',
-            border: `1px solid ${theme.palette.divider}`,
-            boxShadow: '0 10px 30px rgba(0, 0, 0, 0.45)',
-            fontWeight: 500,
-          }),
-        }}
+        icon={<PlaylistAddCheckRoundedIcon />}
         message={
-          <>
-            {replayed ??
-              (undo?.replaced
-                ? t('teamOpt.writer.replaced', 'Rotation replaced')
-                : t('teamOpt.writer.appliedToast', 'Rotation added'))}
-            {undo?.handEdits && (
-              <Box component="span" sx={{ display: 'block', mt: 0.25 }}>
-                {t(
-                  'teamOpt.writer.handEditsReplaced',
-                  'Your changes to its attacks were replaced.'
-                )}
-              </Box>
-            )}
-          </>
+          replayed ??
+          (undo?.replaced
+            ? t('teamOpt.writer.replaced', 'Rotation replaced')
+            : t('teamOpt.writer.appliedToast', 'Rotation added'))
         }
-        action={
+        detail={
+          undo?.handEdits &&
+          t(
+            'teamOpt.writer.handEditsReplaced',
+            'Your changes to its attacks were replaced.'
+          )
+        }
+        actions={
           // (played again for new constellations: nothing to undo, the old attacks are for
           // constellations the team no longer has)
-          replayed ? (
-            <Button
-              size="small"
-              onClick={() => setApplied(undefined)}
-              sx={{ color: 'primary.main', fontWeight: 700 }}
-            >
-              {t('teamOpt.writer.replayedOk', 'OK')}
-            </Button>
-          ) : (
-            <Button
-              size="small"
-              onClick={undoNow}
-              sx={{ color: 'primary.main', fontWeight: 700 }}
-            >
+          !replayed && (
+            <Button size="small" color="inherit" onClick={undoNow}>
               {t('teamOpt.rotation.undo', 'Undo')}
             </Button>
           )

@@ -41,6 +41,7 @@ import {
   ExcludeIcon,
   resolveInfo,
   sameRunEnemy,
+  Toast,
   WeaponDetails,
   WeaponName,
 } from '@genshin-optimizer/gi/ui'
@@ -81,7 +82,6 @@ import {
   Menu,
   MenuItem,
   Popover,
-  Snackbar,
   Switch,
   TextField,
   Tooltip,
@@ -1912,70 +1912,21 @@ export function TeamOptResults({
           </Button>
         </DialogActions>
       </Dialog>
-      <Snackbar
+      <Toast
         open={!!lastExcluded}
-        autoHideDuration={8000}
+        onClose={() => setLastExcluded(undefined)}
+        duration={8000}
+        id={lastExcluded}
         sx={{ bottom: { xs: aboveBottomBar(8), sm: aboveBottomBar(24) } }}
-        onClose={(_, reason) =>
-          reason !== 'clickaway' && setLastExcluded(undefined)
-        }
-      >
-        {/* a toast floats: raised, with a shadow */}
-        <Box
-          role="status"
-          sx={{
-            display: 'flex',
-            alignItems: 'center',
-            flexWrap: 'wrap',
-            columnGap: 1.25,
-            rowGap: 0.5,
-            maxWidth: 560,
-            minHeight: 44,
-            pl: 1.5,
-            pr: 1,
-            py: 0.75,
-            position: 'relative',
-            overflow: 'hidden',
-            borderRadius: 2.5,
-            bgcolor: tokens.raised,
-            border: `1px solid ${tokens.hairlineStrong}`,
-            boxShadow: '0 12px 32px rgba(0, 0, 0, 0.55)',
-            fontSize: 13.5,
-            // (the time left to undo drains; it waits while pointed at, as the toast does)
-            '&:hover .toast-timer': { animationPlayState: 'paused' },
-          }}
-        >
-          <Box
-            key={lastExcluded}
-            className="toast-timer"
-            aria-hidden
-            sx={{
-              position: 'absolute',
-              left: 0,
-              right: 0,
-              bottom: 0,
-              height: 2,
-              transformOrigin: 'left',
-              bgcolor: alpha(giTokens.parchment, 0.35),
-              '@keyframes toastDrain': {
-                from: { transform: 'scaleX(1)' },
-                to: { transform: 'scaleX(0)' },
-              },
-              animation: 'toastDrain 8s linear both',
-              '@media (prefers-reduced-motion: reduce)': { display: 'none' },
-            }}
-          />
-          <ExcludeIcon sx={{ fontSize: 18, color: 'text.secondary' }} />
-          <Box component="span" sx={{ flex: '1 1 220px', minWidth: 0 }}>
-            {t(
-              'teamOpt.result.excludedToast',
-              'Excluded from this team. Run again to find builds without it.'
-            )}
-          </Box>
-          <Box sx={{ display: 'flex', gap: 0.75, ml: 'auto' }}>
+        icon={<ExcludeIcon />}
+        message={t(
+          'teamOpt.result.excludedToast',
+          'Excluded from this team. Run again to find builds without it.'
+        )}
+        actions={
+          <>
             <Button
               size="small"
-              variant="text"
               color="inherit"
               onClick={() => lastExcluded && toggleExcluded(lastExcluded)}
             >
@@ -1994,9 +1945,9 @@ export function TeamOptResults({
                 {t('teamOpt.result.runAgain', 'Run again')}
               </Button>
             )}
-          </Box>
-        </Box>
-      </Snackbar>
+          </>
+        }
+      />
     </Panel>
   )
 }
