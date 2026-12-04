@@ -4,6 +4,14 @@ Every release of [Stellar Optimizer](https://gi-beta73.github.io/). The app show
 (home page, and the version in the footer). Generated from
 `libs/gi/ui/src/changelog/changelog.json` by `tools/site/release.mjs`: edit that file, not this one.
 
+## [v1.68.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.68.0) (2026-12-04)
+
+### New
+
+- With the ER calculator on Timed rotation, the rotation timeline shows each member's Energy at its build's ER: the gauge, a dot where particles reach it, and the Energy it has at each Burst. The Energy button above the timeline turns it on or off.
+- A Burst without enough Energy waits for it on the timeline, as for a cooldown, and the rest of the rotation plays later.
+- The rotation timelines under Team optimize and KQM results show Energy too, at the result's builds' ER.
+
 ## [v1.67.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.67.0) (2026-12-04)
 
 ### New

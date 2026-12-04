@@ -1,5 +1,14 @@
 [
   {
+    "version": "1.68.0",
+    "date": "2026-12-04",
+    "new": [
+      "With the ER calculator on Timed rotation, the rotation timeline shows each member's Energy at its build's ER: the gauge, a dot where particles reach it, and the Energy it has at each Burst. The Energy button above the timeline turns it on or off.",
+      "A Burst without enough Energy waits for it on the timeline, as for a cooldown, and the rest of the rotation plays later.",
+      "The rotation timelines under Team optimize and KQM results show Energy too, at the result's builds' ER."
+    ]
+  },
+  {
     "version": "1.67.0",
     "date": "2026-12-04",
     "new": [
