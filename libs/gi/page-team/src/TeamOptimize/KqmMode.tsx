@@ -47,6 +47,7 @@ import { giCtaSx, giTokens } from '@genshin-optimizer/gi/theme'
 import type { RunEnemy, TeamData } from '@genshin-optimizer/gi/ui'
 import {
   CharacterName,
+  EnemyChange,
   EnemyDefeatTime,
   EnemySummary,
   sameRunEnemy,
@@ -55,6 +56,7 @@ import ArrowForwardIcon from '@mui/icons-material/ArrowForward'
 import CalculateOutlinedIcon from '@mui/icons-material/CalculateOutlined'
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline'
 import CloseIcon from '@mui/icons-material/Close'
+import HistoryRoundedIcon from '@mui/icons-material/HistoryRounded'
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined'
 import TrendingUpRoundedIcon from '@mui/icons-material/TrendingUpRounded'
 import WarningAmberRoundedIcon from '@mui/icons-material/WarningAmberRounded'
@@ -1367,8 +1369,14 @@ export function KqmSetupSummary({
   const nowStandard = nowKqm && kqmStandardText(t, nowKqm, keys)
   /** What it is now, if that changed */
   const nowIs = (value: ReactNode) => (
-    <Box component="span" sx={{ color: tokens.gold, fontWeight: 600 }}>
-      {' → '}
+    <Box component="span" sx={{ color: 'text.primary', fontWeight: 600 }}>
+      <Box
+        component="span"
+        aria-hidden
+        sx={{ color: 'text.secondary', fontWeight: 400 }}
+      >
+        {' → '}
+      </Box>
       {value}
     </Box>
   )
@@ -1525,7 +1533,7 @@ export function KqmSetupSummary({
           <SpecStat label={t('teamOpt.enemy.label', 'Enemy')}>
             <EnemySummary enemy={enemy} />
             <EnemyDefeatTime enemy={enemy} team={fight} />
-            {enemyNow && nowIs(<EnemySummary enemy={enemyNow} />)}
+            {enemyNow && <EnemyChange was={enemy} now={enemyNow} />}
           </SpecStat>
         )}
         {rotation === 'played' && (
@@ -1616,7 +1624,9 @@ function KqmRunNotes({
   stale?: boolean
 }) {
   const { t } = useTranslation('page_team')
-  const warn = useTheme().palette.warning.main
+  const { palette } = useTheme()
+  const warn = palette.warning.main
+  const quiet = palette.text.secondary
   const chip = (tone: string) => ({
     display: 'inline-flex',
     alignItems: 'center',
@@ -1663,13 +1673,14 @@ function KqmRunNotes({
         </Tooltip>
       )}
       {rotationChanged && (
-        <Box component="span" sx={chip(giTokens.gold)}>
+        <Box component="span" sx={chip(quiet)}>
+          <HistoryRoundedIcon sx={{ fontSize: 15 }} />
           {t('teamOpt.kqm.rotationChanged', 'Rotation changed')}
         </Box>
       )}
       {stale && (
-        <Box component="span" role="status" sx={chip(warn)}>
-          <WarningAmberRoundedIcon sx={{ fontSize: 15 }} />
+        <Box component="span" role="status" sx={chip(quiet)}>
+          <HistoryRoundedIcon sx={{ fontSize: 15 }} />
           {t('teamOpt.kqm.staleShort', 'Setup changed. Run again to refresh.')}
         </Box>
       )}

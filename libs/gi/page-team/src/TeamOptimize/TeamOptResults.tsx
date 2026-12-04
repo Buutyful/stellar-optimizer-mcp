@@ -32,6 +32,7 @@ import {
   ArtifactSetTooltip,
   ArtifactSlotName,
   CharacterName,
+  EnemyChange,
   EnemyDefeatTime,
   EnemySummary,
   ExcludeIcon,
@@ -48,6 +49,7 @@ import CheckroomIcon from '@mui/icons-material/Checkroom'
 import ChevronRightRoundedIcon from '@mui/icons-material/ChevronRightRounded'
 import CloseIcon from '@mui/icons-material/Close'
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
+import HistoryRoundedIcon from '@mui/icons-material/HistoryRounded'
 import ImageOutlinedIcon from '@mui/icons-material/ImageOutlined'
 import MoreHorizRoundedIcon from '@mui/icons-material/MoreHorizRounded'
 import RefreshRoundedIcon from '@mui/icons-material/RefreshRounded'
@@ -601,8 +603,8 @@ export function TeamOptResults({
                   )}
                   {stale && (
                     <HeadPill
-                      tone="warning"
-                      icon={<WarningAmberRoundedIcon />}
+                      tone="neutral"
+                      icon={<HistoryRoundedIcon />}
                       tip={
                         refreshDps?.applied
                           ? t(
@@ -779,20 +781,7 @@ export function TeamOptResults({
                       {fightEnemy && (
                         <EnemyDefeatTime enemy={fightEnemy} team={fight} />
                       )}
-                      {enemyNow && (
-                        <Box
-                          component="span"
-                          sx={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            columnGap: 0.75,
-                            color: 'warning.main',
-                          }}
-                        >
-                          {t('teamOpt.result.enemyNow', '→ now')}
-                          <EnemySummary enemy={enemyNow} />
-                        </Box>
-                      )}
+                      {enemyNow && <EnemyChange was={enemy} now={enemyNow} />}
                     </>
                   )}
                   {refreshDps?.onRefresh && !refreshDps.applied && (
