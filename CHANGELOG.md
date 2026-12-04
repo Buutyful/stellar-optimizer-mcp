@@ -8,7 +8,7 @@ Every release of [Stellar Optimizer](https://gi-beta73.github.io/). The app show
 
 ### New
 
-- The enemy settings (both tabs) have an Encounter switch: Spiral Abyss or Stygian Onslaught. In the Abyss the ER calculator counts 9 enemy particles over the clear time, as before; a Stygian boss drops none, so Energy Recharge requirements are worked out without them.
+- The enemy settings (both tabs) have a Game mode switch: Spiral Abyss or Stygian Onslaught. In the Abyss the ER calculator counts 9 enemy particles over the clear time, as before; a Stygian boss drops none, so Energy Recharge requirements are worked out without them.
 
 ### Fixed
 
