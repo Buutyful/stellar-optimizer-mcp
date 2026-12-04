@@ -44,7 +44,15 @@ export function EnemyDialog({
         >
           <EnemyPanel teamId={teamId} />
           {team && (
-            <Box sx={{ mt: 2, pt: 2, borderTop: hairline }}>
+            <Box
+              sx={{
+                display: 'grid',
+                gap: 1.5,
+                mt: 2,
+                pt: 2,
+                borderTop: hairline,
+              }}
+            >
               <FreezeSetting teamId={teamId} team={team} />
               <InnateAuraSetting teamId={teamId} team={team} />
               <GameModeSetting teamId={teamId} team={team} />
