@@ -474,18 +474,7 @@ export function GameModeSetting({
     setEnemy((enemy) => setGameModeEnergy(enemy, value))
   }
   return (
-    <Row
-      label={t('enemy.gameMode', 'Game mode')}
-      inline={inline}
-      hint={
-        stygian
-          ? t(
-              'enemy.gameModeStygianHint',
-              'A Stygian boss drops no Energy particles: the ER calculator counts none, and Energy at the start is set to Empty (it can still be changed).'
-            )
-          : undefined
-      }
-    >
+    <Row label={t('enemy.gameMode', 'Game mode')} inline={inline}>
       <Segmented
         size="small"
         value={stygian ? 'stygian' : 'abyss'}
