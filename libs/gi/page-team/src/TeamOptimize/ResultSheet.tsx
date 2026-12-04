@@ -37,7 +37,9 @@ import {
   kqmCardFace,
   quickTooltipProps,
   renderKqmCard,
+  SheetThemePicker,
   safeName,
+  useSheetTheme,
   WeaponDetails,
   WeaponName,
 } from '@genshin-optimizer/gi/ui'
@@ -1151,6 +1153,7 @@ export function SheetPictureDialog({
           seconds: rotationTime,
         })
       : undefined,
+    length: rotationTime ? `${rotationTime}s` : undefined,
     rotation: turns,
     ...(enemy ? { enemy: enemyDetails(t as never, enemy) } : {}),
     notes: optimized
@@ -1181,12 +1184,18 @@ export function SheetPictureDialog({
       enemy: t('page_team:teamOpt.kqm.share.enemy', 'Enemy'),
       notes: t('page_team:teamOpt.kqm.share.notes', 'Notes'),
       siteName: shareStamp(),
+      member: t('page_team:teamOpt.kqm.share.colMember', 'Member'),
+      weapon: t('page_team:teamOpt.kqm.share.colWeapon', 'Weapon'),
+      sets: t('page_team:teamOpt.kqm.share.colSets', 'Artifacts'),
+      teamDps: t('page_team:teamOpt.kqm.share.teamDps', 'Team DPS'),
+      perRotation: t('page_team:teamOpt.kqm.share.perRotation', 'Per rotation'),
     },
   }
+  const [theme, setTheme] = useSheetTheme()
   // (drawn again only when what it shows changes, e.g. the members' ER once worked out)
   const key = JSON.stringify(data)
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` stands for `data`
-  const render = useMemo(() => () => renderKqmCard(data), [key])
+  const render = useMemo(() => () => renderKqmCard(data, theme), [key, theme])
   return (
     <CardImageDialog
       title={t('page_team:teamOpt.sheet.pictureTitle', 'Team sheet')}
@@ -1197,6 +1206,7 @@ export function SheetPictureDialog({
       fileName={`${safeName(teamName)}-sheet`}
       aspectRatio={`${KQM_CARD_WIDTH} / ${KQM_CARD_HEIGHT}`}
       render={render}
+      header={<SheetThemePicker value={theme} onChange={setTheme} />}
       onClose={onClose}
     />
   )

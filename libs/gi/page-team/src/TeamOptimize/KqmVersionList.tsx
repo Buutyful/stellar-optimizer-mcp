@@ -37,7 +37,9 @@ import {
   currentRelease,
   kqmCardFace,
   renderVersionsCard,
+  SheetThemePicker,
   safeName,
+  useSheetTheme,
   versionsCardHeight,
   versionsCardWidth,
 } from '@genshin-optimizer/gi/ui'
@@ -2835,6 +2837,7 @@ function VersionsShare({
   const { gender } = useDBMeta()
   const database = useDatabase()
   const [open, setOpen] = useState(false)
+  const [theme, setTheme] = useSheetTheme()
   // the teams' order on it: best first, or as arranged
   const [order, setOrder] = useState<'dps' | 'custom'>('dps')
   const [arranged, setArranged] = useState<string[]>([])
@@ -2978,8 +2981,8 @@ function VersionsShare({
     }
   }, [sheet, order, arranged, left])
   const render = useMemo(
-    () => (data ? () => renderVersionsCard(data) : undefined),
-    [data]
+    () => (data ? () => renderVersionsCard(data, theme) : undefined),
+    [data, theme]
   )
   const rootName = database.teams.get(rootId)?.name ?? ''
   return (
@@ -3034,6 +3037,7 @@ function VersionsShare({
           fileName={`${safeName(rootName)}-versions`}
           aspectRatio={`${versionsCardWidth(data.teams.length)} / ${versionsCardHeight(data.teams.length)}`}
           render={render}
+          header={<SheetThemePicker value={theme} onChange={setTheme} />}
           watermark={() => ({
             app: 'Stellar Optimizer',
             version: currentRelease.version,

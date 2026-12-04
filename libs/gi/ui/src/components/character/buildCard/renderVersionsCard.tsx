@@ -1,4 +1,6 @@
-import { kqmCardTones } from './renderKqmCard'
+import { paintPage, sheetKit } from './kqmSheetKit'
+import { type KqmSheetThemeId, kqmSheetTheme } from './kqmSheetThemes'
+import { GAME_ELEMENT } from './renderKqmCard'
 import {
   betaMark,
   FONT,
@@ -19,6 +21,8 @@ export type VersionsCardMember = {
   element: string
   elementColor: string
   face: string
+  /** its splash art (the themes with art) */
+  splash?: string
   weapon: { name: string; refinement: number; icon?: string }
   sets: { name: string; icon?: string }[]
   /** its share of the team's damage ("39%") */
@@ -61,12 +65,7 @@ export type VersionsCardData = {
   }
 }
 
-const PAGE = '#e8ecf3'
-const HEAD = '#d7deea'
-const GRID = 'rgba(78, 96, 128, 0.55)'
-const TEXT = '#1c2331'
-const MUTED = 'rgba(28, 35, 49, 0.58)'
-const PAPER = '#f8f9fc'
+const BADGE_MUTED = 'rgba(28, 35, 49, 0.58)'
 const M = 32
 const GAP = 24
 const NOTES = 56
@@ -99,12 +98,20 @@ export const versionsCardHeight = (n: number) => {
  * A team and its versions as one sheet to share: a card each, best first, two or three across.
  * Each card: its rank and name, team DPS against the original's and its rotation's length; its
  * members' faces, damage, weapons and sets (those swapped in outlined); its rotation. What they
- * were all run under at the foot. The theorycrafting sheet's look (`renderKqmCard`).
+ * were all run under at the foot. In one of the theorycrafting sheet's themes (`renderKqmCard`):
+ * its page, cells and type; the themes with art show the members' splash art.
  */
 export async function renderVersionsCard(
   data: VersionsCardData,
+  themeId: KqmSheetThemeId = 'paper',
   scale?: number
 ): Promise<HTMLCanvasElement> {
+  const theme = kqmSheetTheme(themeId)
+  const art = theme.layout === 'banner' || theme.layout === 'hero'
+  const TEXT = theme.text
+  const MUTED = theme.muted
+  const family = theme.font ?? FONT
+  const titleFamily = theme.titleFont ?? family
   const n = data.teams.length
   // Keep very large sheets fast to draw and PNG-encode while staying crisp to share
   const effectiveScale = scale ?? (n <= 9 ? 2 : n <= 18 ? 1.5 : 1.25)
@@ -114,6 +121,7 @@ export async function renderVersionsCard(
   for (const team of data.teams) {
     for (const m of team.members) {
       if (m.face) urls.add(m.face)
+      if (art && m.splash) urls.add(m.splash)
       if (m.weapon.icon) urls.add(m.weapon.icon)
       for (const s of m.sets) if (s.icon) urls.add(s.icon)
     }
@@ -129,6 +137,7 @@ export async function renderVersionsCard(
   const icons = data.teams.map((team) =>
     team.members.map((m) => ({
       face: m.face ? imageByUrl.get(m.face) : undefined,
+      splash: art && m.splash ? imageByUrl.get(m.splash) : undefined,
       weapon: m.weapon.icon ? imageByUrl.get(m.weapon.icon) : undefined,
       sets: m.sets.map((s) => (s.icon ? imageByUrl.get(s.icon) : undefined)),
     }))
@@ -138,27 +147,12 @@ export async function renderVersionsCard(
   const W = versionsCardWidth(n)
   const H = versionsCardHeight(n)
   const { canvas, ctx } = page(W, H, effectiveScale)
-  ctx.fillStyle = PAGE
-  ctx.fillRect(0, 0, W, H)
-  const fill = (x: number, y: number, w: number, h: number, color: string) => {
-    ctx.fillStyle = color
-    ctx.fillRect(x, y, w, h)
-  }
-  const frame = (
-    x: number,
-    y: number,
-    w: number,
-    h: number,
-    color = GRID,
-    width = 1.5
-  ) => {
-    ctx.strokeStyle = color
-    ctx.lineWidth = width
-    ctx.strokeRect(x, y, w, h)
-  }
+  paintPage(ctx, theme, W, H)
+  const kit = sheetKit(ctx, theme)
+  const { fill, frame } = kit
   const mid = (y: number, h: number, size: number) => y + h / 2 + size * 0.35
   const widthAt = (value: string, size: number, weight: number) => {
-    ctx.font = `${weight} ${size}px ${FONT}`
+    ctx.font = `${weight} ${size}px ${family}`
     return ctx.measureText(value).width
   }
   /** Words in lines of at most `w`: as few lines as fit, as even as can be */
@@ -189,6 +183,7 @@ export async function renderVersionsCard(
           weight: 500,
           color: TEXT,
           align: 'center',
+          family,
         })
         return
       }
@@ -202,7 +197,7 @@ export async function renderVersionsCard(
           line,
           x + w / 2,
           y + ITEM_ROW / 2 + px * 0.35 + (k - (lines.length - 1) / 2) * lh,
-          { size: px, weight: 500, color: TEXT, align: 'center' }
+          { size: px, weight: 500, color: TEXT, align: 'center', family }
         )
       )
       return
@@ -214,6 +209,7 @@ export async function renderVersionsCard(
       align: 'center',
       maxWidth: w,
       minSize: 10,
+      family,
     })
   }
   /** A weapon's or sets' cell: icons at the left (two sets overlapping), the name in the rest */
@@ -260,7 +256,7 @@ export async function renderVersionsCard(
                 }
               : {
                   fill: ['rgba(255,255,255,0.85)', 'rgba(255,255,255,0.85)'],
-                  text: MUTED,
+                  text: BADGE_MUTED,
                   ring: 'rgba(78, 96, 128, 0.35)',
                 }
     const w = 40
@@ -313,195 +309,222 @@ export async function renderVersionsCard(
   data.teams.forEach((team, t) => {
     const x0 = M + (t % cols) * (CARD_W + GAP)
     const y0 = M + Math.floor(t / cols) * (CARD_H + GAP)
-    // ── the strip: its rank, its DPS (the figure), and against the original
-    fill(x0, y0, CARD_W, STRIP, HEAD)
-    frame(x0, y0, CARD_W, STRIP)
-    const baseline = y0 + STRIP / 2 + 13
-    if (data.ranked)
-      ink(ctx, `#${t + 1}`, x0 + CARD_W - 16, baseline, {
-        size: 18,
+    kit.table(x0, y0, CARD_W, CARD_H, () => {
+      // ── the strip: its rank, its DPS (the figure), and against the original
+      fill(x0, y0, CARD_W, STRIP, theme.head)
+      frame(x0, y0, CARD_W, STRIP)
+      const baseline = y0 + STRIP / 2 + 13
+      if (data.ranked)
+        ink(ctx, `#${t + 1}`, x0 + CARD_W - 16, baseline, {
+          size: 18,
+          weight: 700,
+          color: MUTED,
+          align: 'right',
+          family,
+        })
+      const fx = x0 + 16
+      ctx.save()
+      if (theme.figureGlow) {
+        ctx.shadowColor = theme.figureGlow
+        ctx.shadowBlur = 22
+      }
+      const figW = ink(ctx, team.dps, fx, baseline, {
+        size: 38,
+        weight: 800,
+        color: theme.headText ?? TEXT,
+        tracking: -0.6,
+        family,
+      })
+      ctx.restore()
+      const unitW = ink(ctx, data.labels.dps, fx + figW + 7, baseline, {
+        size: 15,
         weight: 700,
         color: MUTED,
-        align: 'right',
+        tracking: 0.6,
+        family,
       })
-    const fx = x0 + 16
-    const figW = ink(ctx, team.dps, fx, baseline, {
-      size: 38,
-      weight: 800,
-      color: TEXT,
-      tracking: -0.6,
-    })
-    const unitW = ink(ctx, data.labels.dps, fx + figW + 7, baseline, {
-      size: 15,
-      weight: 700,
-      color: MUTED,
-      tracking: 0.6,
-    })
-    // (the original's tag)
-    if (team.original) {
-      const px = fx + figW + 7 + unitW + 18
-      const w = widthAt(data.labels.original, 16, 700) + 24
-      const h = 30
-      const py = y0 + (STRIP - h) / 2
-      rounded(ctx, px, py, w, h, h / 2)
-      ctx.strokeStyle = MUTED
-      ctx.lineWidth = 1.3
-      ctx.stroke()
-      ink(ctx, data.labels.original, px + w / 2, mid(py, h, 16), {
-        size: 16,
-        weight: 700,
-        color: MUTED,
-        align: 'center',
-      })
-    }
-    // ── its members: face, name and damage, weapon, sets
-    const py = y0 + STRIP
-    team.members.forEach((m, i) => {
-      const x = x0 + i * COL
-      const { portrait, row } = kqmCardTones(m)
-      const img = icons[t][i]
-      fill(x, py, COL, PORTRAIT, portrait)
-      // (as tall as the cell, the cut top and foot on its borders; never cropped)
-      if (img.face)
-        ctx.drawImage(
-          img.face,
-          x + (COL - PORTRAIT) / 2,
-          py,
-          PORTRAIT,
-          PORTRAIT
-        )
-      consBadge(m.constellation, x + COL - 10, py + 10)
-      if (m.signature) sigBadge(m.signature, x + COL - 10, py + 42)
-      const ny = py + PORTRAIT
-      fill(x, ny, COL, NAME_ROW + STAT_ROW + 2 * ITEM_ROW, row)
-      ink(ctx, m.name, x + COL / 2, mid(ny, NAME_ROW, 16), {
-        size: 16,
-        weight: 700,
-        color: TEXT,
-        align: 'center',
-        maxWidth: COL - 16,
-        minSize: 12,
-      })
-      // (its share, field time and Energy Recharge needed: a cell each, the label over the value)
-      const sy = ny + NAME_ROW
-      const cell = COL / 3
-      ;[
-        [data.labels.share, m.share],
-        [data.labels.field, m.field ?? '–'],
-        [data.labels.er, m.er ?? '–'],
-      ].forEach(([label, value], k) => {
-        const cx = x + k * cell + cell / 2
-        ink(ctx, label, cx, sy + 18, {
-          size: 11.5,
-          weight: 600,
+      // (the original's tag)
+      if (team.original) {
+        const px = fx + figW + 7 + unitW + 18
+        const w = widthAt(data.labels.original, 16, 700) + 24
+        const h = 30
+        const py = y0 + (STRIP - h) / 2
+        rounded(ctx, px, py, w, h, h / 2)
+        ctx.strokeStyle = MUTED
+        ctx.lineWidth = 1.3
+        ctx.stroke()
+        ink(ctx, data.labels.original, px + w / 2, mid(py, h, 16), {
+          size: 16,
+          weight: 700,
           color: MUTED,
           align: 'center',
-          maxWidth: cell - 8,
-          minSize: 9,
-          tracking: 0.3,
+          family,
         })
-        ink(ctx, value, cx, sy + 39, {
-          size: 15,
+      }
+      // ── its members: face (or art), name and damage, weapon, sets
+      const py = y0 + STRIP
+      team.members.forEach((m, i) => {
+        const x = x0 + i * COL
+        const hue = GAME_ELEMENT[m.element] ?? m.elementColor
+        const img = icons[t][i]
+        fill(x, py, COL, PORTRAIT, kit.tone(hue, 'portrait'))
+        if (img.splash) kit.cover(img.splash, x, py, COL, PORTRAIT, 0.12)
+        // (as tall as the cell, the cut top and foot on its borders; never cropped)
+        else kit.portrait(img.face, x, py, COL, PORTRAIT)
+        kit.accent(x, py, COL, 5, hue)
+        consBadge(m.constellation, x + COL - 10, py + 10)
+        if (m.signature) sigBadge(m.signature, x + COL - 10, py + 42)
+        const ny = py + PORTRAIT
+        fill(
+          x,
+          ny,
+          COL,
+          NAME_ROW + STAT_ROW + 2 * ITEM_ROW,
+          kit.tone(hue, 'row')
+        )
+        ink(ctx, m.name, x + COL / 2, mid(ny, NAME_ROW, 16), {
+          size: 16,
           weight: 700,
           color: TEXT,
           align: 'center',
-          maxWidth: cell - 8,
-          minSize: 11,
+          maxWidth: COL - 16,
+          minSize: 12,
+          family,
         })
-        frame(x + k * cell, sy, cell, STAT_ROW)
-      })
-      const wy = sy + STAT_ROW
-      itemCell(`${m.weapon.name} R${m.weapon.refinement}`, [img.weapon], x, wy)
-      itemCell(
-        m.sets.map((s) => s.name).join(' / '),
-        img.sets,
-        x,
-        wy + ITEM_ROW
-      )
-      frame(x, py, COL, PORTRAIT)
-      frame(x, ny, COL, NAME_ROW)
-      frame(x, wy, COL, ITEM_ROW)
-      frame(x, wy + ITEM_ROW, COL, ITEM_ROW)
-    })
-    // ── its rotation: one line, else two, broken between turns
-    const ry = py + PORTRAIT + NAME_ROW + STAT_ROW + 2 * ITEM_ROW
-    fill(x0, ry, ROT_LABEL, ROT_ROW, HEAD)
-    ink(
-      ctx,
-      data.labels.rotation,
-      x0 + ROT_LABEL / 2,
-      team.seconds ? ry + 29 : mid(ry, ROT_ROW, 15),
-      {
-        size: 15,
-        weight: 700,
-        color: TEXT,
-        align: 'center',
-        maxWidth: ROT_LABEL - 12,
-        minSize: 11,
-      }
-    )
-    if (team.seconds)
-      ink(ctx, team.seconds, x0 + ROT_LABEL / 2, ry + 49, {
-        size: 14,
-        weight: 600,
-        color: MUTED,
-        align: 'center',
-      })
-    fill(x0 + ROT_LABEL, ry, CARD_W - ROT_LABEL, ROT_ROW, PAPER)
-    frame(x0, ry, ROT_LABEL, ROT_ROW)
-    frame(x0 + ROT_LABEL, ry, CARD_W - ROT_LABEL, ROT_ROW)
-    const avail = CARD_W - ROT_LABEL - 28
-    const tx = x0 + ROT_LABEL + (CARD_W - ROT_LABEL) / 2
-    const sep = '  >  '
-    const one = team.rotation.join(sep)
-    let size = 17
-    while (size > 14 && widthAt(one, size, 700) > avail) size--
-    if (widthAt(one, size, 700) <= avail)
-      ink(ctx, one, tx, mid(ry, ROT_ROW, size), {
-        size,
-        weight: 700,
-        color: TEXT,
-        align: 'center',
-      })
-    else {
-      for (size = 15; size >= 12; size--) {
-        let split = team.rotation.length
-        while (
-          split > 1 &&
-          widthAt(team.rotation.slice(0, split).join(sep), size, 700) > avail
+        // (its share, field time and Energy Recharge needed: a cell each, the label over the value)
+        const sy = ny + NAME_ROW
+        const cell = COL / 3
+        ;[
+          [data.labels.share, m.share],
+          [data.labels.field, m.field ?? '–'],
+          [data.labels.er, m.er ?? '–'],
+        ].forEach(([label, value], k) => {
+          const cx = x + k * cell + cell / 2
+          ink(ctx, label, cx, sy + 18, {
+            size: 11.5,
+            weight: 600,
+            color: MUTED,
+            align: 'center',
+            maxWidth: cell - 8,
+            minSize: 9,
+            tracking: 0.3,
+            family,
+          })
+          ink(ctx, value, cx, sy + 39, {
+            size: 15,
+            weight: 700,
+            color: TEXT,
+            align: 'center',
+            maxWidth: cell - 8,
+            minSize: 11,
+            family,
+          })
+          frame(x + k * cell, sy, cell, STAT_ROW)
+        })
+        const wy = sy + STAT_ROW
+        itemCell(
+          `${m.weapon.name} R${m.weapon.refinement}`,
+          [img.weapon],
+          x,
+          wy
         )
-          split--
-        const rest = team.rotation.slice(split).join(sep)
-        if (widthAt(rest, size, 700) <= avail || size === 12) {
-          const first = team.rotation.slice(0, split).join(sep)
-          const lh = size * 1.3
-          ;[first, rest].forEach((line, k) =>
-            ink(
-              ctx,
-              line,
-              tx,
-              ry + ROT_ROW / 2 + size * 0.35 + (k - 0.5) * lh,
-              {
-                size,
-                weight: 700,
-                color: TEXT,
-                align: 'center',
-                maxWidth: avail,
-                minSize: 10,
-              }
-            )
+        itemCell(
+          m.sets.map((s) => s.name).join(' / '),
+          img.sets,
+          x,
+          wy + ITEM_ROW
+        )
+        frame(x, py, COL, PORTRAIT)
+        frame(x, ny, COL, NAME_ROW)
+        frame(x, wy, COL, ITEM_ROW)
+        frame(x, wy + ITEM_ROW, COL, ITEM_ROW)
+      })
+      // ── its rotation: one line, else two, broken between turns
+      const ry = py + PORTRAIT + NAME_ROW + STAT_ROW + 2 * ITEM_ROW
+      fill(x0, ry, ROT_LABEL, ROT_ROW, theme.head)
+      ink(
+        ctx,
+        data.labels.rotation,
+        x0 + ROT_LABEL / 2,
+        team.seconds ? ry + 29 : mid(ry, ROT_ROW, 15),
+        {
+          size: 15,
+          weight: 700,
+          color: theme.headText ?? TEXT,
+          align: 'center',
+          maxWidth: ROT_LABEL - 12,
+          minSize: 11,
+          family: titleFamily,
+        }
+      )
+      if (team.seconds)
+        ink(ctx, team.seconds, x0 + ROT_LABEL / 2, ry + 49, {
+          size: 14,
+          weight: 600,
+          color: MUTED,
+          align: 'center',
+          family,
+        })
+      fill(x0 + ROT_LABEL, ry, CARD_W - ROT_LABEL, ROT_ROW, theme.cell)
+      frame(x0, ry, ROT_LABEL, ROT_ROW)
+      frame(x0 + ROT_LABEL, ry, CARD_W - ROT_LABEL, ROT_ROW)
+      const avail = CARD_W - ROT_LABEL - 28
+      const tx = x0 + ROT_LABEL + (CARD_W - ROT_LABEL) / 2
+      const sep = '  >  '
+      const one = team.rotation.join(sep)
+      let size = 17
+      while (size > 14 && widthAt(one, size, 700) > avail) size--
+      if (widthAt(one, size, 700) <= avail)
+        ink(ctx, one, tx, mid(ry, ROT_ROW, size), {
+          size,
+          weight: 700,
+          color: TEXT,
+          align: 'center',
+          family,
+        })
+      else {
+        for (size = 15; size >= 12; size--) {
+          let split = team.rotation.length
+          while (
+            split > 1 &&
+            widthAt(team.rotation.slice(0, split).join(sep), size, 700) > avail
           )
-          break
+            split--
+          const rest = team.rotation.slice(split).join(sep)
+          if (widthAt(rest, size, 700) <= avail || size === 12) {
+            const first = team.rotation.slice(0, split).join(sep)
+            const lh = size * 1.3
+            ;[first, rest].forEach((line, k) =>
+              ink(
+                ctx,
+                line,
+                tx,
+                ry + ROT_ROW / 2 + size * 0.35 + (k - 0.5) * lh,
+                {
+                  size,
+                  weight: 700,
+                  color: TEXT,
+                  align: 'center',
+                  maxWidth: avail,
+                  minSize: 10,
+                  family,
+                }
+              )
+            )
+            break
+          }
         }
       }
-    }
+    })
+    if (!theme.radius) frame(x0, y0, CARD_W, CARD_H)
   })
   // ── what they were all run under
   const footY = H - M - NOTES / 2 + 8
   const stampW = ink(ctx, data.labels.stamp, W - M, footY, {
     size: 15,
-    color: 'rgba(28, 35, 49, 0.45)',
+    color: MUTED,
     align: 'right',
+    family,
   })
   ink(ctx, data.notes, M, footY, {
     size: 18,
@@ -509,6 +532,7 @@ export async function renderVersionsCard(
     color: MUTED,
     maxWidth: W - 2 * M - stampW - 40,
     minSize: 13,
+    family,
   })
   if (data.beta) betaMark(ctx, W, H, data.beta)
   return canvas

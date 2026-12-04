@@ -1,15 +1,30 @@
 import { characterAsset } from '@genshin-optimizer/gi/assets'
+import { charIllustration, charSplash } from '@genshin-optimizer/gi/char-cards'
 import type { CharacterKey, GenderKey } from '@genshin-optimizer/gi/consts'
 import { getCharEle } from '@genshin-optimizer/gi/stats'
 import { cardElementColor } from './buildCardData'
 import {
-  betaMark,
-  FONT,
-  ink,
-  loadImage,
-  loadShareFont,
-  page,
-} from './shareStyle'
+  paintPage,
+  SHEET_W,
+  type SheetImages,
+  sheetKit,
+  sheetTitle,
+} from './kqmSheetKit'
+import {
+  columns,
+  matrix,
+  roster,
+  type SheetLayout,
+  scoreboard,
+} from './kqmSheetLayouts'
+import { banner, bento, hero } from './kqmSheetLayouts2'
+import {
+  type KqmSheetLayout,
+  type KqmSheetThemeId,
+  kqmSheetTheme,
+} from './kqmSheetThemes'
+import { offscreen } from './renderBuildCard'
+import { betaMark, loadImage, loadShareFont, page } from './shareStyle'
 
 /** A member on the KQM sheet */
 export type KqmCardMember = {
@@ -18,10 +33,12 @@ export type KqmCardMember = {
   /** its level, when below the cap */
   level?: number
   elementColor: string
-  /** its element ("cryo"): its cells' tints (`ELEMENT_TONES`) */
+  /** its element ("cryo"): its cells' tints */
   element: string
   /** its face icon */
   face: string
+  /** its splash art (the banner and hero layouts) */
+  splash?: string
   /** its weapon: name, refinement, icon */
   weapon: { name: string; refinement: number; icon?: string }
   /** its set bonuses: name and icon (two for 2+2) */
@@ -45,6 +62,8 @@ export type KqmCardData = {
   dps?: string
   /** "20.6s rotation" */
   seconds?: string
+  /** the rotation's length alone ("20.6s"), for a figure */
+  length?: string
   /** the written rotation, its members' turns apart */
   rotation?: string[]
   /** the enemy, in one line (`enemyDetails`) */
@@ -65,40 +84,29 @@ export type KqmCardData = {
     enemy?: string
     notes: string
     siteName: string
+    member?: string
+    weapon?: string
+    sets?: string
+    teamDps?: string
+    perRotation?: string
   }
 }
 
-/** A member's face and color for the share pictures */
+/** A member's face, splash and color for the share pictures */
 export function kqmCardFace(characterKey: CharacterKey, gender: GenderKey) {
   const element = getCharEle(characterKey)
   return {
     element,
     elementColor: GAME_ELEMENT[element] ?? cardElementColor(element),
     face: characterAsset(characterKey, 'icon', gender) ?? '',
+    splash:
+      charSplash(characterKey, gender) ?? charIllustration(characterKey) ?? '',
   }
 }
 
-export const KQM_CARD_WIDTH = 1760
+export const KQM_CARD_WIDTH = SHEET_W
 /** The usual height (for placeholders) */
 export const KQM_CARD_HEIGHT = 600
-
-// a theorycrafting sheet: pale cells in the members' colors on a light page, a clear grid
-const PAGE = '#e8ecf3'
-const HEAD = '#d7deea'
-const GRID = 'rgba(78, 96, 128, 0.55)'
-const TEXT = '#1c2331'
-const M = 36
-const GAP = 18
-const COL = 230
-const PORTRAIT = 190
-const ITEM_ROW = 60
-const LABEL_W = 200
-/** the size of the weapon and set names, and the smallest they may shrink to on one line */
-const ITEM_SIZE = 19
-const ITEM_MIN = 16
-/** a weapon's or set's icon in its cell, and its left margin */
-const ITEM_ICON = 46
-const ICON_PAD = 10
 
 /**
  * The elements' hues as the game shows them (its element symbols), for the share pictures: their
@@ -119,7 +127,6 @@ export const kqmCardTones = (m: { element: string; elementColor: string }) => {
   const hue = GAME_ELEMENT[m.element] ?? m.elementColor
   return { portrait: pastel(hue, 0.34), row: pastel(hue, 0.16) }
 }
-const tonesOf = kqmCardTones
 
 /** A color, as a pale cell (an element without its own tones) */
 function pastel(hex: string, amount = 0.2) {
@@ -128,17 +135,31 @@ function pastel(hex: string, amount = 0.2) {
   return `rgb(${mix((v >> 16) & 255)}, ${mix((v >> 8) & 255)}, ${mix(v & 255)})`
 }
 
+const LAYOUTS: Record<KqmSheetLayout, SheetLayout> = {
+  columns,
+  roster,
+  matrix,
+  scoreboard,
+  hero,
+  bento,
+  banner,
+}
+
 /**
- * A KQM result as a theorycrafting sheet to share: the members' faces with their weapon and sets
- * under them; beside them each one's damage per rotation, share, field time and Energy Recharge,
- * the team's damage per rotation and per second; under it all the rotation, the enemy and the
- * notes.
+ * A KQM result as a theorycrafting sheet to share, in one of the sheet's themes (its palette and
+ * layout, `kqmSheetThemes`): the members with their weapon and sets, each one's damage per
+ * rotation, share, field time and Energy Recharge, the team's damage per rotation and per second;
+ * under it all the rotation, the enemy and the notes.
  */
 export async function renderKqmCard(
   data: KqmCardData,
+  themeId: KqmSheetThemeId = 'paper',
   scale = 2
 ): Promise<HTMLCanvasElement> {
-  const [faces, weaponIcons, setIcons] = await Promise.all([
+  const theme = kqmSheetTheme(themeId)
+  const layout = LAYOUTS[theme.layout]
+  const art = theme.layout === 'banner' || theme.layout === 'hero'
+  const [faces, weapons, sets, splashes, mark] = await Promise.all([
     Promise.all(data.members.map((m) => loadImage(m.face))),
     Promise.all(data.members.map((m) => loadImage(m.weapon.icon ?? ''))),
     Promise.all(
@@ -146,282 +167,33 @@ export async function renderKqmCard(
         Promise.all(m.sets.map((set) => loadImage(set.icon ?? '')))
       )
     ),
+    Promise.all(
+      data.members.map((m) => loadImage(art ? (m.splash ?? '') : ''))
+    ),
+    loadImage('/favicon.svg'),
     loadShareFont(),
   ])
   await document.fonts?.ready
-
-  const W = KQM_CARD_WIDTH
-  const n = data.members.length
-  const field = data.members.some((m) => m.field)
-  const top = M + 50
-  const blockH = PORTRAIT + 2 * ITEM_ROW
-  const leftW = n * COL
-  const tableX = M + leftW + GAP
-  const tableW = W - M - tableX
-  const rotY = top + blockH + GAP
-  const rotH = 84
-  const details = data.enemy
-    ? [{ label: data.labels.enemy ?? 'Enemy', text: data.enemy }]
-    : []
-  const detailsY = rotY + rotH
-  const notesY = detailsY + details.length * ITEM_ROW
-  const H = notesY + ITEM_ROW + M
-  const { canvas, ctx } = page(W, H, scale)
-  ctx.fillStyle = PAGE
-  ctx.fillRect(0, 0, W, H)
-
-  const fillCell = (
-    x: number,
-    y: number,
-    w: number,
-    h: number,
-    fill: string
-  ) => {
-    ctx.fillStyle = fill
-    ctx.fillRect(x, y, w, h)
+  const img: SheetImages = { faces, weapons, sets, splashes, mark }
+  const members = data.members.map((m) => ({
+    ...m,
+    hue: GAME_ELEMENT[m.element] ?? m.elementColor,
+  }))
+  const model = {
+    data,
+    members,
+    field: members.some((m) => m.field),
+    largest: Math.max(0.0001, ...members.map((m) => m.share)),
   }
-  const frame = (x: number, y: number, w: number, h: number) => {
-    ctx.strokeStyle = GRID
-    ctx.lineWidth = 1.5
-    ctx.strokeRect(x, y, w, h)
-  }
-  const mid = (y: number, h: number, size: number) => y + h / 2 + size * 0.35
-  const say = (
-    value: string,
-    x: number,
-    y: number,
-    h: number,
-    opts: {
-      size?: number
-      weight?: number
-      align?: CanvasTextAlign
-      maxWidth?: number
-    } = {}
-  ) => {
-    const size = opts.size ?? 20
-    ink(ctx, value, x, mid(y, h, size), {
-      size,
-      weight: opts.weight ?? 500,
-      color: TEXT,
-      align: opts.align ?? 'center',
-      maxWidth: opts.maxWidth,
-      minSize: Math.min(size, 13),
-    })
-  }
-  /**
-   * A weapon's or sets' name in its cell: one line (a little smaller if needed), else two even
-   * lines at the full size
-   */
-  const itemText = (value: string, x: number, y: number, w: number) => {
-    const maxW = w - 20
-    for (let px = ITEM_SIZE; px >= ITEM_MIN; px--) {
-      ctx.font = `500 ${px}px ${FONT}`
-      if (ctx.measureText(value).width <= maxW) {
-        say(value, x + w / 2, y, ITEM_ROW, { size: px })
-        return
-      }
-    }
-    // (two lines: the break that makes them most even)
-    ctx.font = `500 ${ITEM_MIN + 1}px ${FONT}`
-    const words = value.split(' ')
-    let lines = [value]
-    let widest = Number.POSITIVE_INFINITY
-    for (let i = 1; i < words.length; i++) {
-      const pair = [words.slice(0, i).join(' '), words.slice(i).join(' ')]
-      const w = Math.max(...pair.map((l) => ctx.measureText(l).width))
-      if (w < widest) {
-        widest = w
-        lines = pair
-      }
-    }
-    const size = ITEM_MIN + 1
-    const lh = size * 1.22
-    lines.forEach((line, k) => {
-      ink(
-        ctx,
-        line,
-        x + w / 2,
-        y + ITEM_ROW / 2 + size * 0.35 + (k - (lines.length - 1) / 2) * lh,
-        {
-          size,
-          weight: 500,
-          color: TEXT,
-          align: 'center',
-          maxWidth: maxW,
-          minSize: 12,
-        }
-      )
-    })
-  }
-
-  /**
-   * A weapon's or sets' cell: its icons at the left, straight on the cell (two sets overlapping),
-   * its name centred in the rest
-   */
-  const itemCell = (
-    value: string,
-    icons: (HTMLImageElement | undefined)[],
-    x: number,
-    y: number
-  ) => {
-    const shown = icons.filter((img): img is HTMLImageElement => !!img)
-    if (!shown.length) return itemText(value, x, y, COL)
-    const two = shown.length > 1
-    const size = two ? 38 : ITEM_ICON
-    shown.forEach((img, k) => {
-      const ix = x + ICON_PAD + k * 20
-      const iy = y + (ITEM_ROW - size) / 2 + (two ? (k ? 6 : -6) : 0)
-      ctx.drawImage(img, ix, iy, size, size)
-    })
-    const used = ICON_PAD + (two ? 20 + size : size) + 2
-    itemText(value, x + used, y, COL - used)
-  }
-
-  // ── the team's name, the site
-  ink(ctx, data.name, M, M + 28, {
-    size: 26,
-    weight: 700,
-    color: TEXT,
-    maxWidth: W - 2 * M - 380,
-    minSize: 18,
-  })
-  ink(ctx, data.labels.siteName, W - M, M + 28, {
-    size: 15,
-    color: 'rgba(28, 35, 49, 0.45)',
-    align: 'right',
-  })
-
-  // ── the members: face, weapon, sets
-  data.members.forEach((m, i) => {
-    const x = M + i * COL
-    const { portrait: tint, row: pale } = tonesOf(m)
-    fillCell(x, top, COL, PORTRAIT, tint)
-    const img = faces[i]
-    if (img) {
-      // (as tall as the cell: the icon's cut top and foot fall on its borders; centred across)
-      const size = PORTRAIT
-      ctx.drawImage(
-        img,
-        x + (COL - size) / 2,
-        top + PORTRAIT - size,
-        size,
-        size
-      )
-    }
-    const wy = top + PORTRAIT
-    fillCell(x, wy, COL, ITEM_ROW, pale)
-    itemCell(
-      `${m.weapon.name} R${m.weapon.refinement}`,
-      [weaponIcons[i]],
-      x,
-      wy
-    )
-    fillCell(x, wy + ITEM_ROW, COL, ITEM_ROW, pale)
-    itemCell(
-      m.sets.map((set) => set.name).join(' / '),
-      setIcons[i],
-      x,
-      wy + ITEM_ROW
-    )
-    frame(x, top, COL, PORTRAIT)
-    frame(x, wy, COL, ITEM_ROW)
-    frame(x, wy + ITEM_ROW, COL, ITEM_ROW)
-  })
-
-  // ── the table: each member's damage per rotation, share, field time, Energy Recharge
-  const weights = field
-    ? [0.33, 0.25, 0.14, 0.13, 0.15]
-    : [0.38, 0.28, 0.17, 0.17]
-  const xs = weights.reduce<number[]>(
-    (acc, f, i) => [...acc, acc[i] + f * tableW],
-    [tableX]
-  )
-  const end = xs[xs.length - 1]
-  const rows = n + (data.dps ? 3 : 2)
-  const rowH = blockH / rows
-  const headers = [
-    data.labels.team,
-    data.labels.damage,
-    data.labels.dist,
-    ...(field ? [data.labels.field] : []),
-    data.labels.er,
-  ]
-  headers.forEach((h, c) => {
-    fillCell(xs[c], top, xs[c + 1] - xs[c], rowH, HEAD)
-    say(h, (xs[c] + xs[c + 1]) / 2, top, rowH, { weight: 700 })
-    frame(xs[c], top, xs[c + 1] - xs[c], rowH)
-  })
-  data.members.forEach((m, r) => {
-    const y = top + (r + 1) * rowH
-    const pale = tonesOf(m).row
-    const values = [
-      `${m.level !== undefined ? `Lv. ${m.level} · ` : ''}C${m.constellation} ${m.name}`,
-      m.damage,
-      `${(m.share * 100).toFixed(1)}%`,
-      ...(field ? [m.field ?? '–'] : []),
-      m.er,
-    ]
-    values.forEach((v, c) => {
-      const w = xs[c + 1] - xs[c]
-      fillCell(xs[c], y, w, rowH, pale)
-      if (c === 0)
-        say(v, xs[c] + 16, y, rowH, { align: 'left', maxWidth: w - 26 })
-      else say(v, xs[c + 1] - 16, y, rowH, { align: 'right', maxWidth: w - 26 })
-      frame(xs[c], y, w, rowH)
-    })
-  })
-  // the team's damage per rotation (DPR), then per second (DPS)
-  const totals = (y: number, label: string, value: string, unit: string) => {
-    fillCell(xs[0], y, end - xs[0], rowH, HEAD)
-    say(label, xs[0] + 16, y, rowH, {
-      weight: 700,
-      align: 'left',
-      maxWidth: xs[1] - xs[0] - 26,
-    })
-    say(value, xs[2] - 16, y, rowH, { weight: 600, align: 'right' })
-    say(unit, (xs[2] + end) / 2, y, rowH, { weight: 700 })
-    frame(xs[0], y, xs[1] - xs[0], rowH)
-    frame(xs[1], y, xs[2] - xs[1], rowH)
-    frame(xs[2], y, end - xs[2], rowH)
-  }
-  const totalY = top + (n + 1) * rowH
-  totals(totalY, data.labels.total, data.total, data.labels.dpr)
-  if (data.dps)
-    totals(totalY + rowH, data.seconds ?? '', data.dps, data.labels.dps)
-
-  // ── the rotation, the enemy and the notes, centred in their rows
-  const fullW = W - 2 * M
-  const textX = M + LABEL_W + (fullW - LABEL_W) / 2
-  const labelled = (y: number, h: number, label: string) => {
-    fillCell(M, y, LABEL_W, h, HEAD)
-    say(label, M + LABEL_W / 2, y, h, { size: 21, weight: 700 })
-    fillCell(M + LABEL_W, y, fullW - LABEL_W, h, '#f8f9fc')
-    frame(M, y, LABEL_W, h)
-    frame(M + LABEL_W, y, fullW - LABEL_W, h)
-  }
-  labelled(rotY, rotH, data.labels.rotation)
-  if (data.rotation?.length) {
-    // (as large as the width allows, on one line)
-    const text = data.rotation.join('   >   ')
-    const avail = fullW - LABEL_W - 48
-    let size = 28
-    ctx.font = `700 ${size}px ${FONT}`
-    while (size > 15 && ctx.measureText(text).width > avail) {
-      size--
-      ctx.font = `700 ${size}px ${FONT}`
-    }
-    say(text, textX, rotY, rotH, { size, weight: 700, maxWidth: avail })
-  }
-  details.forEach(({ label, text }, i) => {
-    const y = detailsY + i * ITEM_ROW
-    labelled(y, ITEM_ROW, label)
-    say(text, textX, y, ITEM_ROW, { size: 19, maxWidth: fullW - LABEL_W - 48 })
-  })
-  labelled(notesY, ITEM_ROW, data.labels.notes)
-  say(data.notes, textX, notesY, ITEM_ROW, {
-    size: 19,
-    maxWidth: fullW - LABEL_W - 48,
-  })
-  if (data.beta) betaMark(ctx, W, H, data.beta)
+  // (its height first: measured with the same type the picture uses)
+  const scratch = offscreen(8, 8).getContext('2d')
+  if (!scratch) throw new Error('Canvas is not supported')
+  const H = Math.ceil(layout.height(sheetKit(scratch, theme), model))
+  const { canvas, ctx } = page(SHEET_W, H, scale)
+  paintPage(ctx, theme, SHEET_W, H)
+  const k = sheetKit(ctx, theme)
+  sheetTitle(k, data.name, data.labels.siteName, mark)
+  layout.draw(k, model, img)
+  if (data.beta) betaMark(ctx, SHEET_W, H, data.beta)
   return canvas
 }

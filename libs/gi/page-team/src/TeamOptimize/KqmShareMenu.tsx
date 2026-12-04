@@ -42,7 +42,9 @@ import {
   renderCompareChart,
   renderInvestmentChart,
   renderKqmCard,
+  SheetThemePicker,
   safeName,
+  useSheetTheme,
 } from '@genshin-optimizer/gi/ui'
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined'
 import IosShareRoundedIcon from '@mui/icons-material/IosShareRounded'
@@ -619,6 +621,7 @@ export function TeamPicture({
             seconds: rotationTime,
           })
         : undefined,
+      length: rotationTime ? `${rotationTime}s` : undefined,
       rotation: rotationTurns(rotationText),
       ...(enemy ? { enemy: enemyDetails(s.t, enemy) } : {}),
       notes: s.standard,
@@ -636,10 +639,19 @@ export function TeamPicture({
         enemy: s.t('page_team:teamOpt.kqm.share.enemy', 'Enemy'),
         notes: s.t('page_team:teamOpt.kqm.share.notes', 'Notes'),
         siteName: shareStamp(),
+        member: s.t('page_team:teamOpt.kqm.share.colMember', 'Member'),
+        weapon: s.t('page_team:teamOpt.kqm.share.colWeapon', 'Weapon'),
+        sets: s.t('page_team:teamOpt.kqm.share.colSets', 'Artifacts'),
+        teamDps: s.t('page_team:teamOpt.kqm.share.teamDps', 'Team DPS'),
+        perRotation: s.t(
+          'page_team:teamOpt.kqm.share.perRotation',
+          'Per rotation'
+        ),
       },
     }
   }, [s, result, rotationTime, rotationText, setup, enemy])
-  const render = useMemo(() => () => renderKqmCard(data), [data])
+  const [theme, setTheme] = useSheetTheme()
+  const render = useMemo(() => () => renderKqmCard(data, theme), [data, theme])
   const watermark = () => shareRecord(database, props, s, 'team', s.beta)
   return (
     <CardImageDialog
@@ -652,6 +664,7 @@ export function TeamPicture({
       aspectRatio={`${KQM_CARD_WIDTH} / ${KQM_CARD_HEIGHT}`}
       render={render}
       watermark={watermark}
+      header={<SheetThemePicker value={theme} onChange={setTheme} />}
       onClose={onClose}
     />
   )
