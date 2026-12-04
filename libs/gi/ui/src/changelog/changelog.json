@@ -1,5 +1,33 @@
 [
   {
+    "version": "1.66.0",
+    "date": "2026-12-04",
+    "new": [
+      "Search rotations tries other plans for your rotation first: your steps in other orders, the team's templates, a Burst used only when ready (\"Q?\", every 2nd rotation) or left out, particles funneled to the member whose Energy Recharge costs the most, and buffs ordered to last onto your main DPS. It climbs from the best of several plans, not one, and tries combos a single change can't reach: a repeated combo's last copy cut short, your main DPS's combo swapped or played as its template, jump-plunges with Xianyun. The best few of different plans get builds of their own.",
+      "Each rotation the search finds shows what it changes from yours: the order, a member's visits, Burst cadence or attacks, and Energy Recharge needs that moved. The search shows what it is doing, and a new \"Burst cadence\" option keeps Bursts as written.",
+      "With \"First N rotations\", the search also finds a better first rotation, used as your counted opener. With an opener written, or a fight that starts with no Energy, it improves the opener. \"Use\" applies both.",
+      "Against an enemy with HP (a Stygian boss, or HP you set), rotations are ranked by how fast they clear it, and each shows its clear time.",
+      "Team optimize and KQM runs show their progress live: the members' portraits (the one being optimized on a turning ring, the ones done checked off), builds per second, and a smooth progress line. The browser tab's title shows it too, and a ✓ when a run finishes while you are on another tab.",
+      "The logo's ring shows when the site is working: a light orbits it while a page loads or a run goes on. The loading screen and the link preview (Discord and others) are new.",
+      "Let it snow (Settings) has an intensity: Light, Medium or Heavy. Through the holidays, the logo wears a Santa cap."
+    ],
+    "improved": [
+      "Team optimize and KQM feel smoother: figures roll to their new values, KQM's results come in like Team optimize's, hovering a member's damage share lights up their card (and the other way round), the rotation's Team DPS shows its change for a moment, and buttons answer a press.",
+      "Nothing jumps any more: KQM's \"Final builds\" note folds away instead of moving the results, and changing figures keep their width.",
+      "Search rotations plays each rotation about 1.4× faster.",
+      "The snowfall is about six times lighter on your computer.",
+      "On the beta site, the header marks this site as the beta, with a separate link to the released site.",
+      "The logo, icons and the guide pages' links are white, as the rest of the site."
+    ],
+    "fixed": [
+      "Search rotations counted a \"Q?\" played every rotation with half its Energy Recharge; it now plays it every 2nd rotation, as the tab does once the rotation is used.",
+      "Search rotations no longer writes a held Skill (\"hE\") where a kit takes the button for a press (Chiori's Tapestry, Kachina mounting Turbo Twirly, and other kits' states like these); a held Skill written there now shows a warning.",
+      "KQM rotation search prices an ER Sands: a rotation that no longer needs one frees a main stat, and a need past what substats hold takes one. Raiden's and an Emblem's ER rolls count their own damage. Team optimize keeps needs within what your artifacts can reach.",
+      "Full search no longer marked good rotations as fragile because of your own rotation's timing warnings.",
+      "Hovering the edge of a team's tabs, a result card or an artifact no longer makes it flicker."
+    ]
+  },
+  {
     "version": "1.65.1",
     "date": "2026-12-04"
   },
