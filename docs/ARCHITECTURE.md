@@ -87,6 +87,7 @@ A library uses only libraries below it. Nothing imports a page (the app loads th
 
 | Folder | What |
 |---|---|
+| `tools/agent-mcp` | MCP server: an AI agent drives the open site through its agent bridge (`apps/frontend` AgentBridge, commands in `libs/gi/page-team/src/agent`); setup in its README |
 | `tools/enka-worker` | Cloudflare worker: the Enka.Network import proxy |
 | `tools/feedback-worker` | Cloudflare worker: the feedback button's store |
 | `tools/enka` | Generates the Enka id tables |

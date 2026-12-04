@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "stellar-optimizer": {
+      "command": "node",
+      "args": ["tools/agent-mcp/src/main.mts"]
+    }
+  }
+}
