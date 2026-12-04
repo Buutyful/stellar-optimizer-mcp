@@ -7,12 +7,12 @@ import {
 import type {
   ArtifactSlotKey,
   CharacterKey,
-  GenderKey,
 } from '@genshin-optimizer/gi/consts'
 import {
   allArtifactSlotKeys,
-  allCharacterKeys,
+  ascensionMaxLevel,
 } from '@genshin-optimizer/gi/consts'
+import type { ICachedCharacter } from '@genshin-optimizer/gi/db'
 import { ArtCharDatabase } from '@genshin-optimizer/gi/db'
 import type {
   TeamLinkJson,
@@ -25,68 +25,23 @@ import {
   TEAM_LINK_LIMITS,
   TEAM_LINK_VERSION,
 } from '@genshin-optimizer/gi/ui'
-import type { i18n } from 'i18next'
 import { importTeamFromLink } from '../teamLinkApply'
+import type { AgentContext, Args, Command } from './common'
+import {
+  AgentCommandError,
+  optionalText,
+  requireTeam,
+  resolveCharacter,
+  resolveMembers,
+  teamSummary,
+} from './common'
+import { runTeamOptimize, teamOptions, teamResults } from './teamOpt'
 
-/**
- * The commands an AI agent sends through the agent bridge (`tools/agent-mcp`). Each takes the
- * agent's JSON arguments and returns JSON; an `AgentCommandError` is a message for the agent.
- */
-export interface AgentContext {
-  database: ArtCharDatabase
-  gender: GenderKey
-  i18n: i18n
-  navigate: (path: string) => void
-  route: () => string
-  /** Makes `database` the tab's active database (after an import) */
-  replaceDatabase: (database: ArtCharDatabase) => void
-}
-
-export class AgentCommandError extends Error {}
-
-type Args = Record<string, unknown>
-type Command = (context: AgentContext, args: Args) => unknown
+export type { AgentContext } from './common'
+export { AgentCommandError } from './common'
 
 const AGENT_SOURCE = { name: 'AI agent' }
 const TEMPLATE_LIMIT = 8
-
-const normalName = (name: string) =>
-  name.toLowerCase().replace(/[^a-z0-9]/g, '')
-const keyByName = new Map(allCharacterKeys.map((key) => [normalName(key), key]))
-// Rotation-text names that are not the character's key
-const ALIASES: Record<string, CharacterKey> = { tsaritsa: 'Anastasya' }
-
-function resolveCharacter(name: unknown): CharacterKey {
-  const wanted = typeof name === 'string' ? normalName(name) : ''
-  const exact = keyByName.get(wanted) ?? ALIASES[wanted]
-  if (exact) return exact
-  const close = wanted
-    ? allCharacterKeys.filter((key) => normalName(key).includes(wanted))
-    : []
-  if (close.length === 1) return close[0]
-  throw new AgentCommandError(
-    `Unknown character "${String(name)}"${
-      close.length ? `: did you mean ${close.slice(0, 6).join(', ')}?` : ''
-    }. Use character keys as list_characters returns them.`
-  )
-}
-
-function resolveMembers(names: unknown): CharacterKey[] {
-  if (!Array.isArray(names) || !names.length || names.length > 4)
-    throw new AgentCommandError('members: give 1 to 4 character names')
-  const keys = names.map(resolveCharacter)
-  const twice = keys.find((key, i) => keys.indexOf(key) !== i)
-  if (twice) throw new AgentCommandError(`${twice} is in the team twice`)
-  return keys
-}
-
-function optionalText(args: Args, name: string): string | undefined {
-  const value = args[name]
-  if (value === undefined || value === null || value === '') return undefined
-  if (typeof value !== 'string')
-    throw new AgentCommandError(`${name}: expected text`)
-  return value
-}
 
 const sameTeam = (template: RotationTemplate, keys: CharacterKey[]) =>
   template.members.length === keys.length &&
@@ -121,20 +76,6 @@ function characterSummary(database: ArtCharDatabase, key: CharacterKey) {
         }
       : null,
     artifacts: { pieces, sets, mainStats },
-  }
-}
-
-function teamSummary(database: ArtCharDatabase, teamId: string) {
-  const team = database.teams.get(teamId)
-  if (!team) return undefined
-  return {
-    teamId,
-    name: team.name,
-    members: team.loadoutData.flatMap((datum) => {
-      const key = datum && database.teamChars.get(datum.teamCharId)?.key
-      return key ? [key] : []
-    }),
-    lastEdit: team.lastEdit,
   }
 }
 
@@ -331,10 +272,96 @@ const openTeam: Command = async (context, args) => {
   }
 }
 
+/** Whether a team import added the character because the player did not have it */
+const addedByImport = (database: ArtCharDatabase, key: CharacterKey) =>
+  database.teams.values.some((team) => team.importedFrom?.added?.includes(key))
+
+function wholeNumber(value: unknown, name: string, min: number, max: number) {
+  if (
+    typeof value !== 'number' ||
+    !Number.isInteger(value) ||
+    value < min ||
+    value > max
+  )
+    throw new AgentCommandError(`${name}: a whole number from ${min} to ${max}`)
+  return value
+}
+
+const TALENTS = ['auto', 'skill', 'burst'] as const
+
+/**
+ * Changes a character's constellation, level or talent levels. The player's own characters need
+ * `confirm: true`: their saved character changes, on every team that plays it with its own gear.
+ */
+const setCharacter: Command = ({ database }, args) => {
+  const key = resolveCharacter(args['character'])
+  const character = database.chars.get(key)
+  if (!character)
+    throw new AgentCommandError(
+      `${key} is not in the database: open_team adds the members it lacks`
+    )
+  const patch: Partial<ICachedCharacter> = {}
+  if (args['constellation'] !== undefined)
+    patch.constellation = wholeNumber(
+      args['constellation'],
+      'constellation',
+      0,
+      6
+    )
+  if (args['level'] !== undefined) {
+    const level = wholeNumber(args['level'], 'level', 1, 90)
+    patch.level = level
+    // (the lowest ascension that reaches it: 80 is 80/80)
+    patch.ascension = ascensionMaxLevel.findIndex(
+      (max) => level <= max
+    ) as ICachedCharacter['ascension']
+  }
+  const talents = args['talents']
+  if (talents !== undefined) {
+    if (typeof talents !== 'object' || talents === null)
+      throw new AgentCommandError(
+        'talents: e.g. {"auto": 9, "skill": 10, "burst": 10}'
+      )
+    const given = talents as Record<string, unknown>
+    const unknown = Object.keys(given).filter(
+      (name) => !(TALENTS as readonly string[]).includes(name)
+    )
+    if (unknown.length)
+      throw new AgentCommandError(
+        `talents: only auto, skill and burst (not ${unknown.join(', ')})`
+      )
+    const talent = { ...character.talent }
+    for (const name of TALENTS)
+      if (given[name] !== undefined)
+        talent[name] = wholeNumber(given[name], `talents.${name}`, 1, 10)
+    patch.talent = talent
+  }
+  if (!Object.keys(patch).length)
+    throw new AgentCommandError('Give constellation, level or talents')
+  const owned = !addedByImport(database, key)
+  const before = characterSummary(database, key)!
+  const was = {
+    level: before.level,
+    ascension: before.ascension,
+    constellation: before.constellation,
+    talent: before.talent,
+  }
+  if (owned && args['confirm'] !== true)
+    throw new AgentCommandError(
+      `${key} is the user's own character (${JSON.stringify(was)}): changing it changes their saved data. Ask the user, then call again with confirm: true.`
+    )
+  database.chars.set(key, patch)
+  return {
+    key,
+    owned,
+    before: was,
+    after: characterSummary(database, key),
+    note: 'Every team that plays this character with its own gear uses the change; run_team_optimize waits for the page to play its rotation again at a new constellation',
+  }
+}
+
 const showTeam: Command = ({ database, navigate }, args) => {
-  const teamId = optionalText(args, 'teamId')
-  if (!teamId || !database.teams.get(teamId))
-    throw new AgentCommandError(`No team "${String(teamId)}"`)
+  const teamId = requireTeam(database, args)
   const tab = optionalText(args, 'tab') ?? 'optimize'
   if (!/^[a-z-]+$/.test(tab))
     throw new AgentCommandError('tab: a page tab name')
@@ -350,6 +377,10 @@ const commands = new Map<string, Command>([
   ['find_rotations', findRotations],
   ['open_team', openTeam],
   ['show_team', showTeam],
+  ['set_character', setCharacter],
+  ['team_options', teamOptions],
+  ['run_team_optimize', runTeamOptimize],
+  ['team_results', teamResults],
 ])
 
 export async function runAgentCommand(

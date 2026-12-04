@@ -89,6 +89,7 @@ import {
 } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router-dom'
+import { useAgentTeamOptPage } from '../agent/teamOptPage'
 import { EnemySetup } from '../Enemy/EnemySetup'
 import { kqmEnemyTeam } from '../Enemy/enemyScope'
 import { kqmTheorycraftingEnabled } from '../featureFlags'
@@ -1163,6 +1164,14 @@ export default function TeamBuildWorkspace({
     if (calculateSelected) startInventoryRun()
     else setRunDialog(true)
   }
+  // (an AI agent's run starts as the dialog's Start does: a search, with the saved settings)
+  useAgentTeamOptPage(
+    teamId,
+    mode === 'inventory',
+    () => startInventoryRun(false),
+    state,
+    status
+  )
 
   if (!members.length) return <EmptyTeam teamId={teamId} />
 

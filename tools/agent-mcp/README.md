@@ -42,10 +42,25 @@ Node 24 or later (it runs the TypeScript directly).
 | `find_rotations` | Built-in rotation templates for a team |
 | `open_team` | Creates the team with a template or a written rotation and shows its Team optimize page |
 | `show_team` | Shows one of your teams |
+| `team_options` | Reads or changes what Optimize gear does: members optimized, weapons too, artifacts of other characters, Energy Recharge minimums, a 4-piece set a member must wear |
+| `set_character` | Changes a character's constellation, level or talents, for what-ifs ("with Anastasya C2"); your own characters only with `confirm: true`, after the agent asked you |
+| `run_team_optimize` | Runs Optimize gear on the team's page, as its dialog's Start does, and returns the result |
+| `team_results` | The team's latest result, or the progress of a run still going |
+
+A result gives the team's damage and DPS before and after, and per member its share, weapon,
+artifacts (set, main stat, substats, and `from`: who holds the piece now), final stats and unmet
+requirements. Nothing is equipped: the result is on the page, with its Equip button.
+
+The Team optimize page registers itself for the agent (`libs/gi/page-team/src/agent/teamOptPage.ts`)
+while it shows a team; `run_team_optimize` opens the page when needed and starts its run there, so
+leaving the page stops the run, as it does for a run started by hand. After a constellation change
+it waits for the page to play the rotation again at the new constellations before it starts.
 
 ## Safety
 
 The server listens on 127.0.0.1 only and accepts pages from `http://localhost:4200` and
 `http://127.0.0.1:4200` (`STELLAR_AGENT_ORIGINS`, comma-separated, to change; `STELLAR_AGENT_PORT`
 for the port). The last tab to connect is the one driven. `open_team` adds a team and never
-changes your characters or gear; `import_database` replaces data as the site's own import does.
+changes your characters or gear; `set_character` changes one of your own characters only with
+`confirm: true` (characters a team import added because you lack them need none);
+`import_database` replaces data as the site's own import does. Nothing is equipped for you.
