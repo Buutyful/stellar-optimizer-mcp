@@ -4,6 +4,16 @@ Every release of [Stellar Optimizer](https://gi-beta73.github.io/). The app show
 (home page, and the version in the footer). Generated from
 `libs/gi/ui/src/changelog/changelog.json` by `tools/site/release.mjs`: edit that file, not this one.
 
+## [v1.65.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.65.0) (2026-12-04)
+
+### New
+
+- The enemy settings (both tabs) have an Encounter switch: Spiral Abyss or Stygian Onslaught. In the Abyss the ER calculator counts 9 enemy particles over the clear time, as before; a Stygian boss drops none, so Energy Recharge requirements are worked out without them.
+
+### Fixed
+
+- Valeriy, Mitya and Tsaritsa's Blessing of Honor use the newer frame counts from KQM's simulator: their Normal and Charged Attacks, Skills and Bursts take their counted lengths and land their hits at the counted frames. Mitya's Charged Attack windup now depends on what he did before it, his Skill switch window is 6.2 s, and his core pulses every 1.47 s. Tsaritsa's Blessed Spear, hold Skill, The Evernight Yields to Dawn and her dash in the Blessing of Honor are shorter, so her teams' rotations run about a second shorter (the built-in Tsaritsa + Mitya rotation adds an N3 D before Doom to fill Mitya's Skill cooldown).
+
 ## [v1.64.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.64.0) (2026-12-04)
 
 ### New
