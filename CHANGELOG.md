@@ -4,6 +4,13 @@ Every release of [Stellar Optimizer](https://gi-beta73.github.io/). The app show
 (home page, and the version in the footer). Generated from
 `libs/gi/ui/src/changelog/changelog.json` by `tools/site/release.mjs`: edit that file, not this one.
 
+## [v1.67.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.67.0) (2026-12-04)
+
+### New
+
+- Share pictures come in 14 themes, light and dark: Paper, Ledger, Sakura, Parchment, Bento, Breeze, Graphite, Midnight, Abyss, Terminal, Lantern, Ember, Glass and Neon. Pick one at the top of the Team card, Team sheet or Versions compared picture; your pick is kept for next time.
+- Each theme has its own layout: a classic sheet, a spreadsheet ledger, a scoreboard with the team's figures large, members side by side, splash-art banners and a bento of tiles.
+
 ## [v1.66.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.66.0) (2026-12-04)
 
 ### New
