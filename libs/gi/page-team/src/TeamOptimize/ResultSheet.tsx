@@ -14,6 +14,7 @@ import type {
 import {
   allArtifactSlotKeys,
   charKeyToLocGenderedCharKey,
+  maxLevel,
 } from '@genshin-optimizer/gi/consts'
 import type { ICachedWeapon, TeamOpt } from '@genshin-optimizer/gi/db'
 import { useDatabase, useDBMeta, useTeam } from '@genshin-optimizer/gi/db-ui'
@@ -55,7 +56,7 @@ import { Fragment, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { formatRateFull, mainStatCaption } from './format'
 import { betaOf, rotationTurns, shareStamp } from './KqmShareMenu'
-import { NewDot } from './memberBadges'
+import { memberLevel, NewDot } from './memberBadges'
 import type { ResultDetailsData } from './ResultDetails'
 import { tcPieces } from './TcBuildGear'
 import { focusSx, numSx, pieceCaptionSx } from './ui'
@@ -66,6 +67,7 @@ type Row = {
   characterKey: CharacterKey
   color: string
   constellation: number | undefined
+  levelBelowCap?: number
   weapon?: { key: WeaponKey; refinement: number }
   /** The weapon as its tooltip reads it */
   weaponDetails?: ICachedWeapon
@@ -131,7 +133,9 @@ function useSheetData({
   const { names, turns } = useRotationTurns(teamId, members, 'inventory')
   const { total } = result.after
   const fieldTimes = runTeamOpt.energyCalculator?.members
-  const rows: Row[] = members.map(({ characterKey, isTc, loadoutDatum }) => {
+  const rows: Row[] = members.map((member) => {
+    const { characterKey, isTc, loadoutDatum } = member
+    const level = memberLevel(database, member)?.level
     const element = getCharEle(characterKey)
     const palette = (
       theme.palette as unknown as Record<string, { main: string } | undefined>
@@ -166,6 +170,7 @@ function useSheetData({
         ? database.buildTcs.get(loadoutDatum.buildTcId)?.character
             ?.constellation
         : database.chars.get(characterKey)?.constellation,
+      ...(level !== undefined && level < maxLevel && { levelBelowCap: level }),
       weapon: weapon && { key: weapon.key, refinement: weapon.refinement },
       weaponDetails: tc
         ? ({
@@ -252,6 +257,7 @@ export function ResultSheet({
       characterKey: row.characterKey,
       color: row.color,
       constellation: row.constellation,
+      levelBelowCap: row.levelBelowCap,
       weapon: row.weapon && (
         <SheetWeapon weapon={row.weapon} details={row.weaponDetails} />
       ),
@@ -315,6 +321,8 @@ export interface SheetRowView {
   characterKey: CharacterKey
   color: string
   constellation?: number
+  /** Its level, when below the cap (shown so a picture of the sheet does not pass it off as built) */
+  levelBelowCap?: number
   weapon?: ReactNode
   sets?: ReactNode
   /** Its artifacts (Team optimize) or rolls (KQM) */
@@ -527,6 +535,24 @@ export function SheetBody({
                     textUnderlineOffset: 3,
                   }}
                 >
+                  {row.levelBelowCap !== undefined && (
+                    <Box
+                      component="span"
+                      sx={{
+                        mr: 0.625,
+                        fontSize: 12,
+                        fontWeight: 700,
+                        color:
+                          row.levelBelowCap >= 80
+                            ? 'warning.main'
+                            : 'error.main',
+                        ...numSx,
+                      }}
+                    >
+                      {t('teamOpt.result.levelShort', 'Lv.')}{' '}
+                      {row.levelBelowCap}
+                    </Box>
+                  )}
                   {row.constellation !== undefined && (
                     <Box
                       component="span"
@@ -1100,6 +1126,7 @@ export function SheetPictureDialog({
       ...kqmCardFace(row.characterKey, gender),
       name: name.get(row.characterKey) ?? row.characterKey,
       constellation: row.constellation ?? 0,
+      level: row.levelBelowCap,
       weapon: row.weapon
         ? {
             name: t(`weaponNames_gen:${row.weapon.key}`),

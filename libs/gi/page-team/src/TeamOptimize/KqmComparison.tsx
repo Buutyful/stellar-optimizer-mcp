@@ -1054,6 +1054,7 @@ export function RankList<O extends RankOption>({
   selected,
   onSelect,
   disabled,
+  preview,
 }: {
   options: O[]
   rotationTime?: number
@@ -1061,6 +1062,8 @@ export function RankList<O extends RankOption>({
   selected: (option: O) => boolean
   onSelect: (option: O) => void
   disabled: boolean
+  /** A control at a row's end, beside it rather than in it (a row is the button that picks it) */
+  preview?: (option: O) => ReactNode
 }) {
   const { t } = useTranslation('page_team')
   const { gender } = useDBMeta()
@@ -1094,9 +1097,11 @@ export function RankList<O extends RankOption>({
       Math.min(1, ratio > floor ? (ratio - floor) / (1 - floor) : 0)
     )
     const tone = option.unmet ? 'unmet' : i === 0 ? 'best' : 'rest'
-    return (
+    const key = `${weaponId(option)}|${kqmSetsId(option.sets)}`
+    const extra = preview?.(option)
+    const button = (
       <ButtonBase
-        key={`${weaponId(option)}|${kqmSetsId(option.sets)}`}
+        key={key}
         aria-pressed={active}
         disabled={disabled}
         onClick={() => onSelect(option)}
@@ -1108,6 +1113,8 @@ export function RankList<O extends RankOption>({
           columnGap: 1.25,
           rowGap: 0.75,
           px: 1.25,
+          // (room for the control at its end)
+          pr: extra ? 5.5 : 1.25,
           py: 1,
           minHeight: 56,
           width: '100%',
@@ -1297,6 +1304,23 @@ export function RankList<O extends RankOption>({
           )}
         </Box>
       </ButtonBase>
+    )
+    return extra ? (
+      <Box key={key} sx={{ position: 'relative' }}>
+        {button}
+        <Box
+          sx={{
+            position: 'absolute',
+            right: 6,
+            top: '50%',
+            transform: 'translateY(-50%)',
+          }}
+        >
+          {extra}
+        </Box>
+      </Box>
+    ) : (
+      button
     )
   }
   return (

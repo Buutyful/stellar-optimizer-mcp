@@ -14,7 +14,7 @@ import type { TeamOptMember } from '@genshin-optimizer/engine/team'
 import { teamEnergyNeeds } from '@genshin-optimizer/engine/team'
 import { artifactAsset } from '@genshin-optimizer/gi/assets'
 import type { ArtifactSetKey, CharacterKey } from '@genshin-optimizer/gi/consts'
-import { allArtifactSlotKeys } from '@genshin-optimizer/gi/consts'
+import { allArtifactSlotKeys, maxLevel } from '@genshin-optimizer/gi/consts'
 import type {
   ICachedWeapon,
   StatFilters,
@@ -126,6 +126,8 @@ import { MemberStatsDialog } from './MemberStatsDialog'
 import {
   ConsBadge,
   erPillSx,
+  LevelBadge,
+  memberLevel,
   NewDot,
   TagText,
   TalentBadge,
@@ -2610,6 +2612,7 @@ function MemberResult({
   const constellation = isTc
     ? database.buildTcs.get(loadoutDatum.buildTcId)?.character?.constellation
     : database.chars.get(characterKey)?.constellation
+  const level = memberLevel(database, member)
   const memberData = teamData?.[characterKey]?.target
   const talents =
     memberData &&
@@ -2696,6 +2699,32 @@ function MemberResult({
         minWidth: 0,
       }}
     >
+      {level && (
+        <Tooltip
+          arrow
+          title={
+            level.level >= maxLevel
+              ? t('teamOpt.result.level', {
+                  defaultValue: 'Level {{level}}',
+                  level: level.level,
+                })
+              : t('teamOpt.result.levelBelow', {
+                  defaultValue:
+                    'Level {{level}}, below {{max}} (its ascension allows up to {{cap}})',
+                  level: level.level,
+                  max: maxLevel,
+                  cap: level.cap,
+                })
+          }
+        >
+          <span>
+            <LevelBadge
+              level={level.level}
+              prefix={t('teamOpt.result.levelShort', 'Lv.')}
+            />
+          </span>
+        </Tooltip>
+      )}
       {constellation !== undefined && (
         <Tooltip
           arrow
@@ -2823,7 +2852,9 @@ function MemberResult({
                   alignItems: 'center',
                   justifyContent: 'space-between',
                   gap: 1.5,
-                  // (compact: room for a second row of badges, so the cards' pieces line up)
+                  // (compact: its badges on a line of their own, the same height on every card, so
+                  // the cards' pieces line up)
+                  ...(compactCard && { flexWrap: 'wrap', rowGap: 0.25 }),
                   minHeight: compactCard ? 66 : Math.max(0, strip - 28),
                 }),
             ...(onSelect && { ...quickSx, ...focusSx }),
@@ -2938,7 +2969,7 @@ function MemberResult({
                       gender={gender}
                     />
                   </Typography>
-                  {tags}
+                  {!compactCard && tags}
                 </Box>
               </Box>
               <Tooltip arrow title={shareTip}>
@@ -2980,6 +3011,9 @@ function MemberResult({
                   </Typography>
                 </Box>
               </Tooltip>
+              {compactCard && (
+                <Box sx={{ flexBasis: '100%', minWidth: 0 }}>{tags}</Box>
+              )}
             </>
           )}
         </Box>

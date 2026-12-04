@@ -42,6 +42,7 @@ import {
   WeaponLabel,
 } from './KqmComparison'
 import { MemberAvatar } from './MemberAvatar'
+import { RankPiecesButton } from './RankPieces'
 import { capsLabelSx, numSx, quickSx, tokens, type } from './ui'
 
 /** Per result: a pick set's team and each member's rankings under it */
@@ -337,6 +338,14 @@ export function TeamOptInspector({
                 )
               }
               disabled={false}
+              preview={(o) =>
+                o.option.artifactIds && (
+                  <RankPiecesButton
+                    pieces={o.option.artifactIds}
+                    shown={(view ?? result).builds[characterKey]}
+                  />
+                )
+              }
               label={(o) => {
                 const weapon = database.weapons.get(o.option.weaponId)
                 return kind === 'weapons' && weapon ? (

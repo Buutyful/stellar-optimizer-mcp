@@ -46,7 +46,13 @@ import type { MemberGear } from './attackGroups'
 import type { TeamBuff } from './buffs'
 import { formatRateShort, formatShare, mainStatCaption } from './format'
 import { MemberAvatar } from './MemberAvatar'
-import { ConsBadge, erPillSx, TagText } from './memberBadges'
+import {
+  ConsBadge,
+  erPillSx,
+  LevelBadge,
+  memberLevel,
+  TagText,
+} from './memberBadges'
 import type { ResultDetailsData } from './ResultDetails'
 import { MemberDamagePanel, MemberDetails } from './ResultDetails'
 import { TcBuildGear } from './TcBuildGear'
@@ -273,7 +279,7 @@ export function MemberStatsDialog({
   )
 }
 
-/** The modal's top: the member's art, name, constellation and ER, its damage and share */
+/** The modal's top: the member's art, name, level, constellation and ER, its damage and share */
 function Header({
   member,
   result,
@@ -296,6 +302,7 @@ function Header({
   const constellation = isTc
     ? database.buildTcs.get(loadoutDatum.buildTcId)?.character?.constellation
     : database.chars.get(characterKey)?.constellation
+  const level = memberLevel(database, member)
   const er = details?.after[characterKey]?.find(([k]) => k === 'enerRech_')?.[1]
   const damage = result.after.members[characterKey] ?? 0
   const share = result.after.total > 0 ? damage / result.after.total : 0
@@ -380,6 +387,12 @@ function Header({
             gap: 0.625,
           }}
         >
+          {level && (
+            <LevelBadge
+              level={level.level}
+              prefix={t('teamOpt.result.levelShort', 'Lv.')}
+            />
+          )}
           {constellation !== undefined && <ConsBadge value={constellation} />}
           {er && (
             <Box component="span" sx={(theme) => erPillSx(theme, 'met')}>

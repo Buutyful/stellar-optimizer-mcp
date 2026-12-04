@@ -15,6 +15,8 @@ import {
 export type KqmCardMember = {
   name: string
   constellation: number
+  /** its level, when below the cap */
+  level?: number
   elementColor: string
   /** its element ("cryo"): its cells' tints (`ELEMENT_TONES`) */
   element: string
@@ -353,7 +355,7 @@ export async function renderKqmCard(
     const y = top + (r + 1) * rowH
     const pale = tonesOf(m).row
     const values = [
-      `C${m.constellation} ${m.name}`,
+      `${m.level !== undefined ? `Lv. ${m.level} · ` : ''}C${m.constellation} ${m.name}`,
       m.damage,
       `${(m.share * 100).toFixed(1)}%`,
       ...(field ? [m.field ?? '–'] : []),
