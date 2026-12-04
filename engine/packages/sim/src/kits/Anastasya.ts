@@ -24,9 +24,9 @@ const normals: NormalHit[] = [
   { hitmarks: [27], toNormal: 52, toCharged: 17, toAbil: 17, frames: 52 },
 ]
 /**
- * The Blessing of Honor's frames follow a measured on-field turn, hE Q N5 D N5 E E E: 12.1 s
- * (hE Q 3.4 s, N5 D 2.9 s, N5 into Doom 2.5 s, Doom's three stages 3.3 s) plus 0.3 s of buffer,
- * 12.4 s in all.
+ * The Blessing of Honor's frames follow a measured on-field turn, hE Q N5 D N5 E E E (hE Q 3.4 s,
+ * N5 D 2.9 s, N5 into Doom 2.5 s), except Doom's three stages, which take kqmsim's counted frames
+ * (`doom`).
  *
  * The Blessed Spear string (1 / 2 / 1 / 3 / 3 instances): 154 frames into the Skill after N5. No
  * hitlag is modelled.
@@ -281,15 +281,18 @@ function c6OnSkill(c: SimContext, s: State, blessing: 'love' | 'honor') {
 }
 /**
  * Palestar Edict: Doom, stage by stage (selecting a just-unsealed member or pressing the Skill;
- * only the Skill press is modelled). Frames, 203 for the three (see `spear`): stage 1's slashes
- * from 23 to 65 and its Stellar finisher at 86 (104 frames); stage 2's leap slash at 39 (65
- * frames); stage 3's thrown spear lands at 36 (34 frames). Stage 3 ends the Evernight freeze.
+ * only the Skill press is modelled). Frames from kqmsim (burst.go skillDoomFrames/Hitmarks, 179
+ * for the three): stage 1's slashes from 5 to 30 and its Stellar finisher at 35 (34 frames);
+ * stage 2's leap slash at 19 (45 frames); stage 3's thrown spear lands at 74 (100 frames). Stage 3
+ * ends the Evernight freeze.
  */
+const DOOM_FRAMES = [34, 45, 100]
+const DOOM_STELLAR_AT = [35, 19, 74]
 function doom(c: SimContext, s: State): ActionResult {
   const stage = s.doomStage
   s.doomStage = stage < 3 ? stage + 1 : 0
   if (stage === 1) {
-    for (const d of [23, 34, 44, 55, 65])
+    for (const d of [5, 10, 15, 25, 30])
       c.hit(d, {
         path: ['burst', 'doom1Dmg'],
         label: 'Palestar Edict: Doom 1-Hit (Cryo)',
@@ -298,21 +301,21 @@ function doom(c: SimContext, s: State): ActionResult {
         applies: true,
         icd: 'skill',
       })
-    c.at(86, (c2) => {
+    c.at(DOOM_STELLAR_AT[0], (c2) => {
       sync(c2, s)
       stellar(c2, 'burst', 'doom0', 'Palestar Edict: Doom 1-Hit')
     })
-    return { frames: 104 }
+    return { frames: DOOM_FRAMES[0] }
   }
   if (stage === 2) {
-    c.at(39, (c2) => {
+    c.at(DOOM_STELLAR_AT[1], (c2) => {
       sync(c2, s)
       stellar(c2, 'burst', 'doom1', 'Palestar Edict: Doom 2-Hit')
     })
-    return { frames: 65 }
+    return { frames: DOOM_FRAMES[1] }
   }
   // (after the Sealing, Frozen_SwitchSkill_Prepare has removed C6 Honor: always its own DMG)
-  c.at(36, (c2) => {
+  c.at(DOOM_STELLAR_AT[2], (c2) => {
     sync(c2, s)
     stellar(c2, 'burst', 'doom2', 'Palestar Edict: Doom 3-Hit')
   })
@@ -321,7 +324,7 @@ function doom(c: SimContext, s: State): ActionResult {
     s.honorEnd = c.now + s.honorLeft
     syncAt(c, s, s.honorEnd)
   }
-  return { frames: 34 }
+  return { frames: DOOM_FRAMES[2] }
 }
 const doomReady = (c: SimContext, s: State) =>
   s.doomStage > 0 && c.now < s.doomUntil
@@ -343,7 +346,7 @@ const c6StrikeAt = (s: State, now: number) =>
  */
 function c6Strike(c: SimContext, s: State): ActionResult {
   s.c6HonorArmed = false
-  c.at(36, (c2) => {
+  c.at(DOOM_STELLAR_AT[2], (c2) => {
     sync(c2, s)
     stellar(c2, 'constellation6', 'doom3', 'Palestar Edict: Doom 3-Hit (C6)', [
       {
@@ -358,7 +361,7 @@ function c6Strike(c: SimContext, s: State): ActionResult {
       },
     ])
   })
-  return { frames: 34 }
+  return { frames: DOOM_FRAMES[2] }
 }
 
 export const kit = defineKit({

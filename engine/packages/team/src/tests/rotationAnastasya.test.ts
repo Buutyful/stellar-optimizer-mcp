@@ -189,6 +189,28 @@ describe('Anastasya', () => {
     })
   })
 
+  it('Doom’s stages take kqmsim’s frames, the third the longest (burst.go skillDoomFrames 34/45/100, Stellar hits at 35/19/74)', () => {
+    const sim = run('Anastasya hE Q N5 E E E W2', ['Anastasya'])
+    const es = sim.actions.filter((a) => a.text === 'E')
+    expect(es.map((a) => a.frames)).toEqual([34, 45, 100])
+    ;['doom0Sc', 'doom1Sc', 'doom2Sc'].forEach((stage, i) =>
+      expect(sim.hits.find((h) => h.path[1] === stage)!.t - es[i].start).toBe(
+        [35, 19, 74][i]
+      )
+    )
+    expect(
+      sim.hits
+        .filter((h) => h.path.join('.') === 'burst.doom1Dmg')
+        .map((h) => h.t - es[0].start)
+    ).toEqual([5, 10, 15, 25, 30])
+    const c6 = run('Anastasya hE E W2', ['Anastasya'], { Anastasya: 6 })
+    const strike = c6.actions.find((a) => a.variant?.key === 'c6doom')!
+    expect(strike.frames).toBe(100)
+    expect(
+      c6.hits.find((h) => h.path[0] === 'constellation6')!.t - strike.start
+    ).toBe(74)
+  })
+
   it('C6 Honor: the Skill right after the hold Skill is Doom’s third attack, with no cooldown wait', () => {
     const sim = run('Anastasya hE E W1', ['Anastasya'], { Anastasya: 6 })
     const [hold, strike] = sim.actions.filter(
@@ -395,7 +417,10 @@ describe('Anastasya: stopping Doom after two stages', () => {
       expect(ana.filter((k) => k === 'skillHold')).toHaveLength(2)
       expect(ana.filter((k) => k?.includes('doom3'))).toHaveLength(0)
       expect(ana.filter((k) => k === 'skill@doom2')).toHaveLength(2)
-      expect(sim.notes.some((n) => n.startsWith('Waited'))).toBe(false)
+      // (Danica's cooldowns may wait a moment in the shorter first rotation)
+      expect(
+        sim.notes.some((n) => n.startsWith('Waited') && n.includes('Anastasya'))
+      ).toBe(false)
     }
   })
 })
