@@ -3,6 +3,7 @@
 Newest first. One line per change: `- <local time with offset> · <commit> · <scope>: <summary>`.
 See AGENTS.md for the rules.
 
+- 2026-12-06 01:47 +05:30 · pending · sim: Zibai's particles come from her hits in Lunar Phase Shift, 1 per Normal Attack or Stride hit with a 2 s cooldown on her clock and no chance roll (game files' Zibai_Elemball_Drop), marked as uses of the ER sheet's "Phase Shift hit" (1 particle); she was a 4.7-particle lump at each press (player report: her particles came as one +16 and her Normal Attacks made none); energy: Zibai in `PARTICLE_MARKED`, 5 uses to start; rotationZibaiKit.test.ts
 - 2026-12-06 01:30 +05:30 · pending · team: a steady play from a full gauge holds only the Bursts of its counted rotations for Energy, the ones the ER calculator checks; a warm-up Burst before them plays short instead of waiting and pushing the counted ones (player report: builds at their Min ER showed every Burst waiting); rotationOpening.test.ts
 - 2026-12-06 01:06 +05:30 · pending · sim: the Skill the energy replay plays again before a Burst short of Energy is marked `energySkill`, so timelines no longer name it an automatic entry (player report); rotationEnergyWaits.test.ts
 - 2026-12-06 01:05 +05:30 · pending · sim: a Normal Attack count reads its whole number: past 6 hits ("N10", "N7", "N3-14") or 0 it is skipped with a warning saying so, where "N10" played N1 and "N20" N2 (player report); rotationParseWalkBullets.test.ts

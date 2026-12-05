@@ -5,6 +5,7 @@ import {
   GCSIM,
   type NormalHit,
   normalString,
+  particleMarker,
   templateJump,
   withHitlag,
 } from './common'
@@ -73,12 +74,24 @@ interface ZibaiState {
    * Splendor until */
   seq: number
   c4Until: number
+  /** Her clock's frame the next Lunar Phase Shift particle can drop */
+  particleUntil: number
 }
 
 /** C6: Radiance gains are 50% larger */
 const gain = (c: number) => (c >= 6 ? 1.5 : 1)
 
 const zibaiMaxStrides = (c: number) => (c >= 1 ? 5 : 4)
+/** Her hits in the mode that can drop a particle: Normal Attacks (and N4's gleam) and Strides */
+const PARTICLE_HITS = new Set([
+  'shift1Dmg',
+  'shift2Dmg',
+  'shift3Dmg',
+  'shift4Dmg',
+  'shift4GleamDmg',
+  'stride1Dmg',
+  'stride2Dmg',
+])
 
 /** Bring Zibai's radiance up to `t` (the mode's ticker: +1 every 6 frames) */
 function zibaiSettle(s: ZibaiState, t: number) {
@@ -128,6 +141,7 @@ export const kit = defineKit({
     modeCheck: 0,
     seq: 0,
     c4Until: -1,
+    particleUntil: -1e9,
   }),
   actionReadyAt(ctx, state: ZibaiState, action) {
     if (action.kind !== 'skill') return ctx.now
@@ -384,6 +398,17 @@ export const kit = defineKit({
     }
     zibaiSettle(s, hit.t)
     if (s.modeEnd === undefined) return
+    // game files' Zibai_Elemball_Drop: a Normal Attack or Skill hit in the mode drops 1 particle,
+    // then 2 s of cooldown on her clock (no chance roll; kqmsim's 67% is not in them)
+    const own = ctx.characterFrame('Zibai')
+    if (
+      hit.characterKey === 'Zibai' &&
+      PARTICLE_HITS.has(hit.path[1] ?? '') &&
+      own >= s.particleUntil
+    ) {
+      s.particleUntil = own + 121
+      particleMarker(ctx, 0, 'Phase Shift particle')
+    }
     // +5 radiance per Phase Shift normal hit (30-frame ICD), +35 per Lunar-Crystallize
     // reaction (240-frame ICD, reset by Stride)
     if (

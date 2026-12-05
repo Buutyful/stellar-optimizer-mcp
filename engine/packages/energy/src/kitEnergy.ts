@@ -8,7 +8,11 @@ import { getCharStat } from '@genshin-optimizer/gi/stats'
  * a Cryo or Stellar-Conduct hit of her Charged Attack or Skill (2.5 s ICD), 5 in a rotation of 3
  * full Charged Attacks (the ERC sheet's note).
  */
-export const START_USES: Partial<Record<CharacterKey, number>> = { Sandrone: 5 }
+export const START_USES: Partial<Record<CharacterKey, number>> = {
+  Sandrone: 5,
+  // (a particle per 2 s of her attacks in Lunar Phase Shift: about 10 s of them a rotation)
+  Zibai: 5,
+}
 
 /**
  * Bonus energy a member starts with: Sandrone's 5 in a rotation of 3 Charged Attacks (the ERC
@@ -317,6 +321,7 @@ export const PARTICLE_MARKED = new Set<CharacterKey>([
   'Wanderer',
   'Wriothesley',
   'Xilonen',
+  'Zibai',
 ])
 
 /** The sheet option a kit's particle markers count as, when not its Skill's (one entry per line) */
