@@ -654,7 +654,9 @@ export function enumNonMonoUniform(
   baseStats: Float64Array,
   cols: readonly number[],
   steps: readonly number[],
-  startIncumbent: KqmScore
+  startIncumbent: KqmScore,
+  /** Each stat's least and most rolls (Custom's set wanted rolls; absent: none) */
+  bounds?: { lo: ArrayLike<number>; hi: ArrayLike<number> }
 ): { counts: Int32Array; score: KqmScore } | undefined {
   const m = packer.statCount
   const stats = new Float64Array(baseStats)
@@ -676,7 +678,7 @@ export function enumNonMonoUniform(
       }
       return
     }
-    const loV = Math.max(0, rem - sufMax[k + 1])
+    const loV = Math.max(0, rem - sufMax[k + 1], bounds ? bounds.lo[k] : 0)
     const hiV = Math.min(rem, packer.maxRolls[k])
     const c = cols[k]
     for (let v = loV; v <= hiV; v++) {
@@ -689,7 +691,10 @@ export function enumNonMonoUniform(
   return found ? { counts: best, score: incumbent } : undefined
 }
 
-/** Exact unpruned enumeration over all packable `(R5, R4)` pairs (non-monotone mixed fallback). */
+/**
+ * Exact enumeration over all packable `(R5, R4)` pairs (non-monotone mixed fallback), each stat's
+ * 5★ and 4★ rolls together within Custom's set wanted rolls (`bounds`) as it goes
+ */
 export function enumNonMonoMixed(
   problem: KqmProblem,
   packer5: TierPacker,
@@ -700,8 +705,8 @@ export function enumNonMonoMixed(
   scaleHi: number,
   scaleLo: number,
   startIncumbent: KqmScore,
-  /** Whether a pair of roll vectors keeps within Custom's set wanted rolls (absent: always) */
-  fits?: (r5: Int32Array, r4: Int32Array) => boolean
+  /** Each stat's least and most rolls on both rarities together (Custom's set ones; absent: none) */
+  bounds?: { lo: ArrayLike<number>; hi: ArrayLike<number> }
 ): { r5: Int32Array; r4: Int32Array; score: KqmScore } | undefined {
   const m = packer5.statCount
   const stats = new Float64Array(baseStats)
@@ -720,7 +725,6 @@ export function enumNonMonoMixed(
   const dfs4 = (k: number, rem4: number) => {
     if (k === m) {
       if (rem4 !== 0 || !packer4.isPackable(curR4)) return
-      if (fits && !fits(curR5, curR4)) return
       const s = scoreAt(problem, stats)
       if (betterScore(s, incumbent)) {
         incumbent = s
@@ -730,8 +734,16 @@ export function enumNonMonoMixed(
       }
       return
     }
-    const loV = Math.max(0, rem4 - suf4[k + 1])
-    const hiV = Math.min(rem4, packer4.maxRolls[k])
+    const loV = Math.max(
+      0,
+      rem4 - suf4[k + 1],
+      bounds ? bounds.lo[k] - curR5[k] : 0
+    )
+    const hiV = Math.min(
+      rem4,
+      packer4.maxRolls[k],
+      bounds ? bounds.hi[k] - curR5[k] : rem4
+    )
     const c = cols[k]
     for (let v = loV; v <= hiV; v++) {
       curR4[k] = v
@@ -746,7 +758,11 @@ export function enumNonMonoMixed(
       dfs4(0, packer4.totalRolls)
       return
     }
-    const loV = Math.max(0, rem5 - suf5[k + 1])
+    const loV = Math.max(
+      0,
+      rem5 - suf5[k + 1],
+      bounds ? bounds.lo[k] - packer4.maxRolls[k] : 0
+    )
     const hiV = Math.min(rem5, packer5.maxRolls[k])
     for (let v = loV; v <= hiV; v++) {
       curR5[k] = v

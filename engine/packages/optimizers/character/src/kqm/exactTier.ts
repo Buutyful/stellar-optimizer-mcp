@@ -695,7 +695,7 @@ function solveNonSpillTierExact(
       scaleHi,
       scaleLo,
       incumbent,
-      limitedMask ? placed.fits : undefined
+      placed.bounds
     )
     if (found) {
       bestR5.set(found.r5)
@@ -709,7 +709,8 @@ function solveNonSpillTierExact(
       baseStats,
       cols,
       steps,
-      incumbent
+      incumbent,
+      placed.bounds
     )
     if (found) {
       bestCounts.set(found.counts)
