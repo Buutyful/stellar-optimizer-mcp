@@ -159,6 +159,11 @@ export interface SimulationRequest {
    * Bursts in the order they play (the opener's first): the energy timeline's replay
    */
   energyWaits?: Partial<Record<CharacterKey, number[]>>
+  /**
+   * How many times each of a member's Bursts has its member use its Skill again first, a Burst
+   * short of Energy with none on its way (`energyWaits`' order): the energy timeline's replay
+   */
+  energySkills?: Partial<Record<CharacterKey, number[]>>
 }
 
 /**
@@ -200,6 +205,7 @@ function simulateWith(
     innateAura,
     normalStrings,
     energyWaits,
+    energySkills,
   }: SimulationRequest,
   probing: boolean
 ): SimulationResult {
@@ -278,6 +284,7 @@ function simulateWith(
     for (const member of members) live.health.ratio(member)
   }
   const player = createSimPlay(timeline, core, {
+    energySkills,
     energyWaits,
     frameData,
     frameOverrides,

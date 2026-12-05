@@ -1123,6 +1123,7 @@ function MemberEnergy({
   const result = estimate.members[characterKey]
   const required = estimate.targets[characterKey]
   const opening = estimate.opening?.[characterKey]
+  const waiting = estimate.waiting?.[characterKey]
   const tracked = estimate.tracked?.[characterKey]
   const average = estimate.averageTargets?.[characterKey]
   // (who caught its particles as the rotation played, when the catcher and its share can't say
@@ -1500,6 +1501,16 @@ function MemberEnergy({
                   'Burst at {{time}} s can’t charge with these energy sources. Move it later or add particles before the cast.',
                 time: opening.castTime.toFixed(1),
               })}
+        </Typography>
+      )}
+
+      {waiting && (
+        <Typography variant="body2" color="text.secondary" sx={{ px: 0.25 }}>
+          {t('teamOpt.kqm.calc.openingWaits', {
+            defaultValue:
+              'The Burst at {{time}} s waits for Energy: the fight starts with none and no ER charges it by then. The ER above is for the Bursts after it.',
+            time: waiting.castTime.toFixed(1),
+          })}
         </Typography>
       )}
 

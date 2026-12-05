@@ -8,10 +8,10 @@ import {
   defaultEnergyCalculator,
   solverEnergyTargets,
   timedEnergyStatus,
-  UNREACHABLE_OPENING_ER,
   withRotationEnergy,
 } from '@genshin-optimizer/engine/energy'
 import {
+  replayWithEnergy,
   simulateWritten,
   teamOptMembers,
   writtenKqmReplay,
@@ -173,13 +173,59 @@ describe('the first rotation from no energy', () => {
   it.each([
     'average',
     'timed',
-  ] as const)('requires timely particles and supports the alternative action with %s ER', (method) => {
+  ] as const)('has a Burst no particles reach in time wait for them, and supports the alternative action with %s ER', (method) => {
+    // (its Skill's particles land after it: it waits for them, as a player would, and the ER is
+    // for the Bursts after it)
     const tooEarly = estimate('Bennett E Q', false, method)
-    expect(tooEarly.opening?.Bennett?.required).toBe(Number.POSITIVE_INFINITY)
-    expect(tooEarly.targets.Bennett).toBeUndefined()
-    expect(solverEnergyTargets(tooEarly).Bennett).toBe(UNREACHABLE_OPENING_ER)
+    expect(tooEarly.waiting?.Bennett?.castTime).toBeLessThan(1)
+    expect(tooEarly.opening?.Bennett?.required).toBeCloseTo(313.7, 0)
+    expect(tooEarly.targets.Bennett).toBe(470.6)
+    expect(solverEnergyTargets(tooEarly).Bennett).toBe(470.6)
     const fallback = estimate('Bennett E Q/N1 W2', false, method)
     expect(fallback.targets.Bennett).toBeGreaterThanOrEqual(100)
+  })
+
+  it('has a Burst with no Energy on its way use the Skill again first on the timeline, not wait 30 s', async () => {
+    // (a player report: Alyosha's first Q from 0 Energy stood idle 30 s on the timeline; a player
+    // uses E again. Bennett's opener Q right after his E: 2.25 particles on their way)
+    database.teams.set(teamId, { fightSettings: { fullEnergy: false } })
+    const text = 'Bennett E W6 E W2 Q W12 -> Sucrose N1'
+    const opener = 'Bennett E Q'
+    const replay = teamRotationEnergy({
+      ...playArgs,
+      text,
+      saved: { opener, timing: playArgs.timing, frameData: {} },
+    })!
+    const settings = withRotationEnergy(
+      {
+        ...defaultEnergyCalculator(MEMBERS, replay.rotationTime),
+        enemyParticles: 0,
+        method: 'timed',
+      },
+      MEMBERS,
+      replay.energy
+    )
+    const timeline = (er: number) =>
+      replayWithEnergy(
+        { ...playArgs, text, opener },
+        { settings, er: { Bennett: er, Sucrose: 1 }, empty: true },
+        () => false
+      )
+    const played = (await timeline(3.5))!
+    const actions = played.played.sim!.actions.filter(
+      (a) => a.characterKey === 'Bennett'
+    )
+    const firstQ = actions.find((a) => a.text === 'Q')!
+    const extra = actions.filter(
+      (a) =>
+        a.text === 'E' && a.index === undefined && a.openerIndex === undefined
+    )
+    // (22.3 Energy each at 350% ER with safe particle RNG: the one on its way and two more for 60)
+    expect(extra.filter((a) => a.start < firstQ.start)).toHaveLength(2)
+    expect(played.never).toEqual([])
+    expect(played.played.sim!.notes).toContain(
+      'Bennett used E again while Q waited for Energy.'
+    )
   })
 
   it('uses the KQM tab’s custom enemy and preserves the timed requirements in saved settings', () => {

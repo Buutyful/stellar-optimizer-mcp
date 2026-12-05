@@ -4,16 +4,26 @@ import {
   energyTraceFromRotation,
   SHORT_ENERGY,
 } from '@genshin-optimizer/engine/energy'
-import { STEADY_REPEATS } from '@genshin-optimizer/engine/sim'
+import { energyCalcData, STEADY_REPEATS } from '@genshin-optimizer/engine/sim'
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import type { TeamOptEnergyCalculator } from '@genshin-optimizer/gi/db'
 import type { WrittenOptions, WrittenRotation } from './writtenRotation'
 import { simulateWrittenAsync } from './writtenRotation'
 
-/** Replays at most (two for each Burst short of Energy, the earliest first) */
-const MAX_REPLAYS = 24
+/** Replays at most (a few for each Burst short of Energy, the earliest first) */
+const MAX_REPLAYS = 48
 /** The longest wait for Energy: as long as an action may wait to be ready */
 const LONGEST = 30 * 60
+/** The most Skills a Burst short of Energy, with none on its way, has its member use again */
+const SKILLS_AGAIN = 3
+/** A member whose Skill (as tapped) gives Energy: particles, a turret's, or its own */
+const skillGivesEnergy = (characterKey: CharacterKey) => {
+  const skill = energyCalcData[characterKey]?.skills[0]
+  return (
+    !!skill &&
+    (skill.particles > 0 || skill.perSecond > 0 || skill.flatEnergy > 0)
+  )
+}
 
 export interface EnergyReplay {
   /** The whole play from the fight's start, its Bursts waiting for their Energy */
@@ -30,7 +40,9 @@ export interface EnergyReplay {
  * ER (×100%): a Burst short of Energy waits for it, and the rest of the rotation after it, as for
  * a cooldown. The earliest Burst short of it first: played once waiting as long as what is sure to
  * come takes (`energyGauges`; 30 s at most), then again waiting only until its gauge was full in
- * that play (what its kits still did meanwhile counted), and so on until none is short.
+ * that play (what its kits still did meanwhile counted), and so on until none is short. One with
+ * nothing on its way has its member use its Skill again first, once it is ready (as a player gets
+ * the Energy), up to `SKILLS_AGAIN` times, when that Skill gives Energy.
  */
 export async function replayWithEnergy(
   args: WrittenOptions,
@@ -49,6 +61,7 @@ export async function replayWithEnergy(
     sets: Object.fromEntries(keys.map((k) => [k, gear[k]?.sets])),
   }
   const waits: EnergyReplay['waits'] = {}
+  const skills: Partial<Record<CharacterKey, number[]>> = {}
   const never = new Set<string>()
   const id = (s: { character: CharacterKey; cast: number }) =>
     `${s.character}:${s.cast}`
@@ -68,6 +81,7 @@ export async function replayWithEnergy(
         samples: 1,
         timelineOnly: true,
         energyWaits: waits,
+        energySkills: skills,
       },
       isCancelled
     )
@@ -110,6 +124,15 @@ export async function replayWithEnergy(
           .filter((s) => never.has(id(s)))
           .map(({ character, frame }) => ({ character, frame })),
       }
+    const again = skills[next.character]?.[next.cast] ?? 0
+    if (
+      !Number.isFinite(next.wait) &&
+      again < SKILLS_AGAIN &&
+      skillGivesEnergy(next.character)
+    ) {
+      ;(skills[next.character] ??= [])[next.cast] = again + 1
+      continue
+    }
     const list = (waits[next.character] ??= [])
     const waited = list[next.cast] ?? 0
     list[next.cast] = Math.min(

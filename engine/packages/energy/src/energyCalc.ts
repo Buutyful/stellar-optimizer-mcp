@@ -62,6 +62,11 @@ export interface EnergyCalcResult {
   opening?: Partial<
     Record<CharacterKey, { castTime: number; required: number }>
   >
+  /**
+   * From an empty start, each member's first Burst that no ER charges by its cast (nothing reaches
+   * it before): it waits for its Energy, and the member's target is for the Bursts after it
+   */
+  waiting?: Partial<Record<CharacterKey, { castTime: number }>>
 }
 
 /** Solver constraint for a Burst that cannot be charged by its written cast time. */
@@ -498,6 +503,11 @@ export function calculateEnergyRecharge(
         window
       ).members[characterKey]?.required
       if (required === undefined) continue
+      // (a first Burst no ER charges by its cast waits for its Energy)
+      if (!Number.isFinite(required) && fromStart) {
+        ;(result.waiting ??= {})[characterKey] ??= { castTime }
+        continue
+      }
       if (!opening[characterKey] || required > opening[characterKey].required)
         opening[characterKey] = { castTime, required }
       const requiredInLoop = result.targets[characterKey]
@@ -551,14 +561,17 @@ export function calculateEnergyRecharge(
           event.kind === 'burst' && event.character === key && event.amount > 0
       )
       if (!entry) continue
+      if (entry.waits !== undefined)
+        (result.waiting ??= {})[key] = { castTime: entry.waits }
       if (!firstCast) {
         if (!hasRotation) result.targets[key] = 100
         continue
       }
-      result.opening[key] = {
-        required: entry.required,
-        castTime: entry.castTime ?? firstCast.frame / 60,
-      }
+      const castTime =
+        entry.castTime ??
+        (entry.waits === undefined ? firstCast.frame / 60 : undefined)
+      if (castTime !== undefined)
+        result.opening[key] = { required: entry.required, castTime }
       if (!Number.isFinite(entry.required)) delete result.targets[key]
       else if (!hasRotation || result.targets[key] !== undefined)
         result.targets[key] = Math.max(
