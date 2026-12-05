@@ -10,8 +10,6 @@ import { getCharStat } from '@genshin-optimizer/gi/stats'
  */
 export const START_USES: Partial<Record<CharacterKey, number>> = {
   Sandrone: 5,
-  // (a particle per 2 s of her attacks in Lunar Phase Shift: about 10 s of them a rotation)
-  Zibai: 5,
 }
 
 /**
@@ -292,6 +290,7 @@ export const TURRET_MARKED = new Set<CharacterKey>([
   'YaeMiko',
   'Yaoyao',
   'Zhongli',
+  'Zibai',
 ])
 
 /**
@@ -321,7 +320,6 @@ export const PARTICLE_MARKED = new Set<CharacterKey>([
   'Wanderer',
   'Wriothesley',
   'Xilonen',
-  'Zibai',
 ])
 
 /** The sheet option a kit's particle markers count as, when not its Skill's (one entry per line) */

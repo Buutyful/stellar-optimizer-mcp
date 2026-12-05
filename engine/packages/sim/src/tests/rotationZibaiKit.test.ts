@@ -64,7 +64,7 @@ describe('Zibai (Lunar Phase Shift particles, game files)', () => {
         (h) =>
           h.characterKey === 'Zibai' &&
           h.path[0] === '_marker' &&
-          h.path[1] === 'particles'
+          h.path[1] === 'turretParticles'
       )
       .map((h) => h.t)
   it('drops 1 particle on a hit in the mode, at most once per 2 s; none before it, from her Charged Attack or Burst', () => {

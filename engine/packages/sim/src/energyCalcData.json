@@ -2630,12 +2630,12 @@
   "Zibai": {
     "skills": [
       {
-        "label": "Phase Shift hit",
-        "particles": 1,
+        "label": "Press",
+        "particles": 0,
         "flatEnergy": 0,
         "variance": 0,
-        "perSecond": 0,
-        "duration": 0,
+        "perSecond": 0.5,
+        "duration": 10,
         "cooldown": 18
       }
     ],

@@ -5,8 +5,8 @@ import {
   GCSIM,
   type NormalHit,
   normalString,
-  particleMarker,
   templateJump,
+  turretParticles,
   withHitlag,
 } from './common'
 
@@ -407,7 +407,7 @@ export const kit = defineKit({
       own >= s.particleUntil
     ) {
       s.particleUntil = own + 121
-      particleMarker(ctx, 0, 'Phase Shift particle')
+      turretParticles(ctx, 0, 1)
     }
     // +5 radiance per Phase Shift normal hit (30-frame ICD), +35 per Lunar-Crystallize
     // reaction (240-frame ICD, reset by Stride)
