@@ -448,7 +448,7 @@ server.registerTool(
   {
     title: 'Run Team optimize',
     description:
-      'Runs Optimize gear for a team in the user\'s tab (opening its Team optimize page), with its saved settings (see team_options), and waits for the result: the team\'s damage and DPS before and after, and per member its damage share, chosen weapon, artifact sets and main stats (movedFrom: the pieces it takes from another character or the inventory), final stats and any unmet requirement, with notes that explain anything unusual. detail "full" adds every piece\'s substats. Nothing is equipped: the user sees the result on the page and equips it there. Each result is kept with a runId for compare_runs. When no build reaches a minimum, the error gives requirementsUnmet (needs and reaches) and an alternative: the Energy Recharge minimums lowered to what was reached, as a team_options call. It cannot run in the Claude app\'s browser pane. A long run comes back as "running": call team_results later.',
+      'Runs Optimize gear for a team in the user\'s tab (opening its Team optimize page), with its saved settings (see team_options), and waits for the result: the team\'s damage and DPS before and after, and per member its damage share, chosen weapon, artifact sets and main stats (movedFrom: the pieces it takes from another character or the inventory), final stats and any unmet requirement, with notes that explain anything unusual. detail "full" adds every piece\'s substats. Nothing is equipped: the user sees the result on the page and equips it there. Each result is kept with a runId for compare_runs. When no build reaches a minimum, the error gives requirementsUnmet (needs and reaches) and an alternative: the Energy Recharge minimums lowered to what was reached, as a team_options call. It cannot run in the Claude app\'s browser pane. A long run comes back as "running": call team_results later. Runs are cached: the same question as an earlier run (same members, gear, settings, rotation and engine) returns that result at once, with cache.hit "exact" and the earlier runId; a new question starts from builds earlier runs found when they beat the members\' own (start: kind "warm", from "team" or "members", and the members given earlier builds) and never ends below that start. Cached and warm-started numbers are as good as a fresh run\'s.',
     inputSchema: {
       teamId,
       label: z
@@ -463,6 +463,12 @@ server.registerTool(
         .optional()
         .describe(
           'When no build meets an Energy Recharge minimum: "stop" (default) returns requirementsUnmet with an alternative (the reachable ER as a team_options call); "relax" applies it (energy becomes manual) and runs once more'
+        ),
+      cache: z
+        .enum(['use', 'refresh', 'off'])
+        .optional()
+        .describe(
+          '"use" (default): the result found before for the same question, else a search from the best earlier builds; "refresh": search again, still from earlier builds when they are better; "off": a cold reference run from the members\' own gear, with no cached result, earlier build or kept solve'
         ),
       waitSeconds: z
         .number()
@@ -567,6 +573,18 @@ server.registerTool(
   },
   async (args) =>
     run('run_investment', args, ((args.waitSeconds ?? 300) + 90) * 1000)
+)
+
+server.registerTool(
+  'clear_cache',
+  {
+    title: 'Clear the Team optimize cache',
+    description:
+      'Empties the site\'s Team optimize cache: the results kept per question, the library of builds earlier runs found (where warm starts come from) and the solves kept between runs. The Run history (compare_runs) stays. Rarely needed: run_team_optimize with cache "off" makes one cold reference run instead.',
+    inputSchema: {},
+    annotations: { destructiveHint: true },
+  },
+  async () => run('clear_cache', {})
 )
 
 server.registerTool(

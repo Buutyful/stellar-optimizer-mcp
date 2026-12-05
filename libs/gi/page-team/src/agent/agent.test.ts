@@ -155,6 +155,55 @@ describe('a Team optimize result for the agent', () => {
     ])
     expect(JSON.stringify(summary)).not.toMatch(/ownWeaponUnticked/)
   })
+
+  it('says when it came from the cache, and what a warm run started from', () => {
+    const { context, teamId, spareSword, result } = setup()
+    const foundAt = Date.UTC(2026, 0, 2)
+    const warm = {
+      ...result(2000, spareSword),
+      start: {
+        kind: 'warm',
+        label: 'members',
+        value: 2000,
+        members: { Bennett: { fingerprint: 'f', foundAt } },
+      },
+    } as TeamOptResult
+    const summary = resultSummary(
+      context,
+      teamId,
+      warm,
+      initTeamOpt(),
+      {
+        savedAt: foundAt,
+        searchSeconds: 40,
+        rankingRunning: false,
+        cache: { at: foundAt + 60_000 },
+      },
+      'compact'
+    )
+    expect(summary.cache).toMatchObject({
+      hit: 'exact',
+      foundAt: new Date(foundAt).toISOString(),
+      savedSeconds: 40,
+    })
+    expect(summary.start).toEqual({
+      kind: 'warm',
+      from: 'members',
+      damage: 2000,
+      gainPercent: 25,
+      members: [{ key: 'Bennett', foundAt: new Date(foundAt).toISOString() }],
+    })
+    const fresh = resultSummary(
+      context,
+      teamId,
+      result(2000, spareSword),
+      initTeamOpt(),
+      { searchSeconds: 3, rankingRunning: false },
+      'compact'
+    )
+    expect(fresh).not.toHaveProperty('cache')
+    expect(fresh).not.toHaveProperty('start')
+  })
 })
 
 describe('the runs the agent has seen', () => {

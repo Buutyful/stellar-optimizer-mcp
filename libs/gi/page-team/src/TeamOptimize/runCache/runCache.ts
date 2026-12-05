@@ -2,7 +2,11 @@ import type {
   SolveMemoEntry,
   TeamOptRunJob,
 } from '@genshin-optimizer/engine/optimizers/team'
-import { teamOptRunFingerprint } from '@genshin-optimizer/engine/optimizers/team'
+import {
+  clearTeamOptSolveMemo,
+  disposeTeamOptWorkerPool,
+  teamOptRunFingerprint,
+} from '@genshin-optimizer/engine/optimizers/team'
 import type { ArtCharDatabase } from '@genshin-optimizer/gi/db'
 import type { DoneRunState } from './cacheStore'
 import { runCacheStore } from './cacheStore'
@@ -125,7 +129,12 @@ export async function saveSolveMemo(
   await quietly(() => runCacheStore().putMemo(version, entries))
 }
 
-/** Forgets every result kept */
+/**
+ * Forgets every result, build and solve kept, the warm worker's and this page's solves too (a
+ * running worker finishes as it is)
+ */
 export async function clearRunCache() {
+  disposeTeamOptWorkerPool()
+  clearTeamOptSolveMemo()
   await quietly(() => runCacheStore().clear())
 }

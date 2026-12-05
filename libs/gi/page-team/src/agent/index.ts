@@ -26,6 +26,7 @@ import {
   TEAM_LINK_LIMITS,
   TEAM_LINK_VERSION,
 } from '@genshin-optimizer/gi/ui'
+import { clearRunCache } from '../TeamOptimize/runCache/runCache'
 import { importTeamFromLink } from '../teamLinkApply'
 import type { AgentContext, Args, Command } from './common'
 import {
@@ -409,6 +410,15 @@ const showTeam: Command = ({ database, navigate }, args) => {
   return teamSummary(database, teamId)
 }
 
+/** Empties Team optimize's cache: its results, build library and solves (the Run history stays) */
+const clearCache: Command = async () => {
+  await clearRunCache()
+  return {
+    cleared: ['results', 'builds', 'solves'],
+    note: 'Runs start again from the gear the members wear until new results are kept. The Run history (compare_runs) is unchanged.',
+  }
+}
+
 const commands = new Map<string, Command>([
   ['status', status],
   ['import_database', importDatabase],
@@ -428,6 +438,7 @@ const commands = new Map<string, Command>([
   ['remove_weapon', removeWeapon],
   ['run_investment', runInvestment],
   ['investment_results', investmentResults],
+  ['clear_cache', clearCache],
 ])
 
 export async function runAgentCommand(

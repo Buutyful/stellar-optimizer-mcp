@@ -139,12 +139,38 @@ function statsSummary(data: MemberUIData) {
   )
 }
 
+/** What a run started from, when it was given earlier builds: their team, or the members' own */
+function startSummary(
+  start: NonNullable<TeamOptResult['start']>,
+  total: number
+) {
+  const members = Object.entries(start.members).map(([key, source]) => ({
+    key,
+    foundAt: source && new Date(source.foundAt).toISOString(),
+  }))
+  return {
+    kind: start.kind,
+    ...(start.label ? { from: start.label } : {}),
+    damage: round(start.value),
+    gainPercent: start.value
+      ? round(((total - start.value) / start.value) * 100, 1)
+      : null,
+    ...(members.length ? { members } : {}),
+  }
+}
+
 export function resultSummary(
   { database, gender }: AgentContext,
   teamId: string,
   result: TeamOptResult,
   teamOpt: TeamOpt,
-  found: { savedAt?: number; searchSeconds: number; rankingRunning: boolean },
+  found: {
+    savedAt?: number
+    searchSeconds: number
+    rankingRunning: boolean
+    /** Shown from the run cache, `at`: not searched again */
+    cache?: { at: number }
+  },
   detail: Detail
 ) {
   const seconds = result.rotationTime ?? teamOpt.rotationTime
@@ -195,6 +221,19 @@ export function resultSummary(
     foundAt: found.savedAt ? new Date(found.savedAt).toISOString() : undefined,
     search: teamOpt.fullSearch ? 'full' : 'quick',
     searchSeconds: round(found.searchSeconds, 1),
+    ...(found.cache
+      ? {
+          cache: {
+            hit: 'exact',
+            foundAt: found.savedAt
+              ? new Date(found.savedAt).toISOString()
+              : undefined,
+            savedSeconds: round(found.searchSeconds, 1),
+            note: 'The same question as a run found before (same members, gear, settings, rotation and engine): its result, not searched again. cache "refresh" searches again.',
+          },
+        }
+      : {}),
+    ...(result.start ? { start: startSummary(result.start, total) } : {}),
     rounds: result.rounds,
     rotationSeconds: seconds ? round(seconds, 2) : null,
     team: {
