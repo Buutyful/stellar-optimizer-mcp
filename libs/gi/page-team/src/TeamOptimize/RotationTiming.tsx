@@ -11,7 +11,9 @@ import {
   flatActions,
   frameOverrides,
   openerActions,
+  STEADY_COUNTED,
   STEADY_RANGE,
+  STEADY_REPEATS,
   seconds,
 } from '@genshin-optimizer/engine/sim'
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
@@ -63,6 +65,48 @@ export {
 } from '@genshin-optimizer/engine/sim'
 
 /**
+ * The rotations-counted setting's tooltip: what Steady DPS and First 1–6 play and count. A Burst
+ * used only every Nth rotation plays N rotations as one, so Steady counts later rotations
+ */
+export function RotationsCountedTip({ steadyLabel }: { steadyLabel: string }) {
+  const { t } = useTranslation('page_team')
+  const cycle = (loops: number) => ({
+    from: (STEADY_REPEATS - STEADY_COUNTED) * loops + 1,
+    to: STEADY_REPEATS * loops,
+  })
+  return (
+    <Box component="span" sx={{ display: 'grid', gap: 1 }}>
+      <span>
+        <Box component="strong" sx={{ display: 'block' }}>
+          {steadyLabel}
+        </Box>
+        {t('teamOpt.timing.steadyTip', {
+          defaultValue:
+            'The default. Played {{to}} times in a row, rotations {{from}}–{{to}} averaged: the pace once cooldowns carry over.',
+          ...STEADY_RANGE,
+        })}{' '}
+        {t('teamOpt.timing.steadyCycleTip', {
+          defaultValue:
+            'With a Burst used only every 2nd rotation, rotations play in pairs: {{to}} played, rotations {{from}}–{{to}} averaged (every 3rd: {{to3}} played, {{from3}}–{{to3}}). Min ER checks the Bursts in those same rotations.',
+          ...cycle(2),
+          from3: cycle(3).from,
+          to3: cycle(3).to,
+        })}
+      </span>
+      <span>
+        <Box component="strong" sx={{ display: 'block' }}>
+          {t('teamOpt.timing.firstTipTitle', 'First 1–6 rotations')}
+        </Box>
+        {t(
+          'teamOpt.timing.firstTip',
+          'Counted from the start, every cooldown ready, like a timed challenge.'
+        )}
+      </span>
+    </Box>
+  )
+}
+
+/**
  * Dropdown for choosing which rotations are counted: Steady DPS (the repeating pace) or the
  * first 1–6 rotations from the start (with an "Opener counted" toggle when an opener is written).
  * Shared by the rotation line (`pill`) and the Write rotation modal (`outlined`).
@@ -95,29 +139,7 @@ export function RotationsDropdown({
           count: n,
         })
   const currentLabel = first === undefined ? steadyLabel : firstLabel(first)
-  const tip = (
-    <Box component="span" sx={{ display: 'grid', gap: 1 }}>
-      <span>
-        <Box component="strong" sx={{ display: 'block' }}>
-          {steadyLabel}
-        </Box>
-        {t('teamOpt.timing.steadyTip', {
-          defaultValue:
-            'The default. Played {{to}} times in a row, rotations {{from}}–{{to}} averaged: the pace once cooldowns carry over.',
-          ...STEADY_RANGE,
-        })}
-      </span>
-      <span>
-        <Box component="strong" sx={{ display: 'block' }}>
-          {t('teamOpt.timing.firstTipTitle', 'First 1–6 rotations')}
-        </Box>
-        {t(
-          'teamOpt.timing.firstTip',
-          'Counted from the start, every cooldown ready, like a timed challenge.'
-        )}
-      </span>
-    </Box>
-  )
+  const tip = <RotationsCountedTip steadyLabel={steadyLabel} />
   const choose = (rotations: number | undefined) => {
     setMenu(null)
     if (rotations === first) return
