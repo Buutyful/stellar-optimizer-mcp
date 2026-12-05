@@ -411,14 +411,14 @@ describe('the first rotation from no energy', () => {
     ).toBe(Number.POSITIVE_INFINITY)
   })
 
-  it('waits for an optional Burst’s inferred cadence and tracks it after replay', () => {
+  it('waits for an optional Burst’s inferred cadence and tracks it played so', () => {
     database.teams.set(teamId, { fightSettings: { fullEnergy: true } })
     const options = {
       ...playArgs,
       text: 'Bennett E W3 Q? W16 -> Sucrose N1',
       saved: { opener: '', timing: playArgs.timing, frameData: {} },
     }
-    const estimate = (burstEvery?: { Bennett: number }) => {
+    const estimate = (burstEvery?: Partial<Record<CharacterKey, number>>) => {
       const replay = teamRotationEnergy({ ...options, burstEvery })!
       return withRotationEnergy(
         {
@@ -429,11 +429,15 @@ describe('the first rotation from no energy', () => {
         replay.energy
       )
     }
-    const pending = estimate()
+    const pending = estimate({})
     expect(pending.members.Bennett?.burstEvery).toBe(2)
     expect(timedEnergyStatus(MEMBERS, pending)).toBe('pendingCadence')
     const played = estimate({ Bennett: 2 })
     expect(timedEnergyStatus(MEMBERS, played)).toBe('ready')
+    // (none given: played at the cadence it measures)
+    const measured = estimate()
+    expect(measured.members.Bennett?.burstEvery).toBe(2)
+    expect(timedEnergyStatus(MEMBERS, measured)).toBe('ready')
     expect(
       calculateEnergyRecharge(MEMBERS, played).tracked?.Bennett?.required
     ).toBeGreaterThan(100)

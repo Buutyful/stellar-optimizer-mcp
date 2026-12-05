@@ -31,6 +31,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react'
+import type { DraftEnergy } from './draftEnergy'
 import { basicStats } from './ResultDetails'
 
 const shownKey = 'timeline_energy'
@@ -115,7 +116,9 @@ function useBuildEr(
   teamId: string,
   enabled: boolean,
   kqm: TeamOptKqm | undefined,
-  overrides: TeamDataOverrides | undefined
+  overrides: TeamDataOverrides | undefined,
+  /** The KQM tab's Min ER for a draft (its own Automatic ER) */
+  minEr: Partial<Record<CharacterKey, number>> | undefined
 ) {
   const database = useDatabase()
   const { gender } = useDBMeta()
@@ -128,10 +131,9 @@ function useBuildEr(
     const timer = setTimeout(() => {
       const keys = teamOptMembers(database, teamId).map((m) => m.characterKey)
       if (kqm && !overrides) {
+        const targets = minEr ?? kqm.energyRecharge
         setEr(
-          Object.fromEntries(
-            keys.map((k) => [k, (kqm.energyRecharge?.[k] ?? 100) / 100])
-          )
+          Object.fromEntries(keys.map((k) => [k, (targets?.[k] ?? 100) / 100]))
         )
         return
       }
@@ -162,7 +164,17 @@ function useBuildEr(
       )
     }, 60)
     return () => clearTimeout(timer)
-  }, [enabled, database, teamId, gender, kqm, overrides, level, bonusStats])
+  }, [
+    enabled,
+    database,
+    teamId,
+    gender,
+    kqm,
+    overrides,
+    level,
+    bonusStats,
+    minEr,
+  ])
   return enabled ? er : undefined
 }
 
@@ -181,15 +193,25 @@ export function useEnergyTimeline(
     kqm,
     overrides,
     shown,
+    draft,
   }: {
     primed: boolean
     kqm: TeamOptKqm | undefined
     overrides: TeamDataOverrides | undefined
     shown: boolean
+    /**
+     * The writer's draft: its own Automatic ER, worked out (`useDraftEnergy`), or not yet
+     * ('stale': no Energy shown, the tab's is another rotation's); absent: the tab's saved one
+     */
+    draft?: DraftEnergy | 'stale'
   }
 ) {
   const team = useTeam(teamId)
-  const settings = kqm ? kqm.energyCalculator : team?.teamOpt?.energyCalculator
+  const settings =
+    draft === 'stale'
+      ? undefined
+      : (draft?.calculator ??
+        (kqm ? kqm.energyCalculator : team?.teamOpt?.energyCalculator))
   const timed = !!settings && energyMethod(settings) === 'timed'
   const untimed = args ? energyUntimed(settings, args.team.members) : undefined
   const replays = timed && !untimed
@@ -197,7 +219,8 @@ export function useEnergyTimeline(
     teamId,
     primed && replays && shown && !!args,
     kqm,
-    overrides
+    overrides,
+    draft === 'stale' ? undefined : draft?.minEr
   )
   const empty = startsWithoutEnergy(kqm?.enemy ?? team)
   const erKey = JSON.stringify(er ?? null)

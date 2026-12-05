@@ -82,6 +82,7 @@ import { useTranslation } from 'react-i18next'
 import { useAttackInfo, variantColor } from './AttackName'
 import type { TeamBuff } from './buffs'
 import { useTeamBuffs } from './buffs'
+import { useDraftEnergy } from './draftEnergy'
 import { FrameDataPanel } from './FrameDataPanel'
 import { MemberAvatar } from './MemberAvatar'
 import { RotationCode } from './RotationCode'
@@ -838,12 +839,29 @@ function WriterModal({
   const closing = useRef(false)
   const lastResult = useRef<ReturnType<typeof simulateWritten>>(undefined)
   const isKqm = !!kqm
-  // (members set to Burst every 2nd / 3rd rotation in the tab's ER calculator: played so, as its
-  // runs play them)
-  const savedTeamOpt = useTeam(teamId)?.teamOpt
-  const burstKey = JSON.stringify(
-    (kqm ? kqmBurstEvery(kqm) : teamBurstEvery(savedTeamOpt)) ?? {}
-  )
+  // (Automatic ER's Burst cadence, as its runs play it: the applied rotation's, or the draft's once
+  // "Refresh ER" works it out; until then the draft plays as written)
+  const savedSettings = useRotationSettings(rid)
+  const draftEnergy = useDraftEnergy({
+    teamId,
+    members,
+    names,
+    kqm,
+    ownTeam,
+    draft: {
+      text: deferred,
+      opener: deferredOpener,
+      timing: deferredTiming,
+      frameData: deferredFrameData,
+    },
+    applied: {
+      text: applied,
+      opener: savedOpener,
+      timing: savedSettings.timing,
+      frameData: savedSettings.frameData,
+    },
+  })
+  const burstKey = JSON.stringify(draftEnergy.burstEvery ?? {})
   const burstEvery = useMemo(
     () => JSON.parse(burstKey) as Partial<Record<CharacterKey, number>>,
     [burstKey]
@@ -1008,6 +1026,7 @@ function WriterModal({
     kqm,
     overrides: kqmOverrides,
     shown: energyOn,
+    draft: draftEnergy.outOfDate ? 'stale' : draftEnergy.energy,
   })
   const energySim = useMemo(
     () => energyShownSim(energy, repeating, wholeAsked),
@@ -1811,6 +1830,29 @@ function WriterModal({
                         gap: 0.75,
                       }}
                     >
+                      {draftEnergy.outOfDate && (
+                        <SettingChip
+                          label={t('teamOpt.writer.erLabel', 'ER')}
+                          value={
+                            draftEnergy.working
+                              ? t('teamOpt.writer.erWorking', 'Working out…')
+                              : t(
+                                  'teamOpt.writer.erRefresh',
+                                  'Out of date · Refresh'
+                                )
+                          }
+                          edited
+                          onClick={
+                            draftEnergy.working
+                              ? undefined
+                              : draftEnergy.refresh
+                          }
+                          tip={t(
+                            'teamOpt.writer.erDraftTip',
+                            'Automatic ER and the Burst cadence are worked out for the rotation in use. This draft plays as written, without its Energy, until you refresh: then they are worked out for it, as they will be once you use it.'
+                          )}
+                        />
+                      )}
                       {(result.loops ?? 1) > 1 &&
                         keys
                           .filter((k) => Math.round(burstEvery[k] ?? 1) >= 2)

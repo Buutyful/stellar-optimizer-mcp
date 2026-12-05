@@ -81,12 +81,19 @@ export function writtenKqmReplay({
   }
   const keys = members.map((m) => m.characterKey)
   const elements = simTeamOf(members, database).elements
-  const burstEvery = kqmBurstEvery(teamOpt.kqm)
+  const savedBurstEvery = kqmBurstEvery(teamOpt.kqm)
   // (the run's own enemy, as its settings have it)
   const freezeImmune = tabEnemyFreezeImmune(database, teamId, true, teamOpt)
   const innateAura = tabEnemyInnateAura(database, teamId, true, teamOpt) ?? null
   const zeroEnergy = tabStartsWithoutEnergy(database, teamId, true, teamOpt)
-  return ({ constellations, gear, overrides, calculate, onPlay }) => {
+  return ({
+    constellations,
+    gear,
+    overrides,
+    calculate,
+    onPlay,
+    burstEvery = savedBurstEvery,
+  }) => {
     // the state where no attack sets one, as KQM counts it: KQM's own switches ('' off), else
     // the rule's (never the members' or the team's own, once KQM has its own: `kqmOwnSettings`)
     const current = (owner: SimBuffOwner, path: string[]) => {

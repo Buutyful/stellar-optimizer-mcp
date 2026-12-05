@@ -77,6 +77,11 @@ export interface KqmReplayInput {
   calculate?: RotationCalculation
   /** Given the counted play and the rotations it holds, for a caller that reads more of it */
   onPlay?: (sim: SimulationResult, rotations: number) => void
+  /**
+   * The Burst cadence to play (`measuredEnergy` measuring one); absent: the tab's Automatic ER
+   * cadence (`kqmBurstEvery`, `teamBurstEvery`)
+   */
+  burstEvery?: Partial<Record<CharacterKey, number>>
 }
 
 /*
@@ -85,12 +90,11 @@ export interface KqmReplayInput {
  */
 
 /**
- * An ER calculator's "Burst: Every 2nd" / "Every 3rd": members whose Burst plays only every Nth
- * rotation (`energySource === 'calculator'`); undefined when every member bursts every rotation.
- * A cadence the calculator filled in from the rotation plays too, as its Energy is counted: an
- * optional "Q?" it counts every 2nd rotation plays every 2nd. One past `MAX_LOOPS` rotations does
- * not: that "Q?" is one its cooldown skips as played already (once in 12.2 rotations), and played
- * again as "every 12th" the rotation would be repeated 12 times over for the same result.
+ * Automatic ER's Burst cadence (`energySource === 'calculator'`): members whose Burst plays only
+ * every Nth rotation, as the calculator measured the rotation (`measuredEnergy`: an optional "Q?"
+ * it counts every 2nd rotation plays every 2nd); undefined when every member bursts every rotation.
+ * One past `MAX_LOOPS` rotations does not: that "Q?" is one its cooldown skips as played already
+ * (once in 12.2 rotations), and played as "every 12th" the rotation would be repeated 12 times.
  */
 function burstEveryOf(
   energySource: TeamOpt['energySource'] | undefined,
@@ -100,21 +104,18 @@ function burstEveryOf(
   const every = Object.fromEntries(
     Object.entries(calculator.members).map(([k, m]) => {
       const n = m?.burstEvery ?? 1
-      return [
-        k,
-        m?.edited?.includes('burstEvery') || Math.round(n) <= MAX_LOOPS ? n : 1,
-      ]
+      return [k, Math.round(n) <= MAX_LOOPS ? n : 1]
     })
   ) as Partial<Record<CharacterKey, number>>
   return Object.values(every).some((n) => n !== 1) ? every : undefined
 }
 
-/** KQM theorycrafting's ER calculator "Burst: Every 2nd / 3rd / Skip" per member */
+/** KQM theorycrafting's Automatic ER Burst cadence per member */
 export function kqmBurstEvery(kqm: TeamOptKqm | undefined) {
   return burstEveryOf(kqm?.energySource, kqm?.energyCalculator)
 }
 
-/** Team optimize's ER calculator "Burst: Every 2nd / 3rd / Skip" per member */
+/** Team optimize's Automatic ER Burst cadence per member */
 export function teamBurstEvery(teamOpt: TeamOpt | undefined) {
   return burstEveryOf(teamOpt?.energySource, teamOpt?.energyCalculator)
 }

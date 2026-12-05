@@ -172,6 +172,15 @@ vi.mock('@genshin-optimizer/engine/energy', () => ({
       members: Object.fromEntries(keys.map((key) => [key, { fieldTime: 25 }])),
     },
   withRotationEnergy: (settings: object) => settings,
+  // (Automatic ER: the rotation's alone, nothing of the saved members kept)
+  automaticEnergyCalculator: (
+    keys: string[],
+    _saved: object | undefined,
+    rotationTime: number
+  ) => ({
+    rotationTime,
+    members: Object.fromEntries(keys.map((key) => [key, { fieldTime: 25 }])),
+  }),
 }))
 vi.mock('@genshin-optimizer/engine/fight', () => ({
   startsWithoutEnergy: () => false,
@@ -810,7 +819,7 @@ describe('KQM first-time setup', () => {
     expect((blade as HTMLButtonElement).disabled).toBe(true)
     expect(blade.textContent).toContain('Locked for KamisatoAyaka')
   })
-  it('opens the calculator directly and applies targets without a save step', async () => {
+  it('opens the calculator directly and applies its targets as Manual ER without a save step', async () => {
     render(<Setup />, { wrapper: wrap })
     fireEvent.click(screen.getByRole('button', { name: 'Calculate ER' }))
     expect(
@@ -818,17 +827,10 @@ describe('KQM first-time setup', () => {
     ).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Apply ER targets' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-    // (Automatic ER: the calculator's target, shown, not typed)
+    // (applied from the calculator: Manual ER, its targets to type over)
     expect(
-      screen
-        .getByRole('radio', { name: 'Automatic' })
-        .getAttribute('aria-checked')
+      screen.getByRole('radio', { name: 'Manual' }).getAttribute('aria-checked')
     ).toBe('true')
-    expect(
-      screen.getByLabelText('KamisatoAyaka minimum ER (%)').textContent
-    ).toContain('135')
-    // Manual: the same target, to type over
-    fireEvent.click(screen.getByRole('radio', { name: 'Manual' }))
     await waitFor(() =>
       expect(
         (

@@ -14,13 +14,14 @@ import {
   kqmBurstEvery,
   ownConditional,
   simulateWrittenAsync,
+  teamBurstEvery,
   type WrittenRotation,
   writtenSeconds,
 } from '@genshin-optimizer/engine/team'
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import { allArtifactSetKeys, allWeaponKeys } from '@genshin-optimizer/gi/consts'
 import type { TeamOptAttack, TeamOptKqm } from '@genshin-optimizer/gi/db'
-import { useDatabase, useDBMeta } from '@genshin-optimizer/gi/db-ui'
+import { useDatabase, useDBMeta, useTeam } from '@genshin-optimizer/gi/db-ui'
 import type { TeamData } from '@genshin-optimizer/gi/ui'
 import OpenInFullIcon from '@mui/icons-material/OpenInFull'
 import {
@@ -188,7 +189,18 @@ export function KqmTimeline({
   const applied = useAppliedRotation(rotationId)
   const { opener, timing, frameData } = useRotationSettings(rotationId)
   const simTeam = useSimTeam(members, kqm, kqmBuilds)
-  const burstEvery = useMemo(() => kqmBurstEvery(kqm), [kqm])
+  // (a Burst every 2nd rotation, as the run plays it: the KQM tab's, or Team optimize's)
+  const tabTeamOpt = useTeam(teamId)?.teamOpt
+  const burstEveryKey = JSON.stringify(
+    (kqm ? kqmBurstEvery(kqm) : teamBurstEvery(tabTeamOpt)) ?? null
+  )
+  const burstEvery = useMemo(
+    () =>
+      (JSON.parse(burstEveryKey) ?? undefined) as
+        | Partial<Record<CharacterKey, number>>
+        | undefined,
+    [burstEveryKey]
+  )
   const prevTeam = useRef<{ sig: string; value: typeof simTeam }>()
   const team = useMemo(() => {
     const next = gear

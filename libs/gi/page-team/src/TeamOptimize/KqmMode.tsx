@@ -130,6 +130,7 @@ import {
 import { KqmTopTeams } from './KqmTopTeams'
 import { KqmWeaponLock } from './KqmWeaponLock'
 import {
+  kqmAutomaticCalculator,
   kqmEnergyUpdate,
   kqmRotationEnergyInBackground,
   teamCalculator,
@@ -267,12 +268,7 @@ function useRotationEnergy(
   const constellations = JSON.stringify(
     members.map((m) => kqmMemberConstellation(m.characterKey, teamOpt.kqm))
   )
-  const calculator = teamOpt.kqm?.energyCalculator
-  const cadence = JSON.stringify(
-    teamOpt.kqm?.energySource === 'calculator'
-      ? members.map((m) => calculator?.members[m.characterKey]?.burstEvery)
-      : []
-  )
+  // (not the saved Burst cadence: the replay measures it from the rotation, `measuredEnergy`)
   const keys = members.map((m) => m.characterKey).join()
   // (each member's KQM weapons as candidates, as a run plays them: an energy weapon's refunds are
   // counted for the weapon a build holds)
@@ -292,7 +288,6 @@ function useRotationEnergy(
     i18n?.language,
     rotation,
     constellations,
-    cadence,
     keys,
     weapons,
   ])
@@ -461,6 +456,33 @@ export function KqmSettings({
   // rotation, the length KQM plays it at (the inputs it fills in are per that rotation, as in the
   // run)
   const rotationTime = playedTime ?? teamOpt.rotationTime ?? 20
+  const automatic = kqm.energySource === 'calculator'
+  // (the written rotation's energy: worked out for the rotation as it is now, or on its way)
+  const energyReady =
+    !!writtenRotation && energyFor === writtenRotation && !!rotationEnergy
+  const energyUpdating = !!writtenRotation && energyFor !== writtenRotation
+  // Automatic ER: the calculator worked out from the rotation alone, as the sync below saves it
+  const automaticCalculator = useMemo(() => {
+    const settings = kqmAutomaticCalculator(
+      members,
+      teamOpt,
+      energyReady ? rotationEnergy : undefined,
+      (energyReady && playedTime) || (teamOpt.rotationTime ?? 20)
+    )
+    if (!writtenRotation) {
+      delete settings.opening
+      delete settings.timeline
+    }
+    return settings
+  }, [
+    members,
+    teamOpt,
+    energyReady,
+    rotationEnergy,
+    playedTime,
+    writtenRotation,
+  ])
+  // Manual ER's calculator: changed by hand (the written rotation fills in the rest)
   const calculatorDraft = useMemo(() => {
     const settings = {
       ...teamCalculator(members, teamOpt, calculatorInputs, rotationEnergy),
@@ -469,6 +491,7 @@ export function KqmSettings({
     if (!rotationEnergy) delete settings.timeline
     return settings
   }, [members, teamOpt, calculatorInputs, rotationTime, rotationEnergy])
+  const shownCalculator = automatic ? automaticCalculator : calculatorDraft
   const [calculatorDirty, setCalculatorDirty] = useState(false)
   // (recomputed when the calculator or the KQM weapons change, not on every keystroke; the same
   // estimate as the calculator shows)
@@ -476,20 +499,32 @@ export function KqmSettings({
     () =>
       kqmEnergyEstimate(
         members.map((m) => m.characterKey),
-        calculatorDraft,
+        shownCalculator,
         kqm
       ),
-    [members, calculatorDraft, kqm]
+    [members, shownCalculator, kqm]
   )
-  /** Automatic ER: the calculator's targets (its settings as they are now) */
+  const automaticTargets = useMemo(
+    () =>
+      kqmEnergyEstimate(
+        members.map((m) => m.characterKey),
+        automaticCalculator,
+        kqm
+      ).targets,
+    [members, automaticCalculator, kqm]
+  )
+  /**
+   * Automatic ER: the rotation's targets as it is now, at once (still being worked out: the sync
+   * writes them once they are)
+   */
   const toAuto = () => {
     setTeamOpt((o) => {
-      o.kqm = {
-        ...(o.kqm ?? defaultTeamOptKqm),
-        energySource: 'calculator',
-        energyCalculator: structuredClone(calculatorDraft),
-        energyRecharge: { ...calculatorEstimate.targets },
-      }
+      const settings = (o.kqm ??= { ...defaultTeamOptKqm })
+      settings.energySource = 'calculator'
+      if (energyUpdating) return
+      settings.energyCalculator = structuredClone(automaticCalculator)
+      settings.energyRecharge = { ...automaticTargets }
+      if (energyReady) settings.energyRotation = writtenRotation
     })
     setCalculatorDirty(false)
   }
@@ -499,8 +534,27 @@ export function KqmSettings({
       const settings = (o.kqm ??= { ...defaultTeamOptKqm })
       settings.energySource = 'manual'
     })
+  /** Manual ER's calculator applied: its targets become the ones typed below */
   const applyCalculator = () => {
-    toAuto()
+    const targets = calculatorEstimate.targets
+    setTeamOpt((o) => {
+      const settings = (o.kqm ??= { ...defaultTeamOptKqm })
+      settings.energySource = 'manual'
+      settings.energyCalculator = structuredClone(calculatorDraft)
+      settings.energyRecharge = { ...targets }
+    })
+    setErText(
+      Object.fromEntries(
+        members.map(({ characterKey }) => [
+          characterKey,
+          kqmEnergyRequirement(
+            { energyRecharge: targets },
+            characterKey
+          ).toString(),
+        ])
+      )
+    )
+    setCalculatorDirty(false)
     setTab(0)
   }
   const leaveCalculator = () => {
@@ -533,11 +587,14 @@ export function KqmSettings({
     Object.values(calculatorEstimate.opening ?? {}).some(
       (check) => check.castTime === 0 && !Number.isFinite(check.required)
     )
+  // (Automatic ER still being worked out for the rotation: its targets are the last rotation's)
+  const erUpdating = automatic && energyUpdating
   const blocked =
     !optimized.length ||
     !!missingWeapons.length ||
     !!missingEr.length ||
-    openingAtZero
+    openingAtZero ||
+    erUpdating
   const setEr = (characterKey: CharacterKey, text: string) => {
     setErText((previous) => ({ ...previous, [characterKey]: text }))
     const value = text.trim() ? Number(text.replace(',', '.')) : undefined
@@ -605,25 +662,28 @@ export function KqmSettings({
       ? t('teamOpt.empty.title', 'Add the team’s members first')
       : missingWeapons.length
         ? t('teamOpt.kqm.noWeaponsShort', 'Select weapons')
-        : calculatorDirty
-          ? t('teamOpt.kqm.calc.review', 'Apply ER changes')
-          : openingAtZero
-            ? t(
-                'teamOpt.kqm.calc.openingAtZero',
-                'Add energy before the first Burst'
-              )
-            : missingEr.length
-              ? t('teamOpt.kqm.erInvalidShort', {
-                  defaultValue: '{{count}} ER targets below 100%',
-                  count: missingEr.length,
-                })
-              : ''
+        : erUpdating
+          ? t('teamOpt.kqm.erUpdating', 'Working out ER for the rotation…')
+          : calculatorDirty
+            ? t('teamOpt.kqm.calc.review', 'Apply ER changes')
+            : openingAtZero
+              ? t(
+                  'teamOpt.kqm.calc.openingAtZero',
+                  'Add energy before the first Burst'
+                )
+              : missingEr.length
+                ? t('teamOpt.kqm.erInvalidShort', {
+                    defaultValue: '{{count}} ER targets below 100%',
+                    count: missingEr.length,
+                  })
+                : ''
   // the first problem is ER targets below 100%: one click sets them to 100% (no requirement)
   const problemIsEr =
     !!canRun &&
     !!optimized.length &&
     !missingWeapons.length &&
     !openingAtZero &&
+    !erUpdating &&
     !calculatorDirty &&
     !!missingEr.length
   const fillMissingEr = () => {
@@ -1033,10 +1093,17 @@ export function KqmSettings({
                   {kqm.energySource === 'calculator' ? (
                     <Tooltip
                       arrow
-                      title={t(
-                        'teamOpt.kqm.erAutoTarget',
-                        'Worked out by the ER calculator for this rotation, and again for each weapon a build tries. Choose Manual to type your own.'
-                      )}
+                      title={
+                        erUpdating
+                          ? t(
+                              'teamOpt.kqm.erUpdating',
+                              'Working out ER for the rotation…'
+                            )
+                          : t(
+                              'teamOpt.kqm.erAutoTarget',
+                              'Worked out by the ER calculator for this rotation, and again for each weapon a build tries. Choose Manual to type your own.'
+                            )
+                      }
                     >
                       <Box
                         component="span"
@@ -1072,7 +1139,7 @@ export function KqmSettings({
                         >
                           {t('teamOpt.kqm.erShort', 'ER')}
                         </Box>
-                        {text || KQM_ER_DEFAULT}
+                        {erUpdating ? '…' : text || KQM_ER_DEFAULT}
                         <Box component="span" sx={type.label}>
                           %
                         </Box>
@@ -1241,7 +1308,8 @@ export function KqmSettings({
               members={members}
               kqm={kqm}
               fromRotation={!!rotationEnergy}
-              settings={calculatorDraft}
+              readOnly={automatic}
+              settings={shownCalculator}
               setSettings={(update) => {
                 setCalculatorDraft((previous) =>
                   update(teamCalculator(members, teamOpt, previous))
@@ -1275,14 +1343,20 @@ export function KqmSettings({
               >
                 {calculatorEstimate.errors[0] ?? ''}
               </Typography>
-              <Button
-                variant="contained"
-                sx={giCtaSx}
-                disabled={!!calculatorEstimate.errors.length}
-                onClick={applyCalculator}
-              >
-                {t('teamOpt.kqm.calc.apply', 'Apply ER targets')}
-              </Button>
+              {automatic ? (
+                <Button variant="contained" sx={giCtaSx} onClick={closePanel}>
+                  {t('teamOpt.kqm.done', 'Done')}
+                </Button>
+              ) : (
+                <Button
+                  variant="contained"
+                  sx={giCtaSx}
+                  disabled={!!calculatorEstimate.errors.length}
+                  onClick={applyCalculator}
+                >
+                  {t('teamOpt.kqm.calc.apply', 'Apply ER targets')}
+                </Button>
+              )}
             </>
           ) : (
             <>

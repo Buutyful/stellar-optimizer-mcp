@@ -12,7 +12,11 @@ import type {
 import { getCharEle, getCharStat } from '@genshin-optimizer/gi/stats'
 import { attackEnergyFromRotation } from './attackEnergy'
 import { burstEnergyFrames } from './burstEnergyFrames'
-import { defaultSkillMode, SKILL_FLAT_ENERGY } from './calculatorSettings'
+import {
+  defaultSkillMode,
+  SKILL_FLAT_ENERGY,
+  syncEnergyCalculator,
+} from './calculatorSettings'
 import { energySkillConstellation } from './energyCalc'
 import { particleDelay } from './energyParticles'
 import type { KitEnergy } from './kitEnergy'
@@ -709,4 +713,36 @@ export function withRotationEnergy(
   if (energy.timeline) next.timeline = energy.timeline
   else delete next.timeline
   return next
+}
+
+/**
+ * Automatic ER's calculator: every member's inputs as the rotation plays them (`energy`; none: the
+ * starting assumptions), nothing set in the calculator kept but the fight's own settings (method,
+ * clear time, enemy particles, RNG). A pure function of the rotation, so it is never out of step.
+ */
+export function automaticEnergyCalculator(
+  keys: readonly CharacterKey[],
+  saved: TeamOptEnergyCalculator | undefined,
+  rotationTime: number,
+  onField: CharacterKey,
+  constellations: Partial<Record<CharacterKey, number>> | undefined,
+  energy: RotationEnergy | undefined
+): TeamOptEnergyCalculator {
+  const fight = saved && {
+    ...(saved.method && { method: saved.method }),
+    rotationTime,
+    clearTime: saved.clearTime,
+    enemyParticles: saved.enemyParticles,
+    rng: saved.rng,
+    electroInterval: 0,
+    members: {},
+  }
+  const settings = syncEnergyCalculator(
+    keys,
+    fight,
+    rotationTime,
+    onField,
+    constellations
+  )
+  return { ...withRotationEnergy(settings, keys, energy), rotationTime }
 }

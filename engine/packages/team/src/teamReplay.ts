@@ -56,7 +56,7 @@ export function writtenTeamReplay({
   | ((
       input: Pick<
         KqmReplayInput,
-        'gear' | 'overrides' | 'calculate' | 'onPlay'
+        'gear' | 'overrides' | 'calculate' | 'onPlay' | 'burstEvery'
       > & {
         constellations?: Partial<Record<CharacterKey, number>>
       }
@@ -64,7 +64,15 @@ export function writtenTeamReplay({
   | undefined {
   if (!text.trim()) return undefined
   const own = simTeamOf(members, database)
-  return ({ gear, overrides, calculate, constellations, onPlay }) => {
+  const savedBurstEvery = teamBurstEvery(teamOpt)
+  return ({
+    gear,
+    overrides,
+    calculate,
+    constellations,
+    onPlay,
+    burstEvery = savedBurstEvery,
+  }) => {
     const teamConstellations = constellations
       ? { ...own.constellations, ...constellations }
       : own.constellations
@@ -82,7 +90,7 @@ export function writtenTeamReplay({
       openerWarning: (w: string) => w,
       calculation: overrides,
       calculate,
-      burstEvery: teamBurstEvery(teamOpt),
+      burstEvery,
     }
     const { played, play } = includeEnergy
       ? simulateWrittenWithPlay(playArgs)
