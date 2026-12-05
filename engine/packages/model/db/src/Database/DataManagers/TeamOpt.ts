@@ -5,6 +5,7 @@ import type {
   CharacterKey,
   ElementWithPhyKey,
   InfusionAuraElementKey,
+  KqmCustomStandard,
   KqmStandardKey,
   LocationCharacterKey,
   MultiOptHitModeKey,
@@ -14,6 +15,7 @@ import {
   allKqmStandardKeys,
   defaultOptArtifactLevel,
   kqmCustomRollRange,
+  kqmCustomValue,
 } from '@genshin-optimizer/gi/consts'
 import type { InputPremodKey } from '@genshin-optimizer/gi/wr-types'
 import type { TeamEnemy } from './TeamEnemy'
@@ -321,14 +323,16 @@ export interface TeamOptKqm {
   fullSearch?: boolean
   /**
    * The artifact standard (absent: KQM Standards); a number is Custom: how many of the set's 45
-   * rolls land on wanted stats
+   * rolls land on wanted stats (with more set: `KqmCustomStandard`)
    */
-  standard?: KqmStandardKey | number
+  standard?: KqmStandardKey | number | KqmCustomStandard
   /**
    * The artifact standard set per member instead (a member without one: `standard`). Absent: the
    * team's one standard
    */
-  memberStandards?: Partial<Record<CharacterKey, KqmStandardKey | number>>
+  memberStandards?: Partial<
+    Record<CharacterKey, KqmStandardKey | number | KqmCustomStandard>
+  >
   energySource?: 'manual' | 'calculator'
   energyCalculator?: TeamOptEnergyCalculator
   /**
@@ -403,20 +407,11 @@ export interface TeamOptKqm {
 
 export const defaultTeamOptKqm: TeamOptKqm = { refinement5: 1, refinement4: 5 }
 
-/** A Custom standard's wanted rolls, if `value` is one (a whole number in its range) */
-const kqmCustomRolls = (value: unknown) =>
-  typeof value === 'number' &&
-  Number.isInteger(value) &&
-  value >= kqmCustomRollRange.min &&
-  value <= kqmCustomRollRange.max
-    ? value
-    : undefined
-
-/** A saved standard: a named one, or Custom's rolls */
+/** A saved standard: a named one, or Custom's (its rolls, or the full one) */
 export const kqmStandardValue = (value: unknown) =>
   allKqmStandardKeys.includes(value as KqmStandardKey)
     ? (value as KqmStandardKey)
-    : kqmCustomRolls(value)
+    : kqmCustomValue(value)
 
 /**
  * A standard saved before the tiers, as its number of placed rolls: the presets (20 KQM

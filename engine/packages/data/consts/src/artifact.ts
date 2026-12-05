@@ -200,3 +200,76 @@ export const allKqmStandardKeys = [
 export type KqmStandardKey = (typeof allKqmStandardKeys)[number]
 /** KQM mode's Custom standard: how many of the set's 45 rolls land on wanted stats */
 export const kqmCustomRollRange = { min: 10, max: 45 } as const
+
+/** A Custom standard's wanted rolls on one substat: at least `min`, at most `max` (alike: exactly) */
+export interface KqmRollLimit {
+  min?: number
+  max?: number
+}
+
+/**
+ * KQM mode's Custom standard with more than its wanted rolls: pieces that start with 3 lines (a
+ * roll less each, 40 in all), every roll at its highest value, and the wanted rolls each substat
+ * must get. One with none of them is saved as its rolls alone.
+ */
+export interface KqmCustomStandard {
+  rolls: number
+  liners?: 3
+  highest?: true
+  limits?: Partial<Record<SubstatKey, KqmRollLimit>>
+}
+
+/** A Custom standard's most wanted rolls: all of the set's (5 pieces of 9 rolls, or 8 as 3-liners) */
+export const kqmCustomMaxRolls = (liners?: number) => (liners === 3 ? 40 : 45)
+
+/** The most rolls one substat can get: a line and every upgrade on each of the five pieces */
+export const kqmLimitMax = 30
+
+const wholeIn = (value: unknown, min: number, max: number) =>
+  typeof value === 'number' &&
+  Number.isInteger(value) &&
+  value >= min &&
+  value <= max
+    ? value
+    : undefined
+
+/**
+ * A saved Custom standard (its rolls, or the full one), checked: whole numbers in range, a limit
+ * whose least is above its most dropped, a least of 0 left out
+ */
+export function kqmCustomValue(
+  value: unknown
+): number | KqmCustomStandard | undefined {
+  if (typeof value !== 'object' || value === null)
+    return wholeIn(value, kqmCustomRollRange.min, kqmCustomRollRange.max)
+  const { rolls, liners, highest, limits } = value as Record<string, unknown>
+  const three = liners === 3
+  const wanted = wholeIn(
+    rolls,
+    kqmCustomRollRange.min,
+    kqmCustomMaxRolls(three ? 3 : 4)
+  )
+  if (wanted === undefined) return undefined
+  const kept: Partial<Record<SubstatKey, KqmRollLimit>> = {}
+  if (typeof limits === 'object' && limits !== null)
+    for (const [key, limit] of Object.entries(limits)) {
+      if (!allSubstatKeys.includes(key as SubstatKey)) continue
+      const { min, max } = (limit ?? {}) as Record<string, unknown>
+      const least = wholeIn(min, 1, kqmLimitMax)
+      const most = wholeIn(max, 0, kqmLimitMax)
+      if (least === undefined && most === undefined) continue
+      if (least !== undefined && most !== undefined && least > most) continue
+      kept[key as SubstatKey] = {
+        ...(least !== undefined && { min: least }),
+        ...(most !== undefined && { max: most }),
+      }
+    }
+  const any = Object.keys(kept).length > 0
+  if (!three && highest !== true && !any) return wanted
+  return {
+    rolls: wanted,
+    ...(three && { liners: 3 as const }),
+    ...(highest === true && { highest: true as const }),
+    ...(any && { limits: kept }),
+  }
+}

@@ -7,7 +7,7 @@ import type {
 } from './pieces.js'
 import type { KqmProblem, KqmScore } from './problem.js'
 import { betterScore, compareScores } from './problem.js'
-import { placeRolls } from './rolls.js'
+import { placeRolls, placeRollsWithCutoff } from './rolls.js'
 import { kqmTier, MAINS_SEARCHED } from './standards.js'
 
 /*
@@ -57,17 +57,20 @@ export interface KqmSetSearch {
 }
 
 /**
- * The best main stats and rolls with these sets: every main stat choice screened with greedy
- * rolls, the best few searched with rolls moved
+ * The best main stats and rolls with these sets: in quick mode every main stat choice is screened
+ * with greedy rolls and the best few refined; in `exact` mode every distinct main stat choice is
+ * solved globally and exactly (sorted by quick screen so the best main stat sets a tight cutoff).
  */
 export function searchSet(
   problem: KqmProblem,
   sets: KqmSets,
   mains: readonly KqmMains[],
   mainValues: KqmMainValues,
-  mainsSearched = MAINS_SEARCHED
+  mainsSearched?: number,
+  exact = false
 ): KqmSetSearch | undefined {
   const choices = distinctMains(problem, mains)
+  const limit = mainsSearched ?? (exact ? choices.length : MAINS_SEARCHED)
   const kept = choices
     // Allocate the roll budget before screening: an ATK sands can satisfy ER via substats.
     .map((m) => ({
@@ -75,16 +78,22 @@ export function searchSet(
       score: placeRolls(problem, sets, m, mainValues, false).score,
     }))
     .sort((a, b) => compareScores(a.score, b.score))
-    .slice(0, mainsSearched)
+    .slice(0, limit)
   let best: KqmSetSearch | undefined
   for (const { mains: m } of kept) {
     // (with four 4★ pieces, its main stats come back with the 5★ off-piece's slot)
-    const {
-      rolls,
-      score,
-      mains: placed,
-      layout,
-    } = placeRolls(problem, sets, m, mainValues)
+    // (none: main stats no layout of Custom's set wanted rolls fits, or none better in `exact`)
+    const found = placeRollsWithCutoff(
+      problem,
+      sets,
+      m,
+      mainValues,
+      true,
+      exact,
+      exact ? best?.score : undefined
+    )
+    if (!found) continue
+    const { rolls, score, mains: placed, layout } = found
     if (!best || betterScore(score, best.score))
       best = {
         mains: placed,

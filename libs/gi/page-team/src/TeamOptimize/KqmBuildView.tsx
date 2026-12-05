@@ -7,6 +7,7 @@ import {
   kqmArtifactStats,
   kqmBuildRarity,
   kqmChosenRolls,
+  kqmRollCounts,
   kqmWeaponData,
 } from '@genshin-optimizer/engine/optimizers/kqm'
 import { artifactAsset } from '@genshin-optimizer/gi/assets'
@@ -16,7 +17,7 @@ import type {
   SubstatKey,
 } from '@genshin-optimizer/gi/consts'
 import { allSubstatKeys } from '@genshin-optimizer/gi/consts'
-import { KQM_FIXED_ROLLS } from '@genshin-optimizer/gi/solver'
+import { KQM_FIXED_ROLLS, kqmTier } from '@genshin-optimizer/gi/solver'
 import { getArtSetStat } from '@genshin-optimizer/gi/stats'
 import { StatIcon } from '@genshin-optimizer/gi/svgicons'
 import {
@@ -274,7 +275,10 @@ export function KqmBuildView({
   )
 }
 
-/** A roll count as shown: whole, or to one decimal (a tier's random share, a 4★ piece's 0.8) */
+/**
+ * A roll count as shown: whole, or to one decimal (a random share where too few stats take a
+ * piece's random lines; a build from before pieces kept their random rolls)
+ */
 const rollCount = (n: number) =>
   Math.abs(n - Math.round(n)) < 0.05 ? `${Math.round(n)}` : n.toFixed(1)
 
@@ -291,10 +295,19 @@ export function KqmRollLine({
 }) {
   const { t } = useTranslation('page_team')
   const tier = !!build.standard && build.standard !== 'kqms'
-  const chosen = kqmChosenRolls(build)
+  // (a tier's rolls as its pieces have them, a 4★ piece's whole too)
+  const counts = tier ? kqmRollCounts(build) : undefined
+  const chosen = counts?.wanted ?? kqmChosenRolls(build)
   const fixed = tier ? 0 : KQM_FIXED_ROLLS
   const totalOf = (key: SubstatKey) =>
-    tier ? (build.rolls[key] ?? 0) : fixed + (build.rolls[key] ?? 0)
+    counts
+      ? (counts.wanted[key] ?? 0) + (counts.random[key] ?? 0)
+      : tier
+        ? (build.rolls[key] ?? 0)
+        : fixed + (build.rolls[key] ?? 0)
+  const most = counts
+    ? 5 * (kqmTier(build.standard)?.pieceRolls ?? 9) - 2 * counts.fourStar
+    : 45
   const given = (Object.entries(chosen) as [SubstatKey, number][])
     .filter(([, n]) => n > 0)
     .map(([key]) => [key, tier ? totalOf(key) : chosen[key]!] as const)
@@ -383,9 +396,17 @@ export function KqmRollLine({
           <Typography sx={{ ...type.label, mt: 0.75 }}>
             {t('teamOpt.kqm.rollsSetTotal', {
               defaultValue:
-                '{{rolls}} rolls on the five artifacts (45 at most)',
+                '{{rolls}} rolls on the five artifacts ({{most}} at most)',
               rolls: rollCount(setTotal),
+              most,
             })}
+            {counts?.fourStar
+              ? ` ${t('teamOpt.kqm.rollsFourStar', {
+                  defaultValue:
+                    '{{count}} 4★ pieces: 2 upgrades fewer each, every roll 80% as big',
+                  count: counts.fourStar,
+                })}`
+              : ''}
           </Typography>
         </Box>
       }
