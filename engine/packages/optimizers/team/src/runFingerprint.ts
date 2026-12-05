@@ -5,9 +5,15 @@ import { hash53 } from './solveMemo'
 
 /**
  * What a job carries that changes how its run goes, not the question it answers (a warm start
- * only sets where its search begins)
+ * only sets where its search begins, the solves kept only spare searches)
  */
-const NOT_INPUTS = new Set<string>(['maxWorkers', 'lowImpact', 'warmStarts'])
+const NOT_INPUTS = new Set<string>([
+  'maxWorkers',
+  'lowImpact',
+  'warmStarts',
+  'solveMemo',
+  'coldMemo',
+])
 
 function sortedJson(value: unknown): string {
   return JSON.stringify(value, (_, inner) =>

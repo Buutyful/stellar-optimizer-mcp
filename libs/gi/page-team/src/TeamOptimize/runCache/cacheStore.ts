@@ -1,3 +1,4 @@
+import type { SolveMemoEntry } from '@genshin-optimizer/engine/optimizers/team'
 import type {
   ArtifactSlotKey,
   CharacterKey,
@@ -48,6 +49,10 @@ export interface RunCacheStore {
   /** Keeps the better of a build and the one already kept under its id */
   putBuilds(builds: LibraryBuild[]): Promise<void>
   getBuilds(db: number, characterKey: CharacterKey): Promise<LibraryBuild[]>
+  /** The solves kept for an engine version (`exportSolveMemo`), oldest first */
+  getMemo(engineVersion: string): Promise<SolveMemoEntry[]>
+  /** Keeps these solves for an engine version, and none for another */
+  putMemo(engineVersion: string, entries: SolveMemoEntry[]): Promise<void>
   clear(): Promise<void>
 }
 
@@ -94,6 +99,7 @@ export function memoryRunCacheStore(
 ): RunCacheStore {
   const runs = new Map<string, CachedRun>()
   const builds = new Map<string, LibraryBuild>()
+  let memo: { engineVersion: string; entries: SolveMemoEntry[] } | undefined
   const buildsOf = (db: number, characterKey: CharacterKey) =>
     [...builds.values()].filter(
       (build) => build.db === db && build.characterKey === characterKey
@@ -122,9 +128,16 @@ export function memoryRunCacheStore(
     async getBuilds(db, characterKey) {
       return buildsOf(db, characterKey)
     },
+    async getMemo(engineVersion) {
+      return memo?.engineVersion === engineVersion ? memo.entries : []
+    },
+    async putMemo(engineVersion, entries) {
+      memo = { engineVersion, entries }
+    },
     async clear() {
       runs.clear()
       builds.clear()
+      memo = undefined
     },
   }
 }
@@ -134,9 +147,10 @@ export function memoryRunCacheStore(
  * tabs, cleared on its own
  */
 const DB_NAME = 'stellar-opt-cache'
-const DB_VERSION = 2
+const DB_VERSION = 3
 const RUNS = 'runs'
 const BUILDS = 'builds'
+const MEMO = 'memo'
 const BY_CHARACTER = 'character'
 
 const settled = <T>(request: IDBRequest<T>) =>
@@ -167,6 +181,8 @@ function openCache(): Promise<IDBDatabase> {
           BY_CHARACTER,
           ['db', 'characterKey']
         )
+      if (!db.objectStoreNames.contains(MEMO))
+        db.createObjectStore(MEMO, { keyPath: 'engineVersion' })
     }
     request.onsuccess = () => resolve(request.result)
     request.onerror = () => reject(request.error)
@@ -247,10 +263,27 @@ export function indexedDbRunCacheStore(
           .getAll([dbIndex, characterKey])
       )) as LibraryBuild[]
     },
+    async getMemo(engineVersion) {
+      const transaction = (await db()).transaction(MEMO, 'readonly')
+      const kept = (await settled(
+        transaction.objectStore(MEMO).get(engineVersion)
+      )) as { entries: SolveMemoEntry[] } | undefined
+      return kept?.entries ?? []
+    },
+    async putMemo(engineVersion, entries) {
+      const transaction = (await db()).transaction(MEMO, 'readwrite')
+      const memo = transaction.objectStore(MEMO)
+      memo.clear()
+      memo.put({ engineVersion, entries })
+      await committed(transaction)
+    },
     async clear() {
-      const transaction = (await db()).transaction([RUNS, BUILDS], 'readwrite')
-      transaction.objectStore(RUNS).clear()
-      transaction.objectStore(BUILDS).clear()
+      const transaction = (await db()).transaction(
+        [RUNS, BUILDS, MEMO],
+        'readwrite'
+      )
+      for (const name of [RUNS, BUILDS, MEMO])
+        transaction.objectStore(name).clear()
       await committed(transaction)
     },
   }

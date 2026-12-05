@@ -40,17 +40,64 @@ function nodePrint(node: OptNode): string {
   return print
 }
 
+/** A problem's solve: its best build, or a value its best is proven to be below */
+export interface SolveMemoValue {
+  best?: { value: number; artifactIds: string[] }
+  below?: number
+}
+
+/** A solve kept: its problem's key (`solveKey`, `|quick` for a Quick one) and what was found */
+export type SolveMemoEntry = [key: string, value: SolveMemoValue]
+
 /**
  * Solves already done: the best build of a problem (its top 1, whatever floor it was searched
  * with), or a value its best is proven to be below (a search that found nothing above a floor).
  * Kept across runs: re-running after a small change, most members' problems are the same.
  */
-export const solveMemo = new Map<
-  string,
-  { best?: { value: number; artifactIds: string[] }; below?: number }
->()
+export const solveMemo = new Map<string, SolveMemoValue>()
 
-export const SOLVE_MEMO_SIZE = 400
+export const SOLVE_MEMO_SIZE = 2000
+
+/** The keys solved since the last export (`exportSolveMemo`) */
+const fresh = new Set<string>()
+
+/** Keeps a solve, the least recently kept one dropped past `SOLVE_MEMO_SIZE` */
+export function rememberSolve(key: string, value: SolveMemoValue) {
+  solveMemo.delete(key)
+  solveMemo.set(key, value)
+  fresh.add(key)
+  if (solveMemo.size > SOLVE_MEMO_SIZE) {
+    const oldest = solveMemo.keys().next().value as string
+    solveMemo.delete(oldest)
+    fresh.delete(oldest)
+  }
+}
+
+/** The solves kept since the last export, for a later run's worker (`importSolveMemo`) */
+export function exportSolveMemo(): SolveMemoEntry[] {
+  const entries = [...fresh].flatMap((key): SolveMemoEntry[] => {
+    const value = solveMemo.get(key)
+    return value ? [[key, value]] : []
+  })
+  fresh.clear()
+  return entries
+}
+
+/**
+ * Solves an earlier worker kept (its `exportSolveMemo`), while there is room: a best build known
+ * stays, else the lowest bound. A problem's key holds what its answer depends on, but not the
+ * engine's code: entries are only for the engine that found them.
+ */
+export function importSolveMemo(entries: readonly SolveMemoEntry[]) {
+  for (const [key, { best, below }] of entries) {
+    const known = solveMemo.get(key)
+    if (known?.best) continue
+    if (!known && solveMemo.size >= SOLVE_MEMO_SIZE) continue
+    if (best) solveMemo.set(key, { best })
+    else if (below !== undefined)
+      solveMemo.set(key, { below: Math.min(below, known?.below ?? below) })
+  }
+}
 
 export const PROBLEM_MEMO_SIZE = 1024
 
@@ -68,6 +115,7 @@ export const problemMemo = new Map<
 export function clearTeamOptSolveMemo() {
   solveMemo.clear()
   problemMemo.clear()
+  fresh.clear()
 }
 
 /**
@@ -102,7 +150,7 @@ export function solveKey(input: TeamOptSolveInput): {
     nodePrint(input.objective),
     constraints.sort().join(','),
     hash53(arts),
-    JSON.stringify(input.exclusion),
+    hash53(JSON.stringify(input.exclusion)),
     input.mainStatAssumptionLevel,
   ].join('#')
   return { key, floor }

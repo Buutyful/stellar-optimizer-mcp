@@ -1,4 +1,5 @@
 import type {
+  SolveMemoEntry,
   TeamOptGearComparison,
   TeamOptMemberOptions,
   TeamOptResult,
@@ -43,7 +44,13 @@ import { teamRunRotationForRun } from './rotationReplay'
 import { playedRotationKey } from './rotationStore'
 import { libraryContext, saveLibraryBuilds } from './runCache/buildLibrary'
 import { engineVersion } from './runCache/engineVersion'
-import { findCachedRun, saveCachedRun, takeRunCache } from './runCache/runCache'
+import {
+  findCachedRun,
+  loadSolveMemo,
+  saveCachedRun,
+  saveSolveMemo,
+  takeRunCache,
+} from './runCache/runCache'
 import { warmStartsFor } from './runCache/warmStarts'
 import { runErrorMessage } from './runErrorMessage'
 import { sameBuildRoster, teamRoster, teamRunKey } from './runScope'
@@ -448,10 +455,17 @@ export function useTeamOptRun(teamId: string) {
           }
         }
         const library = evaluateOnly ? [] : libraryContext(database, job)
-        const warmStarts =
-          cacheMode === 'off' ? [] : await warmStartsFor(library)
+        const cold = cacheMode === 'off'
+        const warmStarts = cold ? [] : await warmStartsFor(library)
+        const solveMemo =
+          version && !cold && !evaluateOnly ? await loadSolveMemo(version) : []
         if (cancelled || !mine()) throw new TeamOptCancelled()
-        const runJob = warmStarts.length ? { ...job, warmStarts } : job
+        const runJob = {
+          ...job,
+          ...(warmStarts.length ? { warmStarts } : {}),
+          ...(solveMemo.length ? { solveMemo } : {}),
+          ...(cold ? { coldMemo: true } : {}),
+        }
         // (taken as the worker gets its snapshot: the result is kept under it)
         const fingerprint = version
           ? teamOptRunFingerprint(database, job, version)
@@ -496,6 +510,9 @@ export function useTeamOptRun(teamId: string) {
                 optionsRunning: true,
                 result: { ...shown.result, gearComparisons },
               })
+          },
+          onSolveMemo: (entries: SolveMemoEntry[]) => {
+            if (version) void saveSolveMemo(version, entries)
           },
         }
         try {

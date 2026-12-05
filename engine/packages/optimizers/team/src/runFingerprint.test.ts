@@ -29,7 +29,7 @@ function setup() {
 }
 
 describe('Team optimize run fingerprint', () => {
-  it('is the same for the same run, whatever the workers it runs on or the builds it starts from', () => {
+  it('is the same for the same run, whatever the workers it runs on, the builds it starts from or the solves it is given', () => {
     const { print } = setup()
     expect(print()).toBe(print())
     expect(print({ maxWorkers: 1, lowImpact: true })).toBe(print())
@@ -37,6 +37,9 @@ describe('Team optimize run fingerprint', () => {
       { label: 'team', builds: {}, weapons: { Bennett: 'w' }, sources: {} },
     ]
     expect(print({ warmStarts })).toBe(print())
+    expect(print({ solveMemo: [['key', { below: 1 }]], coldMemo: true })).toBe(
+      print()
+    )
   })
   it("changes with the engine's version, the settings and the rotation", () => {
     const { print, job } = setup()

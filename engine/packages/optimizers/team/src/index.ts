@@ -15,6 +15,7 @@ export {
 export type { TeamOptWorkerReply } from './runClient'
 export {
   disposeTeamOptWorkerPool,
+  setTeamOptWorkerIdle,
   startTeamOptWorker,
   TeamOptWorkerUnavailable,
 } from './runClient'
@@ -38,7 +39,12 @@ export {
 } from './sensitivity'
 export { meetsSetRules } from './setRules'
 export { optimizeTeam } from './solve'
-export { clearTeamOptSolveMemo, hash53 } from './solveMemo'
+export type { SolveMemoEntry } from './solveMemo'
+export {
+  clearTeamOptSolveMemo,
+  exportSolveMemo,
+  hash53,
+} from './solveMemo'
 export type {
   TeamOptEvaluation,
   TeamOptGearComparison,

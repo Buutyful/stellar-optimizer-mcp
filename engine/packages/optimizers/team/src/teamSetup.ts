@@ -41,7 +41,7 @@ import {
   hash53,
   PROBLEM_MEMO_SIZE,
   problemMemo,
-  SOLVE_MEMO_SIZE,
+  rememberSolve,
   solveKey,
   solveMemo,
 } from './solveMemo'
@@ -206,10 +206,7 @@ export function createTeamSetup({
     const entry = result
       ? { best: result }
       : { ...known, below: Math.min(known?.below ?? floor, floor) }
-    solveMemo.delete(key)
-    solveMemo.set(key, entry)
-    if (solveMemo.size > SOLVE_MEMO_SIZE)
-      solveMemo.delete(solveMemo.keys().next().value as string)
+    rememberSolve(key, entry)
     return result
   }
   const members = teamOptMembers(database, teamId)

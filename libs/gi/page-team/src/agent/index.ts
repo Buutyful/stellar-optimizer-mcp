@@ -1,4 +1,5 @@
 import { SandboxStorage } from '@genshin-optimizer/common/database'
+import { setTeamOptWorkerIdle } from '@genshin-optimizer/engine/optimizers/team'
 import type { RotationTemplate } from '@genshin-optimizer/engine/sim'
 import {
   rotationTemplates,
@@ -45,6 +46,17 @@ import { addWeapon, agentWeaponIds, listWeapons, removeWeapon } from './weapons'
 
 export type { AgentContext } from './common'
 export { AgentCommandError } from './common'
+
+/** How long a finished Team optimize worker stays warm while an agent drives the site */
+const AGENT_WORKER_IDLE_MS = 15 * 60_000
+
+/**
+ * Whether an agent's bridge is connected: its runs come minutes apart (it sets characters and
+ * checks rotations in between), so the worker and the solves it keeps stay warm for them
+ */
+export function setAgentConnected(connected: boolean) {
+  setTeamOptWorkerIdle(connected ? AGENT_WORKER_IDLE_MS : undefined)
+}
 
 const AGENT_SOURCE = { name: 'AI agent' }
 const TEMPLATE_LIMIT = 8

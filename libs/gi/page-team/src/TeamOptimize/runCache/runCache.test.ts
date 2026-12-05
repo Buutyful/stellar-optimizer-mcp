@@ -8,7 +8,9 @@ import type { DoneRunState } from './cacheStore'
 import { memoryRunCacheStore, setRunCacheStore } from './cacheStore'
 import {
   findCachedRun,
+  loadSolveMemo,
   saveCachedRun,
+  saveSolveMemo,
   setNextRunCache,
   takeRunCache,
 } from './runCache'
@@ -123,6 +125,25 @@ describe('Team optimize run cache', () => {
     expect(await store.getRun('b')).toBeUndefined()
     expect(await store.getRun('a')).toBeDefined()
     expect(await store.getRun('c')).toBeDefined()
+  })
+  it("keeps runs' solves for their engine, the latest past its size", async () => {
+    setRunCacheStore(memoryRunCacheStore())
+    const below = (n: number) => ({ below: n })
+    await saveSolveMemo('v1', [
+      ['a', below(1)],
+      ['b', below(2)],
+    ])
+    await saveSolveMemo('v1', [['a', below(3)]], 2)
+    expect(await loadSolveMemo('v1')).toEqual([
+      ['b', below(2)],
+      ['a', below(3)],
+    ])
+    await saveSolveMemo('v1', [['c', below(4)]], 2)
+    expect((await loadSolveMemo('v1')).map(([key]) => key)).toEqual(['a', 'c'])
+    // (another engine: none of them, and they are gone)
+    expect(await loadSolveMemo('v2')).toEqual([])
+    await saveSolveMemo('v2', [['d', below(5)]])
+    expect(await loadSolveMemo('v1')).toEqual([])
   })
   it("uses the cache unless the team's next run says otherwise, once", () => {
     expect(takeRunCache('t')).toBe('use')

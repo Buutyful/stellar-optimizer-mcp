@@ -1,4 +1,7 @@
-import type { TeamOptRunJob } from '@genshin-optimizer/engine/optimizers/team'
+import type {
+  SolveMemoEntry,
+  TeamOptRunJob,
+} from '@genshin-optimizer/engine/optimizers/team'
 import { teamOptRunFingerprint } from '@genshin-optimizer/engine/optimizers/team'
 import type { ArtCharDatabase } from '@genshin-optimizer/gi/db'
 import type { DoneRunState } from './cacheStore'
@@ -95,6 +98,31 @@ export async function saveCachedRun(
       lastUsedAt: now,
     })
   )
+}
+
+/** The solves kept for this engine (as many as a worker keeps) */
+export const MAX_KEPT_SOLVES = 2000
+
+/** The solves earlier runs kept with this engine, for the next run's worker */
+export async function loadSolveMemo(
+  version: string
+): Promise<SolveMemoEntry[]> {
+  return (await quietly(() => runCacheStore().getMemo(version))) ?? []
+}
+
+/** Keeps a run's new solves with the ones kept before, the latest `MAX_KEPT_SOLVES` */
+export async function saveSolveMemo(
+  version: string,
+  fresh: readonly SolveMemoEntry[],
+  max = MAX_KEPT_SOLVES
+) {
+  const kept = new Map(await loadSolveMemo(version))
+  for (const [key, value] of fresh) {
+    kept.delete(key)
+    kept.set(key, value)
+  }
+  const entries = [...kept].slice(-max)
+  await quietly(() => runCacheStore().putMemo(version, entries))
 }
 
 /** Forgets every result kept */
