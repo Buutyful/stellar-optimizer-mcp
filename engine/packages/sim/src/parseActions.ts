@@ -21,8 +21,8 @@ const SKILL_STACKS: Partial<Record<CharacterKey, number>> = { Beidou: 2 }
 /** Members whose Skill can recall their summon while it is out ("E[recast]") */
 const SKILL_RECAST: Partial<Record<CharacterKey, true>> = { Fischl: true }
 
-/** The longest Normal Attack string any character has ("N6") */
-const LONGEST_STRING = 6
+/** The most Normal Attacks one "N" plays (past its member's string, the string starts again) */
+const MOST_NORMALS = 20
 
 /** "[movement=6]" after an action (gcsim's movement param), with a Skill's or Burst's "?" after it */
 const MOVEMENT_WORD = /\[\s*movement\s*=\s*([^\]]*?)\s*\](\?)?/iy
@@ -480,9 +480,9 @@ export function parseActions(
       const [first, last] = m[9].split('-').map(Number)
       if (first < 1 || last < 1)
         warnings.push(`${who}: "${raw}": write how many hits, as N3 (skipped)`)
-      else if (Math.max(first, last ?? first) > LONGEST_STRING)
+      else if (Math.max(first, last ?? first) > MOST_NORMALS)
         warnings.push(
-          `${who}: "${raw}": no Normal Attack string is longer than ${LONGEST_STRING} hits; write a longer run as strings, as N5 N5 (skipped)`
+          `${who}: "${raw}": at most N${MOST_NORMALS} in one, write a longer run as N10 N10 (skipped)`
         )
       else if (last === undefined)
         actions.push({ kind: 'normal', count: first, text: raw })

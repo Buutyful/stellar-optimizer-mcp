@@ -74,20 +74,34 @@ describe('a string carrying on (N3-4)', () => {
   })
 })
 
-describe('a string past 6 hits (N7, N10)', () => {
-  it('reads the whole number and skips it with a warning, never as N1 or N2', () => {
-    const r = parse('Bennett N10 N7 N20 N3-14 N0 N6', ['Bennett'])
+describe("a string past its member's (N7 on 5 hits, N25)", () => {
+  it('reads the whole number: past the string it starts again, with a note; past N20 or 0 skipped', () => {
+    const r = parse('Bennett N10 N25 N0 N3-24', ['Bennett'])
     expect(r.steps[0].actions.map((a) => [a.kind, a.count])).toEqual([
-      ['normal', 6],
+      ['normal', 10],
     ])
-    for (const word of ['N10', 'N7', 'N20', 'N3-14'])
+    for (const word of ['N25', 'N3-24'])
       expect(r.warnings).toContain(
-        `Bennett: "${word}": no Normal Attack string is longer than 6 hits; write a longer run as strings, as N5 N5 (skipped)`
+        `Bennett: "${word}": at most N20 in one, write a longer run as N10 N10 (skipped)`
       )
     expect(r.warnings).toContain(
       'Bennett: "N0": write how many hits, as N3 (skipped)'
     )
-    expect(r.warnings.join(' ')).not.toContain('is not an action')
+    const sim = simulateRotation({
+      rotation: parse('Bennett N7', ['Bennett']),
+      members: ['Bennett'],
+      elements: { Bennett: 'pyro' },
+      constellations: {},
+      repeats: 1,
+      keep: 'all',
+      reactions: { onHit() {} },
+    })
+    expect(
+      sim.hits.filter((h) => h.tag === 'normal').map((h) => h.label)
+    ).toEqual(['N1', 'N2', 'N3', 'N4', 'N5', 'N1', 'N2'])
+    expect(sim.notes).toContain(
+      'Bennett: N7 is longer than the 5-hit Normal Attack string: the string starts again after N5.'
+    )
   })
 })
 
