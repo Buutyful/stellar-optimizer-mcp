@@ -348,6 +348,25 @@ export const RotationTimeline = memo(function RotationTimeline({
     }
     return byMember
   }, [sim, start, length])
+  // (an energy wait's member under the ER its counted rotations need: its build ER and that need)
+  const energyWaitRows = (characterKey: CharacterKey) => {
+    const need = energy && erShort(energy, characterKey)
+    return energy && need !== undefined
+      ? [
+          {
+            key: 'er',
+            label: t('teamOpt.timeline.buildEr', 'Build ER'),
+            value: `${erFigure(energy.er[characterKey])}%`,
+            color: 'warning.main',
+          },
+          {
+            key: 'need',
+            label: t('teamOpt.timeline.erNeeded', 'Needs'),
+            value: `${need}%`,
+          },
+        ]
+      : undefined
+  }
   const pct = (frame: number) =>
     `${Math.min(100, Math.max(0, ((frame - start) / length) * 100))}%`
   const span = (from: number, to: number) =>
@@ -978,6 +997,7 @@ export const RotationTimeline = memo(function RotationTimeline({
                                     'Waits {{seconds}} s for Energy',
                                   seconds: seconds(w.frames),
                                 })}
+                                rows={energyWaitRows(characterKey)}
                                 note={t('teamOpt.timeline.energyWaitNote', {
                                   defaultValue: '{{action}} needs a full gauge',
                                   action: w.action,
@@ -1137,7 +1157,12 @@ export const RotationTimeline = memo(function RotationTimeline({
                             t('teamOpt.timing.kind.wait', 'Wait'))
                           : action
                             ? (a.variant?.label ?? actionName(t, action))
-                            : t('teamOpt.timing.entry', 'Entry (automatic)')
+                            : a.energySkill
+                              ? t(
+                                  'teamOpt.timing.energySkill',
+                                  'Skill again, while the Burst waits for Energy'
+                                )
+                              : t('teamOpt.timing.entry', 'Entry (automatic)')
                         // (an action with the state it leaves its member in: named for both)
                         const state = a.parts?.find((p) => p.during)?.during
                         const name = state ? `${own} · ${state}` : own
@@ -1349,6 +1374,10 @@ export const RotationTimeline = memo(function RotationTimeline({
                       characterKey={characterKey}
                       gauge={energy.gauges[characterKey]!}
                       er={energy.er[characterKey]}
+                      need={erShort(energy, characterKey)}
+                      never={energy.never
+                        .filter((n) => n.character === characterKey)
+                        .map((n) => n.frame)}
                       value={detail}
                       store={store}
                       pin={pin}
@@ -1572,6 +1601,16 @@ export const RotationTimeline = memo(function RotationTimeline({
 /* ---------- each member's Energy ---------- */
 
 /** A short tooltip: its title (a time or state beside it), label and value rows, a short note */
+/** An ER (×100%) as the timeline shows it, in % */
+const erFigure = (er: number | undefined) => Math.round((er ?? 1) * 1000) / 10
+/** A member's ER under what the calculator needs for its counted rotations: what makes it wait */
+const erShort = (energy: TimelineEnergy, characterKey: CharacterKey) => {
+  const need = energy.need[characterKey]
+  return need !== undefined && erFigure(energy.er[characterKey]) < need - 0.05
+    ? need
+    : undefined
+}
+
 function TipCard({
   title,
   aside,
@@ -1666,6 +1705,8 @@ function EnergyRow({
   characterKey,
   gauge,
   er,
+  need,
+  never,
   value,
   store,
   pin,
@@ -1676,6 +1717,10 @@ function EnergyRow({
   characterKey: CharacterKey
   gauge: EnergyGauge
   er: number | undefined
+  /** The ER (%) its counted rotations need, when its build is under it */
+  need: number | undefined
+  /** Its Bursts that never have the Energy (frames) */
+  never: readonly number[]
   /** Its Energy at the moment beside its name (the detailed view; else the readout shows it) */
   value: boolean
   store: MomentStore
@@ -1721,8 +1766,20 @@ function EnergyRow({
             <TipCard
               title={t('teamOpt.timeline.energyAt', {
                 defaultValue: 'Energy at {{er}}% ER',
-                er: Math.round((er ?? 1) * 1000) / 10,
+                er: erFigure(er),
               })}
+              rows={
+                need === undefined
+                  ? undefined
+                  : [
+                      {
+                        key: 'need',
+                        label: t('teamOpt.timeline.erNeeded', 'Needs'),
+                        value: `${need}%`,
+                        color: 'warning.main',
+                      },
+                    ]
+              }
               note={t(
                 'teamOpt.timeline.energyLegend',
                 '● caught  ○ off-field particles  ◆ Energy from a weapon, set or skill'
@@ -1732,8 +1789,17 @@ function EnergyRow({
         >
           <span>
             {t('teamOpt.timeline.energy', 'Energy')}
-            <Box component="span" sx={{ ml: 0.5, opacity: 0.7, ...numSx }}>
-              {Math.round((er ?? 1) * 1000) / 10}%
+            <Box
+              component="span"
+              sx={{
+                ml: 0.5,
+                ...numSx,
+                ...(need === undefined
+                  ? { opacity: 0.7 }
+                  : { color: 'warning.main', fontWeight: 650 }),
+              }}
+            >
+              {erFigure(er)}%{need !== undefined && ` / ${need}%`}
             </Box>
           </span>
         </Tooltip>
@@ -1930,6 +1996,13 @@ function EnergyRow({
         .filter((c) => inView(c.frame))
         .map((c) => {
           const short = c.short > 0.05
+          // (a short Burst that doesn't wait: a warm-up one, before the counted rotations)
+          const lacking = short && never.includes(c.frame)
+          const color = lacking
+            ? 'error.main'
+            : short
+              ? 'warning.main'
+              : undefined
           return (
             <Tooltip
               key={c.frame}
@@ -1944,16 +2017,21 @@ function EnergyRow({
                       key: 'energy',
                       label: t('teamOpt.timeline.energy', 'Energy'),
                       value: `${energyFigure(c.energy)}/${c.cost}`,
-                      color: short ? 'error.main' : undefined,
+                      color,
                     },
                   ]}
                   note={
-                    short
+                    lacking
                       ? t(
                           'teamOpt.timeline.burstNever',
                           'Never enough within 30 s'
                         )
-                      : undefined
+                      : short
+                        ? t(
+                            'teamOpt.timeline.burstWarmup',
+                            'Warm-up rotation, not counted: plays short'
+                          )
+                        : undefined
                   }
                 />
               }
@@ -1972,7 +2050,7 @@ function EnergyRow({
                   lineHeight: '13px',
                   whiteSpace: 'nowrap',
                   ...numSx,
-                  color: short ? 'error.main' : 'text.secondary',
+                  color: color ?? 'text.secondary',
                   bgcolor: (theme) =>
                     alpha(theme.palette.contentDark.main, 0.85),
                   zIndex: 1,
@@ -2057,11 +2135,15 @@ function EnergyToggle({
         ) : (
           <TipCard
             title={t('teamOpt.timeline.buildEr', 'Build ER')}
-            rows={members.map((k) => ({
-              key: k,
-              label: <CharacterName characterKey={k} gender={gender} />,
-              value: `${Math.round((energy.er[k] ?? 1) * 1000) / 10}%`,
-            }))}
+            rows={members.map((k) => {
+              const need = erShort(energy, k)
+              return {
+                key: k,
+                label: <CharacterName characterKey={k} gender={gender} />,
+                value: `${erFigure(energy.er[k])}%${need === undefined ? '' : ` / ${need}%`}`,
+                color: need === undefined ? undefined : 'warning.main',
+              }
+            })}
             note={t('teamOpt.timeline.energyHide', 'Click to hide')}
           />
         )

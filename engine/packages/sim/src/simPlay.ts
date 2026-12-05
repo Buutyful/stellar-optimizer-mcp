@@ -1,5 +1,5 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
-import { skillsBeforeBurst, waitForEnergy } from './energyWait'
+import { isSkillAgain, skillsBeforeBurst, waitForEnergy } from './energyWait'
 import { kitFramesInto } from './kits'
 import type { RotationAction } from './parse'
 import type { SimCore } from './simCore'
@@ -717,6 +717,7 @@ export function createSimPlay(
       frameKey,
       ...(variant && { variant }),
       ...(action.optional && { optional: true }),
+      ...(isSkillAgain(action) && { energySkill: true }),
     })
     recordOptionalSkill(true)
     live.currentAction = { actor: characterKey, start: live.now }

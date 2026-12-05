@@ -47,6 +47,8 @@ export function waitForEnergy(
 }
 
 const SKILL_AGAIN: RotationAction = { kind: 'skill', text: 'E' }
+/** Whether an action is a Skill `skillsBeforeBurst` added */
+export const isSkillAgain = (action: RotationAction) => action === SKILL_AGAIN
 
 /**
  * The Skills a Burst short of Energy, with none on its way, has its member use again before it

@@ -228,6 +228,38 @@ describe('the first rotation from no energy', () => {
     )
   })
 
+  it('plays a warm-up Burst before the counted rotations short at the Min ER, instead of holding the counted ones back', async () => {
+    // (a player report: a build at its Min ER still showed Bursts waiting; the Skill's particles land
+    // after the next Burst, so the first rotation's Burst has none and the counted ones one each)
+    database.teams.set(teamId, { fightSettings: { fullEnergy: true } })
+    const text = 'Bennett Q W14 -> Sucrose N1 -> Bennett E'
+    const replay = teamRotationEnergy({
+      ...playArgs,
+      text,
+      saved: { opener: '', timing: playArgs.timing, frameData: {} },
+    })!
+    const settings = withRotationEnergy(
+      {
+        ...defaultEnergyCalculator(MEMBERS, replay.rotationTime),
+        enemyParticles: 0,
+        method: 'timed',
+      },
+      MEMBERS,
+      replay.energy
+    )
+    const target = calculateEnergyRecharge(MEMBERS, settings).targets.Bennett!
+    expect(Number.isFinite(target)).toBe(true)
+    const played = (await replayWithEnergy(
+      { ...playArgs, text, opener: '' },
+      { settings, er: { Bennett: target / 100, Sucrose: 1 }, empty: false },
+      () => false
+    ))!
+    const casts = played.gauges.Bennett!.casts
+    expect(played.waits).toEqual({})
+    expect(casts[1].short).toBeGreaterThan(1)
+    expect(casts.slice(2).every((c) => c.short < 0.05)).toBe(true)
+  })
+
   it('uses the KQM tab’s custom enemy and preserves the timed requirements in saved settings', () => {
     database.teams.set(teamId, { fightSettings: { fullEnergy: true } })
     const teamOpt = {

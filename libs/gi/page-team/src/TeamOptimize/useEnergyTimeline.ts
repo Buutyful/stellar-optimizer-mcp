@@ -1,4 +1,7 @@
-import { energyMethod } from '@genshin-optimizer/engine/energy'
+import {
+  calculateEnergyRecharge,
+  energyMethod,
+} from '@genshin-optimizer/engine/energy'
 import { startsWithoutEnergy } from '@genshin-optimizer/engine/fight'
 import { keptRotations, lastRotation } from '@genshin-optimizer/engine/sim'
 import type {
@@ -12,7 +15,7 @@ import {
   teamOptBonusStats,
   teamOptMembers,
 } from '@genshin-optimizer/engine/team'
-import type { CharacterKey } from '@genshin-optimizer/gi/consts'
+import type { CharacterKey, WeaponKey } from '@genshin-optimizer/gi/consts'
 import type { TeamOptKqm } from '@genshin-optimizer/gi/db'
 import { useDatabase, useDBMeta, useTeam } from '@genshin-optimizer/gi/db-ui'
 import { uiDataForTeam } from '@genshin-optimizer/gi/uidata'
@@ -60,9 +63,30 @@ export function useEnergyShown() {
   return [shown, setShown] as const
 }
 
-/** The timeline's Energy: the play with its Bursts waiting for it, and the ER each member had */
+/**
+ * The timeline's Energy: the play with its Bursts waiting for it, the ER each member had (×100%)
+ * and the ER (%) the calculator finds enough for its counted rotations, with these weapons
+ */
 export type TimelineEnergy = EnergyReplay & {
   er: Partial<Record<CharacterKey, number>>
+  need: Partial<Record<CharacterKey, number>>
+}
+
+function neededEr({
+  args,
+  settings,
+}: {
+  args: WrittenOptions
+  settings: Parameters<typeof calculateEnergyRecharge>[1]
+}) {
+  const { members, gear } = args.team
+  const held = members.filter((k) => gear[k]?.weapon)
+  return calculateEnergyRecharge(
+    members,
+    settings,
+    Object.fromEntries(held.map((k) => [k, gear[k]!.weapon as WeaponKey])),
+    Object.fromEntries(held.map((k) => [k, gear[k]!.refinement ?? 1]))
+  ).targets
 }
 
 /**
@@ -181,7 +205,10 @@ export function useEnergyTimeline(
       ).then((played) => {
         if (cancelled || !played) return
         startTransition(() =>
-          setReplay({ inputs, energy: { ...played, er: inputs.er } })
+          setReplay({
+            inputs,
+            energy: { ...played, er: inputs.er, need: neededEr(inputs) },
+          })
         )
       })
     }, 0)

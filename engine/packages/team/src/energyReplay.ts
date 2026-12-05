@@ -4,7 +4,11 @@ import {
   energyTraceFromRotation,
   SHORT_ENERGY,
 } from '@genshin-optimizer/engine/energy'
-import { energyCalcData, STEADY_REPEATS } from '@genshin-optimizer/engine/sim'
+import {
+  energyCalcData,
+  STEADY_COUNTED,
+  STEADY_REPEATS,
+} from '@genshin-optimizer/engine/sim'
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import type { TeamOptEnergyCalculator } from '@genshin-optimizer/gi/db'
 import type { WrittenOptions, WrittenRotation } from './writtenRotation'
@@ -42,7 +46,8 @@ export interface EnergyReplay {
  * come takes (`energyGauges`; 30 s at most), then again waiting only until its gauge was full in
  * that play (what its kits still did meanwhile counted), and so on until none is short. One with
  * nothing on its way has its member use its Skill again first, once it is ready (as a player gets
- * the Energy), up to `SKILLS_AGAIN` times, when that Skill gives Energy.
+ * the Energy), up to `SKILLS_AGAIN` times, when that Skill gives Energy. A steady play from a full
+ * gauge holds only the Bursts of its counted rotations, the ones the ER calculator checks.
  */
 export async function replayWithEnergy(
   args: WrittenOptions,
@@ -114,7 +119,16 @@ export async function replayWithEnergy(
       }
       if (!full && waited >= LONGEST) never.add(id({ character, cast }))
     }
-    const next = shortfalls.find((s) => !never.has(id(s)))
+    // (a warm-up Burst before the counted rotations plays short: waiting would move the counted
+    // ones, at an ER the calculator found enough for them)
+    const sim = played.sim.samples?.[0]?.result ?? played.sim
+    const heldFrom =
+      energy.empty || played.fromStart !== undefined
+        ? 0
+        : (sim.rotationStarts?.at(-STEADY_COUNTED) ?? sim.start) - sim.start
+    const next = shortfalls.find(
+      (s) => !never.has(id(s)) && s.frame >= heldFrom
+    )
     if (!next || replay >= MAX_REPLAYS)
       return {
         played,

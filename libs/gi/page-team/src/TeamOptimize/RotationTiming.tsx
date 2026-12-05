@@ -476,6 +476,11 @@ export function StepTiming({
                         </Box>
                         {a.variant?.label ?? actionName(t, action)}
                       </>
+                    ) : a.energySkill ? (
+                      t(
+                        'teamOpt.timing.energySkill',
+                        'Skill again, while the Burst waits for Energy'
+                      )
                     ) : (
                       <Tooltip
                         arrow
