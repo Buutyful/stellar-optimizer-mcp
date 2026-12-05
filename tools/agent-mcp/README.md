@@ -31,6 +31,9 @@ passes commands and returns a short summary to the agent.
 
 Node 24 or later (it runs the TypeScript directly).
 
+[RUNBOOK.md](RUNBOOK.md) is for the agent: how to set a team up and run team tests well, from
+what earlier sessions learned.
+
 Several agent sessions can be open at once (Claude Code in two folders, Claude Code and Codex):
 each starts its own server, the first one owns the port and the others pass their calls through
 it, so they all drive the same tab. When the first session ends, another one takes the port over
