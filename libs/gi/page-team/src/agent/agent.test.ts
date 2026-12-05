@@ -1,0 +1,292 @@
+// @vitest-environment jsdom
+import { SandboxStorage } from '@genshin-optimizer/common/database'
+import type { TeamOptResult } from '@genshin-optimizer/engine/optimizers/team'
+import {
+  ArtCharDatabase,
+  initTeamOpt,
+  type LoadoutDatum,
+  randomDevArtifact,
+} from '@genshin-optimizer/gi/db'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { AgentContext } from './common'
+import { compareRuns, labelNextRun, recordRun } from './runHistory'
+import { teamOptions } from './teamOptions'
+import { resultSummary } from './teamOptResult'
+import { addWeapon, agentWeaponIds, removeWeapon } from './weapons'
+
+function setup() {
+  const database = new ArtCharDatabase(1, new SandboxStorage({}))
+  const bennett = database.teamChars.new('Bennett')
+  const sucrose = database.teamChars.new('Sucrose')
+  database.chars.getWithInitWeapon('Bennett')
+  database.chars.getWithInitWeapon('Sucrose')
+  database.chars.getWithInitWeapon('Xiangling')
+  const own = database.arts.new({
+    ...randomDevArtifact('flower'),
+    location: 'Bennett',
+  })
+  const borrowed = database.arts.new({
+    ...randomDevArtifact('plume'),
+    location: 'Xiangling',
+  })
+  const loose = database.arts.new({
+    ...randomDevArtifact('sands'),
+    location: '',
+  })
+  const spareSword = database.weapons.new({
+    key: 'FavoniusSword',
+    level: 90,
+    ascension: 6,
+    refinement: 1,
+    location: '',
+    lock: false,
+  })
+  const teamId = database.teams.new({
+    loadoutData: [
+      { teamCharId: bennett, buildType: 'equipped' },
+      { teamCharId: sucrose, buildType: 'equipped' },
+    ] as LoadoutDatum[],
+  })
+  const context: AgentContext = {
+    database,
+    gender: 'F',
+    i18n: {} as AgentContext['i18n'],
+    navigate: () => {},
+    route: () => '/',
+    replaceDatabase: () => {},
+  }
+  const evaluation = (bennett: number, sucrose: number) => ({
+    total: bennett + sucrose,
+    members: { Bennett: bennett, Sucrose: sucrose },
+    attacks: {},
+    unmet: {},
+  })
+  const result = (bennettDamage: number, weapon: string) =>
+    ({
+      builds: {
+        Bennett: { flower: own, plume: borrowed, sands: loose },
+        Sucrose: {},
+      },
+      weapons: { Bennett: weapon },
+      optimized: ['Bennett', 'Sucrose'],
+      rounds: 2,
+      before: evaluation(1000, 500),
+      after: evaluation(bennettDamage, 500),
+      startUntickedWeapons: ['Bennett'],
+      rotationTime: 10,
+    }) as unknown as TeamOptResult
+  return { database, context, teamId, own, borrowed, spareSword, result }
+}
+
+// (an in-memory one: Node 26 replaces jsdom's localStorage with one of its own)
+beforeEach(() => {
+  const items = new Map<string, string>()
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => items.get(key) ?? null,
+    setItem: (key: string, value: string) => void items.set(key, value),
+    removeItem: (key: string) => void items.delete(key),
+    clear: () => items.clear(),
+  })
+})
+afterEach(() => vi.unstubAllGlobals())
+
+describe('a Team optimize result for the agent', () => {
+  it('is compact by default: sets, main stats and where pieces come from, no substats', () => {
+    const { context, teamId, spareSword, result } = setup()
+    const summary = resultSummary(
+      context,
+      teamId,
+      result(2000, spareSword),
+      initTeamOpt(),
+      { searchSeconds: 3, rankingRunning: false },
+      'compact'
+    )
+    const bennett = summary.members.find((m) => m.key === 'Bennett')!
+    expect(bennett.artifacts).not.toHaveProperty('pieces')
+    expect(bennett.artifacts?.movedFrom).toEqual({
+      plume: 'Xiangling',
+      sands: 'inventory',
+    })
+    expect(bennett.artifacts?.mainStats).toHaveProperty('sands')
+    expect(bennett.weapon).toMatchObject({
+      key: 'FavoniusSword',
+      heldBy: 'inventory',
+    })
+    expect(summary.team).toMatchObject({ damage: 2500, dps: 250 })
+    expect(summary.search).toBe('quick')
+  })
+
+  it('full detail adds every piece with its substats and holder', () => {
+    const { context, teamId, spareSword, result } = setup()
+    const summary = resultSummary(
+      context,
+      teamId,
+      result(2000, spareSword),
+      initTeamOpt(),
+      { searchSeconds: 3, rankingRunning: false },
+      'full'
+    )
+    const pieces = summary.members.find((m) => m.key === 'Bennett')!.artifacts!
+      .pieces!
+    expect(pieces.find((p) => p.slot === 'plume')).toMatchObject({
+      heldBy: 'Xiangling',
+      substats: expect.any(Object),
+    })
+  })
+
+  it('explains its notes instead of naming the engine field', () => {
+    const { context, teamId, spareSword, result } = setup()
+    const summary = resultSummary(
+      context,
+      teamId,
+      result(2000, spareSword),
+      initTeamOpt(),
+      { searchSeconds: 3, rankingRunning: false },
+      'compact'
+    )
+    expect(summary.notes).toEqual([
+      {
+        note: 'ownWeaponNotAllowed',
+        members: ['Bennett'],
+        meaning: expect.stringMatching(/had to replace it/),
+      },
+    ])
+    expect(JSON.stringify(summary)).not.toMatch(/ownWeaponUnticked/)
+  })
+})
+
+describe('the runs the agent has seen', () => {
+  it('keeps each result once, with its label, and compare_runs marks the best and what differs', () => {
+    const { context, database, teamId, spareSword, result } = setup()
+    const ownSword = database.chars.get('Bennett')!.equippedWeapon
+    const found = (damage: number, weapon: string, savedAt: number) =>
+      resultSummary(
+        context,
+        teamId,
+        result(damage, weapon),
+        initTeamOpt(),
+        { savedAt, searchSeconds: 3, rankingRunning: false },
+        'compact'
+      )
+    labelNextRun(teamId, 'own sword')
+    const first = recordRun(
+      database,
+      teamId,
+      found(2000, ownSword, 1),
+      initTeamOpt(),
+      1
+    )
+    labelNextRun(teamId, 'Favonius')
+    const second = recordRun(
+      database,
+      teamId,
+      found(3000, spareSword, 2),
+      initTeamOpt(),
+      2
+    )
+    // (the same result read again is the same run)
+    expect(
+      recordRun(database, teamId, found(3000, spareSword, 2), initTeamOpt(), 2)
+    ).toBe(second)
+    const compared = compareRuns(context, { teamId }) as {
+      best: string
+      runs: { runId: string; label: string; vsBestPercent: number }[]
+      differences: { members: Record<string, Record<string, unknown>> }
+    }
+    expect(compared.best).toBe(second)
+    expect(
+      compared.runs.map((r) => [r.runId, r.label, r.vsBestPercent])
+    ).toEqual([
+      [first, 'own sword', -28.6],
+      [second, 'Favonius', 0],
+    ])
+    expect(compared.differences.members['Bennett']).toHaveProperty('weapon')
+    expect(compared.differences.members['Bennett']).toHaveProperty('dps')
+    expect(compared.differences.members).not.toHaveProperty('Sucrose')
+  })
+})
+
+describe('weapons for what-ifs', () => {
+  it('adds a hypothetical weapon and removes it without touching the player’s own', () => {
+    const { context, database, spareSword } = setup()
+    const added = addWeapon(context, { key: 'aquila favonia' }) as {
+      id: string
+      hypothetical: boolean
+    }
+    expect(added).toMatchObject({ hypothetical: true })
+    expect(agentWeaponIds(database).has(added.id)).toBe(true)
+    expect(() => removeWeapon(context, { weaponId: spareSword })).toThrow(
+      /confirm: true/
+    )
+    expect(removeWeapon(context, { allHypothetical: true })).toMatchObject({
+      removed: [{ id: added.id }],
+    })
+    expect(database.weapons.get(added.id)).toBeUndefined()
+    expect(database.weapons.get(spareSword)).toBeDefined()
+  })
+
+  it('memberWeapons sets which weapons a member may get, leaving the others as they were', () => {
+    const { context, database, teamId, spareSword } = setup()
+    const ownSword = database.chars.get('Bennett')!.equippedWeapon
+    const lowSword = database.weapons.new({
+      key: 'CoolSteel',
+      level: 1,
+      ascension: 0,
+      refinement: 1,
+      location: '',
+      lock: false,
+    })
+    // (his own is the starting Dull Blade, left out by default: "own" ticks it for him)
+    teamOptions(context, {
+      teamId,
+      optimizeWeapons: true,
+      memberWeapons: { Bennett: 'own' },
+    })
+    let teamOpt = database.teams.get(teamId)!.teamOpt!
+    expect(teamOpt.excludedWeaponMembers?.[spareSword]).toEqual(['Bennett'])
+    expect(teamOpt.excludedWeaponMembers?.[ownSword]).toBeUndefined()
+    expect(teamOpt.includedWeapons).toEqual([ownSword])
+    // (a 3★ is left out by default too: allowed for Bennett, it is ticked for him)
+    teamOptions(context, {
+      teamId,
+      memberWeapons: { Bennett: { only: ['CoolSteel'] } },
+    })
+    teamOpt = database.teams.get(teamId)!.teamOpt!
+    expect(teamOpt.includedWeapons).toEqual([ownSword, lowSword])
+    expect(teamOpt.excludedWeaponMembers?.[ownSword]).toEqual(['Bennett'])
+    expect(teamOpt.excludedWeaponMembers?.[spareSword]).toEqual(['Bennett'])
+    expect(teamOpt.excludedWeaponMembers?.[lowSword]).toBeUndefined()
+    teamOptions(context, { teamId, memberWeapons: { Bennett: 'any' } })
+    teamOpt = database.teams.get(teamId)!.teamOpt!
+    expect(teamOpt.excludedWeaponMembers).toBeUndefined()
+    expect(() =>
+      teamOptions(context, {
+        teamId,
+        memberWeapons: { Bennett: { only: ['SkywardHarp'] } },
+      })
+    ).toThrow(/none of SkywardHarp/)
+  })
+
+  it('"exclude" leaves out the weapons named, and does not tick the ones the team leaves out', () => {
+    const { context, database, teamId, spareSword } = setup()
+    database.weapons.new({
+      key: 'CoolSteel',
+      level: 1,
+      ascension: 0,
+      refinement: 1,
+      location: '',
+      lock: false,
+    })
+    teamOptions(context, {
+      teamId,
+      optimizeWeapons: true,
+      memberWeapons: { Bennett: { exclude: [spareSword] } },
+    })
+    const teamOpt = database.teams.get(teamId)!.teamOpt!
+    expect(teamOpt.excludedWeaponMembers).toEqual({
+      [spareSword]: ['Bennett'],
+    })
+    // (his own Dull Blade and the Lv. 1 Cool Steel stay left out, as for the team)
+    expect(teamOpt.includedWeapons).toBeUndefined()
+  })
+})

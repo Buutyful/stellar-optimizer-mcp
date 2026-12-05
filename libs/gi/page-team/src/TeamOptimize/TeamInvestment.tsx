@@ -99,6 +99,7 @@ import {
   useState,
 } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useAgentInvestmentPanel } from '../agent/investmentPanel'
 import {
   type ComboRotation,
   ComboRotations,
@@ -995,6 +996,7 @@ export function TeamInvestment({
     ]
   )
 
+  /** Compares the pulls; settles with the plan, or why it stopped (undefined: none, or replaced) */
   const runComparison = async (overrides?: {
     budget?: number
     included?: Set<CharacterKey>
@@ -1003,7 +1005,7 @@ export function TeamInvestment({
     autoAdapt?: boolean
     rotationsOf?: Partial<Record<CharacterKey, ConsRotationTexts>>
     combos?: ComboRotation[]
-  }) => {
+  }): Promise<InvestmentPlan | string | undefined> => {
     const nextInc = overrides?.included ?? included
     const nextSig = overrides?.includeSig ?? includeSig
     const next4 = overrides?.includeFourStars ?? includeFourStars
@@ -1247,9 +1249,12 @@ export function TeamInvestment({
       setPlanConfigKey(runConfigKey)
       setSelectedBudget(runBudget)
       setProgress(undefined)
+      return nextPlan
     } catch (e) {
       if (cancelled || e instanceof TeamOptCancelled) return
-      setError(e instanceof Error ? e.message : String(e))
+      const message = e instanceof Error ? e.message : String(e)
+      setError(message)
+      return message
     } finally {
       if (!cancelled) {
         setRunning(false)
@@ -1297,6 +1302,73 @@ export function TeamInvestment({
       if (plan && !running) void runComparison()
     }
   }
+
+  // (the agent bridge's run_investment: the options it gives, shown here, then Compare)
+  useAgentInvestmentPanel(
+    teamId,
+    mode === 'inventory' && !disabled,
+    (options) => {
+      const nextInc = options.members ? new Set(options.members) : included
+      const nextSig = options.signatures ?? includeSig
+      const next4 =
+        options.fourStars ??
+        (options.members
+          ? options.members.some((k) => getCharStat(k).rarity === 4)
+          : includeFourStars)
+      const nextAdapt = options.autoAdapt ?? autoAdapt
+      const choice = options.budget ?? budgetChoice
+      const scope = computeScope(nextInc, nextSig, next4)
+      const budget = Math.min(
+        choice === 'all' ? scope.totalRoom : choice,
+        scope.totalRoom
+      )
+      setIncluded(nextInc)
+      setIncludeSig(nextSig)
+      setIncludeFourStars(next4)
+      setAutoAdapt(nextAdapt)
+      setBudgetChoice(choice)
+      return {
+        scope: {
+          keys,
+          baseCons,
+          baseSig,
+          maxCons: scope.maxCons,
+          maxSig: scope.maxSig,
+          room: scope.totalRoom,
+          budget,
+        },
+        done: runComparison({
+          budget,
+          included: nextInc,
+          includeSig: nextSig,
+          includeFourStars: next4,
+          autoAdapt: nextAdapt,
+        }),
+      }
+    },
+    {
+      running,
+      plan,
+      error,
+      progress,
+      scope: {
+        keys,
+        baseCons,
+        baseSig,
+        maxCons,
+        maxSig,
+        room: totalRoom,
+        budget: targetBudget,
+      },
+      options: {
+        budget: budgetChoice,
+        members: [...included],
+        signatures: includeSig,
+        fourStars: includeFourStars,
+        autoAdapt,
+      },
+    }
+  )
 
   const toggleMember = (ck: CharacterKey) => {
     optionsDirtyRef.current = true

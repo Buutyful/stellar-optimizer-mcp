@@ -60,6 +60,28 @@ export function optionalText(args: Args, name: string): string | undefined {
   return value
 }
 
+export function wholeNumber(
+  value: unknown,
+  name: string,
+  min: number,
+  max: number
+) {
+  if (
+    typeof value !== 'number' ||
+    !Number.isInteger(value) ||
+    value < min ||
+    value > max
+  )
+    throw new AgentCommandError(`${name}: a whole number from ${min} to ${max}`)
+  return value
+}
+
+/** The Claude app's browser pane blocks the workers Team optimize starts (`runErrorMessage`) */
+export { inClaudePane } from '../TeamOptimize/runErrorMessage'
+
+export const CLAUDE_PANE_RUN =
+  "This tab is in the Claude app's browser pane, which blocks the workers Team optimize starts from its own worker, so a run cannot work there. Ask the user to open the site in their own browser (Chrome, Edge or Firefox) at the same address: a tab there is driven instead of the pane's (a tab another one took over connects again once it is looked at)."
+
 export function teamSummary(database: ArtCharDatabase, teamId: string) {
   const team = database.teams.get(teamId)
   if (!team) return undefined

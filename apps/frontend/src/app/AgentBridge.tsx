@@ -18,8 +18,12 @@ const DEFAULT_URL = 'ws://127.0.0.1:47821'
 const SETTING_KEY = 'agentBridge'
 const RETRY_MIN_MS = 2_000
 const RETRY_MAX_MS = 10_000
-/** The server's close code when another tab took over */
+/**
+ * The server's close codes: another tab took over, or (for a tab in the Claude app's browser pane,
+ * where Team optimize cannot run) a tab in a regular browser is driven
+ */
 const REPLACED = 4000
+const STANDBY = 4001
 
 interface AgentCall {
   type: 'call'
@@ -131,6 +135,7 @@ export function AgentBridge() {
             type: 'hello',
             app: 'stellar-optimizer',
             href: window.location.href,
+            userAgent: navigator.userAgent,
           })
         )
       }
@@ -142,7 +147,7 @@ export function AgentBridge() {
         if (socket !== ws) return
         socket = undefined
         // Another tab took over: this one connects again once it is looked at
-        if (event.code === REPLACED) replaced = true
+        if (event.code === REPLACED || event.code === STANDBY) replaced = true
         else retry()
       }
     }

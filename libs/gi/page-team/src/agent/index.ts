@@ -29,13 +29,19 @@ import { importTeamFromLink } from '../teamLinkApply'
 import type { AgentContext, Args, Command } from './common'
 import {
   AgentCommandError,
+  inClaudePane,
   optionalText,
   requireTeam,
   resolveCharacter,
   resolveMembers,
   teamSummary,
+  wholeNumber,
 } from './common'
+import { investmentResults, runInvestment } from './investment'
+import { checkRotation, rotationParts } from './rotationCheck'
+import { compareRuns } from './runHistory'
 import { runTeamOptimize, teamOptions, teamResults } from './teamOpt'
+import { addWeapon, agentWeaponIds, listWeapons, removeWeapon } from './weapons'
 
 export type { AgentContext } from './common'
 export { AgentCommandError } from './common'
@@ -87,12 +93,30 @@ const databaseCounts = (database: ArtCharDatabase) => ({
   teams: database.teams.keys.length,
 })
 
-const status: Command = ({ database, gender, route }) => ({
-  app: 'stellar-optimizer',
-  route: route(),
-  database: databaseCounts(database),
-  gender,
-})
+const status: Command = ({ database, gender, route }) => {
+  const counts = databaseCounts(database)
+  const empty = !counts.characters && !counts.weapons && !counts.artifacts
+  const hypotheticalWeapons = agentWeaponIds(database).size
+  return {
+    app: 'stellar-optimizer',
+    route: route(),
+    database: counts,
+    gender,
+    ...(empty
+      ? {
+          empty: true,
+          hint: "The site's database is empty: ask the user for their database export (Settings › Export on the site they use, or a scanner's GOOD file) and load it with import_database. Without it, Team optimize has no characters or gear to work with (open_team still adds the members it lacks, with no gear).",
+        }
+      : {}),
+    ...(hypotheticalWeapons ? { hypotheticalWeapons } : {}),
+    ...(inClaudePane()
+      ? {
+          browser:
+            "Claude app browser pane: Team optimize cannot run here (the pane blocks the workers it starts); the rest works. A tab in the user's own browser can run it.",
+        }
+      : {}),
+  }
+}
 
 /** A GOOD file (a scanner's, or the site's own database export) imported as the upload card does */
 const importDatabase: Command = (context, args) => {
@@ -147,7 +171,7 @@ const listTeams: Command = ({ database }) =>
 
 const findRotations: Command = (_context, args) => {
   const keys = resolveMembers(args['members'])
-  return templatesForTeam(keys)
+  const templates = templatesForTeam(keys)
     .slice(0, TEMPLATE_LIMIT)
     .map((template) => ({
       templateId: template.id,
@@ -161,6 +185,21 @@ const findRotations: Command = (_context, args) => {
       rotations: template.rotations,
       source: template.source,
     }))
+  const exact = templates.some((template) => template.exactTeam)
+  const notInAny = keys.filter(
+    (key) => !templates.some((template) => template.members.includes(key))
+  )
+  return {
+    templates,
+    ...(exact
+      ? {}
+      : {
+          parts: rotationParts(keys),
+          note: `No template is for exactly this team${
+            notInAny.length ? ` (none here has ${notInAny.join(', ')})` : ''
+          }: write a rotation from the closest templates and each member's parts (how it plays in the templates), check it with check_rotation, then pass it to open_team as "rotation"`,
+        }),
+  }
 }
 
 function chooseRotation(keys: CharacterKey[], args: Args) {
@@ -189,7 +228,7 @@ function chooseRotation(keys: CharacterKey[], args: Args) {
       .slice(0, 3)
       .map((t) => `${t.id}: ${t.text}`)
     throw new AgentCommandError(
-      `No rotation template for exactly this team. Write one and pass it as "rotation" (the same text format as the templates)${
+      `No rotation template for exactly this team. Write one (find_rotations gives the closest templates and how each member plays in them), check it with check_rotation, and pass it as "rotation"${
         close.length ? `. Closest templates:\n${close.join('\n')}` : ''
       }`
     )
@@ -275,17 +314,6 @@ const openTeam: Command = async (context, args) => {
 /** Whether a team import added the character because the player did not have it */
 const addedByImport = (database: ArtCharDatabase, key: CharacterKey) =>
   database.teams.values.some((team) => team.importedFrom?.added?.includes(key))
-
-function wholeNumber(value: unknown, name: string, min: number, max: number) {
-  if (
-    typeof value !== 'number' ||
-    !Number.isInteger(value) ||
-    value < min ||
-    value > max
-  )
-    throw new AgentCommandError(`${name}: a whole number from ${min} to ${max}`)
-  return value
-}
 
 const TALENTS = ['auto', 'skill', 'burst'] as const
 
@@ -381,6 +409,13 @@ const commands = new Map<string, Command>([
   ['team_options', teamOptions],
   ['run_team_optimize', runTeamOptimize],
   ['team_results', teamResults],
+  ['compare_runs', compareRuns],
+  ['check_rotation', checkRotation],
+  ['list_weapons', listWeapons],
+  ['add_weapon', addWeapon],
+  ['remove_weapon', removeWeapon],
+  ['run_investment', runInvestment],
+  ['investment_results', investmentResults],
 ])
 
 export async function runAgentCommand(

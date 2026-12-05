@@ -26,10 +26,20 @@ passes commands and returns a short summary to the agent.
    command = "node"
    args = ["<this repo>/tools/agent-mcp/src/main.mts"]
    ```
-3. Ask the agent. With an empty site, ask it to import your database export first (Settings ›
-   Export on stellaroptimizer.com gives the file; keep it out of git).
+3. Ask the agent. With an empty site (`stellar_status` says so), ask it to import your database
+   export first (Settings › Export on stellaroptimizer.com gives the file; keep it out of git).
 
 Node 24 or later (it runs the TypeScript directly).
+
+Several agent sessions can be open at once (Claude Code in two folders, Claude Code and Codex):
+each starts its own server, the first one owns the port and the others pass their calls through
+it, so they all drive the same tab. When the first session ends, another one takes the port over
+and the tab connects to it on its own. `stellar_status` shows which role a session's server has.
+
+Use the site in a regular browser (Chrome, Edge, Firefox). The Claude desktop app's browser pane
+blocks the workers Team optimize starts from its own worker, so a run cannot work there; a tab in
+the pane does not take over from one in a regular browser, and `run_team_optimize` says so
+before it starts.
 
 ## Tools
 
@@ -39,17 +49,51 @@ Node 24 or later (it runs the TypeScript directly).
 | `import_database` | Loads a GOOD file (site export or scanner) into the tab's database |
 | `list_characters` | Your characters: level, constellation, talents, weapon, sets, main stats |
 | `list_teams` | Your teams |
-| `find_rotations` | Built-in rotation templates for a team |
+| `list_weapons` | Your weapons with their ids, who holds each, and which ones the agent added |
+| `add_weapon` | Adds a hypothetical weapon (unequipped) for a what-if ("with an R1 Staff of Homa") |
+| `remove_weapon` | Removes a weapon the agent added (or all of them); one of yours only with `confirm: true`, never an equipped one |
+| `find_rotations` | Built-in rotation templates for a team; without one for exactly that team, how each member plays in the templates |
+| `check_rotation` | Plays a written rotation in the simulator and says what does not work (unreadable steps, failed actions, waits), without creating a team |
 | `open_team` | Creates the team with a template or a written rotation and shows its Team optimize page |
 | `show_team` | Shows one of your teams |
-| `team_options` | Reads or changes what Optimize gear does: members optimized, weapons too, artifacts of other characters, Energy Recharge minimums, a 4-piece set a member must wear |
+| `team_options` | Reads or changes what Optimize gear does: members optimized, Quick or Full search, weapons too and which ones each member may get (`memberWeapons`: its own, any, only some, all but some), artifacts of other characters, Energy Recharge minimums, a 4-piece set a member must wear. It also shows the written rotation and the ER calculator's working (`energyBreakdown`) |
 | `set_character` | Changes a character's constellation, level or talents, for what-ifs ("with Anastasya C2"); your own characters only with `confirm: true`, after the agent asked you |
-| `run_team_optimize` | Runs Optimize gear on the team's page, as its dialog's Start does, and returns the result |
+| `run_team_optimize` | Runs Optimize gear on the team's page, as its dialog's Start does, and returns the result (`label` names the scenario; `onUnreachable: "relax"` lowers an Energy Recharge minimum no build reaches and runs again) |
 | `team_results` | The team's latest result, or the progress of a run still going |
+| `compare_runs` | The results seen so far, compact, the best one marked, and what differs between the ones asked for |
+| `run_investment` | Runs the Investment comparison under the team's result: for each budget of pulls (a constellation or a signature refinement each), the best ways to spend it, by team DPS |
+| `investment_results` | The team's Investment comparison as its page shows it, or its progress |
 
 A result gives the team's damage and DPS before and after, and per member its share, weapon,
-artifacts (set, main stat, substats, and `from`: who holds the piece now), final stats and unmet
-requirements. Nothing is equipped: the result is on the page, with its Equip button.
+artifact sets and main stats (`movedFrom`: the pieces it takes from another character or the
+inventory), final stats and unmet requirements, with notes that say what anything unusual means
+(`ownWeaponNotAllowed`: its weapon was left out for it, so the run had to replace it...).
+`detail: "full"` adds every piece's substats. Nothing is equipped: the result is on the page,
+with its Equip button.
+
+A team's page keeps only its latest result, so the agent keeps each result it sees (compact, with
+the settings and constellations it was found with; the latest 40, in the browser's localStorage
+`agentRuns`) for `compare_runs`. Team optimize improves one member at a time, so a run can settle
+below a team another run found, even one with more rules: the best run is the best team known.
+
+`energyBreakdown` (in `team_options`) is the ER calculator's working with the weapons the members
+hold now, member by member: the target, which Burst sets it (the first one of a fight that starts
+with no energy, the tightest one in the rotation, or the rotation's average), Bursts per rotation
+and the energy they spend, particle energy at 100% ER by source (its own, each teammate's,
+Favonius, the enemies, Electro resonance), flat energy, and its Skill uses. A run works the
+targets out again for the weapons each build holds.
+
+When no build reaches a minimum, the run's error says what each member needs and reaches
+(`requirementsUnmet`), with an `alternative`: the Energy Recharge minimums lowered to what was
+reached, as a `team_options` call (energy becomes manual). `run_team_optimize` with
+`onUnreachable: "relax"` applies it and runs once more, saying so in `relaxed`. Minimums set by
+hand on a member's Optimize tab other than Energy Recharge are only reported: the user changes
+them on the page.
+
+`run_investment` needs a Team optimize result on the team's page: the Investment comparison
+shows under it once its other builds are ranked, registers itself for the agent
+(`libs/gi/page-team/src/agent/investmentPanel.ts`), and is set to the options given, so the user
+sees them. Its plan is kept only while the page shows the same result.
 
 The Team optimize page registers itself for the agent (`libs/gi/page-team/src/agent/teamOptPage.ts`)
 while it shows a team; `run_team_optimize` opens the page when needed and starts its run there, so
@@ -63,4 +107,9 @@ The server listens on 127.0.0.1 only and accepts pages from `http://localhost:42
 for the port). The last tab to connect is the one driven. `open_team` adds a team and never
 changes your characters or gear; `set_character` changes one of your own characters only with
 `confirm: true` (characters a team import added because you lack them need none);
+`add_weapon` adds an unequipped weapon, remembered as the agent's (localStorage
+`agentWeapons_<database>`) so `remove_weapon` takes it away without touching yours;
 `import_database` replaces data as the site's own import does. Nothing is equipped for you.
+
+Another session's server joins the bridge with a WebSocket subprotocol and no Origin header; a
+browser always sends an Origin, so no page can pose as one.
