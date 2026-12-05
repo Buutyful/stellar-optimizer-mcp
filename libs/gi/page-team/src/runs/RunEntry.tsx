@@ -32,6 +32,7 @@ import {
   percentText,
   whole,
 } from './HistoryRow'
+import { runCost } from './runCost'
 
 export const runScore = (run: AgentRun) => run.dps ?? run.damage
 
@@ -72,6 +73,10 @@ export function RunRow({
         run.search === 'full'
           ? t('runs.full', 'Full search')
           : t('runs.quick', 'Quick search'),
+        t('runs.costMeta', {
+          defaultValue: 'cost {{count}}',
+          count: runCost(run),
+        }),
       ]}
       figure={runScore(run)}
       unit={

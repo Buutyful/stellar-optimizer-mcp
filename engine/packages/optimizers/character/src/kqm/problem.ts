@@ -1,4 +1,6 @@
 import { allSubstatKeys } from '@genshin-optimizer/gi/consts'
+import type { KqmFormulaDag } from './analyze.js'
+import { parseFormulaDag } from './analyze.js'
 import { splitFormulas } from './formulas.js'
 import type { KqmStandard } from './standards.js'
 import { kqmStandardOf } from './standards.js'
@@ -41,6 +43,8 @@ export interface KqmProblem {
   scales: Set<string>
   /** The artifact standard */
   standard: KqmStandard
+  /** Parsed formula DAG for exact per-set dependency, monotonicity and dominance proofs */
+  dag?: KqmFormulaDag
 }
 
 /** `precompute`'s read of a stat (one artifact slot, no initial value), as KQM compiles it */
@@ -103,6 +107,7 @@ export function kqmProblem(
   }
   let valuesAt: (stats: Float64Array) => Float64Array
   let values: (v: Record<string, number>) => Float64Array
+  let dag: KqmFormulaDag | undefined
   if (/\bb\[/.test(arrayReads)) {
     // (a read in another form: by name, as `precompute` wrote them, the array's stats included)
     for (const key of spec.scales)
@@ -119,6 +124,7 @@ export function kqmProblem(
     valuesAt = (stats) =>
       values(Object.fromEntries(columns.map((k, j) => [k, stats[j]])))
   } else {
+    dag = parseFormulaDag(arrayReads, columns, nTerms)
     const split =
       inParts &&
       splitFormulas(
@@ -153,6 +159,7 @@ export function kqmProblem(
     mins,
     scales: new Set(spec.scales),
     standard: kqmStandardOf(spec.standard),
+    ...(dag && { dag }),
   }
 }
 

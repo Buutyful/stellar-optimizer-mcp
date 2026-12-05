@@ -31,6 +31,9 @@ passes commands and returns a short summary to the agent.
 
 Node 24 or later (it runs the TypeScript directly).
 
+[RUNBOOK.md](RUNBOOK.md) is for the agent: how to set a team up and run team tests well, from
+what earlier sessions learned.
+
 Several agent sessions can be open at once (Claude Code in two folders, Claude Code and Codex):
 each starts its own server, the first one owns the port and the others pass their calls through
 it, so they all drive the same tab. When the first session ends, another one takes the port over
@@ -72,8 +75,9 @@ inventory), final stats and unmet requirements, with notes that say what anythin
 with its Equip button.
 
 A team's page keeps only its latest result, so the agent keeps each result it sees (compact, with
-the settings and constellations it was found with; the latest 40, in the browser's localStorage
-`agentRuns`) for `compare_runs`. Team optimize improves one member at a time, so a run can settle
+the settings and constellations it was found with; the latest 100, in the browser's localStorage
+`agentRuns`, which the Run history page exports as a JSON file and imports back) for
+`compare_runs`. Team optimize improves one member at a time, so a run can settle
 below a team another run found, even one with more rules: the best run is the best team known.
 
 `energyBreakdown` (in `team_options`) is the ER calculator's working with the weapons the members

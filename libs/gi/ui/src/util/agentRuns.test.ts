@@ -8,7 +8,10 @@ import {
   agentRunsOf,
   comparisonChanges,
   comparisonLadder,
+  exportAgentRuns,
+  importAgentRuns,
   loadAgentRuns,
+  MAX_AGENT_RUNS,
   readRunMainStats,
   readRunSets,
   readRunWeapon,
@@ -177,5 +180,83 @@ describe('an Investment comparison', () => {
         to: 1,
       },
     ])
+  })
+})
+
+describe('the history as a JSON file', () => {
+  const found = (runId: string, minute: number, dps = 1000): AgentRun => ({
+    ...run(runId),
+    foundAt: `2026-12-05T13:${String(minute).padStart(2, '0')}:00.000Z`,
+    dps,
+  })
+
+  it('comes back whole in an empty browser, with the same ids', () => {
+    const kept = {
+      next: 3,
+      runs: [found('r1', 1), found('r2', 2, 1200)],
+      nextComparison: 2,
+      comparisons: [comparison('i1')],
+    }
+    const { stored, added, addedComparisons } = importAgentRuns(
+      { next: 1, runs: [] },
+      exportAgentRuns(kept)
+    )
+    expect([added, addedComparisons]).toEqual([2, 1])
+    expect(stored).toEqual(kept)
+  })
+
+  it('adds only what is missing, renumbering an id taken here', () => {
+    const here = {
+      next: 3,
+      runs: [found('r1', 1), found('r2', 2, 1200)],
+      nextComparison: 2,
+      comparisons: [comparison('i1')],
+    }
+    // (another browser: the same r1, and its own r2 and i1)
+    const file = exportAgentRuns({
+      next: 3,
+      runs: [found('r1', 1), found('r2', 3, 1500)],
+      nextComparison: 2,
+      comparisons: [{ ...comparison('i1'), pulls: 4 }],
+    })
+    const { stored, added, addedComparisons } = importAgentRuns(here, file)
+    expect([added, addedComparisons]).toEqual([1, 1])
+    expect(stored.runs.map((r) => [r.runId, r.dps])).toEqual([
+      ['r1', 1000],
+      ['r2', 1200],
+      ['r3', 1500],
+    ])
+    expect(stored.comparisons?.map((c) => [c.id, c.pulls])).toEqual([
+      ['i1', 0],
+      ['i2', 4],
+    ])
+    expect([stored.next, stored.nextComparison]).toEqual([4, 3])
+    expect(importAgentRuns(stored, file)).toMatchObject({
+      added: 0,
+      addedComparisons: 0,
+    })
+  })
+
+  it('keeps the latest found when the file brings more than is kept', () => {
+    const file = exportAgentRuns({
+      next: MAX_AGENT_RUNS + 1,
+      runs: Array.from({ length: MAX_AGENT_RUNS }, (_, i) =>
+        found(`r${i + 1}`, 10, 1000 + i)
+      ),
+    })
+    const { stored } = importAgentRuns(
+      { next: 2, runs: [found('r1', 1, 1)] },
+      file
+    )
+    expect(stored.runs).toHaveLength(MAX_AGENT_RUNS)
+    expect(stored.runs.some((r) => r.dps === 1)).toBe(false)
+  })
+
+  it('refuses a file that is not an exported history', () => {
+    const empty = { next: 1, runs: [] }
+    expect(() => importAgentRuns(empty, 'not json')).toThrow(/Not a JSON file/)
+    expect(() => importAgentRuns(empty, '{"runs": []}')).toThrow(
+      /Not an exported Run history/
+    )
   })
 })

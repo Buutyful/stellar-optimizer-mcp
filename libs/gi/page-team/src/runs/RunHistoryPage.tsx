@@ -11,9 +11,18 @@ import { Box } from '@mui/material'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { riseInSx } from '../TeamOptimize/motion'
-import { EmptyLine, hairline, numSx, Panel, Pill } from '../TeamOptimize/ui'
+import {
+  EmptyLine,
+  hairline,
+  numSx,
+  Panel,
+  Pill,
+  type,
+} from '../TeamOptimize/ui'
 import { ComparisonRow } from './ComparisonEntry'
+import { HistoryTransfer } from './HistoryTransfer'
 import { RunRow, runScore } from './RunEntry'
+import { runCost } from './runCost'
 
 type Entry =
   | { kind: 'run'; id: string; teamId: string; at: number; run: AgentRun }
@@ -42,6 +51,7 @@ export default function RunHistoryPage() {
   const database = useDatabase()
   const { runs, comparisons } = useAgentHistory(database.dbIndex)
   const [teamId, setTeamId] = useState<string>()
+  const [cost, setCost] = useState<number>()
   const teamName = (entry: { teamId: string; teamName?: string }) =>
     database.teams.get(entry.teamId)?.name || entry.teamName || entry.teamId
   const entries = useMemo<Entry[]>(
@@ -85,9 +95,32 @@ export default function RunHistoryPage() {
   const activeTeam = teams.some((team) => team.teamId === teamId)
     ? teamId
     : undefined
-  const shown = activeTeam
+  const ofTeam = activeTeam
     ? entries.filter((entry) => entry.teamId === activeTeam)
     : entries
+  const costs = [
+    ...new Set(
+      ofTeam.flatMap((entry) =>
+        entry.kind === 'run' ? [runCost(entry.run)] : []
+      )
+    ),
+  ].sort((a, b) => a - b)
+  // (a cost no run shown has any more shows everything again)
+  const activeCost =
+    cost !== undefined && costs.includes(cost) ? cost : undefined
+  // a cost: its runs only, highest DPS first
+  const shown =
+    activeCost === undefined
+      ? ofTeam
+      : ofTeam
+          .filter(
+            (entry) => entry.kind === 'run' && runCost(entry.run) === activeCost
+          )
+          .sort(
+            (a, b) =>
+              (b.kind === 'run' ? runScore(b.run) : 0) -
+              (a.kind === 'run' ? runScore(a.run) : 0)
+          )
 
   return (
     <Box
@@ -110,7 +143,7 @@ export default function RunHistoryPage() {
             <InfoTooltipInline
               title={t('runs.info', {
                 defaultValue:
-                  'What the AI agent has seen in this browser: its Team optimize results (the latest {{runs}}), with the settings and constellations each was found with, and its Investment comparisons (the latest {{comparisons}}). A team’s page keeps only its latest result and comparison; here they all stay.',
+                  'What the AI agent has seen in this browser: its Team optimize results (the latest {{runs}}), with the settings and constellations each was found with, and its Investment comparisons (the latest {{comparisons}}). A team’s page keeps only its latest result and comparison; here they all stay. They are kept in this browser only, not in the database: export them as a JSON file to keep older ones or move them to another browser, and import the file to add back what is missing.',
                 runs: MAX_AGENT_RUNS,
                 comparisons: MAX_AGENT_COMPARISONS,
               })}
@@ -118,6 +151,7 @@ export default function RunHistoryPage() {
           </Box>
         }
         count={entries.length || undefined}
+        actions={<HistoryTransfer />}
       />
       {teams.length > 1 && (
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
@@ -134,6 +168,46 @@ export default function RunHistoryPage() {
               <Box component="span" sx={{ ...numSx, opacity: 0.6 }}>
                 {team.count}
               </Box>
+            </Pill>
+          ))}
+        </Box>
+      )}
+      {costs.length > 1 && (
+        <Box
+          role="group"
+          aria-label={t('runs.cost', 'Team cost')}
+          sx={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            gap: 0.75,
+          }}
+        >
+          <Box
+            component="span"
+            sx={{ ...type.label, display: 'inline-flex', mr: 0.5 }}
+          >
+            {t('runs.cost', 'Team cost')}
+            <InfoTooltipInline
+              title={t(
+                'runs.costInfo',
+                'The team’s cost in each run, in pulls: each limited 5★ is 1 + its constellation (C2 = 3), and a limited member’s signature weapon its refinement (R1 = 1). Standard and free 5★, 4★ and other weapons cost nothing. A cost shows its runs only, highest DPS first.'
+              )}
+            />
+          </Box>
+          <Pill
+            selected={activeCost === undefined}
+            onClick={() => setCost(undefined)}
+          >
+            {t('runs.anyCost', 'Any')}
+          </Pill>
+          {costs.map((c) => (
+            <Pill
+              key={c}
+              selected={activeCost === c}
+              onClick={() => setCost(c)}
+            >
+              {c}
             </Pill>
           ))}
         </Box>

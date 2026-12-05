@@ -35,7 +35,7 @@ import { focusSx, quickSx, tokens, type } from './ui'
  * Export (to the clipboard) and import (pasted) the team's whole rotation as one JSON: every
  * member's attacks, the rotation time and who is on the field
  */
-const transferBtnSx = {
+export const transferBtnSx = {
   height: 28,
   minWidth: 0,
   px: 1.125,

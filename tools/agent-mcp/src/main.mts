@@ -493,7 +493,7 @@ server.registerTool(
   {
     title: 'Compare Team optimize results',
     description:
-      "The Team optimize results kept so far (each run_team_optimize or team_results result, the latest 40), compact: label, settings and constellations it was found with, team DPS, and per member DPS, weapon, sets, main stats and Energy Recharge; the best one marked and how far each is from it. With runIds (2 to 6), also what differs between them, member by member and in their settings. A team's page keeps only its latest result: this is how to compare scenarios.",
+      "The Team optimize results kept so far (each run_team_optimize or team_results result; the latest 100 are kept and the latest 40 listed, older ones by runIds), compact: label, settings and constellations it was found with, team DPS, and per member DPS, weapon, sets, main stats and Energy Recharge; the best one marked and how far each is from it. With runIds (2 to 6), also what differs between them, member by member and in their settings. A team's page keeps only its latest result: this is how to compare scenarios.",
     inputSchema: {
       teamId: z.string().optional().describe("Only this team's runs"),
       runIds: z

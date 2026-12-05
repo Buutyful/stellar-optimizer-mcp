@@ -2,7 +2,11 @@ import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import { allTravelerKeys } from '@genshin-optimizer/gi/consts'
 import type { TeamOptKqm } from '@genshin-optimizer/gi/db'
 import type { KqmStandard } from '@genshin-optimizer/gi/solver'
-import { kqmStandardOf, kqmTierModelOf } from '@genshin-optimizer/gi/solver'
+import {
+  kqmStandardOf,
+  kqmTierModelOf,
+  sameKqmStandard,
+} from '@genshin-optimizer/gi/solver'
 import { getCharStat } from '@genshin-optimizer/gi/stats'
 import type { KqmResult } from './kqmTypes'
 
@@ -54,14 +58,26 @@ const FREE_CONSTELLATION_FIVE_STARS: ReadonlySet<CharacterKey> = new Set([
   'Emilie',
 ])
 
+const isTraveler = (key: CharacterKey) =>
+  (allTravelerKeys as readonly string[]).includes(key)
+
+/**
+ * A 5★ only limited banners give: not a standard one, the Traveler or Aloy (free), each copy a
+ * pull to plan for
+ */
+export const isLimitedFiveStar = (key: CharacterKey) =>
+  getCharStat(key).rarity === 5 &&
+  !isTraveler(key) &&
+  key !== 'Aloy' &&
+  !STANDARD_FIVE_STARS.has(key)
+
 /**
  * The constellation a KQM build uses unless the team sets one, independent of the saved
  * character: 4★ C6; the Traveler C6 (its constellations are free in the game); standard 5★ C2;
  * the free constellation event's limited 5★ C1; other 5★ C0
  */
 export const kqmConstellation = (key: CharacterKey): 0 | 1 | 2 | 6 =>
-  getCharStat(key).rarity === 4 ||
-  (allTravelerKeys as readonly string[]).includes(key)
+  getCharStat(key).rarity === 4 || isTraveler(key)
     ? 6
     : STANDARD_FIVE_STARS.has(key)
       ? 2
@@ -97,7 +113,7 @@ export const kqmResultStandardChanged = (
     // (a tier's build from an older model: its rolls are not what the tier gives now)
     if (standard !== 'kqms' && (result.tiers ?? 1) < kqmTierModelOf(standard))
       return true
-    return standard !== kqmMemberStandard(ck, kqm)
+    return !sameKqmStandard(standard, kqmMemberStandard(ck, kqm))
   })
 
 /** A member's artifact standard: its own when set per member, else the team's */

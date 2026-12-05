@@ -201,6 +201,24 @@ export interface SimBuffWindow {
   snapshotOnField?: CharacterKey
 }
 
+/** How a kit resource reads on the timeline (`SimContext.resource`) */
+export interface SimResourceDisplay {
+  max: number
+  /** How its value reads when not as a number ("1 +3/6") */
+  text?: string
+  /** What fills and spends it */
+  about?: string
+}
+
+/** A kit resource's value during [start, end): shown on the timeline, never a conditional */
+export interface SimResourceWindow extends SimResourceDisplay {
+  owner: CharacterKey
+  name: string
+  value: number
+  start: number
+  end: number
+}
+
 /**
  * A buff that covers a number of hits rather than a time (e.g. Illuga's 21 Nightingale's Songs):
  * the hits it covered, by index into the run's hits
@@ -375,6 +393,16 @@ export interface SimContext {
     path: string[],
     value: string,
     snapshot?: readonly SimBuffSnapshot[]
+  ): void
+  /**
+   * A kit resource's value from this frame until changed, only shown (the timeline's meter, e.g.
+   * Vesna's Sword Essence): the damage never reads it
+   */
+  resource(
+    owner: CharacterKey,
+    name: string,
+    value: number,
+    display: SimResourceDisplay
   ): void
   /**
    * Infuse the on-field Sword, Claymore and Polearm users' Physical normal, charged and plunge hits

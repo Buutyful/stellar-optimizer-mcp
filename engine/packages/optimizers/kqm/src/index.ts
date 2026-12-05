@@ -7,6 +7,7 @@ export {
   kqmBuildRarity,
   kqmBuildRollValue,
   kqmChosenRolls,
+  kqmRollCounts,
   kqmSandsKeys,
   kqmSets,
   kqmSetsId,
@@ -25,6 +26,7 @@ export {
 export { backgroundKqmReplay, backgroundTeamReplay } from './kqmReplayClient'
 export { kqmTeamSensitivity } from './kqmSensitivity'
 export {
+  isLimitedFiveStar,
   KQM_ER_DEFAULT,
   KQM_TALENT_DEFAULT,
   kqmConstellation,

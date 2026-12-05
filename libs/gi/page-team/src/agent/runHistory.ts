@@ -19,6 +19,9 @@ import { round } from './teamOptResult'
 // keeps only its latest result. They are kept in this browser (gi/ui agentRuns.ts), where the Run
 // history page shows them too.
 
+/** Runs compare_runs lists without runIds: the latest (more are kept) */
+const LISTED_RUNS = 40
+
 /** Labels given to runs still going (by team), for when their result comes */
 const labels = new Map<string, string>()
 
@@ -184,6 +187,9 @@ export const compareRuns: Command = ({ database }, args: Args) => {
       )
     runs = runs.filter((run) => (asked as string[]).includes(run.runId))
   } else if (teamId) runs = runs.filter((run) => run.teamId === teamId)
+  // (listed without runIds: only the latest, older ones by their ids)
+  const older = asked ? 0 : Math.max(0, runs.length - LISTED_RUNS)
+  if (older) runs = runs.slice(-LISTED_RUNS)
   if (!runs.length)
     return {
       runs: [],
@@ -194,6 +200,11 @@ export const compareRuns: Command = ({ database }, args: Args) => {
   return {
     best: best.runId,
     ...(teams.size > 1 ? { note: 'These runs are of different teams' } : {}),
+    ...(older
+      ? {
+          olderRuns: `${older} older run${older > 1 ? 's' : ''} kept, not listed: ask for them with runIds (the Run history page shows them all)`,
+        }
+      : {}),
     runs: runs.map((run) => ({
       ...run,
       db: undefined,

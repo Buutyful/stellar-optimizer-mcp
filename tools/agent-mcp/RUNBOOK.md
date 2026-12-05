@@ -1,0 +1,127 @@
+# Runbook: team tests with the stellar-optimizer MCP
+
+What worked, and what went wrong, when an agent ran team tests with these tools. Read it before
+a session that runs Team optimize or Investment comparisons for the user. The tools themselves
+are described in [README.md](README.md).
+
+## 1. Before the first call
+
+- **The site must be open in a regular browser.** Start it with `yarn nx serve frontend`, or
+  `npx nx serve frontend` where yarn is not on PATH. Then ask the user to open
+  http://localhost:4200 in Chrome, Edge or Firefox. The Claude desktop app's browser pane cannot
+  run Team optimize: its workers are blocked there. Until a tab connects, every tool answers
+  "No Stellar Optimizer tab is connected".
+- Call `stellar_status` first. An empty database needs `import_database` with the user's export
+  file. Keep that file out of git.
+- **Use character keys, not nicknames or other spellings.** `Aliosha` fails; the key is
+  `Alyosha`. Take keys from `list_characters`. Rotation text also takes nicknames, such as
+  `Tsaritsa` for Anastasya; the tool arguments do not.
+
+## 2. Set the team up
+
+The house standard for numbers reported to the user:
+
+1. **Use a theorycrafting rotation, not just the site template.**
+   - Look for the team's rotation online (Gwisted / KQM community calcs: the site's templates
+     come from them), or start from `find_rotations`.
+   - Run `check_rotation` with the constellations you will test, and fix every warning and
+     every wait of a second or more. Reorder the steps, or mark not-ready actions `E?` / `Q?`.
+     A rotation too short for a cooldown waits where it loops: with `2[N5 D] N3 D`, Mitya's E
+     at the loop was not ready yet, and `3[N5 D]` played cleanly.
+   - Only then call `open_team` with the rotation.
+2. **Set every member's talents to 10/10/10** with `set_character`. A character the user owns
+   needs `confirm: true`, and you must ask the user first.
+3. **Set constellations to what the user has.**
+   - A character the user does not own still exists in the database: a team import added it,
+     sometimes at C2. Set it to C0 (or what the user says) before the run. No confirmation is
+     needed.
+   - `set_character` returns `owned` and the before/after values: check them.
+4. **Choose the team options** with `team_options`:
+   - `search: "full"` for any number you report. Quick search is for exploring: it can settle on
+     a worse split of sets between members.
+   - `optimizeWeapons: true`.
+   - `useOtherCharacters: true` when the user says to use everyone's artifacts, or when the set
+     a member must wear sits on a character outside the team. Say plainly which pieces were
+     borrowed (`movedFrom` in the result).
+   - `energy: "auto"`.
+   - `requireSet: { Member: "SetKey" }` for a 4-piece the team must have, such as
+     `HeartOfTheFurnace` on one support. To clear the rule, pass `null` for that member.
+
+## 3. Run and read the results
+
+- **Give every run a `label`** that names the scenario, for example
+  "T10 Mitya DPS: Furnace Odette". The label shows in `compare_runs` and on the Run history
+  page.
+- **Wait times:** Full search took 30–75 s per run here; use `waitSeconds: 900`.
+  `run_investment` with `budget: 6, top: 3` takes longer; use `waitSeconds: 1200`.
+- **Check each member's sets in the result.** A set rule used to pass with an empty build: the
+  member got no artifacts and there was no error. That bug is fixed in `meetsSetRules`, but a
+  member with `no set bonus` or missing pieces still means something is wrong.
+- **Errors that are answers:**
+  - `setRulesUnmet: [Member]`: the account has no valid 4-piece of that set for the member (it
+    happened with Instructor). Tell the user; don't loosen the rule silently.
+  - `requirementsUnmet`: the member's Energy Recharge minimum can't be reached. It comes with an
+    `alternative`. Propose it, or run again with `onUnreachable: "relax"` and say so.
+  - The notes `ownWeaponNotAllowed` / `keptWeaponNotAllowed` are normal for members the user
+    does not own.
+- **Report the best run, not the last one.** Team optimize improves one member at a time, so a
+  run with more rules can beat one with fewer. Call `compare_runs` with the `runIds` of the
+  scenarios, and report the run it marks `best` and the `vsBestPercent` of the others.
+- **Never invent numbers.** Quote what the tools return, warnings and notes included.
+
+## 4. Test scenarios one change at a time
+
+- **Placing a 4-piece support set:** run once with the set on each candidate member, then once
+  with no rule (`requireSet` cleared). If the run without the rule picks the same placement,
+  it's confirmed. Compare everything with `compare_runs`.
+  - Heart of the Furnace triggers only when its wearer deals Stellar damage or triggers
+    Stellar-Conduct / Stellar Swirl (it gives the party +50% Stellar reaction damage for 12 s).
+    Its best holder is the member who triggers it reliably and loses the least personal damage
+    by wearing it.
+  - A user's hunch ("Valeriy doesn't do many reactions") is worth testing, not assuming. In one
+    test, Furnace on Valeriy was still best by about 2% over the next holder, and about 9% over
+    no Furnace.
+- **When a result looks wrong** ("why does the DPS-Mitya team do less?"), check the kits before
+  you blame the optimizer:
+  - Some constellations and passives mostly help other members. Mitya's C1 and C2 are built
+    to buff the on-field carry, so in that test Mitya did better as a support than as the DPS.
+  - Weapon passives can have conditions the rotation never meets. Tome of the Eternal Flow's
+    Charged Attack bonus needs HP changes, so Kagura's Verity beat it on Mitya.
+  - Read the per-member `dps` and `sharePercent`, and run the variant that isolates the doubt.
+- **Investment (which pulls to buy):** `run_investment` comes after a Full run on the base team.
+  - A pull is one constellation or one signature refinement. The 50/50 and pity are not counted.
+  - Report each budget's best path, and say when a path is marked `requirementsUnmet`.
+
+## 5. Leave things as you found them
+
+- Put back the base settings when you're done: the `requireSet` the user chose, and the
+  constellations of characters the user does not own.
+- Call `remove_weapon` with `allHypothetical: true` after what-ifs with `add_weapon`.
+- Tell the user which teams you created (`open_team`) and which characters you changed.
+
+## 6. Where the results live
+
+- Runs and comparisons are kept in this browser's localStorage (`agentRuns`): the latest 100
+  runs and 50 comparisons. They are **not** in the site's database or its export.
+- The Run history page (http://localhost:4200/#/teams/runs) shows them all.
+  - Filters: team, and current team cost. The cost counts limited 5★ characters as
+    1 + constellation, plus members' signature weapons at their refinement. Within one cost,
+    runs are sorted by DPS.
+  - **Export JSON** saves everything to a file; **Import JSON** adds back what is missing.
+    Suggest an export after a long session.
+- `compare_runs` without `runIds` lists only the latest 40 runs. Ask for older ones by id.
+
+## 7. If you change the code
+
+- `engine/` has its own rules in `engine/AGENTS.md`: a changelog line per change, a test for
+  every bug fix, biome formatting, no comments that narrate the code.
+- **Tests:** run vitest from the library's folder (`libs/gi/page-team`, `libs/gi/ui`) or the
+  engine package's folder.
+  - On Node 25 or later, set `NODE_OPTIONS=--no-experimental-webstorage`, or jsdom tests fail on
+    `localStorage`.
+  - New jsdom tests stub `localStorage` themselves (see `agent.test.ts`).
+  - jsdom's `File` has no `text()`.
+- **Windows checkout (`autocrlf=true`):** biome reports every CRLF file. Format only the files
+  you changed: pipe their LF content through `npx biome check --write --stdin-file-path=<path>`.
+- **MCP server changes:** a change to `tools/agent-mcp/src/main.mts`, such as a tool's
+  description, takes effect when the MCP server restarts.

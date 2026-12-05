@@ -224,6 +224,7 @@ function simulateWith(
     live,
     notes,
     reactions,
+    resources,
     runUntil,
     states,
     unsupported,
@@ -389,6 +390,7 @@ function simulateWith(
       ? Math.max(0, repeats - 2)
       : keptLoop
   const keptTo = whole || keep === 'last2' ? repeats : keptLoop + 1
+  const keptResources = resources.filter((w) => w.end > start && w.start < end)
   return {
     ...(auras && { auras }),
     hits: kept,
@@ -410,6 +412,7 @@ function simulateWith(
         : kitBuffs(members, constellations, elements, kits, innateAura)),
     ],
     nightsoulSpans,
+    ...(keptResources.length > 0 && { resources: keptResources }),
     hitlagEvents: all.filter((h) => h.path.join('.') === '_marker.hitlag'),
     notes: [...notes],
     warnings,

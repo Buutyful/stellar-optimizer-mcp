@@ -93,6 +93,7 @@ export type {
   SimContext,
   SimGear,
   SimHit,
+  SimResourceWindow,
 } from './types'
 export { defineKit, FPS } from './types'
 export { healedBy, isReactionEvent } from './weaponEffects'
