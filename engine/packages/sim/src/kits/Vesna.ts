@@ -130,6 +130,18 @@ function sync(c: SimContext, s: State) {
   set(c, 'a0StellarRadiance', c.hasStellarSwirl ? 'ss' : '')
   set(c, 'skillArmed', active(c, s) ? 'on' : '')
   set(c, 'a1Stacks', s.a1.length ? String(s.a1.length) : '')
+  showEssence(c, s)
+}
+/** Sword Essence on the timeline (only shown) */
+function showEssence(c: SimContext, s: State) {
+  c.resource('Vesna', 'Sword Essence', s.essence + s.normalPoints / 6, {
+    max: 3,
+    ...(s.normalPoints > 0 && {
+      text: `${s.essence} +${s.normalPoints}/6`,
+    }),
+    about:
+      'Armed for Action gives 2, her Burst 1. In Armed for Action Normal Attacks 1–5 give 1 point, the 6th 3 and a Charged Attack 2; 6 points make one (3 at most). Each Windborne Blade spends one; leaving Armed for Action loses them all.',
+  })
 }
 function stack(c: SimContext, s: State) {
   const entry = {}
@@ -362,6 +374,7 @@ export const kit = defineKit({
         // C1: the first max-level use of each Armed for Action does not consume Sword Essence.
         if (level === 3 && s.c1Free) s.c1Free = false
         else s.essence--
+        showEssence(c, s)
         if (level < 3) {
           s.level++
           c.hit(level === 1 ? 9 : 17, {
@@ -573,7 +586,10 @@ export const kit = defineKit({
       case 'burst':
         stack(c, s)
         // (+1 Sword Essence, in Armed for Action or not: kept for her next Skill)
-        c.atCharacter('Vesna', 98, () => addEssence(s, 1))
+        c.atCharacter('Vesna', 98, (at) => {
+          addEssence(s, 1)
+          showEssence(at, s)
+        })
         spirit(c, s, 132, 'spirit', 'Burst', true)
         return {
           frames: 128,
@@ -618,7 +634,10 @@ export const kit = defineKit({
     const points = Number(
       hit.states?.find((x) => x.path[1] === '_swordEssence')?.value ?? 0
     )
-    if (points && active(c, s)) addEssence(s, 0, points)
+    if (points && active(c, s)) {
+      addEssence(s, 0, points)
+      showEssence(c, s)
+    }
   },
   onReactionSnapshot: sync,
   onHitlag(c, s: State, frames) {

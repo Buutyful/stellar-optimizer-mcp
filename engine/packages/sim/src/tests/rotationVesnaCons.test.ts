@@ -156,3 +156,38 @@ describe('Vesna Lv. 3 Windborne Swords left unused', () => {
     ).toEqual([])
   })
 })
+
+describe('Vesna Sword Essence on the timeline', () => {
+  const essence = (sim: ReturnType<typeof run>) =>
+    (sim.resources ?? [])
+      .filter((w) => w.owner === 'Vesna' && w.name === 'Sword Essence')
+      .map((w) => [+w.value.toFixed(2), w.text ?? ''])
+
+  it('Armed for Action gives 2, Normal and Charged Attacks points, a Windborne Blade spends one, the mode’s end loses them', () => {
+    expect(essence(run('Vesna E N1 CA E W16', ['Vesna']))).toEqual([
+      [2, ''],
+      [2.17, '2 +1/6'],
+      [2.5, '2 +3/6'],
+      [1.5, '1 +3/6'],
+      [0, ''],
+    ])
+  })
+
+  it('her Burst gives one, kept for her Skill; leaving the field loses them', () => {
+    expect(
+      essence(run('Vesna Q W1 E W1 -> Mona E', ['Vesna', 'Mona']))
+    ).toEqual([
+      [0, ''],
+      [1, ''],
+      [3, ''],
+      [0, ''],
+    ])
+  })
+
+  it('is only shown: no conditional carries it', () => {
+    const sim = run('Vesna E N1 CA E W16', ['Vesna'])
+    expect(sim.buffWindows.some((w) => w.path.includes('Sword Essence'))).toBe(
+      false
+    )
+  })
+})

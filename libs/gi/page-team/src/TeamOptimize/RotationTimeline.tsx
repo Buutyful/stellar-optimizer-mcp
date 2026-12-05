@@ -78,6 +78,7 @@ import {
   momentBuffKey,
   onFieldAt,
   timelineTracks,
+  trackTextAt,
   trackValueAt,
 } from './timelineModel'
 import { focusSx, numSx, quickSx, tokens } from './ui'
@@ -634,7 +635,8 @@ export const RotationTimeline = memo(function RotationTimeline({
   useEffect(() => {
     if (!onMoment) return
     if (shownFrame === undefined) return onMoment(undefined)
-    const timed = tracks.filter((x) => !x.constant)
+    // (a kit's resource is no conditional: nothing to work out)
+    const timed = tracks.filter((x) => !x.constant && !x.resource)
     const onField = onFieldAt(sim, shownFrame)
     onMoment({
       frame: shownFrame,
@@ -2096,6 +2098,14 @@ const valueSx = {
 /** What a track's name and states are, from its sheet */
 /** What a track's name and states are, from its sheet (`internal`: its sheet does not show it) */
 function trackInfo(track: TimelineTrack, teamData: TeamData | undefined) {
+  if (track.resource)
+    return {
+      label: track.resource.name as ReactNode,
+      title: track.resource.about,
+      condition: track.resource.name,
+      source: track.resource.about,
+      internal: false,
+    }
   const fallback = track.path[track.path.length - 1] as ReactNode
   if (!teamData) return { label: fallback, internal: false }
   const info = describeTimed(
@@ -2390,7 +2400,7 @@ function TrackRow({
                 '@container (max-width: 15px)': { display: 'none' },
               }}
             >
-              {+seg.value / track.max > 0.55 ? seg.value : ''}
+              {+seg.value / track.max > 0.55 ? (seg.text ?? seg.value) : ''}
             </Box>
           </Box>
         ) : (
@@ -2436,7 +2446,7 @@ function TrackValue({
       {!value ? (
         '–'
       ) : track.kind === 'steps' ? (
-        value
+        trackTextAt(track, frame)
       ) : value === 'on' ? (
         t('teamOpt.timeline.on', 'on')
       ) : (
@@ -2820,7 +2830,7 @@ function ReadoutTrack({
 }) {
   const info = useTrackInfo(track, teamData)
   const shortName = useShortName()
-  const value = trackValueAt(track, frame)
+  const value = trackTextAt(track, frame)
   return (
     <Box
       sx={{ display: 'flex', alignItems: 'baseline', gap: 0.5, minWidth: 0 }}
@@ -3231,6 +3241,7 @@ function Meter({
   const info = useTrackInfo(track, teamData)
   const shortName = useShortName()
   const now = trackValueAt(track, frame)
+  const text = trackTextAt(track, frame)
   const value = +now || 0
   return (
     <Box
@@ -3265,13 +3276,19 @@ function Meter({
           </Box>
         </Tooltip>
         <Box component="span" sx={{ fontWeight: 650, flexShrink: 0, ...numSx }}>
-          {value}
-          <Box
-            component="span"
-            sx={{ color: 'text.disabled', fontWeight: 500 }}
-          >
-            /{track.max}
-          </Box>
+          {text && text !== now ? (
+            text
+          ) : (
+            <>
+              {value}
+              <Box
+                component="span"
+                sx={{ color: 'text.disabled', fontWeight: 500 }}
+              >
+                /{track.max}
+              </Box>
+            </>
+          )}
         </Box>
       </Box>
       <Box
@@ -3295,7 +3312,7 @@ function Meter({
           })}
         />
       </Box>
-      {value > 0 && (
+      {value > 0 && !track.resource && (
         <Box sx={effectsSx}>
           <EffectsOf parts={[{ track, value: now }]} effects={effects} />
         </Box>

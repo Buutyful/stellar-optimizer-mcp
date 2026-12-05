@@ -68,6 +68,7 @@ export function createSimCore(
     push,
     reactions,
     selfInfuse,
+    setResource,
     setState,
     speedWindows,
     states,
@@ -477,6 +478,8 @@ export function createSimCore(
     },
     state: (owner, path, value, snapshot) =>
       setState(t, owner, path, value, snapshot),
+    resource: (owner, name, value, display) =>
+      setResource(t, owner, name, value, display),
     infuse(element, delay, duration, recipient) {
       const start = t + Math.max(0, delay)
       infusions.push({
