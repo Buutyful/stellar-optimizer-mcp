@@ -41,6 +41,7 @@ import { useTranslation } from 'react-i18next'
 import { readAutoRankEquipment } from './autoRankEquipment'
 import { teamRunRotationForRun } from './rotationReplay'
 import { playedRotationKey } from './rotationStore'
+import { libraryContext, saveLibraryBuilds } from './runCache/buildLibrary'
 import { engineVersion } from './runCache/engineVersion'
 import { findCachedRun, saveCachedRun, takeRunCache } from './runCache/runCache'
 import { runErrorMessage } from './runErrorMessage'
@@ -449,6 +450,7 @@ export function useTeamOptRun(teamId: string) {
         const fingerprint = version
           ? teamOptRunFingerprint(database, job, version)
           : undefined
+        const library = fingerprint ? libraryContext(database, job) : []
         const updates = {
           onResult: (result: TeamOptResult) => {
             const rotation = result.writtenRotation
@@ -522,8 +524,10 @@ export function useTeamOptRun(teamId: string) {
           !cancelled &&
           found?.type === 'done' &&
           found.savedAt === shown?.savedAt
-        )
+        ) {
           void saveCachedRun(fingerprint, version, teamId, found)
+          void saveLibraryBuilds(library, found, fingerprint)
+        }
       } catch (e) {
         if (shown) {
           const optionsError =

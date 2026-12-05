@@ -1,3 +1,8 @@
+import type {
+  ArtifactSlotKey,
+  CharacterKey,
+} from '@genshin-optimizer/gi/consts'
+import type { ICharacterTalent } from '@genshin-optimizer/gi/schema'
 import type { TeamOptRunState } from '../useTeamOptRun'
 
 export type DoneRunState = Extract<TeamOptRunState, { type: 'done' }>
@@ -12,18 +17,87 @@ export interface CachedRun {
   lastUsedAt: number
 }
 
+/** A member's build a run found, for later runs to start from, and what it was found with */
+export interface LibraryBuild {
+  /** `${db}|${fingerprint}|${characterKey}` */
+  id: string
+  /** The database it is from (`ArtCharDatabase.dbIndex`): its artifact and weapon ids */
+  db: number
+  characterKey: CharacterKey
+  /** The other members, sorted */
+  teammates: CharacterKey[]
+  constellation: number
+  level: number
+  ascension: number
+  talent: ICharacterTalent
+  rotationText?: string
+  /** The member's set rules (`setRuleKey`) */
+  requireSet: string
+  artifactIds: Partial<Record<ArtifactSlotKey, string>>
+  weaponId?: string
+  teamDps: number
+  memberDps: number
+  fingerprint: string
+  foundAt: number
+}
+
 /** Where the run cache keeps its entries: this browser's IndexedDB, or memory */
 export interface RunCacheStore {
   getRun(fingerprint: string): Promise<CachedRun | undefined>
   putRun(entry: CachedRun): Promise<void>
+  /** Keeps the better of a build and the one already kept under its id */
+  putBuilds(builds: LibraryBuild[]): Promise<void>
+  getBuilds(db: number, characterKey: CharacterKey): Promise<LibraryBuild[]>
   clear(): Promise<void>
 }
 
 /** The results kept: the least recently used go first */
 export const MAX_CACHED_RUNS = 100
+/** The builds kept per character (`buildsToDrop`) */
+export const MAX_BUILDS_PER_CHARACTER = 30
 
-export function memoryRunCacheStore(max = MAX_CACHED_RUNS): RunCacheStore {
+const contextOf = ({ teammates, constellation }: LibraryBuild) =>
+  `${teammates.join()}|${constellation}`
+
+/**
+ * One character's builds past `max` to drop: the best for each context (teammates and
+ * constellation) stays, then the latest
+ */
+export function buildsToDrop(
+  builds: LibraryBuild[],
+  max = MAX_BUILDS_PER_CHARACTER
+): LibraryBuild[] {
+  if (builds.length <= max) return []
+  const latest = [...builds].sort((a, b) => b.foundAt - a.foundAt)
+  const best = new Map<string, LibraryBuild>()
+  for (const build of latest) {
+    const known = best.get(contextOf(build))
+    if (!known || build.teamDps > known.teamDps)
+      best.set(contextOf(build), build)
+  }
+  const kept = new Set(
+    [...best.values()].sort((a, b) => b.foundAt - a.foundAt).slice(0, max)
+  )
+  for (const build of latest) {
+    if (kept.size >= max) break
+    kept.add(build)
+  }
+  return builds.filter((build) => !kept.has(build))
+}
+
+const better = (build: LibraryBuild, known: LibraryBuild | undefined) =>
+  !known || build.teamDps >= known.teamDps
+
+export function memoryRunCacheStore(
+  max = MAX_CACHED_RUNS,
+  maxBuilds = MAX_BUILDS_PER_CHARACTER
+): RunCacheStore {
   const runs = new Map<string, CachedRun>()
+  const builds = new Map<string, LibraryBuild>()
+  const buildsOf = (db: number, characterKey: CharacterKey) =>
+    [...builds.values()].filter(
+      (build) => build.db === db && build.characterKey === characterKey
+    )
   return {
     async getRun(fingerprint) {
       const entry = runs.get(fingerprint)
@@ -38,8 +112,19 @@ export function memoryRunCacheStore(max = MAX_CACHED_RUNS): RunCacheStore {
       for (const old of oldest.slice(0, Math.max(0, runs.size - max)))
         runs.delete(old.fingerprint)
     },
+    async putBuilds(next) {
+      for (const build of next)
+        if (better(build, builds.get(build.id))) builds.set(build.id, build)
+      for (const { db, characterKey } of next)
+        for (const old of buildsToDrop(buildsOf(db, characterKey), maxBuilds))
+          builds.delete(old.id)
+    },
+    async getBuilds(db, characterKey) {
+      return buildsOf(db, characterKey)
+    },
     async clear() {
       runs.clear()
+      builds.clear()
     },
   }
 }
@@ -49,8 +134,10 @@ export function memoryRunCacheStore(max = MAX_CACHED_RUNS): RunCacheStore {
  * tabs, cleared on its own
  */
 const DB_NAME = 'stellar-opt-cache'
-const DB_VERSION = 1
+const DB_VERSION = 2
 const RUNS = 'runs'
+const BUILDS = 'builds'
+const BY_CHARACTER = 'character'
 
 const settled = <T>(request: IDBRequest<T>) =>
   new Promise<T>((resolve, reject) => {
@@ -75,6 +162,11 @@ function openCache(): Promise<IDBDatabase> {
           'lastUsedAt',
           'lastUsedAt'
         )
+      if (!db.objectStoreNames.contains(BUILDS))
+        db.createObjectStore(BUILDS, { keyPath: 'id' }).createIndex(
+          BY_CHARACTER,
+          ['db', 'characterKey']
+        )
     }
     request.onsuccess = () => resolve(request.result)
     request.onerror = () => reject(request.error)
@@ -82,7 +174,10 @@ function openCache(): Promise<IDBDatabase> {
   })
 }
 
-export function indexedDbRunCacheStore(max = MAX_CACHED_RUNS): RunCacheStore {
+export function indexedDbRunCacheStore(
+  max = MAX_CACHED_RUNS,
+  maxBuilds = MAX_BUILDS_PER_CHARACTER
+): RunCacheStore {
   let opened: Promise<IDBDatabase> | undefined
   const db = () => {
     opened ??= openCache().catch((error) => {
@@ -120,9 +215,42 @@ export function indexedDbRunCacheStore(max = MAX_CACHED_RUNS): RunCacheStore {
       }
       await committed(transaction)
     },
+    async putBuilds(next) {
+      const transaction = (await db()).transaction(BUILDS, 'readwrite')
+      const builds = transaction.objectStore(BUILDS)
+      for (const build of next) {
+        const known = (await settled(builds.get(build.id))) as
+          | LibraryBuild
+          | undefined
+        if (better(build, known)) builds.put(build)
+      }
+      const characters = new Map(
+        next.map(({ db, characterKey }) => [
+          `${db}|${characterKey}`,
+          [db, characterKey],
+        ])
+      )
+      for (const key of characters.values()) {
+        const kept = (await settled(
+          builds.index(BY_CHARACTER).getAll(key)
+        )) as LibraryBuild[]
+        for (const old of buildsToDrop(kept, maxBuilds)) builds.delete(old.id)
+      }
+      await committed(transaction)
+    },
+    async getBuilds(dbIndex, characterKey) {
+      const transaction = (await db()).transaction(BUILDS, 'readonly')
+      return (await settled(
+        transaction
+          .objectStore(BUILDS)
+          .index(BY_CHARACTER)
+          .getAll([dbIndex, characterKey])
+      )) as LibraryBuild[]
+    },
     async clear() {
-      const transaction = (await db()).transaction(RUNS, 'readwrite')
+      const transaction = (await db()).transaction([RUNS, BUILDS], 'readwrite')
       transaction.objectStore(RUNS).clear()
+      transaction.objectStore(BUILDS).clear()
       await committed(transaction)
     },
   }
