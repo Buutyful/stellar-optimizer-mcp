@@ -1,0 +1,102 @@
+import type { TeamOptRunJob } from '@genshin-optimizer/engine/optimizers/team'
+import { teamOptRunFingerprint } from '@genshin-optimizer/engine/optimizers/team'
+import type { ArtCharDatabase } from '@genshin-optimizer/gi/db'
+import type { DoneRunState } from './cacheStore'
+import { runCacheStore } from './cacheStore'
+
+/**
+ * How a run uses the cache: `use` takes a result found before with the same fingerprint; `refresh`
+ * searches again; `off` searches again from the members' own gear (a cold reference run)
+ */
+export type RunCacheMode = 'use' | 'refresh' | 'off'
+
+const nextModes = new Map<string, RunCacheMode>()
+
+/** How the team's next run uses the cache (the agent's `cache`, the run dialog's Start fresh) */
+export function setNextRunCache(teamId: string, mode: RunCacheMode) {
+  nextModes.set(teamId, mode)
+}
+
+/** How this run uses the cache: as set for it, else `use` */
+export function takeRunCache(teamId: string): RunCacheMode {
+  const mode = nextModes.get(teamId) ?? 'use'
+  nextModes.delete(teamId)
+  return mode
+}
+
+/** (a cache that fails, as IndexedDB can, is a cache that has nothing) */
+async function quietly<T>(work: () => Promise<T>): Promise<T | undefined> {
+  try {
+    return await work()
+  } catch (error) {
+    console.warn('Team optimize run cache:', error)
+    return undefined
+  }
+}
+
+/**
+ * The result a run with this job would find, found before: with the same fingerprint, or for a Quick
+ * search the same with a Full one (with the fingerprint it is kept under)
+ */
+export async function findCachedRun(
+  database: ArtCharDatabase,
+  job: TeamOptRunJob,
+  version: string
+): Promise<DoneRunState | undefined> {
+  const keys = [
+    teamOptRunFingerprint(database, job, version),
+    job.teamOpt.fullSearch
+      ? undefined
+      : teamOptRunFingerprint(
+          database,
+          { ...job, teamOpt: { ...job.teamOpt, fullSearch: true } },
+          version
+        ),
+  ]
+  for (const key of keys) {
+    if (!key) continue
+    const entry = await quietly(() => runCacheStore().getRun(key))
+    if (entry) return { ...entry.state, fingerprint: key }
+  }
+  return undefined
+}
+
+const dpsOf = ({ result }: DoneRunState) =>
+  result.after.total / (result.rotationTime || 1)
+
+/**
+ * Keeps a run's result under its fingerprint. A better one already kept for it stays: a run can
+ * settle below a team another one found.
+ */
+export async function saveCachedRun(
+  fingerprint: string,
+  version: string,
+  teamId: string,
+  state: DoneRunState
+) {
+  const store = runCacheStore()
+  const known = await quietly(() => store.getRun(fingerprint))
+  if (known && dpsOf(known.state) > dpsOf(state)) return
+  const {
+    cache: _hit,
+    fingerprint: _key,
+    optionsRunning: _running,
+    ...kept
+  } = state
+  const now = Date.now()
+  await quietly(() =>
+    store.putRun({
+      fingerprint,
+      engineVersion: version,
+      teamId,
+      state: kept,
+      createdAt: known?.createdAt ?? now,
+      lastUsedAt: now,
+    })
+  )
+}
+
+/** Forgets every result kept */
+export async function clearRunCache() {
+  await quietly(() => runCacheStore().clear())
+}

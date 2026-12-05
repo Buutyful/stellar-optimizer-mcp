@@ -142,6 +142,22 @@ async function untilRotationPlayed(
 }
 
 /**
+ * Whether the page shows the result of a run started at `startedAt`: one found since (a result
+ * saved before it was `previous`), or one the cache gave since, which keeps when it was found
+ */
+export function isNewResult(
+  state: TeamOptRunState,
+  previous: number | undefined,
+  startedAt: number
+) {
+  return (
+    state.type === 'done' &&
+    (state.savedAt !== previous ||
+      (state.cache !== undefined && state.cache.at >= startedAt))
+  )
+}
+
+/**
  * Runs Optimize gear on the team's page in the tab (opening it), as its dialog's Start does, and
  * waits for the result
  */
@@ -185,6 +201,7 @@ export const runTeamOptimize: Command = async (context, args) => {
     const current = agentTeamOptPage(teamId) ?? page
     const was = current.state()
     const previous = was.type === 'done' ? was.savedAt : undefined
+    const startedAt = Date.now()
     labelNextRun(teamId, runLabel)
     current.start()
     let sawRunning = false
@@ -197,7 +214,7 @@ export const runTeamOptimize: Command = async (context, args) => {
         sawRunning = true
         return undefined
       }
-      if (state.type === 'done' && state.savedAt !== previous) return { state }
+      if (isNewResult(state, previous, startedAt)) return { state }
       return sawRunning ? { state, cancelled: true } : undefined
     }, waitMs)
   }

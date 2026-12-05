@@ -54,6 +54,7 @@ import { MemberAvatar } from './MemberAvatar'
 import { AnimatedNumber } from './motion'
 import { DialogHead } from './OptionTile'
 import { useTimedSetEffects } from './rotationReplay'
+import { setNextRunCache } from './runCache/runCache'
 import type { MemberErHint, TeamEnergy } from './TeamEnergy'
 import { setOptConfigEr, TeamEnergyDrawer, useTeamEnergy } from './TeamEnergy'
 import {
@@ -467,6 +468,27 @@ export function RunDialog({
                   {t('teamOpt.directStats.run', 'Calculate DPS')}
                 </Button>
               )}
+              <Tooltip
+                title={t(
+                  'teamOpt.runDialog.startFreshInfo',
+                  'Searches again even when a result was found before with these exact settings, gear and rotation (Start shows that result at once).'
+                )}
+              >
+                <span>
+                  <Button
+                    color="inherit"
+                    size="small"
+                    disabled={!canStart}
+                    onClick={() => {
+                      setNextRunCache(teamId, 'refresh')
+                      onClose()
+                      onStart()
+                    }}
+                  >
+                    {t('teamOpt.runDialog.startFresh', 'Start fresh')}
+                  </Button>
+                </span>
+              </Tooltip>
               <Button
                 variant="contained"
                 startIcon={<TrendingUpIcon />}

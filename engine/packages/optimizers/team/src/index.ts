@@ -18,6 +18,7 @@ export {
   startTeamOptWorker,
   TeamOptWorkerUnavailable,
 } from './runClient'
+export { teamOptRunFingerprint } from './runFingerprint'
 export type { TeamOptStatus } from './runSolver'
 export { initStatus, teamOptSolver } from './runSolver'
 export type { TeamOptRunJob, TeamOptRunRotation } from './runTeam'

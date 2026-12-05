@@ -11,6 +11,7 @@ import { saveAgentRuns } from '@genshin-optimizer/gi/ui'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentContext } from './common'
 import { compareRuns, labelNextRun, recordRun } from './runHistory'
+import { isNewResult } from './teamOpt'
 import { teamOptions } from './teamOptions'
 import { resultSummary } from './teamOptResult'
 import { addWeapon, agentWeaponIds, removeWeapon } from './weapons'
@@ -320,5 +321,26 @@ describe('weapons for what-ifs', () => {
     })
     // (his own Dull Blade and the Lv. 1 Cool Steel stay left out, as for the team)
     expect(teamOpt.includedWeapons).toBeUndefined()
+  })
+})
+
+describe('following a run the agent started', () => {
+  const done = (savedAt: number, cacheAt?: number) =>
+    ({
+      type: 'done',
+      savedAt,
+      ...(cacheAt === undefined
+        ? {}
+        : { cache: { hit: 'exact', at: cacheAt } }),
+    }) as unknown as Parameters<typeof isNewResult>[0]
+  it('ends on a result found since the start', () => {
+    expect(isNewResult(done(5), 4, 100)).toBe(true)
+    expect(isNewResult(done(4), 4, 100)).toBe(false)
+    expect(isNewResult({ type: 'running', startTime: 0 }, 4, 100)).toBe(false)
+  })
+  it('ends on a result the cache gave since the start, though it was found before', () => {
+    expect(isNewResult(done(4, 150), 4, 100)).toBe(true)
+    // (shown by an earlier run: not this one's)
+    expect(isNewResult(done(4, 50), 4, 100)).toBe(false)
   })
 })
