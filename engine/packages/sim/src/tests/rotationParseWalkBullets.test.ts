@@ -74,6 +74,23 @@ describe('a string carrying on (N3-4)', () => {
   })
 })
 
+describe('a string past 6 hits (N7, N10)', () => {
+  it('reads the whole number and skips it with a warning, never as N1 or N2', () => {
+    const r = parse('Bennett N10 N7 N20 N3-14 N0 N6', ['Bennett'])
+    expect(r.steps[0].actions.map((a) => [a.kind, a.count])).toEqual([
+      ['normal', 6],
+    ])
+    for (const word of ['N10', 'N7', 'N20', 'N3-14'])
+      expect(r.warnings).toContain(
+        `Bennett: "${word}": no Normal Attack string is longer than 6 hits; write a longer run as strings, as N5 N5 (skipped)`
+      )
+    expect(r.warnings).toContain(
+      'Bennett: "N0": write how many hits, as N3 (skipped)'
+    )
+    expect(r.warnings.join(' ')).not.toContain('is not an action')
+  })
+})
+
 describe("Chasca's bullets (CA[bullets=N], gcsim aim[bullets=N])", () => {
   const charged = (text: string, who: CharacterKey[] = ['Chasca']) => {
     const r = parse(text, who)

@@ -21,6 +21,9 @@ const SKILL_STACKS: Partial<Record<CharacterKey, number>> = { Beidou: 2 }
 /** Members whose Skill can recall their summon while it is out ("E[recast]") */
 const SKILL_RECAST: Partial<Record<CharacterKey, true>> = { Fischl: true }
 
+/** The longest Normal Attack string any character has ("N6") */
+const LONGEST_STRING = 6
+
 /** "[movement=6]" after an action (gcsim's movement param), with a Skill's or Burst's "?" after it */
 const MOVEMENT_WORD = /\[\s*movement\s*=\s*([^\]]*?)\s*\](\?)?/iy
 
@@ -304,7 +307,7 @@ export function parseActions(
     .join(' ')
   const rangeWord = /\s*out(?![a-z])([^\s]*)/iy
   const token =
-    /\s*(?:(w)\s*((?:k\s*)?[\d.]+f?|k)|(h|t)?(e)([?!])?|(q)(\?)?|(n)\s*([1-6](?:-[1-6])?)|(ca|c)(\d+)?(f)?(?:\[\s*(?:((?:beams|bullets)\s*=\s*\d+)|(cancel|early_cancel\s*=\s*1)|(weakspot(?:\s*=\s*1)?))\s*\])?|([hl])?(p)(\[\s*collision(?:\s*=\s*([\d.]+))?\s*\])?|(d)(\?)?|(j))/iy
+    /\s*(?:(w)\s*((?:k\s*)?[\d.]+f?|k)|(h|t)?(e)([?!])?|(q)(\?)?|(n)\s*(\d+(?:-\d+)?)|(ca|c)(\d+)?(f)?(?:\[\s*(?:((?:beams|bullets)\s*=\s*\d+)|(cancel|early_cancel\s*=\s*1)|(weakspot(?:\s*=\s*1)?))\s*\])?|([hl])?(p)(\[\s*collision(?:\s*=\s*([\d.]+))?\s*\])?|(d)(\?)?|(j))/iy
   let i = 0
   const s = expandRepeats(cleaned, warnings, who).trim()
   while (i < s.length) {
@@ -475,7 +478,13 @@ export function parseActions(
     } else if (m[8]) {
       // "N3-4": the string carrying on from its 3rd hit to its 4th
       const [first, last] = m[9].split('-').map(Number)
-      if (last === undefined)
+      if (first < 1 || last < 1)
+        warnings.push(`${who}: "${raw}": write how many hits, as N3 (skipped)`)
+      else if (Math.max(first, last ?? first) > LONGEST_STRING)
+        warnings.push(
+          `${who}: "${raw}": no Normal Attack string is longer than ${LONGEST_STRING} hits; write a longer run as strings, as N5 N5 (skipped)`
+        )
+      else if (last === undefined)
         actions.push({ kind: 'normal', count: first, text: raw })
       else if (last >= first)
         actions.push({
