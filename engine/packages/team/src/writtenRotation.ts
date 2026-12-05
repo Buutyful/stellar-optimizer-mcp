@@ -110,6 +110,19 @@ function burstEveryOf(
   return Object.values(every).some((n) => n !== 1) ? every : undefined
 }
 
+/**
+ * A cadence the ER calculator counts per counted rotation, in the written rotation's copies
+ * (`share` of them: an opener counted from the start is one of the rotations, not a copy; a "Q?"
+ * every 2nd of First 4 is every 2.7th counted rotation, still every 2nd of its 3 copies)
+ */
+const inCopies = (
+  burstEvery: Partial<Record<CharacterKey, number>>,
+  share: number
+) =>
+  Object.fromEntries(
+    Object.entries(burstEvery).map(([k, n]) => [k, (n ?? 1) * share])
+  ) as Partial<Record<CharacterKey, number>>
+
 /** KQM theorycrafting's Automatic ER Burst cadence per member */
 export function kqmBurstEvery(kqm: TeamOptKqm | undefined) {
   return burstEveryOf(kqm?.energySource, kqm?.energyCalculator)
@@ -335,11 +348,15 @@ function prepareWritten({
       openerIsCounted(timing))
   // (a Burst every Nth rotation: N written rotations played as one, timing edits kept per copy;
   // the first few counted from the start: just those, played once)
+  const copies =
+    first === undefined ? undefined : first - (openerCounted ? 1 : 0)
   const nth = burstEvery
     ? everyNthBursts(
         rotation,
-        burstEvery,
-        first === undefined ? undefined : first - (openerCounted ? 1 : 0)
+        copies !== undefined && first && copies < first
+          ? inCopies(burstEvery, copies / first)
+          : burstEvery,
+        copies
       )
     : undefined
   const edits = frameOverrides(rotation, timing.edits)

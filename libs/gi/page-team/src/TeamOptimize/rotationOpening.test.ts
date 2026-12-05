@@ -314,6 +314,37 @@ describe('the first rotation from no energy', () => {
     })
   })
 
+  it('plays a Burst every 2nd of the first 4 in every 2nd copy when the opener is one of them', () => {
+    // (a player report: First 4 with the opener counted read Columbina's "Q?" as every 4th, one
+    // Burst in the 3 copies, and her Min ER fell to 100%: the cadence counts the opener, the
+    // copies don't)
+    database.teams.set(teamId, { fightSettings: { fullEnergy: true } })
+    const text = 'Bennett E Q? W16 -> Sucrose E Q'
+    const opener = 'Bennett E W16 -> Sucrose E'
+    const timing = { edits: {}, rotations: 4, countOpener: true }
+    const replay = teamRotationEnergy({
+      ...playArgs,
+      text,
+      saved: { opener, timing, frameData: {} },
+    })!
+    const every = replay.energy!.members.Bennett!.burstEvery!
+    expect(every).toBeGreaterThan(1.5)
+    expect(every).toBeLessThan(3)
+    const played = simulateWritten({
+      ...playArgs,
+      timing,
+      text,
+      opener,
+      burstEvery: { Bennett: every, Sucrose: 1 },
+    })!
+    const bursts = (key: CharacterKey) =>
+      played.sim!.actions.filter(
+        (a) => /^Q\??$/.test(a.text) && a.characterKey === key
+      ).length
+    expect(bursts('Sucrose')).toBe(3)
+    expect(bursts('Bennett')).toBe(2)
+  })
+
   it('numbers the actions of every rotation a Burst every 2nd plays by their written step', () => {
     // (a player report: with a Burst every 2nd rotation, the second copy's actions showed as
     // automatic entries on the timeline: their numbers ran past the written rotation)
