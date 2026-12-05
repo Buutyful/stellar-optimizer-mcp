@@ -313,6 +313,41 @@ describe('team.teamOpt (Team Optimize settings)', () => {
     expect(team('perfect')).toBe('perfect')
     expect(team(50)).toBeUndefined()
   })
+  it('keeps a Custom standard in full, its rolls alone when nothing else is set', () => {
+    const team = (standard: unknown) =>
+      validateTeamOpt({ kqm: { refinement5: 1, refinement4: 5, standard } })
+        ?.kqm?.standard
+    const full = {
+      rolls: 38,
+      liners: 3,
+      highest: true,
+      limits: {
+        critRate_: { min: 10, max: 10 },
+        enerRech_: { min: 4, max: 8 },
+        atk: { max: 0 },
+        eleMas: { min: 2 },
+      },
+    }
+    expect(team(full)).toEqual(full)
+    // (a limit that cannot hold, an unknown stat, a least of 0 and a 4-liner are dropped)
+    expect(
+      team({
+        rolls: 30,
+        liners: 4,
+        highest: false,
+        limits: {
+          critRate_: { min: 9, max: 3 },
+          speed: { min: 1 },
+          hp: { min: 0 },
+          critDMG_: { min: 0, max: 12 },
+        },
+      })
+    ).toEqual({ rolls: 30, limits: { critDMG_: { max: 12 } } })
+    expect(team({ rolls: 33, limits: {} })).toBe(33)
+    // (3-liners hold 40 rolls)
+    expect(team({ rolls: 42, liners: 3 })).toBeUndefined()
+    expect(team({ rolls: 42 })).toBe(42)
+  })
   it('reads a standard saved as placed rolls: a preset as its tier, any other number as Custom', () => {
     const kqm = (rolls: unknown, memberRolls?: unknown) =>
       validateTeamOpt({

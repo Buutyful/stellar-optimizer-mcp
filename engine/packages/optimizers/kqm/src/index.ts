@@ -7,6 +7,7 @@ export {
   kqmBuildRarity,
   kqmBuildRollValue,
   kqmChosenRolls,
+  kqmRollCounts,
   kqmSandsKeys,
   kqmSets,
   kqmSetsId,

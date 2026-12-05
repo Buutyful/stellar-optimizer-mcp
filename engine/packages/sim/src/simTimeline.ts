@@ -11,6 +11,8 @@ import type {
   SimBuffSnapshot,
   SimBuffWindow,
   SimHit,
+  SimResourceDisplay,
+  SimResourceWindow,
 } from './types'
 
 /** Native queues run enemy tasks, character tasks, then core tasks each frame. */
@@ -162,6 +164,35 @@ export function createSimTimeline({
     addWindow(next)
   }
   const liveStates = new Map<string, SimBuffWindow>()
+  const resources: SimResourceWindow[] = []
+  const liveResources = new Map<string, SimResourceWindow>()
+  /** A kit resource's value from frame `t` (`SimContext.resource`) */
+  const setResource = (
+    t: number,
+    owner: CharacterKey,
+    name: string,
+    value: number,
+    display: SimResourceDisplay
+  ) => {
+    const key = `${owner}.${name}`
+    const previous = liveResources.get(key)
+    if (previous?.value === value && previous.text === display.text) return
+    if (previous?.start === t) {
+      Object.assign(previous, { value, ...display, text: display.text })
+      return
+    }
+    if (previous) previous.end = t
+    const next = {
+      owner,
+      name,
+      value,
+      ...display,
+      start: t,
+      end: Number.MAX_SAFE_INTEGER,
+    }
+    liveResources.set(key, next)
+    resources.push(next)
+  }
   const characterTasks = new Set<{ member: CharacterKey; end: number }>()
   /** The enemy's task queue (atEnemy) and the end of its current hitlag freeze */
   const enemyTasks = new Set<{ end: number }>()
@@ -333,8 +364,10 @@ export function createSimTimeline({
     playerAura,
     push,
     reactions,
+    resources,
     runUntil,
     selfInfuse,
+    setResource,
     setState,
     speedWindows,
     states,

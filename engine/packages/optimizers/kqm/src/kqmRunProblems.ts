@@ -18,7 +18,7 @@ import type {
 } from '@genshin-optimizer/gi/consts'
 import type { ICachedWeapon, StatFilters } from '@genshin-optimizer/gi/db'
 import type { KqmSetSearch } from '@genshin-optimizer/gi/solver'
-import { kqmStandardOf } from '@genshin-optimizer/gi/solver'
+import { kqmStandardOf, sameKqmStandard } from '@genshin-optimizer/gi/solver'
 import { getWeaponStat } from '@genshin-optimizer/gi/stats'
 import type { Data } from '@genshin-optimizer/gi/wr'
 import type { KqmRunRequest } from './kqm'
@@ -427,7 +427,7 @@ export function createKqmRunProblems(
       // (another run's build, while its weapon is allowed here and its standard the same)
       builds[m.characterKey] =
         start &&
-        kqmStandardOf(start.standard) === standard &&
+        sameKqmStandard(kqmStandardOf(start.standard), standard) &&
         space.weapons.some(
           (w) =>
             w.key === start.weapon.key &&

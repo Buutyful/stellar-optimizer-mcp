@@ -215,6 +215,7 @@ vi.mock('@genshin-optimizer/engine/optimizers/kqm', () => ({
     kqm?: { standard?: string; memberStandards?: Record<string, string> }
   ) => kqm?.memberStandards?.[key] ?? kqm?.standard ?? 'kqms',
   kqmChosenRolls: (build: { rolls: object }) => build.rolls,
+  kqmRollCounts: () => undefined,
   kqmResultStandardChanged: () => false,
   kqmLockedWeapon: (
     key: string,
@@ -579,6 +580,107 @@ describe('KQM first-time setup', () => {
     const back = generated()
     expect(back.standard).toBeUndefined()
     expect(back.memberStandards).toBeUndefined()
+  })
+  it('sets a member’s Custom in full: 3-liners, max rolls, and substats exactly or in a range', async () => {
+    const start = vi.fn()
+    render(<Setup start={start} />, { wrapper: wrap })
+    const generated = () => {
+      // (an open editor hides the page from the accessibility tree)
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Generate builds', hidden: true })
+      )
+      return start.mock.lastCall![0].kqm
+    }
+    fireEvent.mouseDown(
+      screen.getByRole('combobox', { name: 'Every member’s artifacts' })
+    )
+    fireEvent.click(await screen.findByRole('option', { name: /^Custom/ }))
+    const box = () =>
+      screen.getByLabelText('Shenhe artifact rolls', {
+        selector: 'input',
+      }) as HTMLInputElement
+    fireEvent.change(box(), { target: { value: '45' } })
+    fireEvent.click(
+      screen.getByRole('button', { name: 'More Shenhe artifact settings' })
+    )
+    const editor = await screen.findByRole('dialog', {
+      name: 'Custom artifacts for Shenhe',
+    })
+    const pick = (name: string) =>
+      fireEvent.click(within(editor).getByRole('radio', { name }))
+    // (3-liners hold 40 rolls: the 45 typed in comes down to it)
+    pick('3-liners')
+    pick('Max')
+    expect(generated().memberStandards.Shenhe).toEqual({
+      rolls: 40,
+      liners: 3,
+      highest: true,
+    })
+    const mode = async (stat: string, option: RegExp) => {
+      fireEvent.mouseDown(
+        within(editor).getByRole('combobox', { name: `${stat} rolls` })
+      )
+      fireEvent.click(await screen.findByRole('option', { name: option }))
+    }
+    const number = (name: string, value: string) =>
+      fireEvent.change(within(editor).getByLabelText(name), {
+        target: { value },
+      })
+    await mode('CR', /^Exactly/)
+    number('CR rolls, exactly', '10')
+    await mode('ER', /^Range/)
+    number('ER rolls, at least', '4')
+    number('ER rolls, at most', '8')
+    // (flat ATK, by its key in the tests' translations)
+    await mode('atk', /^Exactly/)
+    number('atk rolls, exactly', '0')
+    expect(within(editor).getByRole('status').textContent).toBe(
+      '14 of 40 wanted rolls set · 26 placed by KQM'
+    )
+    expect(generated().memberStandards.Shenhe).toEqual({
+      rolls: 40,
+      liners: 3,
+      highest: true,
+      limits: {
+        critRate_: { min: 10, max: 10 },
+        enerRech_: { min: 4, max: 8 },
+        atk: { max: 0 },
+      },
+    })
+    // (more set rolls than wanted ones, or more than a stat can hold: marked, the last right
+    // settings kept)
+    number('Wanted rolls', '12')
+    expect(within(editor).getByRole('status').textContent).toMatch(
+      /more than the wanted rolls/
+    )
+    number('Wanted rolls', '40')
+    number('CR rolls, exactly', '39')
+    expect(
+      within(editor)
+        .getByLabelText('CR rolls, exactly')
+        .getAttribute('aria-invalid')
+    ).toBe('true')
+    expect(generated().memberStandards.Shenhe.limits.critRate_).toEqual({
+      min: 10,
+      max: 10,
+    })
+    // (a stat holds a line and every upgrade on each piece that can have it: 3-liners' 5, 25 in all)
+    number('CR rolls, exactly', '26')
+    expect(within(editor).getByRole('status').textContent).toBe(
+      'CR: At most 25'
+    )
+    number('CR rolls, exactly', '25')
+    expect(generated().memberStandards.Shenhe.limits.critRate_).toEqual({
+      min: 25,
+      max: 25,
+    })
+    number('CR rolls, exactly', '12')
+    fireEvent.click(within(editor).getByRole('button', { name: 'All free' }))
+    expect(generated().memberStandards.Shenhe).toEqual({
+      rolls: 40,
+      liners: 3,
+      highest: true,
+    })
   })
   it('locks a member’s weapon (Any by default), at a refinement, and unlocks it with Any', async () => {
     const seen: TeamOpt[] = []

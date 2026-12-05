@@ -130,6 +130,31 @@ export const kqmChosenRolls = (
       )
     : build.rolls
 
+/**
+ * A tier build's rolls as its pieces have them, each roll 1 (a 4★ piece's too, whose rolls are
+ * 0.8 as big in its stats): the wanted lines and their upgrades, the random ones, and the 4★
+ * pieces; none for KQMS or a build made before pieces kept their random rolls
+ */
+export function kqmRollCounts(
+  build: Pick<KqmBuild, 'sets' | 'standard' | 'layout'>
+): { wanted: KqmRolls; random: KqmRolls; fourStar: number } | undefined {
+  const layout = build.layout
+  if (!kqmTier(build.standard) || !layout?.length) return undefined
+  if (!layout.every((piece) => piece.random)) return undefined
+  const wanted: KqmRolls = {}
+  const random: KqmRolls = {}
+  for (const piece of layout) {
+    for (const k of piece.lines)
+      wanted[k] = (wanted[k] ?? 0) + 1 + (piece.ups[k] ?? 0)
+    for (const [k, n] of Object.entries(piece.random!) as [
+      SubstatKey,
+      number,
+    ][])
+      random[k] = (random[k] ?? 0) + n
+  }
+  return { wanted, random, fourStar: kqmBuildRarity(build).four }
+}
+
 /** A build's artifact stats, as the solver reads them (`dyn`: fractions for % stats) */
 export function kqmValues(
   build: Pick<KqmBuild, 'sets' | 'mains' | 'rolls' | 'standard'>

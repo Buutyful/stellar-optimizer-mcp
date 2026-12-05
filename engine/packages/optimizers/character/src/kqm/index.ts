@@ -45,10 +45,13 @@ export {
   KQM_SUBSTAT_ROLLS,
   KQM_TIER_MODEL,
   KQM_TIERS,
+  kqmCustomOf,
   kqmCustomTier,
   kqmRollValue,
+  kqmStandardId,
   kqmStandardOf,
   kqmTier,
   kqmTierModelOf,
   MAINS_SEARCHED,
+  sameKqmStandard,
 } from './standards.js'

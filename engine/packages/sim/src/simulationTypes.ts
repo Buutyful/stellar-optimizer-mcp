@@ -7,6 +7,7 @@ import type {
   SimContext,
   SimCountedBuff,
   SimHit,
+  SimResourceWindow,
 } from './types'
 
 export const MELEE: string[] = ['sword', 'claymore', 'polearm']
@@ -61,6 +62,8 @@ export interface SimulationResult {
   simOnlyBuffs?: { owner: CharacterKey; path: string[] }[]
   /** Each member's Nightsoul's Blessing, on the field or off (its kit's own state), in frames */
   nightsoulSpans?: { characterKey: CharacterKey; start: number; end: number }[]
+  /** The kits' resources over the kept rotation (`SimContext.resource`), for the timeline only */
+  resources?: SimResourceWindow[]
   /**
    * The enemy's auras over the kept rotation (with `auraTimeline`): from each frame, the auras
    * there (by aura, their durability) until the next entry

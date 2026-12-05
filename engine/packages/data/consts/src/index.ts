@@ -2,6 +2,8 @@ export type {
   ArtifactRarity,
   ArtifactSetKey,
   ArtifactSlotKey,
+  KqmCustomStandard,
+  KqmRollLimit,
   KqmStandardKey,
   MainStatKey,
   MainSubStatKey,
@@ -22,7 +24,10 @@ export {
   artMaxLevel,
   artSlotMainKeys,
   artSubstatRollData,
+  kqmCustomMaxRolls,
   kqmCustomRollRange,
+  kqmCustomValue,
+  kqmLimitMax,
 } from './artifact'
 export type {
   CharacterKey,
