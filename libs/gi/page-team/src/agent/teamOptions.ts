@@ -27,6 +27,7 @@ import {
   resolveCharacter,
   resolveMembers,
 } from './common'
+import { energyBreakdown, rotationSummary } from './energyBreakdown'
 import { agentWeaponIds, resolveWeaponKey, weaponLabel } from './weapons'
 
 export const ER_PATH = JSON.stringify(['basic', 'enerRech_'])
@@ -124,6 +125,18 @@ export function weaponChoice(
   }
 }
 
+/** Each member's own minimum Energy Recharge (percent), as Manual energy uses it */
+export function manualMinimums(database: ArtCharDatabase, teamId: string) {
+  return Object.fromEntries(
+    teamMembers(database, teamId).map(({ key, optConfigId }) => [
+      key,
+      database.optConfigs
+        .get(optConfigId)
+        ?.statFilters[ER_PATH]?.find((f) => !f.disabled)?.value ?? BASE_ER,
+    ])
+  ) as Partial<Record<CharacterKey, number>>
+}
+
 export function optionsSummary(database: ArtCharDatabase, teamId: string) {
   const teamOpt = database.teams.get(teamId)?.teamOpt ?? initTeamOpt()
   const members = teamMembers(database, teamId)
@@ -148,22 +161,16 @@ export function optionsSummary(database: ArtCharDatabase, teamId: string) {
     useOtherCharacters: teamOpt.useOtherChars,
     energy: manual ? 'manual' : 'auto',
     minEnergyRecharge: manual
-      ? Object.fromEntries(
-          members.map(({ key, optConfigId }) => [
-            key,
-            database.optConfigs
-              .get(optConfigId)
-              ?.statFilters[ER_PATH]?.find((f) => !f.disabled)?.value ??
-              BASE_ER,
-          ])
-        )
-      : 'worked out from the rotation when the run starts',
+      ? manualMinimums(database, teamId)
+      : 'worked out from the rotation for the weapons each build holds (energyBreakdown: with the weapons held now)',
     sets: Object.fromEntries(
       members.map(({ key, optConfigId }) => [
         key,
         setRules(database, optConfigId),
       ])
     ),
+    rotation: rotationSummary(database, teamId, teamOpt),
+    energyBreakdown: energyBreakdown(database, teamId, teamOpt),
   }
 }
 

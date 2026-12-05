@@ -37,6 +37,7 @@ import {
   teamSummary,
   wholeNumber,
 } from './common'
+import { investmentResults, runInvestment } from './investment'
 import { checkRotation, rotationParts } from './rotationCheck'
 import { compareRuns } from './runHistory'
 import { runTeamOptimize, teamOptions, teamResults } from './teamOpt'
@@ -413,6 +414,8 @@ const commands = new Map<string, Command>([
   ['list_weapons', listWeapons],
   ['add_weapon', addWeapon],
   ['remove_weapon', removeWeapon],
+  ['run_investment', runInvestment],
+  ['investment_results', investmentResults],
 ])
 
 export async function runAgentCommand(

@@ -18,9 +18,11 @@ import {
   requireTeam,
 } from './common'
 import { labelNextRun, recordRun } from './runHistory'
+import { teamOptions } from './teamOptions'
 import { agentTeamOptPage, untilAgentTeamOpt } from './teamOptPage'
 import type { Detail } from './teamOptResult'
 import { progressSummary, readDetail, resultSummary } from './teamOptResult'
+import { reachableAlternative, unmetSummary } from './unmet'
 
 export { teamOptions } from './teamOptions'
 
@@ -75,7 +77,16 @@ function stateSummary(
         status: 'error',
         message: state.message,
         setRulesUnmet: state.setRulesUnmet,
-        requirementsUnmet: state.requirementsUnmet,
+        ...(state.requirementsUnmet
+          ? {
+              requirementsUnmet: unmetSummary(state.requirementsUnmet),
+              alternative: reachableAlternative(
+                context.database,
+                teamId,
+                state.requirementsUnmet
+              ),
+            }
+          : {}),
       }
     case 'done':
       return {
@@ -168,22 +179,56 @@ export const runTeamOptimize: Command = async (context, args) => {
     throw new AgentCommandError(
       'This team is already being optimized: call team_results to follow it'
     )
-  const previous = before.type === 'done' ? before.savedAt : undefined
-  labelNextRun(teamId, label)
-  page.start()
-  let sawRunning = false
-  // (followed by team: the page may register again without leaving)
-  const end = await untilAgentTeamOpt(() => {
-    const current = agentTeamOptPage(teamId)
-    if (!current) return { left: true } as const
-    const state = current.state()
-    if (state.type === 'running') {
-      sawRunning = true
-      return undefined
+  const relax = args['onUnreachable'] === 'relax'
+  const started = Date.now()
+  const startAndFollow = (runLabel: string | undefined, waitMs: number) => {
+    const current = agentTeamOptPage(teamId) ?? page
+    const was = current.state()
+    const previous = was.type === 'done' ? was.savedAt : undefined
+    labelNextRun(teamId, runLabel)
+    current.start()
+    let sawRunning = false
+    // (followed by team: the page may register again without leaving)
+    return untilAgentTeamOpt(() => {
+      const now = agentTeamOptPage(teamId)
+      if (!now) return { left: true } as const
+      const state = now.state()
+      if (state.type === 'running') {
+        sawRunning = true
+        return undefined
+      }
+      if (state.type === 'done' && state.savedAt !== previous) return { state }
+      return sawRunning ? { state, cancelled: true } : undefined
+    }, waitMs)
+  }
+  let end = await startAndFollow(label, waitSeconds * 1000)
+  let relaxed: Record<string, unknown> | undefined
+  // (no build meets an Energy Recharge minimum: lowered to what was reached, run once more)
+  if (
+    relax &&
+    end &&
+    !('left' in end) &&
+    end.state.type === 'error' &&
+    end.state.requirementsUnmet
+  ) {
+    const alternative = reachableAlternative(
+      database,
+      teamId,
+      end.state.requirementsUnmet
+    )
+    if ('teamOptions' in alternative && alternative.teamOptions) {
+      teamOptions(context, alternative.teamOptions)
+      relaxed = {
+        unmet: unmetSummary(end.state.requirementsUnmet),
+        minEnergyRecharge: alternative.teamOptions.minEnergyRecharge,
+        note: 'The first run met no build with these minimums: they were lowered to what was reached and the team run again. Energy is manual now; team_options energy "auto" brings the calculator back.',
+      }
+      end = await startAndFollow(
+        `${label ?? 'run'} (ER lowered to reachable)`,
+        Math.max(1000, waitSeconds * 1000 - (Date.now() - started))
+      )
     }
-    if (state.type === 'done' && state.savedAt !== previous) return { state }
-    return sawRunning ? { state, cancelled: true } : undefined
-  }, waitSeconds * 1000)
+  }
   if (!end)
     return {
       teamId,
@@ -197,7 +242,8 @@ export const runTeamOptimize: Command = async (context, args) => {
     )
   if (end.cancelled && end.state.type !== 'error')
     throw new AgentCommandError('The run was stopped before it found a result')
-  return stateSummary(context, teamId, end.state, detail)
+  const summary = stateSummary(context, teamId, end.state, detail)
+  return relaxed ? { ...summary, relaxed } : summary
 }
 
 /** The team's Optimize gear result: of the run on its page, else the saved one */

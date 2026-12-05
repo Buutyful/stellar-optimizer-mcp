@@ -56,11 +56,13 @@ before it starts.
 | `check_rotation` | Plays a written rotation in the simulator and says what does not work (unreadable steps, failed actions, waits), without creating a team |
 | `open_team` | Creates the team with a template or a written rotation and shows its Team optimize page |
 | `show_team` | Shows one of your teams |
-| `team_options` | Reads or changes what Optimize gear does: members optimized, Quick or Full search, weapons too and which ones each member may get (`memberWeapons`: its own, any, only some, all but some), artifacts of other characters, Energy Recharge minimums, a 4-piece set a member must wear |
+| `team_options` | Reads or changes what Optimize gear does: members optimized, Quick or Full search, weapons too and which ones each member may get (`memberWeapons`: its own, any, only some, all but some), artifacts of other characters, Energy Recharge minimums, a 4-piece set a member must wear. It also shows the written rotation and the ER calculator's working (`energyBreakdown`) |
 | `set_character` | Changes a character's constellation, level or talents, for what-ifs ("with Anastasya C2"); your own characters only with `confirm: true`, after the agent asked you |
-| `run_team_optimize` | Runs Optimize gear on the team's page, as its dialog's Start does, and returns the result (`label` names the scenario) |
+| `run_team_optimize` | Runs Optimize gear on the team's page, as its dialog's Start does, and returns the result (`label` names the scenario; `onUnreachable: "relax"` lowers an Energy Recharge minimum no build reaches and runs again) |
 | `team_results` | The team's latest result, or the progress of a run still going |
 | `compare_runs` | The results seen so far, compact, the best one marked, and what differs between the ones asked for |
+| `run_investment` | Runs the Investment comparison under the team's result: for each budget of pulls (a constellation or a signature refinement each), the best ways to spend it, by team DPS |
+| `investment_results` | The team's Investment comparison as its page shows it, or its progress |
 
 A result gives the team's damage and DPS before and after, and per member its share, weapon,
 artifact sets and main stats (`movedFrom`: the pieces it takes from another character or the
@@ -73,6 +75,25 @@ A team's page keeps only its latest result, so the agent keeps each result it se
 the settings and constellations it was found with; the latest 40, in the browser's localStorage
 `agentRuns`) for `compare_runs`. Team optimize improves one member at a time, so a run can settle
 below a team another run found, even one with more rules: the best run is the best team known.
+
+`energyBreakdown` (in `team_options`) is the ER calculator's working with the weapons the members
+hold now, member by member: the target, which Burst sets it (the first one of a fight that starts
+with no energy, the tightest one in the rotation, or the rotation's average), Bursts per rotation
+and the energy they spend, particle energy at 100% ER by source (its own, each teammate's,
+Favonius, the enemies, Electro resonance), flat energy, and its Skill uses. A run works the
+targets out again for the weapons each build holds.
+
+When no build reaches a minimum, the run's error says what each member needs and reaches
+(`requirementsUnmet`), with an `alternative`: the Energy Recharge minimums lowered to what was
+reached, as a `team_options` call (energy becomes manual). `run_team_optimize` with
+`onUnreachable: "relax"` applies it and runs once more, saying so in `relaxed`. Minimums set by
+hand on a member's Optimize tab other than Energy Recharge are only reported: the user changes
+them on the page.
+
+`run_investment` needs a Team optimize result on the team's page: the Investment comparison
+shows under it once its other builds are ranked, registers itself for the agent
+(`libs/gi/page-team/src/agent/investmentPanel.ts`), and is set to the options given, so the user
+sees them. Its plan is kept only while the page shows the same result.
 
 The Team optimize page registers itself for the agent (`libs/gi/page-team/src/agent/teamOptPage.ts`)
 while it shows a team; `run_team_optimize` opens the page when needed and starts its run there, so
