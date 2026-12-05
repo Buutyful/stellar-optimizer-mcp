@@ -266,4 +266,27 @@ describe('weapons for what-ifs', () => {
       })
     ).toThrow(/none of SkywardHarp/)
   })
+
+  it('"exclude" leaves out the weapons named, and does not tick the ones the team leaves out', () => {
+    const { context, database, teamId, spareSword } = setup()
+    database.weapons.new({
+      key: 'CoolSteel',
+      level: 1,
+      ascension: 0,
+      refinement: 1,
+      location: '',
+      lock: false,
+    })
+    teamOptions(context, {
+      teamId,
+      optimizeWeapons: true,
+      memberWeapons: { Bennett: { exclude: [spareSword] } },
+    })
+    const teamOpt = database.teams.get(teamId)!.teamOpt!
+    expect(teamOpt.excludedWeaponMembers).toEqual({
+      [spareSword]: ['Bennett'],
+    })
+    // (his own Dull Blade and the Lv. 1 Cool Steel stay left out, as for the team)
+    expect(teamOpt.includedWeapons).toBeUndefined()
+  })
 })

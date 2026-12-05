@@ -377,7 +377,7 @@ server.registerTool(
         )
         .optional()
         .describe(
-          'Per member, the weapons it may get when optimizeWeapons is on: "own" keeps its weapon (its artifacts are still optimized), "any" allows every weapon allowed for the team, {"only": [...]} or {"exclude": [...]} with weapon ids (list_weapons) or keys (every copy), e.g. {"Danica": "own", "Mitya": {"only": ["StaffOfHoma"]}}. A member left with no allowed weapon keeps its own.'
+          'Per member, the weapons it may get when optimizeWeapons is on: "own" keeps its weapon (its artifacts are still optimized), "any" allows every weapon allowed for the team, {"exclude": [...]} those but the ones named, {"only": [...]} only the ones named (even a weapon the team leaves out, such as a 3★), with weapon ids (list_weapons) or keys (every copy), e.g. {"Danica": "own", "Mitya": {"only": ["StaffOfHoma"]}}. A member left with no allowed weapon keeps its own.'
         ),
       useOtherCharacters: z
         .boolean()

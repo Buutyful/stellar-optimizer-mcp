@@ -185,7 +185,7 @@ function readBoolean(args: Args, name: string): boolean | undefined {
 type WeaponRule = 'own' | 'any' | { only: string[] } | { exclude: string[] }
 
 const WEAPON_RULE_HELP =
-  '"own" (keep its weapon), "any" (every weapon allowed for the team), {"only": [...]} or {"exclude": [...]}, with weapon ids from list_weapons or weapon keys (every copy)'
+  '"own" (keep its weapon), "any" (every weapon allowed for the team), {"exclude": [...]} (those but the ones named) or {"only": [...]} (only the ones named, even one the team leaves out), with weapon ids from list_weapons or weapon keys (every copy)'
 
 function readWeaponRule(name: string, value: unknown): WeaponRule {
   if (value === 'own' || value === 'any') return value
@@ -220,8 +220,8 @@ function weaponMatcher(database: ArtCharDatabase, refs: string[]) {
 /**
  * Sets which weapons of its type a member may be given, in the team's weapon chooser settings
  * (`excludedWeaponMembers`, per weapon the members left out). A weapon the chooser leaves out for
- * the whole team (unticked, or below 4★/Lv. 70) that a member is now allowed is ticked for that
- * member only: the other wielders keep it left out.
+ * the whole team (unticked, or below 4★/Lv. 70) that the rule names for a member (its own, or
+ * one of "only") is ticked for that member only: the other wielders keep it left out.
  */
 function applyWeaponRule(
   database: ArtCharDatabase,
@@ -252,12 +252,15 @@ function applyWeaponRule(
         `memberWeapons.${key}: none of ${rule.only.join(', ')} is a weapon ${key} can wield in the inventory (add_weapon adds a hypothetical one)`
       )
   }
+  // (only a weapon the rule names, its own or one of "only", is ticked when the chooser leaves it
+  // out for the team: "any" and "exclude" are the team's allowed weapons, all or but some)
+  const names = rule === 'own' || (typeof rule === 'object' && 'only' in rule)
   const leftOut = { ...settings.excludedWeaponMembers }
   for (const weapon of weapons) {
     const members = new Set(leftOut[weapon.id] ?? [])
     if (allowed(weapon)) {
       members.delete(key)
-      if (rule !== 'any' && isWeaponGloballyExcluded(weapon, settings)) {
+      if (names && isWeaponGloballyExcluded(weapon, settings)) {
         settings.excludedWeapons = settings.excludedWeapons.filter(
           (id) => id !== weapon.id
         )
