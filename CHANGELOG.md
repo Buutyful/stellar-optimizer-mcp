@@ -4,6 +4,20 @@ Every release of [Stellar Optimizer](https://gi-beta73.github.io/). The app show
 (home page, and the version in the footer). Generated from
 `libs/gi/ui/src/changelog/changelog.json` by `tools/site/release.mjs`: edit that file, not this one.
 
+## [v1.72.2](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.72.2) (2026-12-05)
+
+### Improved
+
+- The rotation timeline shows why a Burst waits for Energy: a member whose build has less ER than the rotation needs shows both figures on its Energy row and in the wait's tooltip.
+
+### Fixed
+
+- "First rotation" and "First N rotations" count only those rotations when a member bursts every 2nd or 3rd rotation, so Bursts paid by a full start no longer ask for ER.
+- Builds at their Min ER no longer show Bursts waiting for Energy on the timeline: a warm-up Burst before the counted rotations plays short instead of pushing the rest back.
+- Timeline blocks are named correctly: actions in later rotations of a Burst-every-2nd rotation and a Skill used again while a Burst waits for Energy no longer show as automatic entries.
+- Particles that come from a character's attacks during her Skill's state now arrive hit by hit, one every 2 s, instead of all at once when she uses the Skill.
+- A Normal Attack count past 6 hits, such as N10, is skipped with a warning instead of being read as N1.
+
 ## [v1.72.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.72.0) (2026-12-05)
 
 ### New
