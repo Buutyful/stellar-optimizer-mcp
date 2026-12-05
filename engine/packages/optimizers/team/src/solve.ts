@@ -30,6 +30,7 @@ import type {
   TeamOptShortfall,
   TeamOptSolver,
   TeamOptStep,
+  TeamOptWarmStart,
 } from './solveTypes'
 import {
   TeamOptCancelled,
@@ -39,6 +40,7 @@ import {
 import { createTeamRounds } from './teamRounds'
 import { createSetSwapStarts } from './teamSetSwaps'
 import { createTeamSetup } from './teamSetup'
+import { chooseTeamStart } from './teamStarts'
 import type { TeamState } from './teamState'
 import { beatOf, copyState, MIN_GAIN, teamOptPool } from './teamState'
 import { createTeamSteps } from './teamSteps'
@@ -94,6 +96,8 @@ export interface OptimizeTeamRequest {
     Partial<Pick<TeamOptResult, 'optimized'>>
   /** Skip provisional piece-taking in round 1 (faster when warm-starting from already-optimal builds) */
   skipProvisional?: boolean
+  /** Builds found before to start from, the best that beats the members' own (`chooseTeamStart`) */
+  warmStarts?: readonly TeamOptWarmStart[]
   /** Max pairwise piece-exchange passes after member rounds (defaults to 2; 0 skips exchanges) */
   maxExchanges?: number
   /** The rounds again from set swaps between two members (defaults to a Full search with rounds) */
@@ -150,6 +154,7 @@ export async function optimizeTeam({
   onSession,
   from,
   skipProvisional,
+  warmStarts,
   maxExchanges = 2,
   setSwaps = !!teamOpt.fullSearch && maxRounds > 0,
   weaponFilter,
@@ -211,6 +216,14 @@ export async function optimizeTeam({
     outsideSetRules,
     worsened,
   } = steps
+  const teamStart =
+    warmStarts &&
+    chooseTeamStart(
+      setup,
+      worsened,
+      { database, teamOpt, weaponFilter },
+      warmStarts
+    )
   const teamRounds = createTeamRounds(setup, steps, {
     database,
     isCancelled,
@@ -218,7 +231,8 @@ export async function optimizeTeam({
     maxRounds,
     onStep,
     parallelWeaponSolves,
-    skipProvisional,
+    // (a warm start's builds are settled: nobody takes them provisionally)
+    skipProvisional: skipProvisional || teamStart?.kind === 'warm',
     teamOpt,
     weaponFilter,
   })
@@ -545,6 +559,7 @@ export async function optimizeTeam({
       ? { alternatives: alternatives.map(({ state: _, ...a }) => a) }
       : {}),
     ...(attackStates?.length ? { attackStates: [...attackStates] } : {}),
+    ...(teamStart ? { start: teamStart } : {}),
   }
   const session = sessionOf(
     {

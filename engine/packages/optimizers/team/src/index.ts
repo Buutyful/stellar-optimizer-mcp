@@ -52,7 +52,10 @@ export type {
   TeamOptSetChoice,
   TeamOptShortfall,
   TeamOptSolver,
+  TeamOptStart,
+  TeamOptStartSource,
   TeamOptStep,
+  TeamOptWarmStart,
 } from './solveTypes'
 export {
   TeamOptCancelled,

@@ -38,6 +38,7 @@ import type {
   TeamOptGearComparison,
   TeamOptMemberOptions,
   TeamOptResult,
+  TeamOptWarmStart,
 } from './solveTypes'
 import { teamOptRunGear } from './teamState'
 
@@ -68,6 +69,8 @@ export interface TeamOptRunJob {
   warmStart?: Pick<TeamOptResult, 'builds' | 'weapons'>
   /** Skip provisional piece-taking in round 1 when warm-starting */
   skipProvisional?: boolean
+  /** Builds earlier runs found, to start from when they beat the members' own (`chooseTeamStart`) */
+  warmStarts?: TeamOptWarmStart[]
 }
 
 export interface TeamOptRunUpdates {
@@ -328,6 +331,7 @@ export async function runTeamOpt(
     maxRounds: job.rankFrom ? 0 : undefined,
     from: job.rankFrom ?? job.warmStart,
     skipProvisional: job.skipProvisional,
+    warmStarts: job.rankFrom ? undefined : job.warmStarts,
     skipRankings: job.ranking === false,
     rotationForWeapons: rotation?.forWeapons,
     rotationKey: rotation?.key,

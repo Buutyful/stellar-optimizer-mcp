@@ -3,8 +3,11 @@ import type { ArtCharDatabase } from '@genshin-optimizer/gi/db'
 import type { TeamOptRunJob } from './runTeam'
 import { hash53 } from './solveMemo'
 
-/** What a job carries that changes how its run goes, never what it finds */
-const NOT_INPUTS = new Set<string>(['maxWorkers', 'lowImpact'])
+/**
+ * What a job carries that changes how its run goes, not the question it answers (a warm start
+ * only sets where its search begins)
+ */
+const NOT_INPUTS = new Set<string>(['maxWorkers', 'lowImpact', 'warmStarts'])
 
 function sortedJson(value: unknown): string {
   return JSON.stringify(value, (_, inner) =>
