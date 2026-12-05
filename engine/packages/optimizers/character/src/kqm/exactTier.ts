@@ -756,9 +756,8 @@ export function solveTierExact(
       mainValues
     )
   )
-  const analysis = problem.dag
-    ? analyzeKqmFormula(problem.dag, baseStats, rollVals)
-    : undefined
+  const dag = problem.dag?.()
+  const analysis = dag ? analyzeKqmFormula(dag, baseStats, rollVals) : undefined
 
   const idx5: number[] = []
   const idx4: number[] = []

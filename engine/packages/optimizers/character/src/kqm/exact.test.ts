@@ -256,7 +256,7 @@ describe('analyzeKqmFormula proofs', () => {
       mins: [1.3],
       scales: ['atk_', 'atk', 'critRate_', 'critDMG_', 'enerRech_'],
     })
-    expect(prob.dag).toBeDefined()
+    expect(prob.dag?.()).toBeDefined()
     const base = prob.statsOf(
       kqmStatValues(
         {
@@ -268,7 +268,7 @@ describe('analyzeKqmFormula proofs', () => {
       )
     )
     const rollVals = allSubstatKeys.map((k) => KQM_SUBSTAT_ROLLS[k])
-    const an = analyzeKqmFormula(prob.dag!, base, rollVals)
+    const an = analyzeKqmFormula(prob.dag!()!, base, rollVals)
     expect(an.monotone).toBe(true)
     expect(an.nonMonoMask).toBe(0)
     expect(an.critConcave).toBe(true)
@@ -309,10 +309,10 @@ describe('analyzeKqmFormula proofs', () => {
       mins: [],
       scales: ['eleMas', 'critRate_', 'critDMG_', 'atk_', 'atk'],
     })
-    expect(prob.dag).toBeDefined()
+    expect(prob.dag?.()).toBeDefined()
     const base = prob.statsOf({})
     const rollVals = allSubstatKeys.map((k) => KQM_SUBSTAT_ROLLS[k])
-    const an = analyzeKqmFormula(prob.dag!, base, rollVals)
+    const an = analyzeKqmFormula(prob.dag!()!, base, rollVals)
     expect(an.monotone).toBe(false)
     expect(an.nonMonoMask).toBe(1 << SUBSTAT_INDEX.critRate_)
     expect(an.critConcave).toBe(false)
@@ -339,9 +339,9 @@ describe('analyzeKqmFormula proofs', () => {
       mins: [],
       scales: ['critRate_', 'critDMG_'],
     })
-    expect(prob.dag).toBeDefined()
+    expect(prob.dag?.()).toBeDefined()
     const an = analyzeKqmFormula(
-      prob.dag!,
+      prob.dag!()!,
       prob.statsOf({}),
       allSubstatKeys.map((k) => KQM_SUBSTAT_ROLLS[k])
     )
@@ -556,7 +556,7 @@ describe('exact KQMS & tier solvers vs exhaustive brute force', () => {
         scales: subs,
         standard,
       })
-      expect(prob.dag).toBeDefined()
+      expect(prob.dag?.()).toBeDefined()
       const quick = placeRolls(prob, {}, mains, MAIN_VALUES, true, false)
       const exact = placeRolls(prob, {}, mains, MAIN_VALUES, true, true)
       const bf =
@@ -605,7 +605,7 @@ describe('exact KQMS & tier solvers vs exhaustive brute force', () => {
         scales: subs,
         standard,
       })
-      expect(prob.dag).toBeDefined()
+      expect(prob.dag?.()).toBeDefined()
       const exact = placeRolls(prob, sets, mains, MAIN_VALUES, true, true)
       const bf =
         standard === 'kqms'
@@ -647,7 +647,7 @@ describe('exact KQMS & tier solvers vs exhaustive brute force', () => {
       scales: subs,
       standard: 10,
     })
-    expect(prob.dag).toBeDefined()
+    expect(prob.dag?.()).toBeDefined()
     const exact = placeRolls(prob, {}, mains, MAIN_VALUES, true, true)
     const bf = bruteForceNonSpillTier(prob, {}, mains, MAIN_VALUES, subs)
     expect(exact.score.deficit).toBeLessThan(1e-9)
@@ -721,7 +721,7 @@ describe('exact KQMS & tier solvers vs exhaustive brute force', () => {
         scales: subs,
         standard,
       })
-      expect(prob.dag).toBeDefined()
+      expect(prob.dag?.()).toBeDefined()
       const exact = placeRolls(prob, sets, mains, MAIN_VALUES, true, true)
       const bf =
         standard === 'kqms'
@@ -806,7 +806,7 @@ describe('exact KQMS & tier solvers vs exhaustive brute force', () => {
       scales: subs,
       standard: 10,
     })
-    expect(prob.dag).toBeDefined()
+    expect(prob.dag?.()).toBeDefined()
     const quick = placeRolls(prob, {}, mains, MAIN_VALUES, true, false)
     const exact = placeRolls(prob, {}, mains, MAIN_VALUES, true, true)
     expect(exact.score.total).toBeGreaterThan(quick.score.total * 2.5)
@@ -869,7 +869,7 @@ describe('exact KQMS & tier solvers vs exhaustive brute force', () => {
     }
     const probMono = kqmProblem(spec, false)
     const probSplit = kqmProblem(spec, true)
-    expect(probSplit.dag).toBeDefined()
+    expect(probSplit.dag?.()).toBeDefined()
     const allMains: KqmMains[] = []
     for (const sands of ['atk_', 'eleMas', 'hp_'] as const)
       for (const goblet of ['atk_', 'eleMas', 'electro_dmg_'] as const)

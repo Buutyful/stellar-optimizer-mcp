@@ -44,9 +44,8 @@ export function solveKqmsExact(
   const baseStats = problem.statsOf(
     kqmStatValues({ sets, mains, rolls: {} }, mainValues)
   )
-  const analysis = problem.dag
-    ? analyzeKqmFormula(problem.dag, baseStats, rollVals)
-    : undefined
+  const dag = problem.dag?.()
+  const analysis = dag ? analyzeKqmFormula(dag, baseStats, rollVals) : undefined
 
   const allActive = allSubstatKeys.filter(
     (k) => caps[k] > 0 && problem.scales.has(k)

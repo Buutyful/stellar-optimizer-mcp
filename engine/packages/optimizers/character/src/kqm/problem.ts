@@ -43,8 +43,11 @@ export interface KqmProblem {
   scales: Set<string>
   /** The artifact standard */
   standard: KqmStandard
-  /** Parsed formula DAG for exact per-set dependency, monotonicity and dominance proofs */
-  dag?: KqmFormulaDag
+  /**
+   * Parsed formula DAG for exact per-set dependency, monotonicity and dominance proofs (parsed
+   * on the first call: only the exact searches read it, and a team's is several MB)
+   */
+  dag?: () => KqmFormulaDag | undefined
 }
 
 /** `precompute`'s read of a stat (one artifact slot, no initial value), as KQM compiles it */
@@ -107,7 +110,7 @@ export function kqmProblem(
   }
   let valuesAt: (stats: Float64Array) => Float64Array
   let values: (v: Record<string, number>) => Float64Array
-  let dag: KqmFormulaDag | undefined
+  let dag: KqmProblem['dag']
   if (/\bb\[/.test(arrayReads)) {
     // (a read in another form: by name, as `precompute` wrote them, the array's stats included)
     for (const key of spec.scales)
@@ -124,7 +127,21 @@ export function kqmProblem(
     valuesAt = (stats) =>
       values(Object.fromEntries(columns.map((k, j) => [k, stats[j]])))
   } else {
-    dag = parseFormulaDag(arrayReads, columns, nTerms)
+    let parsed: KqmFormulaDag | null | undefined
+    // (the reads written again from the spec's source, not kept: the page holds ~100 problems)
+    dag = () => {
+      if (parsed === undefined)
+        parsed =
+          parseFormulaDag(
+            spec.source.replace(
+              STAT_READ,
+              (_, key: string) => `V[${index.get(key)}]`
+            ),
+            columns,
+            nTerms
+          ) ?? null
+      return parsed ?? undefined
+    }
     const split =
       inParts &&
       splitFormulas(
