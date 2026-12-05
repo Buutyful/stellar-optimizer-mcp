@@ -18,6 +18,7 @@ import {
   charKeyToLocCharKey,
 } from '@genshin-optimizer/gi/consts'
 import type {
+  ArtSetExclusion,
   ICachedArtifact,
   LoadoutDatum,
   TeamOpt,
@@ -51,7 +52,10 @@ const substats: { key: SubstatKey; value: number }[] = [
   { key: 'def_', value: 7.3 },
 ]
 
-function setup(noblesseOn: CharacterKey, gladiatorsOn: CharacterKey) {
+function setup(
+  noblesseOn: CharacterKey,
+  gladiatorsOn: CharacterKey | 'inventory'
+) {
   const database = new ArtCharDatabase(1, new SandboxStorage({}))
   for (const [key, weapon] of [
     [ayaka, 'MistsplitterReforged'],
@@ -84,7 +88,7 @@ function setup(noblesseOn: CharacterKey, gladiatorsOn: CharacterKey) {
         level: 20,
         rarity: 5,
         mainStatKey: mains[slotKey],
-        location: charKeyToLocCharKey(wearer),
+        location: wearer === 'inventory' ? '' : charKeyToLocCharKey(wearer),
         lock: false,
         substats: substats.filter((s) => s.key !== mains[slotKey]).slice(0, 4),
       })
@@ -106,7 +110,7 @@ function setup(noblesseOn: CharacterKey, gladiatorsOn: CharacterKey) {
       { teamCharId: shenheId },
     ] as LoadoutDatum[],
   })
-  return { database, teamId }
+  return { database, teamId, shenheId }
 }
 
 const attack = (path: string[], hits: number): TeamOptAttack => ({
@@ -155,8 +159,16 @@ const teamOpt: TeamOpt = {
   fullSearch: true,
 }
 
-async function run(noblesseOn: CharacterKey, gladiatorsOn: CharacterKey) {
-  const { database, teamId } = setup(noblesseOn, gladiatorsOn)
+async function run(
+  noblesseOn: CharacterKey,
+  gladiatorsOn: CharacterKey | 'inventory',
+  shenheExclusion?: ArtSetExclusion
+) {
+  const { database, teamId, shenheId } = setup(noblesseOn, gladiatorsOn)
+  if (shenheExclusion)
+    database.optConfigs.set(database.teamChars.get(shenheId)!.optConfigId, {
+      artSetExclusion: shenheExclusion,
+    })
   const result = (await optimizeTeam({
     database,
     teamId,
@@ -186,5 +198,17 @@ describe('a set swap between two members (Full search)', () => {
     expect(swapped.result.after.total).toBeGreaterThan(
       swapped.result.before.total * 1.01
     )
+  }, 120_000)
+})
+
+// (player report: Furnace required on Odette, Valeriy took the only Furnace set and Odette ended with no
+// artifacts, as an empty build counted as keeping to "4-piece Furnace")
+describe('a 4-piece set a member must wear, its only pieces on a member without rules', () => {
+  it('the member with the rule gets the set, not an empty build', async () => {
+    const { piecesOf } = await run(ayaka, 'inventory', {
+      GladiatorsFinale: [2, 4],
+    })
+    expect(piecesOf(shenhe, noblesse)).toBeGreaterThanOrEqual(4)
+    expect(piecesOf(ayaka, gladiators)).toBeGreaterThanOrEqual(4)
   }, 120_000)
 })

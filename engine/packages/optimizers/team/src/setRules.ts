@@ -35,7 +35,10 @@ export function meetsSetRules(
     counts.set(setKey, (counts.get(setKey) ?? 0) + 1)
   for (const [setKey, n] of counts)
     if (!allowedSetCounts(exclusion, setKey).includes(n)) return false
-  const singles = [...counts.values()].filter((n) => n === 1).length
+  // an empty slot gives no set bonus, as a mixed piece: else an empty build passes a forced 4-piece
+  const singles =
+    [...counts.values()].filter((n) => n === 1).length +
+    Math.max(0, 5 - arts.length)
   // (two 2-piece bonuses turned off: a full build with no 4 pieces of a set needs 2+ mixed pieces)
   if (
     exclusion.twoTwo?.length &&
