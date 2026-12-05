@@ -1,3 +1,4 @@
+import type { EnergyGauge } from '@genshin-optimizer/engine/energy'
 import type {
   SimBuffOwner,
   SimHit,
@@ -453,4 +454,18 @@ export function rotationConditions(
     }
   }
   return out
+}
+
+/** A gain on a member's Energy row: particles, or flat Energy a weapon, set or kit gives */
+export type EnergyArrival = EnergyGauge['arrivals'][number]
+
+/** Gains landing within 2 frames of each other, as one mark (one would hide the other) */
+export function groupArrivals(arrivals: readonly EnergyArrival[]) {
+  const groups: EnergyArrival[][] = []
+  for (const arrival of arrivals) {
+    const group = groups.at(-1)
+    if (group && arrival.frame - group[0].frame <= 2) group.push(arrival)
+    else groups.push([arrival])
+  }
+  return groups
 }

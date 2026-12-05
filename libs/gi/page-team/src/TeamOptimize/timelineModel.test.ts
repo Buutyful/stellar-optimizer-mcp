@@ -2,6 +2,7 @@ import type { SimHit, SimulationResult } from '@genshin-optimizer/engine/sim'
 import { describe, expect, it } from 'vitest'
 import type { TimelineTrack } from './timelineModel'
 import {
+  groupArrivals,
   rotationConditions,
   timelineTracks,
   trackTextAt,
@@ -206,5 +207,29 @@ describe('a kit’s resource as a track', () => {
         resources: [window(0, 900, 0)],
       } as unknown as SimulationResult)
     ).toEqual([])
+  })
+})
+
+describe('a member’s Energy gains as marks', () => {
+  it('joins gains landing on the same moment, which would hide each other', () => {
+    // (a player report: Alyosha's Favonius particles, landing with his own E's, showed +0.4)
+    const gain = (frame: number, energy: number, before: number) => ({
+      frame,
+      energy,
+      before,
+      after: Math.min(70, before + energy),
+      caught: true,
+    })
+    const groups = groupArrivals([
+      gain(100, 41, 28.6),
+      gain(101, 9.8, 69.6),
+      gain(160, 5, 0),
+      gain(400, 5, 5),
+    ])
+    expect(groups.map((g) => g.map((a) => a.frame))).toEqual([
+      [100, 101],
+      [160],
+      [400],
+    ])
   })
 })

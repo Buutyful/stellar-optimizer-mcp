@@ -15,7 +15,11 @@ export {
   turretParticlesOf,
   UNREACHABLE_OPENING_ER,
 } from './energyCalc'
-export type { EnergyGauge, EnergyShortfall } from './energyTimeline'
+export type {
+  EnergyGauge,
+  EnergyItem,
+  EnergyShortfall,
+} from './energyTimeline'
 export { energyGauges, SHORT_ENERGY } from './energyTimeline'
 export {
   energyWeaponPerBurst,

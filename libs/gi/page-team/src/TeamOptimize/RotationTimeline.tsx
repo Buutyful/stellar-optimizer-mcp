@@ -1,5 +1,5 @@
 import { SuspenseTooltip } from '@genshin-optimizer/common/ui'
-import type { EnergyGauge } from '@genshin-optimizer/engine/energy'
+import type { EnergyGauge, EnergyItem } from '@genshin-optimizer/engine/energy'
 import type {
   ParsedRotation,
   SimBuffOwner,
@@ -70,11 +70,16 @@ import {
   openerActions,
   seconds,
 } from './RotationTiming'
-import type { MomentEffects, TimelineTrack } from './timelineModel'
+import type {
+  EnergyArrival,
+  MomentEffects,
+  TimelineTrack,
+} from './timelineModel'
 import {
   auraLanes,
   aurasAt,
   damagingHits,
+  groupArrivals,
   momentBuffKey,
   onFieldAt,
   timelineTracks,
@@ -1720,7 +1725,7 @@ function EnergyRow({
               })}
               note={t(
                 'teamOpt.timeline.energyLegend',
-                '● caught  ○ off-field particles'
+                '● caught  ○ off-field particles  ◆ Energy from a weapon, set or skill'
               )}
             />
           }
@@ -1772,66 +1777,155 @@ function EnergyRow({
           vectorEffect="non-scaling-stroke"
         />
       </Box>
-      {gauge.arrivals
-        .filter((a) => inView(a.frame))
-        .map((a) => (
-          <SuspenseTooltip
-            key={`${a.frame}-${a.source}-${a.energy}`}
-            arrow
-            disableInteractive
-            title={
-              <TipCard
-                title={
-                  <>
-                    <CharacterName characterKey={a.source} gender={gender} />{' '}
-                    {t('teamOpt.timeline.particles', 'particles')}
-                  </>
-                }
-                aside={`${seconds(a.frame - start)} s`}
-                rows={[
-                  {
-                    key: 'gain',
-                    label: a.caught
-                      ? t('teamOpt.timeline.caught', 'Caught')
-                      : t('teamOpt.timeline.offField', 'Off-field'),
-                    value:
-                      a.after - a.before < 0.05
-                        ? t('teamOpt.timeline.gaugeFull', 'Full')
-                        : `+${Math.round((a.after - a.before) * 10) / 10}`,
-                  },
-                  {
-                    key: 'gauge',
-                    label: t('teamOpt.timeline.gauge', 'Gauge'),
-                    value: `${energyFigure(a.after)}/${gauge.capacity}`,
-                  },
-                ]}
+      {groupArrivals(gauge.arrivals.filter((a) => inView(a.frame))).map(
+        (group) => {
+          const [first] = group
+          const last = group.at(-1)!
+          // (particles over flat Energy, for the mark's look)
+          const lead = group.find((a) => !a.flat) ?? first
+          const name = (a: EnergyArrival) => (
+            <>
+              {a.item ? (
+                energyItemName(t, a.item)
+              ) : a.source ? (
+                <CharacterName characterKey={a.source} gender={gender} />
+              ) : null}
+              {!a.flat && <> {t('teamOpt.timeline.particles', 'particles')}</>}
+            </>
+          )
+          const kept = (a: EnergyArrival) => a.after - a.before
+          const gain = (a: EnergyArrival) =>
+            `+${Math.round(a.energy * 10) / 10}`
+          // (a gauge filled by it keeps only the rest)
+          const capped = (a: EnergyArrival) => kept(a) < a.energy - 0.05
+          const keptText = (a: EnergyArrival) =>
+            kept(a) < 0.05
+              ? t('teamOpt.timeline.keptNone', 'None, gauge full')
+              : t('teamOpt.timeline.keptSome', {
+                  defaultValue: '+{{kept}}, gauge full',
+                  kept: Math.round(kept(a) * 10) / 10,
+                })
+          const single = group.length === 1
+          return (
+            <SuspenseTooltip
+              key={`${first.frame}-${first.source}-${first.item?.key}-${first.energy}`}
+              arrow
+              disableInteractive
+              title={
+                <TipCard
+                  title={
+                    single
+                      ? name(first)
+                      : t('teamOpt.timeline.energyGains', 'Energy gained')
+                  }
+                  aside={`${seconds(first.frame - start)} s`}
+                  rows={
+                    single
+                      ? [
+                          ...(first.item && first.source
+                            ? [
+                                {
+                                  key: 'from',
+                                  label: t('teamOpt.timeline.from', 'From'),
+                                  value: (
+                                    <CharacterName
+                                      characterKey={first.source}
+                                      gender={gender}
+                                    />
+                                  ),
+                                },
+                              ]
+                            : []),
+                          ...(first.chance !== undefined
+                            ? [
+                                {
+                                  key: 'chance',
+                                  label: t('teamOpt.timeline.chance', 'Chance'),
+                                  value: `${Math.round(first.chance * 100)}%`,
+                                },
+                              ]
+                            : []),
+                          {
+                            key: 'gain',
+                            label: first.flat
+                              ? t('teamOpt.timeline.restored', 'Restored')
+                              : first.caught
+                                ? t('teamOpt.timeline.caught', 'Caught')
+                                : t('teamOpt.timeline.offField', 'Off-field'),
+                            value: gain(first),
+                          },
+                          ...(capped(first)
+                            ? [
+                                {
+                                  key: 'kept',
+                                  label: t('teamOpt.timeline.kept', 'Kept'),
+                                  value: keptText(first),
+                                },
+                              ]
+                            : []),
+                          {
+                            key: 'gauge',
+                            label: t('teamOpt.timeline.gauge', 'Gauge'),
+                            value: `${energyFigure(first.after)}/${gauge.capacity}`,
+                          },
+                        ]
+                      : [
+                          // (each gain as it came, in order: a later one may find the gauge full)
+                          ...group.map((a, i) => ({
+                            key: `gain${i}`,
+                            label: (
+                              <>
+                                {name(a)}
+                                {a.chance !== undefined &&
+                                  ` · ${Math.round(a.chance * 100)}%`}
+                              </>
+                            ),
+                            value: capped(a)
+                              ? `${gain(a)} · ${keptText(a)}`
+                              : gain(a),
+                          })),
+                          {
+                            key: 'gauge',
+                            label: t('teamOpt.timeline.gauge', 'Gauge'),
+                            value: `${energyFigure(first.before)} → ${energyFigure(last.after)}/${gauge.capacity}`,
+                          },
+                        ]
+                  }
+                />
+              }
+            >
+              <Box
+                sx={(theme) => {
+                  const color = lead.source
+                    ? laneColor(theme, lead.source)
+                    : theme.palette.text.secondary
+                  // (on a full gauge they give nothing: faint and small)
+                  const wasted = last.after - first.before < 0.05
+                  const dot = wasted ? 5 : single ? 7 : 8
+                  return {
+                    position: 'absolute',
+                    left: pct(first.frame),
+                    top: top(last.after),
+                    width: dot,
+                    height: dot,
+                    ml: `${-dot / 2}px`,
+                    mt: `${-dot / 2}px`,
+                    // (flat Energy, from a weapon, set or kit: a diamond)
+                    borderRadius: lead.flat ? '1px' : '50%',
+                    ...(lead.flat && { transform: 'rotate(45deg)' }),
+                    bgcolor: lead.caught
+                      ? color
+                      : theme.palette.contentDark.main,
+                    border: `1.5px solid ${color}`,
+                    opacity: wasted ? 0.35 : 1,
+                    zIndex: 1,
+                  }
+                }}
               />
-            }
-          >
-            <Box
-              sx={(theme) => {
-                const color = laneColor(theme, a.source)
-                // (on a full gauge they give nothing: faint and small)
-                const wasted = a.after - a.before < 0.05
-                const dot = wasted ? 5 : 7
-                return {
-                  position: 'absolute',
-                  left: pct(a.frame),
-                  top: top(a.after),
-                  width: dot,
-                  height: dot,
-                  ml: `${-dot / 2}px`,
-                  mt: `${-dot / 2}px`,
-                  borderRadius: '50%',
-                  bgcolor: a.caught ? color : theme.palette.contentDark.main,
-                  border: `1.5px solid ${color}`,
-                  opacity: wasted ? 0.35 : 1,
-                  zIndex: 1,
-                }
-              }}
-            />
-          </SuspenseTooltip>
-        ))}
+            </SuspenseTooltip>
+          )
+        }
+      )}
       {gauge.casts
         .filter((c) => inView(c.frame))
         .map((c) => {
@@ -3704,3 +3798,13 @@ const laneLabelSx = (theme: Theme) => ({
   pr: 1,
   bgcolor: theme.palette.contentDark.main,
 })
+
+/** What gave Energy, by name: a weapon, an artifact set, Electro Resonance */
+function energyItemName(
+  t: (key: string, fallback: string) => string,
+  item: EnergyItem
+) {
+  if (item.kind === 'weapon') return t(`weaponNames_gen:${item.key}`, item.key)
+  if (item.kind === 'set') return t(`artifactNames_gen:${item.key}`, item.key)
+  return t('teamOpt.timeline.electroResonance', 'Electro Resonance')
+}
