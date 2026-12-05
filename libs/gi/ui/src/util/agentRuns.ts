@@ -2,12 +2,14 @@ import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import { useMemo, useSyncExternalStore } from 'react'
 
 /**
- * The Team optimize results the agent has seen (gi/page-team agent/runHistory.ts keeps them, compare_runs and
- * the Run history page read them): in this browser (localStorage), the latest 40, each compact
- * with the settings and constellations it was found with.
+ * What the agent has seen, for the Run history page and compare_runs, kept in this browser
+ * (localStorage): the Team optimize results (the latest 40, each compact with the settings and
+ * constellations it was found with; gi/page-team agent/runHistory.ts keeps them) and the Investment
+ * comparisons (the latest 20, each with its best paths per pull budget; agent/investment.ts).
  */
 const STORAGE_KEY = 'agentRuns'
 export const MAX_AGENT_RUNS = 40
+export const MAX_AGENT_COMPARISONS = 20
 /** Sent in this tab when the runs change (the storage event only reaches the other tabs) */
 const CHANGED = 'agentRunsChanged'
 
@@ -43,9 +45,56 @@ export interface AgentRun {
   members: AgentRunMember[]
 }
 
+/** A way to spend some pulls: each compared member's constellation and signature refinement */
+export interface AgentComparisonPath {
+  cons: number[]
+  /** 0: its own weapon; 1–5: its signature at that refinement */
+  sig: number[]
+  /** Pulls (1 constellation or 1 refinement each) */
+  cost: number
+  dps: number
+  /** Misses an Energy Recharge or other minimum */
+  unmet?: boolean
+  /** The rotation it was played with, when not the team's own */
+  rotation?: string
+  seconds?: number
+}
+
+/** One constellation or refinement on its own */
+export interface AgentComparisonSingle {
+  dps: number
+  unmet?: boolean
+}
+
+/** An Investment comparison: the best ways to spend each number of pulls, from a result */
+export interface AgentComparison {
+  id: string
+  db: number
+  teamId: string
+  teamName?: string
+  foundAt: string
+  /** When the Team optimize result it compares from was saved (its run, if the agent kept it) */
+  resultSavedAt?: number
+  /** The members compared, in team order, and each one's signature weapon (null: none) */
+  keys: CharacterKey[]
+  signatures: (string | null)[]
+  base: { cons: number[]; sig: number[]; dps: number; seconds?: number }
+  /** The pulls compared */
+  pulls: number
+  /** For each budget, its best paths (best first) */
+  byBudget: { pulls: number; paths: AgentComparisonPath[] }[]
+  /** Each member's constellations and signature refinements on their own (by level) */
+  singles: {
+    cons: Record<number, AgentComparisonSingle>
+    sig: Record<number, AgentComparisonSingle>
+  }[]
+}
+
 export interface StoredAgentRuns {
   next: number
   runs: AgentRun[]
+  nextComparison?: number
+  comparisons?: AgentComparison[]
 }
 
 function readStored(raw: string | null): StoredAgentRuns {
@@ -85,10 +134,17 @@ export function saveAgentRuns(stored: StoredAgentRuns) {
 export function agentRunsOf(stored: StoredAgentRuns, dbIndex: number) {
   return stored.runs
     .filter((run) => run.db === dbIndex)
-    .sort((a, b) => runNumber(b) - runNumber(a))
+    .sort((a, b) => idNumber(b.runId) - idNumber(a.runId))
 }
 
-const runNumber = (run: AgentRun) => Number(run.runId.slice(1)) || 0
+/** A database's Investment comparisons, newest first */
+export function agentComparisonsOf(stored: StoredAgentRuns, dbIndex: number) {
+  return (stored.comparisons ?? [])
+    .filter((comparison) => comparison.db === dbIndex)
+    .sort((a, b) => idNumber(b.id) - idNumber(a.id))
+}
+
+const idNumber = (id: string) => Number(id.slice(1)) || 0
 
 function subscribe(onChange: () => void) {
   const onStorage = (event: StorageEvent) => {
@@ -102,10 +158,70 @@ function subscribe(onChange: () => void) {
   }
 }
 
-/** A database's runs, newest first, kept up to date while the agent adds more */
-export function useAgentRuns(dbIndex: number) {
+/**
+ * A database's runs and Investment comparisons, newest first, kept up to date while the agent adds
+ * more
+ */
+export function useAgentHistory(dbIndex: number) {
   const raw = useSyncExternalStore(subscribe, rawRuns, () => null)
-  return useMemo(() => agentRunsOf(readStored(raw), dbIndex), [raw, dbIndex])
+  return useMemo(() => {
+    const stored = readStored(raw)
+    return {
+      runs: agentRunsOf(stored, dbIndex),
+      comparisons: agentComparisonsOf(stored, dbIndex),
+    }
+  }, [raw, dbIndex])
+}
+
+/* ---------- an Investment comparison's paths ---------- */
+
+type Pulls = Pick<AgentComparisonPath, 'cons' | 'sig'>
+
+/** Whether `path` keeps every pull of `from` (each member as far or further) */
+const keepsPulls = (path: Pulls, from: Pulls) =>
+  path.cons.every((cons, i) => cons >= from.cons[i]) &&
+  path.sig.every((sig, i) => sig >= from.sig[i])
+
+/**
+ * One pull at a time: from the base, for each budget the best path kept that keeps the previous
+ * step's pulls (one that meets the requirements first). It stops at a budget where none does.
+ */
+export function comparisonLadder(comparison: AgentComparison) {
+  const steps: AgentComparisonPath[] = []
+  let from: Pulls = comparison.base
+  for (const { pulls, paths } of comparison.byBudget) {
+    if (pulls !== steps.length + 1) break
+    const keeping = paths.filter((path) => keepsPulls(path, from))
+    const next = keeping.find((path) => !path.unmet) ?? keeping[0]
+    if (!next) break
+    steps.push(next)
+    from = next
+  }
+  return steps
+}
+
+/** What `to` adds to `from`: each member's constellations, then its signature's refinements */
+export function comparisonChanges(
+  comparison: AgentComparison,
+  from: Pulls,
+  to: Pulls
+) {
+  return comparison.keys.flatMap((key, i) => [
+    ...(to.cons[i] > from.cons[i]
+      ? [{ key, kind: 'cons' as const, from: from.cons[i], to: to.cons[i] }]
+      : []),
+    ...(to.sig[i] > from.sig[i]
+      ? [
+          {
+            key,
+            kind: 'sig' as const,
+            weapon: comparison.signatures[i],
+            from: from.sig[i],
+            to: to.sig[i],
+          },
+        ]
+      : []),
+  ])
 }
 
 /* ---------- a member's gear, as text ---------- */

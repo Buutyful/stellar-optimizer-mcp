@@ -7,11 +7,13 @@ import {
   initTeamOpt,
   type LoadoutDatum,
 } from '@genshin-optimizer/gi/db'
+import { loadAgentRuns, saveAgentRuns } from '@genshin-optimizer/gi/ui'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type {
   InvestmentPath,
   InvestmentPlan,
 } from '../TeamOptimize/consInvestment'
+import { comparisonBaseRun, recordComparison } from './comparisonHistory'
 import { energyBreakdown } from './energyBreakdown'
 import { planSummary } from './investment'
 import { reachableAlternative, unmetSummary } from './unmet'
@@ -107,6 +109,69 @@ describe('an Investment comparison for the agent', () => {
   it('shows one path per budget with top 1', () => {
     const summary = planSummary('t', plan, scope, { top: 1 })
     expect(summary.byBudget.every((b) => !('others' in b))).toBe(true)
+  })
+
+  it('is kept once in the Run history, with the run it compares from', () => {
+    const { database, teamId } = team(['RaidenShogun', 'Bennett'], 'manual')
+    saveAgentRuns({
+      next: 2,
+      runs: [
+        {
+          runId: 'r1',
+          db: database.dbIndex,
+          teamId,
+          savedAt: 42,
+          search: 'quick',
+          settings: {},
+          constellations: {},
+          dps: 1000,
+          damage: 20000,
+          rotationSeconds: 20,
+          members: [],
+        },
+      ],
+    })
+    const at = Date.parse('2026-12-05T14:00:00.000Z')
+    expect(recordComparison(database, teamId, plan, scope, 42, at)).toBe('i1')
+    // (read again, or the same comparison read once the page reloaded)
+    expect(recordComparison(database, teamId, plan, scope, 42)).toBe('i1')
+    expect(recordComparison(database, teamId, { ...plan }, scope, 42)).toBe(
+      'i1'
+    )
+    const kept = loadAgentRuns().comparisons ?? []
+    expect(kept).toHaveLength(1)
+    expect(kept[0]).toMatchObject({
+      id: 'i1',
+      teamId,
+      foundAt: '2026-12-05T14:00:00.000Z',
+      resultSavedAt: 42,
+      keys: ['RaidenShogun', 'Bennett'],
+      signatures: ['EngulfingLightning', null],
+      base: { cons: [0, 6], sig: [0, 0], dps: 1000 },
+      pulls: 2,
+      byBudget: [
+        {
+          pulls: 1,
+          paths: [
+            { cons: [1, 6], sig: [0, 0], cost: 1, dps: 1100 },
+            { cons: [0, 6], sig: [1, 0], cost: 1, dps: 1050 },
+          ],
+        },
+        {
+          pulls: 2,
+          paths: [
+            { cons: [2, 6], cost: 2, dps: 1400, unmet: true },
+            { cons: [1, 6], sig: [1, 0], cost: 2, dps: 1180 },
+          ],
+        },
+      ],
+    })
+    expect(comparisonBaseRun(database, teamId, 42)).toBe('r1')
+    // (the same comparison of another result is another one)
+    expect(recordComparison(database, teamId, { ...plan }, scope, 43)).toBe(
+      'i2'
+    )
+    expect(comparisonBaseRun(database, teamId, 43)).toBeUndefined()
   })
 })
 

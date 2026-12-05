@@ -16,6 +16,7 @@ import {
   resolveCharacter,
   wholeNumber,
 } from './common'
+import { comparisonBaseRun, recordComparison } from './comparisonHistory'
 import type {
   AgentInvestmentOptions,
   AgentInvestmentScope,
@@ -34,7 +35,7 @@ const DEFAULT_TOP = 3
 const MAX_TOP = 5
 
 const PULL_NOTE =
-  'A pull is one copy: a constellation, or one refinement of the member’s signature weapon (a new one is R1). Each budget lists the best ways to spend exactly that many pulls, by the team’s DPS; the 50/50 and pity are not counted. The paths are played with the result’s gear (each member’s build re-optimized for its new constellation), and a path marked requirementsUnmet misses an Energy Recharge or other minimum.'
+  'A pull is one copy: a constellation, or one refinement of the member’s signature weapon (a new one is R1). Each budget lists the best ways to spend exactly that many pulls, by the team’s DPS; the 50/50 and pity are not counted. The paths are played with the result’s gear (each member’s build re-optimized for its new constellation), and a path marked requirementsUnmet misses an Energy Recharge or other minimum. Each comparison is kept in the site’s Run history (comparisonId), with the Team optimize run it compares from (baseRunId).'
 
 function readBoolean(args: Args, name: string) {
   const value = args[name]
@@ -238,6 +239,26 @@ function noPanelReason(teamId: string) {
   }
 }
 
+/** Keeps the comparison in the Run history (with the run it compares from), and says which */
+function keepComparison(
+  context: AgentContext,
+  teamId: string,
+  plan: InvestmentPlan,
+  scope: Scope
+) {
+  const page = agentTeamOptPage(teamId)?.state()
+  const savedAt = page?.type === 'done' ? page.savedAt : undefined
+  const comparisonId = recordComparison(
+    context.database,
+    teamId,
+    plan,
+    scope,
+    savedAt
+  )
+  const baseRunId = comparisonBaseRun(context.database, teamId, savedAt)
+  return { comparisonId, ...(baseRunId ? { baseRunId } : {}) }
+}
+
 async function openPanel(
   context: AgentContext,
   teamId: string,
@@ -319,6 +340,7 @@ export const runInvestment: Command = async (context, args) => {
   const asked = typeof options.budget === 'number' ? options.budget : 0
   return {
     ...planSummary(teamId, outcome, scope, { top, full }),
+    ...keepComparison(context, teamId, outcome, scope),
     ...(scope.budget < asked
       ? {
           budgetNote: `${asked} pulls asked: these members have room for ${scope.budget}`,
@@ -354,5 +376,8 @@ export const investmentResults: Command = (context, args) => {
       status: 'none',
       note: 'No comparison yet for this result: call run_investment',
     }
-  return planSummary(teamId, view.plan, view.scope, { top, full })
+  return {
+    ...planSummary(teamId, view.plan, view.scope, { top, full }),
+    ...keepComparison(context, teamId, view.plan, view.scope),
+  }
 }

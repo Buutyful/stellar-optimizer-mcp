@@ -2,8 +2,12 @@
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  type AgentComparison,
+  type AgentComparisonPath,
   type AgentRun,
   agentRunsOf,
+  comparisonChanges,
+  comparisonLadder,
   loadAgentRuns,
   readRunMainStats,
   readRunSets,
@@ -12,7 +16,7 @@ import {
   runSetsText,
   runWeaponText,
   saveAgentRuns,
-  useAgentRuns,
+  useAgentHistory,
 } from './agentRuns'
 
 // (an in-memory one: Node 26 replaces jsdom's localStorage with one of its own)
@@ -82,11 +86,96 @@ describe('the kept runs', () => {
     ])
   })
 
-  it('show the runs the agent adds while the page is open', () => {
+  it('show the runs and comparisons the agent adds while the page is open', () => {
     saveAgentRuns({ next: 2, runs: [run('r1')] })
-    const { result } = renderHook(() => useAgentRuns(1))
-    expect(result.current.map((r) => r.runId)).toEqual(['r1'])
-    act(() => saveAgentRuns({ next: 3, runs: [run('r1'), run('r2')] }))
-    expect(result.current.map((r) => r.runId)).toEqual(['r2', 'r1'])
+    const { result } = renderHook(() => useAgentHistory(1))
+    expect(result.current.runs.map((r) => r.runId)).toEqual(['r1'])
+    expect(result.current.comparisons).toEqual([])
+    act(() =>
+      saveAgentRuns({
+        next: 3,
+        runs: [run('r1'), run('r2')],
+        nextComparison: 3,
+        comparisons: [comparison('i1'), comparison('i2'), comparison('i9', 2)],
+      })
+    )
+    expect(result.current.runs.map((r) => r.runId)).toEqual(['r2', 'r1'])
+    expect(result.current.comparisons.map((c) => c.id)).toEqual(['i2', 'i1'])
+  })
+})
+
+const path = (
+  cons: number[],
+  sig: number[],
+  dps: number,
+  unmet = false
+): AgentComparisonPath => ({
+  cons,
+  sig,
+  cost: cons.reduce((a, b) => a + b, 0) + sig.reduce((a, b) => a + b, 0),
+  dps,
+  ...(unmet ? { unmet } : {}),
+})
+
+// (Anastasya and Odette at C0, each without her signature)
+function comparison(
+  id = 'i1',
+  db = 1,
+  byBudget: AgentComparison['byBudget'] = []
+): AgentComparison {
+  return {
+    id,
+    db,
+    teamId: 'team_a',
+    foundAt: '2026-12-05T13:30:00.000Z',
+    keys: ['Anastasya', 'Odette'],
+    signatures: ['SilvershowerHeartstrings', null],
+    base: { cons: [0, 0], sig: [0, 0], dps: 1000 },
+    pulls: byBudget.length,
+    byBudget,
+    singles: [
+      { cons: {}, sig: {} },
+      { cons: {}, sig: {} },
+    ],
+  }
+}
+
+describe('an Investment comparison', () => {
+  it('is followed one pull at a time: each step keeps the pulls before it', () => {
+    const ladder = comparisonLadder(
+      comparison('i1', 1, [
+        { pulls: 1, paths: [path([0, 1], [0, 0], 1200)] },
+        // (Ana C2 beats Odette C2, but drops Odette's pull)
+        {
+          pulls: 2,
+          paths: [path([2, 0], [0, 0], 1500), path([0, 2], [0, 0], 1450)],
+        },
+        // (the best that keeps them misses a requirement: one that meets them first)
+        {
+          pulls: 3,
+          paths: [path([1, 2], [0, 0], 1700, true), path([0, 2], [1, 0], 1600)],
+        },
+        { pulls: 4, paths: [path([4, 0], [0, 0], 2000)] },
+      ])
+    )
+    expect(ladder.map((step) => step.dps)).toEqual([1200, 1450, 1600])
+  })
+
+  it('says what a path adds, member by member', () => {
+    const changes = comparisonChanges(
+      comparison(),
+      { cons: [0, 1], sig: [0, 0] },
+      { cons: [2, 1], sig: [1, 0] }
+    )
+    expect(changes).toEqual([
+      { key: 'Anastasya', kind: 'cons', from: 0, to: 2 },
+      {
+        key: 'Anastasya',
+        kind: 'sig',
+        weapon: 'SilvershowerHeartstrings',
+        from: 0,
+        to: 1,
+      },
+    ])
   })
 })

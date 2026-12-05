@@ -1,6 +1,11 @@
 // @vitest-environment jsdom
 
-import { type AgentRun, saveAgentRuns } from '@genshin-optimizer/gi/ui'
+import {
+  type AgentComparison,
+  type AgentComparisonPath,
+  type AgentRun,
+  saveAgentRuns,
+} from '@genshin-optimizer/gi/ui'
 import { createTheme, ThemeProvider } from '@mui/material'
 import {
   act,
@@ -209,5 +214,86 @@ describe('the Run history page', () => {
   it('says when there is no run yet', () => {
     renderPage()
     expect(screen.getByText('No runs yet')).toBeTruthy()
+  })
+})
+
+const path = (
+  cons: number[],
+  sig: number[],
+  dps: number,
+  unmet = false
+): AgentComparisonPath => ({
+  cons,
+  sig,
+  cost: cons.reduce((a, b) => a + b, 0) + sig.reduce((a, b) => a + b, 0),
+  dps,
+  ...(unmet ? { unmet } : {}),
+})
+
+// (Anastasya and Odette at C0, from run r2's result)
+const comparison: AgentComparison = {
+  id: 'i1',
+  db: 1,
+  teamId: 'team_a',
+  foundAt: '2026-12-05T14:00:00.000Z',
+  resultSavedAt: 42,
+  keys: ['Anastasya', 'Odette'],
+  signatures: ['Silverdawn', 'WhitelakeFrostfeather'],
+  base: { cons: [0, 0], sig: [0, 0], dps: 1000 },
+  pulls: 3,
+  byBudget: [
+    { pulls: 1, paths: [path([0, 1], [0, 0], 1200)] },
+    {
+      pulls: 2,
+      paths: [path([2, 0], [0, 0], 1500), path([0, 2], [0, 0], 1450)],
+    },
+    {
+      pulls: 3,
+      paths: [path([1, 2], [0, 0], 1700, true), path([0, 2], [1, 0], 1600)],
+    },
+  ],
+  singles: [
+    { cons: { 1: { dps: 1100 }, 2: { dps: 1400 } }, sig: { 1: { dps: 1080 } } },
+    { cons: { 1: { dps: 1200 } }, sig: {} },
+  ],
+}
+
+describe('an Investment comparison in the Run history', () => {
+  it('shows what its pulls reach, from its run, one pull at a time or the best for each budget', () => {
+    saveAgentRuns({
+      next: 3,
+      runs: [{ ...run('r2', 'team_a', 1000, 'Full team'), savedAt: 42 }],
+      nextComparison: 2,
+      comparisons: [comparison],
+    })
+    renderPage()
+    const row = screen.getByRole('button', { name: /Investment comparison/ })
+    const text = row.textContent ?? ''
+    expect(text.startsWith('Investment comparison, up to 3 pulls')).toBe(true)
+    expect(text).toContain('i1 · Stand-alone · ')
+    expect(text).toContain(' · from r2')
+    expect(text).toContain('1,600DPS+60.0% with 3 pulls')
+    // (newest first: after the run it compares from)
+    expect(rowLabels()[0]).toBe(text)
+    fireEvent.click(row)
+    const details = () => row.nextElementSibling?.textContent ?? ''
+    expect(details()).toContain('Base 1,000 DPS · Anastasya C0, Odette C0')
+    // (one pull at a time: Odette C1, C2, then Silverdawn R1, each step keeping the one before)
+    expect(details()).toContain('1OdetteC0→C11,200+20.0%+20.0%')
+    expect(details()).toContain('2OdetteC1→C21,450+45.0%+25.0%')
+    expect(details()).toContain('3SilverdawnR11,600+60.0%+15.0%')
+    expect(details()).not.toContain('Past')
+    fireEvent.click(screen.getByRole('radio', { name: 'Best for each budget' }))
+    // (Ana C2 is the best 2 pulls, and the best per pull; 3 pulls' best meets the requirements)
+    expect(details()).toContain(
+      '2AnastasyaC0→C2Best per pullor OdetteC0→C2 1,450 (+45.0%)1,500+50.0%+25.0%'
+    )
+    expect(details()).toContain(
+      'or AnastasyaC0→C1+OdetteC0→C2 1,700 (+70.0%)1,600'
+    )
+    fireEvent.click(
+      screen.getByRole('button', { name: /Each pull on its own/ })
+    )
+    expect(details()).toContain('AnastasyaC1 +10.0%C2 +40.0%SilverdawnR1 +8.0%')
   })
 })
