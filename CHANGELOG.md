@@ -4,6 +4,23 @@ Every release of [Stellar Optimizer](https://gi-beta73.github.io/). The app show
 (home page, and the version in the footer). Generated from
 `libs/gi/ui/src/changelog/changelog.json` by `tools/site/release.mjs`: edit that file, not this one.
 
+## [v1.72.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.72.0) (2026-12-05)
+
+### New
+
+- Export Team copies the team or saves it as a file straight from its button, and Import Team opens a team file or takes one dropped on it.
+
+### Improved
+
+- Energy rows on the rotation timeline mark Energy from weapons, sets and skills (such as Frostbreath, Favonius and Electro Resonance), and their tooltips show what each gain gave and what the gauge kept.
+- On the rotation timeline, a Burst waiting for Energy with none on its way has its member use their Skill again instead of standing idle.
+
+### Fixed
+
+- Large KQM teams no longer crash the tab while generating builds.
+- In a fight that starts with no Energy, a first Burst that can't be charged in time no longer makes its member's ER unreachable: it waits for its Energy, and the ER shown is for the Bursts after it.
+- Uploading a database into a slot that already holds data no longer fails with an error.
+
 ## [v1.71.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.71.0) (2026-12-05)
 
 ### New

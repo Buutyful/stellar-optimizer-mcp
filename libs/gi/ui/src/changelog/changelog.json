@@ -1,5 +1,21 @@
 [
   {
+    "version": "1.72.0",
+    "date": "2026-12-05",
+    "new": [
+      "Export Team copies the team or saves it as a file straight from its button, and Import Team opens a team file or takes one dropped on it."
+    ],
+    "improved": [
+      "Energy rows on the rotation timeline mark Energy from weapons, sets and skills (such as Frostbreath, Favonius and Electro Resonance), and their tooltips show what each gain gave and what the gauge kept.",
+      "On the rotation timeline, a Burst waiting for Energy with none on its way has its member use their Skill again instead of standing idle."
+    ],
+    "fixed": [
+      "Large KQM teams no longer crash the tab while generating builds.",
+      "In a fight that starts with no Energy, a first Burst that can't be charged in time no longer makes its member's ER unreachable: it waits for its Energy, and the ER shown is for the Bursts after it.",
+      "Uploading a database into a slot that already holds data no longer fails with an error."
+    ]
+  },
+  {
     "version": "1.71.0",
     "date": "2026-12-05",
     "new": [
