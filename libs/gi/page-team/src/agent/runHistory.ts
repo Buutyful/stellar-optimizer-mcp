@@ -1,72 +1,23 @@
 import { teamOptMembers } from '@genshin-optimizer/engine/team'
-import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import type { ArtCharDatabase, TeamOpt } from '@genshin-optimizer/gi/db'
+import {
+  type AgentRun,
+  loadAgentRuns,
+  MAX_AGENT_RUNS,
+  runMainStatsText,
+  runSetsText,
+  runWeaponText,
+  saveAgentRuns,
+} from '@genshin-optimizer/gi/ui'
 import type { Args, Command } from './common'
 import { AgentCommandError, optionalText } from './common'
 import { setRules, teamMembers, weaponChoice } from './teamOptions'
 import type { ResultSummary } from './teamOptResult'
 import { round } from './teamOptResult'
 
-/**
- * The Team optimize results the agent has seen, kept so it can compare scenarios: a team's page
- * keeps only its latest result. Each run is kept compact, with the settings and constellations it
- * was found with, in this browser (localStorage), the latest 40.
- */
-const STORAGE_KEY = 'agentRuns'
-const MAX_RUNS = 40
-
-interface RunMember {
-  key: CharacterKey
-  optimized: boolean
-  dps: number | null
-  damage: number
-  sharePercent: number
-  weapon: string | null
-  sets: string
-  mainStats: string
-  energyRecharge?: number
-}
-
-export interface RunRecord {
-  runId: string
-  db: number
-  teamId: string
-  teamName?: string
-  label?: string
-  foundAt?: string
-  savedAt?: number
-  search: string
-  settings: Record<string, unknown>
-  constellations: Partial<Record<CharacterKey, number>>
-  dps: number | null
-  damage: number
-  rotationSeconds: number | null
-  members: RunMember[]
-}
-
-interface Stored {
-  next: number
-  runs: RunRecord[]
-}
-
-function load(): Stored {
-  try {
-    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null')
-    if (stored && Array.isArray(stored.runs) && typeof stored.next === 'number')
-      return stored as Stored
-  } catch {
-    // (unreadable: start again)
-  }
-  return { next: 1, runs: [] }
-}
-
-function save(stored: Stored) {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(stored))
-  } catch {
-    // (storage full or off: the history is only not kept)
-  }
-}
+// The Team optimize results the agent has seen, kept so it can compare scenarios: a team's page
+// keeps only its latest result. They are kept in this browser (gi/ui agentRuns.ts), where the Run
+// history page shows them too.
 
 /** Labels given to runs still going (by team), for when their result comes */
 const labels = new Map<string, string>()
@@ -75,13 +26,6 @@ export function labelNextRun(teamId: string, label: string | undefined) {
   if (label) labels.set(teamId, label.slice(0, 80))
   else labels.delete(teamId)
 }
-
-const setsText = (sets: Record<string, number> | undefined) =>
-  Object.entries(sets ?? {})
-    .filter(([, count]) => count >= 2)
-    .sort((a, b) => b[1] - a[1])
-    .map(([set, count]) => `${count >= 4 ? 4 : 2}pc ${set}`)
-    .join(' + ') || 'no set bonus'
 
 /** The settings worth comparing: those that differ from a plain run are listed */
 function settingsOf(
@@ -123,7 +67,7 @@ export function recordRun(
   teamOpt: TeamOpt,
   savedAt: number | undefined
 ): string {
-  const stored = load()
+  const stored = loadAgentRuns()
   const label = labels.get(teamId)
   const seen = stored.runs.find(
     (run) =>
@@ -136,12 +80,12 @@ export function recordRun(
     if (label) {
       seen.label = label
       labels.delete(teamId)
-      save(stored)
+      saveAgentRuns(stored)
     }
     return seen.runId
   }
   labels.delete(teamId)
-  const run: RunRecord = {
+  const run: AgentRun = {
     runId: `r${stored.next++}`,
     db: database.dbIndex,
     teamId,
@@ -166,38 +110,34 @@ export function recordRun(
       dps: member.dps,
       damage: member.damage,
       sharePercent: member.sharePercent,
-      weapon: member.weapon
-        ? `${member.weapon.key} R${member.weapon.refinement}${member.weapon.hypothetical ? ' (hypothetical)' : ''}`
-        : null,
-      sets: setsText(member.artifacts?.sets),
-      mainStats: ['sands', 'goblet', 'circlet']
-        .map((slot) => member.artifacts?.mainStats[slot] ?? '-')
-        .join(' / '),
+      weapon: member.weapon ? runWeaponText(member.weapon) : null,
+      sets: runSetsText(member.artifacts?.sets),
+      mainStats: runMainStatsText(member.artifacts?.mainStats),
       ...(member.stats?.['enerRech_'] !== undefined
         ? { energyRecharge: member.stats['enerRech_'] }
         : {}),
     })),
   }
   stored.runs.push(run)
-  stored.runs = stored.runs.slice(-MAX_RUNS)
-  save(stored)
+  stored.runs = stored.runs.slice(-MAX_AGENT_RUNS)
+  saveAgentRuns(stored)
   return run.runId
 }
 
-const score = (run: RunRecord) => run.dps ?? run.damage
+const score = (run: AgentRun) => run.dps ?? run.damage
 
 /** What differs between runs, member by member and in their settings */
-function differences(runs: RunRecord[]) {
+function differences(runs: AgentRun[]) {
   const differ = (values: unknown[]) =>
     new Set(values.map((value) => JSON.stringify(value))).size > 1
-  const byRun = <T>(pick: (run: RunRecord) => T) =>
+  const byRun = <T>(pick: (run: AgentRun) => T) =>
     Object.fromEntries(runs.map((run) => [run.runId, pick(run)]))
   const members: Record<string, Record<string, unknown>> = {}
   const keys = [
     ...new Set(runs.flatMap((run) => run.members.map((m) => m.key))),
   ]
   for (const key of keys) {
-    const of = (run: RunRecord) => run.members.find((m) => m.key === key)
+    const of = (run: AgentRun) => run.members.find((m) => m.key === key)
     const fields: Record<string, unknown> = {}
     for (const field of [
       'weapon',
@@ -233,7 +173,7 @@ export const compareRuns: Command = ({ database }, args: Args) => {
     !(Array.isArray(asked) && asked.every((id) => typeof id === 'string'))
   )
     throw new AgentCommandError('runIds: a list of run ids, e.g. ["r3", "r5"]')
-  let runs = load().runs.filter((run) => run.db === database.dbIndex)
+  let runs = loadAgentRuns().runs.filter((run) => run.db === database.dbIndex)
   if (asked) {
     const missing = (asked as string[]).filter(
       (id) => !runs.some((run) => run.runId === id)

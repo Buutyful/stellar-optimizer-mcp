@@ -33,7 +33,7 @@ A library uses only libraries below it. Nothing imports a page (the app loads th
 | `libs/gi/page-weapons` | Weapons |
 | `libs/gi/page-artifacts` | Artifacts |
 | `libs/gi/page-teams` | Teams list |
-| `libs/gi/page-team` | A team: its members' builds, Team optimize, KQM, rotations, investments, the enemy; also team links (`/teams/import`) |
+| `libs/gi/page-team` | A team: its members' builds, Team optimize, KQM, rotations, investments, the enemy; also team links (`/teams/import`) and the agent's run history (`/teams/runs`) |
 | `libs/gi/page-archive` | Archive of characters, weapons and artifact sets |
 | `libs/gi/page-doc` | Documentation |
 | `libs/gi/page-scanner` | Artifact scanner |

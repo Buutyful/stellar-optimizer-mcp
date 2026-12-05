@@ -33,10 +33,12 @@ import {
   TEAM_LINK_PATH,
   TeamCard,
   teamLinkFromText,
+  useAgentRuns,
 } from '@genshin-optimizer/gi/ui'
 import AddIcon from '@mui/icons-material/Add'
 import CallSplitRoundedIcon from '@mui/icons-material/CallSplitRounded'
 import GroupsIcon from '@mui/icons-material/Groups'
+import HistoryRoundedIcon from '@mui/icons-material/HistoryRounded'
 import SearchIcon from '@mui/icons-material/Search'
 import UploadIcon from '@mui/icons-material/Upload'
 import {
@@ -80,6 +82,8 @@ export default function PageTeams() {
   const database = useDatabase()
   const navigate = useNavigate()
   const location = useLocation()
+  // (the Team optimize results the AI agent has kept: their page is shown once there are some)
+  const keptRuns = useAgentRuns(database.dbIndex)
 
   // Account for the case of switching from a team -> teams page, since they have the same base /teams url
   useTitle()
@@ -215,6 +219,16 @@ export default function PageTeams() {
         count={totalTeamNum}
         actions={
           <>
+            {keptRuns.length > 0 && (
+              <Button
+                variant="outlined"
+                color="inherit"
+                startIcon={<HistoryRoundedIcon />}
+                onClick={() => navigate('/teams/runs')}
+              >
+                {t('page_teams:header.runs', 'Run history')}
+              </Button>
+            )}
             <Button
               variant="outlined"
               color="inherit"
