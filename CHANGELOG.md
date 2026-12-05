@@ -4,6 +4,21 @@ Every release of [Stellar Optimizer](https://gi-beta73.github.io/). The app show
 (home page, and the version in the footer). Generated from
 `libs/gi/ui/src/changelog/changelog.json` by `tools/site/release.mjs`: edit that file, not this one.
 
+## [v1.71.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.71.0) (2026-12-05)
+
+### New
+
+- KQM Custom artifacts in full: per member, pieces that start as 3- or 4-liners, every roll at its average or highest value, and how many rolls each substat gets (free, exactly, or a range).
+
+### Improved
+
+- KQM's Full search places every substat roll exactly, and both searches place rolls better: Casual to Perfect builds deal a little more damage.
+- Substat roll tables show whole roll counts: random rolls sit on actual stats, and a 4★ piece's rolls count as rolls.
+
+### Fixed
+
+- KQM Custom no longer forces a third substat on every piece: a piece can put all its upgrades on two stats, as in the game, so 35 rolls can all go to crit.
+
 ## [v1.70.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.70.0) (2026-12-05)
 
 ### New
