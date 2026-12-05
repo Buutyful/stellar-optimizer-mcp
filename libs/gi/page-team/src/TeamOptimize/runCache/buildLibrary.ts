@@ -16,7 +16,7 @@ export function setRuleKey(exclusion: ArtSetExclusion | undefined) {
   return rules.length ? JSON.stringify(rules) : ''
 }
 
-type MemberContext = Omit<
+export type MemberContext = Omit<
   LibraryBuild,
   | 'id'
   | 'artifactIds'

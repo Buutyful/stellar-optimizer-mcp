@@ -6,7 +6,8 @@ import { runCacheStore } from './cacheStore'
 
 /**
  * How a run uses the cache: `use` takes a result found before with the same fingerprint; `refresh`
- * searches again; `off` searches again from the members' own gear (a cold reference run)
+ * searches again, from builds earlier runs found when they beat the members' own (`warmStartsFor`);
+ * `off` searches again from the members' own gear (a cold reference run)
  */
 export type RunCacheMode = 'use' | 'refresh' | 'off'
 

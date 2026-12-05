@@ -44,6 +44,7 @@ import { playedRotationKey } from './rotationStore'
 import { libraryContext, saveLibraryBuilds } from './runCache/buildLibrary'
 import { engineVersion } from './runCache/engineVersion'
 import { findCachedRun, saveCachedRun, takeRunCache } from './runCache/runCache'
+import { warmStartsFor } from './runCache/warmStarts'
 import { runErrorMessage } from './runErrorMessage'
 import { sameBuildRoster, teamRoster, teamRunKey } from './runScope'
 import { damageInputsKey, inventoryRequirementsKey } from './useTeamOpt'
@@ -446,11 +447,15 @@ export function useTeamOptRun(teamId: string) {
             return
           }
         }
+        const library = evaluateOnly ? [] : libraryContext(database, job)
+        const warmStarts =
+          cacheMode === 'off' ? [] : await warmStartsFor(library)
+        if (cancelled || !mine()) throw new TeamOptCancelled()
+        const runJob = warmStarts.length ? { ...job, warmStarts } : job
         // (taken as the worker gets its snapshot: the result is kept under it)
         const fingerprint = version
           ? teamOptRunFingerprint(database, job, version)
           : undefined
-        const library = fingerprint ? libraryContext(database, job) : []
         const updates = {
           onResult: (result: TeamOptResult) => {
             const rotation = result.writtenRotation
@@ -494,7 +499,7 @@ export function useTeamOptRun(teamId: string) {
           },
         }
         try {
-          const worker = startTeamOptWorker(database, job, {
+          const worker = startTeamOptWorker(database, runJob, {
             ...updates,
             onProgress: (next) => {
               if (!cancelled && mine()) Object.assign(status.current, next)
@@ -507,7 +512,7 @@ export function useTeamOptRun(teamId: string) {
             throw error
           await runTeamOpt(
             database,
-            job,
+            runJob,
             status.current,
             updates,
             () => cancelled,
