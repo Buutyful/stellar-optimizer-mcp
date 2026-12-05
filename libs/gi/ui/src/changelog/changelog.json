@@ -1,5 +1,18 @@
 [
   {
+    "version": "1.70.0",
+    "date": "2026-12-05",
+    "new": [
+      "Fischl: write E[recast] to call Oz back to her side while he's out, the Burst's Oz too, instead of waiting for him to leave and summoning a new one."
+    ],
+    "improved": [
+      "The damage share shows Stellar Swirl vortex damage as its own slice."
+    ],
+    "fixed": [
+      "The rotation box's cursor no longer drifts a few letters off on its second line (seen on Windows)."
+    ]
+  },
+  {
     "version": "1.69.0",
     "date": "2026-12-05",
     "improved": [

@@ -4,6 +4,20 @@ Every release of [Stellar Optimizer](https://gi-beta73.github.io/). The app show
 (home page, and the version in the footer). Generated from
 `libs/gi/ui/src/changelog/changelog.json` by `tools/site/release.mjs`: edit that file, not this one.
 
+## [v1.70.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.70.0) (2026-12-05)
+
+### New
+
+- Fischl: write E[recast] to call Oz back to her side while he's out, the Burst's Oz too, instead of waiting for him to leave and summoning a new one.
+
+### Improved
+
+- The damage share shows Stellar Swirl vortex damage as its own slice.
+
+### Fixed
+
+- The rotation box's cursor no longer drifts a few letters off on its second line (seen on Windows).
+
 ## [v1.69.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.69.0) (2026-12-05)
 
 ### Improved
