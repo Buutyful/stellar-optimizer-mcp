@@ -22,7 +22,15 @@ import { allArtifactSetKeys, allWeaponKeys } from '@genshin-optimizer/gi/consts'
 import type { TeamOptAttack, TeamOptKqm } from '@genshin-optimizer/gi/db'
 import { useDatabase, useDBMeta } from '@genshin-optimizer/gi/db-ui'
 import type { TeamData } from '@genshin-optimizer/gi/ui'
-import { alpha, Box, ButtonBase, Typography } from '@mui/material'
+import OpenInFullIcon from '@mui/icons-material/OpenInFull'
+import {
+  alpha,
+  Box,
+  ButtonBase,
+  IconButton,
+  Tooltip,
+  Typography,
+} from '@mui/material'
 import type { ReactNode } from 'react'
 import { startTransition, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -39,12 +47,14 @@ import {
   useAppliedRotation,
   useRotationSettings,
 } from './rotationStore'
+import { TimelineDetailDialog } from './TimelineDetailDialog'
 import { useMomentFigures } from './TimelineFigures'
 import type { AuraKey } from './timelineModel'
 import { aurasAt, rotationConditions, timelineTracks } from './timelineModel'
 import {
   focusSx,
   numSx,
+  quickSx,
   SubsectionTitle,
   subsectionSx,
   tokens,
@@ -581,6 +591,7 @@ export function KqmTimeline({
   }
   // the members' stats at the moment shown and what each buff up then gives, with these builds
   const [moment, setMoment] = useState<TimelineMoment>()
+  const [detailOpen, setDetailOpen] = useState(false)
   const { stats, effects } = useMomentFigures(teamId, moment, {
     enabled: !!overrides,
     teamData,
@@ -597,18 +608,39 @@ export function KqmTimeline({
       <SubsectionTitle
         dense
         actions={
-          <Typography
-            component="span"
-            sx={{ ...type.label, ...numSx, display: 'inline-flex', gap: 0.5 }}
-          >
-            {t('teamOpt.kqm.rotationLength', 'Rotation')}
-            <Box
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+            <Typography
               component="span"
-              sx={{ color: 'text.primary', fontWeight: 650 }}
+              sx={{ ...type.label, ...numSx, display: 'inline-flex', gap: 0.5 }}
             >
-              {length.toFixed(1)} s
-            </Box>
-          </Typography>
+              {t('teamOpt.kqm.rotationLength', 'Rotation')}
+              <Box
+                component="span"
+                sx={{ color: 'text.primary', fontWeight: 650 }}
+              >
+                {length.toFixed(1)} s
+              </Box>
+            </Typography>
+            <Tooltip
+              arrow
+              title={t(
+                'teamOpt.timeline.detailedTip',
+                'The enemy’s auras, every stack, resource and buff over time, each member’s stats at any moment, and the damage as it adds up.'
+              )}
+            >
+              <IconButton
+                size="small"
+                onClick={() => setDetailOpen(true)}
+                aria-label={t(
+                  'teamOpt.timeline.openDetail',
+                  'Detailed timeline'
+                )}
+                sx={{ color: 'text.secondary', ...quickSx, ...focusSx }}
+              >
+                <OpenInFullIcon sx={{ fontSize: 15 }} />
+              </IconButton>
+            </Tooltip>
+          </Box>
         }
         info={
           kqm
@@ -636,10 +668,34 @@ export function KqmTimeline({
         onHit={openHit}
         teamData={teamData}
         buffs={kqmBuffs}
-        stats={stats}
-        effects={effects}
-        onMoment={overrides ? setMoment : undefined}
+        stats={detailOpen ? undefined : stats}
+        effects={detailOpen ? undefined : effects}
+        onMoment={overrides && !detailOpen ? setMoment : undefined}
       />
+      <TimelineDetailDialog
+        open={detailOpen}
+        onClose={() => setDetailOpen(false)}
+        seconds={length}
+        text={applied}
+      >
+        <RotationTimeline
+          members={members.map((m) => m.characterKey)}
+          rotation={result.rotation}
+          sim={energySim ?? result.sim}
+          energy={energySim ? energy : undefined}
+          energyToggle={energyToggle}
+          edited={NONE}
+          onSelect={noop}
+          onAction={openAction}
+          onHit={openHit}
+          teamData={teamData}
+          buffs={kqmBuffs}
+          detail
+          stats={stats}
+          effects={effects}
+          onMoment={overrides ? setMoment : undefined}
+        />
+      </TimelineDetailDialog>
       {/* the attack a bar opened: its damage and the buffs during it, as the KQM builds have them */}
       {opened && (
         <AttackEditor
