@@ -1,7 +1,7 @@
 export { actionFrameDefaults, FRAME_ACTIONS } from './actionFrames'
 export { Cooldowns } from './cooldowns'
 export { ENERGY_CALC_SOURCE, energyCalcData } from './energyCalcData'
-export { everyNthBursts, MAX_LOOPS } from './everyNth'
+export { burstCycle, everyNthBursts, MAX_LOOPS } from './everyNth'
 export { isFrostbreathReaction } from './frostbreath'
 export {
   GEAR_KEYS,
@@ -20,6 +20,7 @@ export type {
   ParsedRotation,
   RotationAction,
   RotationActionKind,
+  RotationCopy,
   RotationMember,
   RotationStep,
 } from './parse'

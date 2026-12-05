@@ -65,15 +65,13 @@ export {
 } from '@genshin-optimizer/engine/sim'
 
 /**
- * The rotations-counted setting's tooltip: what Steady DPS and First 1–6 play and count. A Burst
- * used only every Nth rotation plays N rotations as one, so Steady counts later rotations
+ * The rotations-counted setting's tooltip: what Steady DPS and First 1–6 play and count (a Burst
+ * every 3rd rotation or rarer: a whole cycle of it counted after the same warm-up)
  */
 export function RotationsCountedTip({ steadyLabel }: { steadyLabel: string }) {
   const { t } = useTranslation('page_team')
-  const cycle = (loops: number) => ({
-    from: (STEADY_REPEATS - STEADY_COUNTED) * loops + 1,
-    to: STEADY_REPEATS * loops,
-  })
+  const warmUp = STEADY_REPEATS - STEADY_COUNTED
+  const third = { from3: warmUp + 1, to3: warmUp + 3 }
   return (
     <Box component="span" sx={{ display: 'grid', gap: 1 }}>
       <span>
@@ -87,10 +85,8 @@ export function RotationsCountedTip({ steadyLabel }: { steadyLabel: string }) {
         })}{' '}
         {t('teamOpt.timing.steadyCycleTip', {
           defaultValue:
-            'With a Burst used only every 2nd rotation, rotations play in pairs: {{to}} played, rotations {{from}}–{{to}} averaged (every 3rd: {{to3}} played, {{from3}}–{{to3}}). Min ER checks the Bursts in those same rotations.',
-          ...cycle(2),
-          from3: cycle(3).from,
-          to3: cycle(3).to,
+            'A first rotation written apart plays before them as a setup. A Burst used only every 3rd rotation or less often is counted over a whole cycle: {{to3}} played, rotations {{from3}}–{{to3}} averaged. Min ER checks the Bursts in the rotations averaged.',
+          ...third,
         })}
       </span>
       <span>

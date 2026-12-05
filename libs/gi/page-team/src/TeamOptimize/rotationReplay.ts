@@ -525,7 +525,7 @@ function teamEnergyOf(
   played: ReturnType<typeof simulateWritten> | undefined
 ) {
   if (!played?.sim || played.sim.frames <= 0) return undefined
-  const counted = played.fromStart ?? KQM_COUNTED * (played.loops ?? 1)
+  const counted = played.fromStart ?? played.countedRotations ?? KQM_COUNTED
   return {
     energy: writtenEnergy(
       played.sim,

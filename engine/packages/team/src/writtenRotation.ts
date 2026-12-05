@@ -1,5 +1,6 @@
 import type { RotationEnergy } from '@genshin-optimizer/engine/energy'
 import {
+  burstCycle,
   everyNthBursts,
   type FrameData,
   firstRotations,
@@ -346,10 +347,25 @@ function prepareWritten({
     (startingEmpty === 'first' ||
       (startingEmpty === 'checks' && !!first && !opener.trim()) ||
       openerIsCounted(timing))
-  // (a Burst every Nth rotation: N written rotations played as one, timing edits kept per copy;
-  // the first few counted from the start: just those, played once)
+  // (a Burst every Nth rotation: written rotations played as copies, timing edits kept per copy,
+  // each copy a rotation: the steady pace's 4, the last 2 counted, a Burst every 3rd or rarer
+  // counted over a whole cycle of it after the same warm-up; the first few counted from the
+  // start: just those)
+  const pace =
+    first === undefined ? (steady ? STEADY_REPEATS : repeats) : undefined
+  const cycle =
+    burstEvery && pace !== undefined ? burstCycle(rotation, burstEvery) : 1
+  const countCopies = pace !== undefined && pace >= 2 && cycle >= 2
+  /** The rotations the steady pace counts, the last of those played */
+  const paceCounted = countCopies
+    ? Math.max(STEADY_COUNTED, cycle)
+    : STEADY_COUNTED
   const copies =
-    first === undefined ? undefined : first - (openerCounted ? 1 : 0)
+    first !== undefined
+      ? first - (openerCounted ? 1 : 0)
+      : countCopies
+        ? Math.max(0, pace - STEADY_COUNTED) + paceCounted
+        : undefined
   const nth = burstEvery
     ? everyNthBursts(
         rotation,
@@ -388,9 +404,11 @@ function prepareWritten({
     frameData,
     repeats:
       first === undefined
-        ? steady
-          ? STEADY_REPEATS
-          : repeats
+        ? countCopies && nth
+          ? 1
+          : steady
+            ? STEADY_REPEATS
+            : repeats
         : nth
           ? openerCounted
             ? 2
@@ -405,6 +423,7 @@ function prepareWritten({
             ? 'last2'
             : keep,
     openerCounted,
+    ...(countCopies && nth && { countCopies: true, keepLast: paceCounted }),
     skipOptionalBursts: !!startingEmpty,
     auraTimeline,
     sacrificial,
@@ -449,6 +468,9 @@ function prepareWritten({
       timelineOnly
         ? {}
         : rotationAttacks(sim, own, [], undefined, !kqm && !current)
+    /** The written rotations the play counts (the steady pace's, or the first few) */
+    const countedRotations =
+      fromStart ?? (countCopies && nth ? paceCounted : STEADY_COUNTED * loops)
     if (!steady)
       return {
         rotation,
@@ -456,10 +478,11 @@ function prepareWritten({
         own,
         attacks: attacksOf(),
         counted: undefined,
+        countedRotations,
         loops,
         fromStart,
       }
-    const counted = fromStart ?? STEADY_COUNTED * loops
+    const counted = countedRotations
     return {
       rotation,
       // (what the timeline shows: the last of the two counted; the first few, all of them)
@@ -468,6 +491,7 @@ function prepareWritten({
       // per rotation: the hits of those counted, averaged
       attacks: perRotation(attacksOf(), counted),
       counted: { sim, rotations: counted, openerCounted },
+      countedRotations,
       loops,
       fromStart,
     }
@@ -482,6 +506,7 @@ interface UnplayedRotation {
   own?: never
   attacks?: never
   counted?: never
+  countedRotations?: never
   loops?: never
   fromStart?: never
 }
@@ -513,10 +538,15 @@ export function simulateWrittenWithPlay(args: WrittenOptions): {
   if (prepared.empty) return { played: prepared.empty }
   const { options, sampleCount, finish } = prepared
   const { members, gear, constellations } = args.team
-  const repeats = options.repeats ?? 1
+  // (the rotations played: each copy one when counted so, `countCopies`)
+  const rotations = options.countCopies
+    ? (options.rotation.copies?.length ?? 1)
+    : (options.repeats ?? 1)
+  const kept = options.keepLast ?? 2
   const shared =
     options.keep === 'last2' &&
-    repeats >= 2 &&
+    rotations >= kept &&
+    rotations >= 2 &&
     !(
       args.sacrificial !== false &&
       members.some((m) => isSacrificialWeapon(gear[m]?.weapon))
@@ -535,7 +565,7 @@ export function simulateWrittenWithPlay(args: WrittenOptions): {
     { ...options, keep: 'play' },
     sampleCount
   )
-  return { played: finish(keptRotations(play, repeats - 2)), play }
+  return { played: finish(keptRotations(play, rotations - kept)), play }
 }
 
 export async function simulateWrittenAsync(

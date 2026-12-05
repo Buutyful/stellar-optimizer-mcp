@@ -125,7 +125,9 @@ export async function replayWithEnergy(
     const heldFrom =
       energy.empty || played.fromStart !== undefined
         ? 0
-        : (sim.rotationStarts?.at(-STEADY_COUNTED) ?? sim.start) - sim.start
+        : (sim.rotationStarts?.at(
+            -(played.countedRotations ?? STEADY_COUNTED)
+          ) ?? sim.start) - sim.start
     const next = shortfalls.find(
       (s) => !never.has(id(s)) && s.frame >= heldFrom
     )

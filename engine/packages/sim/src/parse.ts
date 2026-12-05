@@ -136,7 +136,17 @@ export interface ParsedRotation {
    * thinned out.
    */
   omittedOptionalBursts?: Partial<Record<CharacterKey, number>>
+  /** `everyNthBursts`' copies of the written rotation, in order (for a play that counts each) */
+  copies?: RotationCopy[]
   warnings: string[]
+}
+
+/** One of `everyNthBursts`' copies of the written rotation */
+export interface RotationCopy {
+  /** Its first action's place in the played rotation's actions */
+  start: number
+  /** The optional full Bursts left out of it with their burst-only steps */
+  omittedOptionalBursts?: Partial<Record<CharacterKey, number>>
 }
 
 export interface RotationMember {

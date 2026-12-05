@@ -114,6 +114,13 @@ export interface SimulationRequest {
    * rotation and the opener played before them, from the fight's start (what a timeline shows)
    */
   keep?: 'middle' | 'all' | 'last2' | 'play'
+  /** With `keep: 'last2'`, the rotations kept: 2 unless a whole Burst cycle needs more */
+  keepLast?: number
+  /**
+   * Each of the rotation's copies (`everyNthBursts`) a rotation of its own: kept, counted and
+   * marked one by one, as repeats are (a steady play of 4 written rotations, Bursts every Nth)
+   */
+  countCopies?: boolean
   kits?: Partial<Record<CharacterKey, KitModel>>
   /**
    * Frames spent swapping, with the previous member still on field (KQM's standard: 12). A swap
@@ -200,6 +207,8 @@ function simulateWith(
     frameOverrides = {},
     frameData = {},
     openerCounted = false,
+    countCopies = false,
+    keepLast = 2,
     skipOptionalBursts = false,
     freezeImmune = false,
     innateAura,
@@ -211,6 +220,19 @@ function simulateWith(
 ): SimulationResult {
   // (at least one rotation: none would divide by zero)
   const repeats = Math.max(1, Math.floor(repeatsAsked) || 1)
+  // (each of `everyNthBursts`' copies a rotation: where each after the first starts)
+  const copies =
+    countCopies && (rotation.copies?.length ?? 0) > 1
+      ? rotation.copies
+      : undefined
+  const copyAt = new Map(copies?.slice(1).map((c, n) => [c.start, n + 1]))
+  const openerPlays =
+    openerCounted && !!rotation.opener?.some((s) => s.actions.length)
+  /** The rotations played: each repeat's copies, the counted opener one of them */
+  const rotations =
+    (copies?.length ?? 1) * repeats -
+    (openerPlays ? (copies?.length ?? 1) - 1 : 0)
+  const lastN = Math.max(1, Math.floor(keepLast) || 2)
   const timeline = createSimTimeline({
     auraTimeline,
     auraTrace,
@@ -289,9 +311,10 @@ function simulateWith(
     frameData,
     frameOverrides,
     keep,
+    keepLast: lastN,
     kits,
     members,
-    repeats,
+    repeats: rotations,
     rotation,
     skipOptionalBursts,
     swapFrames,
@@ -313,23 +336,35 @@ function simulateWith(
     waits,
   } = player
 
+  /** The rotation's repeats from the `first`th (their copies each a rotation, when counted so) */
+  const playRepeats = (first: number) => {
+    let r = bounds.length
+    for (let n = first; n < repeats; n++) {
+      bounds.push(live.now)
+      recordOmittedBursts(
+        copies ? (copies[0].omittedOptionalBursts ?? {}) : undefined
+      )
+      for (const i of flat.keys()) {
+        const copy = copyAt.get(i)
+        if (copy !== undefined) {
+          bounds.push(live.now)
+          recordOmittedBursts(copies?.[copy]?.omittedOptionalBursts ?? {})
+          r++
+        }
+        play(flat, i, r, false)
+      }
+      r++
+    }
+  }
   if (openerCounted && openerFlat.length) {
     // the opener as the first rotation, counted: the rotation's copies after it
     bounds.push(live.now)
     for (const i of openerFlat.keys()) play(openerFlat, i, 0, true)
-    for (let r = 1; r < repeats; r++) {
-      bounds.push(live.now)
-      recordOmittedBursts()
-      for (const i of flat.keys()) play(flat, i, r, false)
-    }
+    playRepeats(1)
   } else {
     // the opener: once, before the first loop (its effects carry into the loops)
     for (const i of openerFlat.keys()) play(openerFlat, i, -1, true)
-    for (let r = 0; r < repeats; r++) {
-      bounds.push(live.now)
-      recordOmittedBursts()
-      for (const i of flat.keys()) play(flat, i, r, false)
-    }
+    playRepeats(0)
   }
   bounds.push(live.now)
   // what is still scheduled lands (a summon's last ticks), up to 30 s after the last action
@@ -346,7 +381,7 @@ function simulateWith(
     if (extraHits.length) all = [...all, ...extraHits].sort((a, b) => a.t - b.t)
   }
   // the rotations counted: all, the last two (past the start, the steady pace), or the second
-  const keptLoop = Math.min(1, repeats - 1)
+  const keptLoop = Math.min(1, rotations - 1)
   const whole = keep === 'all' || keep === 'play'
   const start =
     keep === 'play'
@@ -355,10 +390,10 @@ function simulateWith(
           keep === 'all'
             ? 0
             : keep === 'last2'
-              ? Math.max(0, repeats - 2)
+              ? Math.max(0, rotations - lastN)
               : keptLoop
         ]
-  const end = bounds[whole || keep === 'last2' ? repeats : keptLoop + 1]
+  const end = bounds[whole || keep === 'last2' ? rotations : keptLoop + 1]
   const kept: SimHit[] = []
   const keptIndex = new Map<number, number>()
   all.forEach((hit, index) => {
@@ -394,9 +429,9 @@ function simulateWith(
   const keptFrom = whole
     ? 0
     : keep === 'last2'
-      ? Math.max(0, repeats - 2)
+      ? Math.max(0, rotations - lastN)
       : keptLoop
-  const keptTo = whole || keep === 'last2' ? repeats : keptLoop + 1
+  const keptTo = whole || keep === 'last2' ? rotations : keptLoop + 1
   const keptResources = resources.filter((w) => w.end > start && w.start < end)
   return {
     ...(auras && { auras }),
@@ -404,7 +439,7 @@ function simulateWith(
     frames: end - start,
     start,
     rotationStarts: bounds.slice(keptFrom, keptTo),
-    rotationFrames: bounds.slice(1, repeats + 1).map((b, i) => b - bounds[i]),
+    rotationFrames: bounds.slice(1, rotations + 1).map((b, i) => b - bounds[i]),
     buffWindows: windows,
     countedBuffs,
     simOnlyBuffs: [

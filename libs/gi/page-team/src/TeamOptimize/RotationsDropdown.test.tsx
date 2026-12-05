@@ -38,12 +38,11 @@ const wrap = (node: ReactNode) => (
 afterEach(cleanup)
 
 describe('RotationsDropdown', () => {
-  it('says which rotations Steady DPS counts, also with a Burst every 2nd or 3rd rotation', () => {
+  it('says which rotations Steady DPS counts, also with a Burst every 3rd rotation', () => {
     render(wrap(<RotationsCountedTip steadyLabel="Steady DPS (rot 3–4)" />))
     const tip = document.body.textContent ?? ''
     expect(tip).toContain('Played 4 times in a row, rotations 3–4 averaged')
-    expect(tip).toContain('8 played, rotations 5–8 averaged')
-    expect(tip).toContain('every 3rd: 12 played, 7–12')
+    expect(tip).toContain('5 played, rotations 3–5 averaged')
   })
 
   it('shows Steady DPS by default and lets the user pick First N rotations while preserving other timing fields', () => {

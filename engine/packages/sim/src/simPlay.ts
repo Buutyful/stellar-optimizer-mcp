@@ -26,6 +26,7 @@ export function createSimPlay(
     frameData,
     frameOverrides,
     keep,
+    keepLast,
     kits,
     members,
     repeats,
@@ -38,9 +39,10 @@ export function createSimPlay(
     frameData: NonNullable<SimulationRequest['frameData']>
     frameOverrides: NonNullable<SimulationRequest['frameOverrides']>
     keep: NonNullable<SimulationRequest['keep']>
+    keepLast: number
     kits: NonNullable<SimulationRequest['kits']>
     members: SimulationRequest['members']
-    repeats: NonNullable<SimulationRequest['repeats']>
+    repeats: number
     rotation: SimulationRequest['rotation']
     skipOptionalBursts: NonNullable<SimulationRequest['skipOptionalBursts']>
     swapFrames: NonNullable<SimulationRequest['swapFrames']>
@@ -559,7 +561,9 @@ export function createSimPlay(
       if (
         keep === 'all' ||
         keep === 'play' ||
-        (keep === 'last2' ? r >= repeats - 2 : r === Math.min(1, repeats - 1))
+        (keep === 'last2'
+          ? r >= repeats - keepLast
+          : r === Math.min(1, repeats - 1))
       ) {
         failedAt.push({ warning: warnings.length, rotation: r })
         warnings.push(result.failed)
@@ -768,12 +772,9 @@ export function createSimPlay(
       }
     }
   }
-  const recordOmittedBursts = () => {
-    if (!rotation.omittedOptionalBursts) return
-    for (const [ck, count] of Object.entries(
-      rotation.omittedOptionalBursts
-    ) as [CharacterKey, number][])
-      for (let k = 0; k < count; k++)
+  const recordOmittedBursts = (omitted = rotation.omittedOptionalBursts) => {
+    for (const ck of Object.keys(omitted ?? {}) as CharacterKey[])
+      for (let k = 0; k < (omitted?.[ck] ?? 0); k++)
         skippedOptionalBursts.push({ characterKey: ck, t: live.now })
   }
 

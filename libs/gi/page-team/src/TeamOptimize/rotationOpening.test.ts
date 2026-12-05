@@ -272,6 +272,56 @@ describe('the first rotation from no energy', () => {
     expect(casts.slice(2).every((c) => c.short < 0.05)).toBe(true)
   })
 
+  it.each([
+    2, 3,
+  ])('checks and holds the Bursts of the same counted rotations with a Burst every %i rotations', async (n) => {
+    // (the steady pace with a Burst every Nth rotation plays 4 written rotations, the last 2
+    // counted; every 3rd or rarer, a whole cycle after the same 2: the ER trace and the energy
+    // replay's held Bursts start at the first counted one, as the damage does)
+    database.teams.set(teamId, { fightSettings: { fullEnergy: true } })
+    const text = 'Bennett E Q W10 -> Sucrose E Q W10'
+    const burstEvery = { Bennett: n, Sucrose: 1 }
+    const counted = n >= 3 ? n : 2
+    const replay = teamRotationEnergy({
+      ...playArgs,
+      text,
+      burstEvery,
+      saved: { opener: '', timing: playArgs.timing, frameData: {} },
+    })!
+    const settings = withRotationEnergy(
+      {
+        ...defaultEnergyCalculator(MEMBERS, replay.rotationTime),
+        enemyParticles: 0,
+        method: 'timed',
+      },
+      MEMBERS,
+      replay.energy
+    )
+    const trace = settings.timeline!.rotation!
+    const sucroseCounted = trace.events.filter(
+      (e) =>
+        e.kind === 'burst' &&
+        e.character === 'Sucrose' &&
+        e.frame >= trace.countedFrom!
+    )
+    expect(sucroseCounted).toHaveLength(counted)
+    const targets = calculateEnergyRecharge(MEMBERS, settings).targets
+    const er = (k: CharacterKey) =>
+      Number.isFinite(targets[k]) ? (targets[k] ?? 100) / 100 : 5
+    const played = (await replayWithEnergy(
+      { ...playArgs, text, opener: '', burstEvery },
+      {
+        settings,
+        er: { Bennett: er('Bennett'), Sucrose: er('Sucrose') },
+        empty: false,
+      },
+      () => false
+    ))!
+    expect(played.waits).toEqual({})
+    const starts = played.played.sim!.rotationStarts!
+    expect(starts).toHaveLength(2 + counted)
+  })
+
   it('counts the first rotation alone as one rotation with a Burst every 2nd, its Bursts paid by the full start', () => {
     // (a player report: "First rotation" still asked for ER: it played and counted the whole
     // 2-rotation loop, and the optional Burst's cadence read as undecided)
@@ -358,7 +408,9 @@ describe('the first rotation from no energy', () => {
         burstEvery: { Bennett: 2, Sucrose: 1 },
       })!
       const written = flatActions(played.rotation)
-      const own = played.sim!.actions.filter((a) => a.index !== undefined)
+      // (the counted rotations: the steady pace's last 2, or the first 2)
+      const sim = played.counted?.sim ?? played.sim!
+      const own = sim.actions.filter((a) => a.index !== undefined)
       expect(own.length).toBeGreaterThan(written.length)
       for (const a of own) {
         expect(written[a.index!]?.characterKey).toBe(a.characterKey)

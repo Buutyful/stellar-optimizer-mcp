@@ -145,7 +145,7 @@ export function writtenKqmReplay({
     // (per rotation: the hits and time of the 2 counted, averaged, each of them `loops` written
     // rotations, or of those counted from the start; members the simulation has no kit for keep
     // the attacks entered for them)
-    const counted = played.fromStart ?? KQM_COUNTED * (played.loops ?? 1)
+    const counted = played.fromStart ?? played.countedRotations ?? KQM_COUNTED
     onPlay?.(played.sim, counted)
     const attacks = { ...teamOpt.attacks }
     for (const k of keys)

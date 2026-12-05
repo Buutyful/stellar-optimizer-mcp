@@ -9,7 +9,6 @@ import {
   firstRotations,
   openerCounted as openerIsCounted,
   type SimulationResult,
-  STEADY_COUNTED,
 } from '@genshin-optimizer/engine/sim'
 import type { WrittenOptions } from './writtenRotation'
 import { simulateWritten } from './writtenRotation'
@@ -96,7 +95,7 @@ export function writtenEnergy(
             counted,
             constellations,
             false,
-            repeated ? STEADY_COUNTED : undefined
+            repeated ? counted : undefined
           ),
         }
   const { energy } = tracked
