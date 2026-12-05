@@ -1,5 +1,23 @@
 [
   {
+    "version": "1.72.3",
+    "date": "2026-12-05",
+    "improved": [
+      "Automatic ER works everything out from the rotation alone, so any change to the rotation updates the Burst cadence and Min ER straight away. Min ER shows … and Generate waits while it is being worked out. In Automatic, the ER calculator shows what it uses, read-only; choose Manual to set the inputs yourself.",
+      "The rotation writer shows when a draft's ER is out of date, with a Refresh that works out its Burst cadence and Energy timeline before you use it.",
+      "A Normal Attack count longer than the character's string, such as N7, starts the string again from N1, as extra presses do in the game, and the writer says so.",
+      "While the ER calculator works from the rotation average (an input typed by hand), the timeline shows no timed Energy waits that could contradict its Min ER, and the Energy chip says why."
+    ],
+    "fixed": [
+      "Steady DPS counts rotations 3–4, as its label says, when a member bursts only every 2nd rotation (it counted rotations 5–8), so its Min ER and damage match the first 4 rotations played. A Burst every 3rd rotation or rarer is counted over a whole cycle, and the tooltip says which rotations are counted.",
+      "Changing an optional Burst (Q?) to Q, or switching ER from Manual back to Automatic, no longer leaves Automatic ER on an old Burst cadence or old values.",
+      "\"First N rotations\" with the first rotation counted plays a Burst every 2nd rotation in every 2nd rotation, where it could play it once and show 100% Min ER.",
+      "From an empty start, \"First N rotations\" checks the ER of optional Bursts (Q?) in the rotations after the first, where it left them out and could show 100% Min ER for a member whose Burst its damage counts.",
+      "Skill uses typed in the ER calculator count Skill presses again for a character whose particles come from her attacks, so she no longer asks for far more ER.",
+      "KQM no longer hangs when a member's Custom artifacts set exact substat rolls."
+    ]
+  },
+  {
     "version": "1.72.2",
     "date": "2026-12-05",
     "improved": [
