@@ -4,6 +4,7 @@ import {
   type AgentComparison,
   type AgentComparisonPath,
   type AgentRun,
+  exportAgentRuns,
   saveAgentRuns,
 } from '@genshin-optimizer/gi/ui'
 import { createTheme, ThemeProvider } from '@mui/material'
@@ -29,6 +30,11 @@ const mockDatabase = {
 vi.mock('@genshin-optimizer/gi/db-ui', () => ({
   useDatabase: () => mockDatabase,
   useDBMeta: () => ({ gender: 'F' }),
+}))
+const mockDownloadJson = vi.hoisted(() => vi.fn())
+vi.mock('@genshin-optimizer/common/ui', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  downloadJson: mockDownloadJson,
 }))
 vi.mock('../TeamOptimize/MemberAvatar', () => ({
   MemberAvatar: ({ characterKey }: { characterKey: string }) => (
@@ -215,6 +221,46 @@ describe('the Run history page', () => {
     renderPage()
     expect(screen.getByText('No runs yet')).toBeTruthy()
   })
+
+  it('exports the history as a JSON file and imports one back, adding what is missing', async () => {
+    saveAgentRuns({ next: 3, runs: [run('r2', 'team_a', 207455, 'Full team')] })
+    renderPage()
+    fireEvent.click(screen.getByRole('button', { name: 'Export JSON' }))
+    const [name, json] = mockDownloadJson.mock.calls[0]
+    expect(name).toMatch(/^stellar-run-history-\d{4}-\d{2}-\d{2}\.json$/)
+    expect(JSON.parse(json).runs.map((r: AgentRun) => r.runId)).toEqual(['r2'])
+
+    // (jsdom's File has no text())
+    const file = (text: string, fileName = 'history.json') => ({
+      name: fileName,
+      text: async () => text,
+    })
+    const input = screen.getByTestId('run-history-file')
+    fireEvent.change(input, {
+      target: {
+        files: [
+          file(
+            exportAgentRuns({
+              next: 3,
+              runs: [
+                run('r2', 'team_a', 207455, 'Full team'),
+                run('r1', 'team_a', 297390, 'Odette C2'),
+              ],
+            })
+          ),
+        ],
+      },
+    })
+    expect(
+      await screen.findByText('Imported: 1 runs and 0 comparisons added.')
+    ).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Odette C2/ })).toBeTruthy()
+
+    fireEvent.change(input, { target: { files: [file('nope', 'bad.json')] } })
+    expect(
+      await screen.findByText('Could not import bad.json: Not a JSON file.')
+    ).toBeTruthy()
+  })
 })
 
 const path = (
@@ -295,5 +341,58 @@ describe('an Investment comparison in the Run history', () => {
       screen.getByRole('button', { name: /Each pull on its own/ })
     )
     expect(details()).toContain('AnastasyaC1 +10.0%C2 +40.0%SilverdawnR1 +8.0%')
+  })
+})
+
+describe('the Run history by team cost', () => {
+  // (Anastasya C2 with her Silverdawn R1: 3 + 1; Fischl is a 4★)
+  const withSignature = (runId: string, teamId: string, dps: number) => {
+    const base = run(runId, teamId, dps, 'Ana C2 R1')
+    return {
+      ...base,
+      constellations: { Anastasya: 2, Fischl: 6 },
+      members: base.members.map((member) =>
+        member.key === 'Anastasya'
+          ? { ...member, weapon: 'Silverdawn R1' }
+          : member
+      ),
+    }
+  }
+
+  it('shows each run’s cost, and a cost’s runs only, highest DPS first', () => {
+    saveAgentRuns({
+      next: 11,
+      runs: [
+        run('r2', 'team_a', 207455, 'Full team'),
+        run('r7', 'team_b', 90297, 'Ana only'),
+        withSignature('r9', 'team_b', 300000),
+        run('r10', 'team_a', 250000, 'Newest'),
+      ],
+      nextComparison: 2,
+      comparisons: [comparison],
+    })
+    renderPage()
+    expect(rowLabels()[0]).toMatch(/Investment comparison/)
+    expect(
+      screen.getByRole('button', { name: /Ana C2 R1/ }).textContent
+    ).toMatch(/Quick search · cost 4/)
+    const costs = screen.getByRole('group', { name: 'Team cost' })
+    expect(
+      within(costs)
+        .getAllByRole('button')
+        .map((b) => b.textContent)
+    ).toEqual(['Any', '1', '4'])
+    fireEvent.click(within(costs).getByRole('button', { name: '1' }))
+    // (no comparison, and by DPS, not by date)
+    const rows = rowLabels()
+    expect(rows).toHaveLength(3)
+    expect(rows[0]).toMatch(/^Newest/)
+    expect(rows[1]).toMatch(/^Full team/)
+    expect(rows[2]).toMatch(/^Ana only/)
+    fireEvent.click(within(costs).getByRole('button', { name: '4' }))
+    expect(rowLabels()).toHaveLength(1)
+    expect(rowLabels()[0]).toMatch(/^Ana C2 R1.*Best$/)
+    fireEvent.click(within(costs).getByRole('button', { name: 'Any' }))
+    expect(rowLabels()).toHaveLength(5)
   })
 })

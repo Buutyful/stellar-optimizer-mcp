@@ -7,6 +7,7 @@ import {
   type LoadoutDatum,
   randomDevArtifact,
 } from '@genshin-optimizer/gi/db'
+import { saveAgentRuns } from '@genshin-optimizer/gi/ui'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentContext } from './common'
 import { compareRuns, labelNextRun, recordRun } from './runHistory'
@@ -203,6 +204,37 @@ describe('the runs the agent has seen', () => {
     expect(compared.differences.members['Bennett']).toHaveProperty('weapon')
     expect(compared.differences.members['Bennett']).toHaveProperty('dps')
     expect(compared.differences.members).not.toHaveProperty('Sucrose')
+  })
+
+  it('compare_runs lists the latest 40 runs kept, and older ones by their ids', () => {
+    const { context, database, teamId } = setup()
+    const runs = Array.from({ length: 45 }, (_, i) => ({
+      runId: `r${i + 1}`,
+      db: database.dbIndex,
+      teamId,
+      search: 'quick',
+      settings: {},
+      constellations: {},
+      dps: 1000 + i,
+      damage: 10000 + i,
+      rotationSeconds: 10,
+      members: [],
+    }))
+    saveAgentRuns({ next: 46, runs })
+    const listed = compareRuns(context, { teamId }) as {
+      runs: { runId: string }[]
+      olderRuns: string
+    }
+    expect(listed.runs.map((run) => run.runId)).toEqual(
+      runs.slice(5).map((run) => run.runId)
+    )
+    expect(listed.olderRuns).toMatch(/^5 older runs kept/)
+    const asked = compareRuns(context, { runIds: ['r1', 'r45'] }) as {
+      runs: { runId: string }[]
+      olderRuns?: string
+    }
+    expect(asked.runs.map((run) => run.runId)).toEqual(['r1', 'r45'])
+    expect(asked).not.toHaveProperty('olderRuns')
   })
 })
 

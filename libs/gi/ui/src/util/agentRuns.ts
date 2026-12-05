@@ -3,13 +3,14 @@ import { useMemo, useSyncExternalStore } from 'react'
 
 /**
  * What the agent has seen, for the Run history page and compare_runs, kept in this browser
- * (localStorage): the Team optimize results (the latest 40, each compact with the settings and
+ * (localStorage): the Team optimize results (the latest 100, each compact with the settings and
  * constellations it was found with; gi/page-team agent/runHistory.ts keeps them) and the Investment
- * comparisons (the latest 20, each with its best paths per pull budget; agent/investment.ts).
+ * comparisons (the latest 50, each with its best paths per pull budget; agent/investment.ts). The
+ * Run history page exports them as a JSON file and imports one back.
  */
 const STORAGE_KEY = 'agentRuns'
-export const MAX_AGENT_RUNS = 40
-export const MAX_AGENT_COMPARISONS = 20
+export const MAX_AGENT_RUNS = 100
+export const MAX_AGENT_COMPARISONS = 50
 /** Sent in this tab when the runs change (the storage event only reaches the other tabs) */
 const CHANGED = 'agentRunsChanged'
 
@@ -130,6 +131,108 @@ export function saveAgentRuns(stored: StoredAgentRuns) {
   if (typeof window !== 'undefined') window.dispatchEvent(new Event(CHANGED))
 }
 
+const EXPORT_FORMAT = 'stellar-agent-runs'
+
+/** The whole history (every database's), as a JSON file to keep or move to another browser */
+export function exportAgentRuns(stored: StoredAgentRuns) {
+  return JSON.stringify(
+    {
+      format: EXPORT_FORMAT,
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      ...stored,
+    },
+    null,
+    2
+  )
+}
+
+const runKey = (run: AgentRun) =>
+  `${run.db}|${run.teamId}|${run.foundAt}|${run.dps ?? run.damage}|${run.label ?? ''}`
+const comparisonKey = (comparison: AgentComparison) =>
+  `${comparison.db}|${comparison.teamId}|${comparison.foundAt}|${comparison.base.dps}|${comparison.pulls}`
+
+/** `id`, or when another entry has it, the first number past `next` and every id taken */
+function freeId(id: string, prefix: string, taken: Set<string>, next: number) {
+  if (id.startsWith(prefix) && idNumber(id) > 0 && !taken.has(id)) return id
+  return `${prefix}${Math.max(next, ...[...taken].map((t) => idNumber(t) + 1))}`
+}
+
+/**
+ * `current` with the runs and comparisons of an exported file it does not have yet (the same
+ * database, team, time and result), each keeping its id unless one here has it; the caps then keep
+ * the latest. Throws on a file that is not an exported history.
+ */
+export function importAgentRuns(current: StoredAgentRuns, json: string) {
+  let file: unknown
+  try {
+    file = JSON.parse(json)
+  } catch {
+    throw new Error('Not a JSON file')
+  }
+  const imported = file as Partial<StoredAgentRuns> & { format?: unknown }
+  if (
+    !imported ||
+    typeof imported !== 'object' ||
+    imported.format !== EXPORT_FORMAT ||
+    !Array.isArray(imported.runs)
+  )
+    throw new Error('Not an exported Run history')
+
+  const runs = [...current.runs]
+  const comparisons = [...(current.comparisons ?? [])]
+  const runKeys = new Set(runs.map(runKey))
+  const comparisonKeys = new Set(comparisons.map(comparisonKey))
+  const runIds = new Set(runs.map((run) => run.runId))
+  const comparisonIds = new Set(comparisons.map((comparison) => comparison.id))
+  let added = 0
+  let addedComparisons = 0
+  for (const run of imported.runs) {
+    if (!run || typeof run.runId !== 'string' || runKeys.has(runKey(run)))
+      continue
+    const runId = freeId(run.runId, 'r', runIds, current.next)
+    runIds.add(runId)
+    runKeys.add(runKey(run))
+    runs.push({ ...run, runId })
+    added++
+  }
+  for (const comparison of imported.comparisons ?? []) {
+    if (
+      !comparison ||
+      typeof comparison.id !== 'string' ||
+      comparisonKeys.has(comparisonKey(comparison))
+    )
+      continue
+    const id = freeId(
+      comparison.id,
+      'i',
+      comparisonIds,
+      current.nextComparison ?? 1
+    )
+    comparisonIds.add(id)
+    comparisonKeys.add(comparisonKey(comparison))
+    comparisons.push({ ...comparison, id })
+    addedComparisons++
+  }
+  // (oldest first, as they were kept: the caps keep the latest)
+  const byTime =
+    <T extends { foundAt?: string }>(id: (entry: T) => string) =>
+    (a: T, b: T) =>
+      timeOf(a.foundAt) - timeOf(b.foundAt) || idNumber(id(a)) - idNumber(id(b))
+  // (the next ids: past every id kept or imported)
+  const after = (from: number, ids: Set<string>) =>
+    Math.max(from, ...[...ids].map((id) => idNumber(id) + 1))
+  const stored: StoredAgentRuns = {
+    next: after(current.next, runIds),
+    runs: runs.sort(byTime((run) => run.runId)).slice(-MAX_AGENT_RUNS),
+    nextComparison: after(current.nextComparison ?? 1, comparisonIds),
+    comparisons: comparisons
+      .sort(byTime((comparison) => comparison.id))
+      .slice(-MAX_AGENT_COMPARISONS),
+  }
+  return { stored, added, addedComparisons }
+}
+
 /** A database's runs, newest first */
 export function agentRunsOf(stored: StoredAgentRuns, dbIndex: number) {
   return stored.runs
@@ -145,6 +248,10 @@ export function agentComparisonsOf(stored: StoredAgentRuns, dbIndex: number) {
 }
 
 const idNumber = (id: string) => Number(id.slice(1)) || 0
+const timeOf = (iso: string | undefined) => {
+  const time = iso ? Date.parse(iso) : Number.NaN
+  return Number.isNaN(time) ? 0 : time
+}
 
 function subscribe(onChange: () => void) {
   const onStorage = (event: StorageEvent) => {
