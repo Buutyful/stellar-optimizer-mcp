@@ -321,10 +321,6 @@ function prepareWritten({
     const empty: UnplayedRotation = { rotation }
     return { empty }
   }
-  // (a Burst every Nth rotation: N written rotations played as one, timing edits kept per copy)
-  const nth = burstEvery ? everyNthBursts(rotation, burstEvery) : undefined
-  const edits = frameOverrides(rotation, timing.edits)
-  const loops = nth?.loops ?? 1
   // (the writer's and Team optimize's own play: the pace it keeps, as KQM counts it, or the first
   // few rotations from the start when chosen)
   const steady = repeats === undefined
@@ -336,13 +332,19 @@ function prepareWritten({
     (startingEmpty === 'first' ||
       (startingEmpty === 'checks' && !!first && !opener.trim()) ||
       openerIsCounted(timing))
-  /** The written rotations counted from the start (each played copy is `loops` of them) */
-  const fromStart =
-    first === undefined
-      ? undefined
-      : openerCounted
-        ? 1 + (first - 1) * loops
-        : first * loops
+  // (a Burst every Nth rotation: N written rotations played as one, timing edits kept per copy;
+  // the first few counted from the start: just those, played once)
+  const nth = burstEvery
+    ? everyNthBursts(
+        rotation,
+        burstEvery,
+        first === undefined ? undefined : first - (openerCounted ? 1 : 0)
+      )
+    : undefined
+  const edits = frameOverrides(rotation, timing.edits)
+  const loops = nth?.loops ?? 1
+  /** The written rotations counted from the start */
+  const fromStart = first
   const sampleCount = rotationSamples(
     team.members,
     kitModels,
@@ -366,7 +368,16 @@ function prepareWritten({
       : edits,
     swapFrames: timing.swapFrames,
     frameData,
-    repeats: first ?? (steady ? STEADY_REPEATS : repeats),
+    repeats:
+      first === undefined
+        ? steady
+          ? STEADY_REPEATS
+          : repeats
+        : nth
+          ? openerCounted
+            ? 2
+            : 1
+          : first,
     keep:
       keep === 'play' || startingEmpty === 'checks'
         ? 'play'
@@ -389,7 +400,23 @@ function prepareWritten({
   }
   return { options, sampleCount, finish }
 
-  function finish(sim: ReturnType<typeof simulateRotationSamples>) {
+  /**
+   * The play's actions and waits by their step in the written rotation (`index`), as the timeline
+   * and the timing edits read them: the copies `everyNthBursts` plays run on past its last step
+   */
+  function writtenSteps(sim: SimulationResult): SimulationResult {
+    if (!nth) return sim
+    const step = <A extends { index?: number }>(a: A): A =>
+      a.index === undefined ? a : { ...a, index: nth.index[a.index] }
+    return {
+      ...sim,
+      actions: sim.actions.map(step),
+      ...(sim.waits && { waits: sim.waits.map(step) }),
+    }
+  }
+
+  function finish(played: ReturnType<typeof simulateRotationSamples>) {
+    const sim = writtenSteps(played)
     const own =
       current ??
       ((owner: SimBuffOwner, path: string[]) =>

@@ -16,6 +16,7 @@ import {
   teamOptMembers,
   writtenKqmReplay,
 } from '@genshin-optimizer/engine/team'
+import { flatActions } from '@genshin-optimizer/engine/sim'
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import type { LoadoutDatum } from '@genshin-optimizer/gi/db'
 import {
@@ -258,6 +259,70 @@ describe('the first rotation from no energy', () => {
     expect(played.waits).toEqual({})
     expect(casts[1].short).toBeGreaterThan(1)
     expect(casts.slice(2).every((c) => c.short < 0.05)).toBe(true)
+  })
+
+  it('counts the first rotation alone as one rotation with a Burst every 2nd, its Bursts paid by the full start', () => {
+    // (a player report: "First rotation" still asked for ER: it played and counted the whole
+    // 2-rotation loop, and the optional Burst's cadence read as undecided)
+    database.teams.set(teamId, { fightSettings: { fullEnergy: true } })
+    const text = 'Bennett E Q? -> Sucrose E Q'
+    const timing = { edits: {}, rotations: 1 }
+    const burstEvery = { Bennett: 2, Sucrose: 1 }
+    const played = simulateWritten({
+      ...playArgs,
+      timing,
+      text,
+      opener: '',
+      burstEvery,
+    })!
+    expect(played.fromStart).toBe(1)
+    expect(
+      played
+        .sim!.actions.filter((a) => a.text === 'Q')
+        .map((a) => a.characterKey)
+    ).toEqual(['Sucrose'])
+    const replay = teamRotationEnergy({
+      ...playArgs,
+      text,
+      burstEvery,
+      saved: { opener: '', timing, frameData: {} },
+    })!
+    const settings = withRotationEnergy(
+      {
+        ...defaultEnergyCalculator(MEMBERS, replay.rotationTime),
+        enemyParticles: 0,
+        method: 'timed',
+      },
+      MEMBERS,
+      replay.energy
+    )
+    expect(timedEnergyStatus(MEMBERS, settings)).toBe('ready')
+    expect(calculateEnergyRecharge(MEMBERS, settings).targets).toEqual({
+      Bennett: 100,
+      Sucrose: 100,
+    })
+  })
+
+  it('numbers the actions of every rotation a Burst every 2nd plays by their written step', () => {
+    // (a player report: with a Burst every 2nd rotation, the second copy's actions showed as
+    // automatic entries on the timeline: their numbers ran past the written rotation)
+    const text = 'Bennett E Q? -> Sucrose E Q'
+    for (const timing of [{ edits: {} }, { edits: {}, rotations: 2 }]) {
+      const played = simulateWritten({
+        ...playArgs,
+        timing,
+        text,
+        opener: '',
+        burstEvery: { Bennett: 2, Sucrose: 1 },
+      })!
+      const written = flatActions(played.rotation)
+      const own = played.sim!.actions.filter((a) => a.index !== undefined)
+      expect(own.length).toBeGreaterThan(written.length)
+      for (const a of own) {
+        expect(written[a.index!]?.characterKey).toBe(a.characterKey)
+        expect(written[a.index!]?.action.text).toBe(a.text)
+      }
+    }
   })
 
   it('uses the KQM tab’s custom enemy and preserves the timed requirements in saved settings', () => {

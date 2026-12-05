@@ -48,8 +48,20 @@ export function writtenEnergy(
   const { members, constellations } = args.team
   const withCadence = (
     trace: ReturnType<typeof trackedEnergyFromRotation>['trace']
-  ) =>
-    trace && args.burstEvery ? { ...trace, cadence: args.burstEvery } : trace
+  ) => {
+    const every = args.burstEvery
+    if (!trace || !every) return trace
+    // (an optional Burst on an every-Nth cadence is decided, also where the counted rotations hold
+    // none of its skipped copies: the first rotation alone)
+    const pending = trace.pendingOptional?.filter(
+      (k) => Math.round(every[k] ?? 1) < 2
+    )
+    return {
+      ...trace,
+      cadence: every,
+      pendingOptional: pending?.length ? pending : undefined,
+    }
+  }
   // A finite encounter can spend energy in an uncounted opener before the first counted loop. The
   // steady pace is checked on the whole run, Burst to Burst (see `trackEnergyRecharge`).
   let full = sim

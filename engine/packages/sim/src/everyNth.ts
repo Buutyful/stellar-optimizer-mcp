@@ -11,11 +11,13 @@ const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a)
  * (KQM's ER calculator, "Burst: Every 2nd"): `loops` written rotations in a row, each such member's
  * Burst kept in one of every N of them (a step left with nothing to do is left out, no swap to
  * it). `index` is each played action's position in the written rotation (for its timing edits).
+ * `copies`: exactly that many written rotations instead (the first few counted from the start).
  * Undefined when no member that bursts in the rotation bursts less than every rotation.
  */
 export function everyNthBursts(
   rotation: ParsedRotation,
-  burstEvery: Partial<Record<CharacterKey, number>>
+  burstEvery: Partial<Record<CharacterKey, number>>,
+  copies?: number
 ): { rotation: ParsedRotation; loops: number; index: number[] } | undefined {
   const every = (ck: CharacterKey) => {
     const n = Math.round(burstEvery[ck] ?? 1)
@@ -29,9 +31,9 @@ export function everyNthBursts(
         .filter((n) => n > 1)
     ),
   ]
-  if (!ns.length) return undefined
-  let loops = ns.reduce((l, n) => (l * n) / gcd(l, n), 1)
-  if (loops > MAX_LOOPS) loops = Math.max(...ns)
+  if (!ns.length || (copies !== undefined && copies < 1)) return undefined
+  let loops = copies ?? ns.reduce((l, n) => (l * n) / gcd(l, n), 1)
+  if (copies === undefined && loops > MAX_LOOPS) loops = Math.max(...ns)
   const steps: RotationStep[] = []
   const index: number[] = []
   const omittedOptionalBursts: Partial<Record<CharacterKey, number>> = {}
