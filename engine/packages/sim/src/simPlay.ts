@@ -44,7 +44,7 @@ export function createSimPlay(
     members: SimulationRequest['members']
     repeats: number
     rotation: SimulationRequest['rotation']
-    skipOptionalBursts: NonNullable<SimulationRequest['skipOptionalBursts']>
+    skipOptionalBursts: (opener: boolean) => boolean
     swapFrames: NonNullable<SimulationRequest['swapFrames']>
   }
 ) {
@@ -398,7 +398,7 @@ export function createSimPlay(
     const waitStart = live.now
     const decided =
       decidedNotReady === action ||
-      (skipOptionalBursts && action.kind === 'burst' && action.optional)
+      (skipOptionalBursts(opener) && action.kind === 'burst' && action.optional)
     decidedNotReady = undefined
     for (;;) {
       const readyAt = decided

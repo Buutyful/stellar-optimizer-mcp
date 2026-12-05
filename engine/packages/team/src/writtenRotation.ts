@@ -366,13 +366,18 @@ function prepareWritten({
       : countCopies
         ? Math.max(0, pace - STEADY_COUNTED) + paceCounted
         : undefined
+  // (from no Energy, counted from the start with no opener written: the first rotation, its
+  // Bursts left out, stands for the counted play's first copy, the copies after it its next ones)
+  const strippedFirst =
+    startingEmpty === 'checks' && !!first && openerCounted && !opener.trim()
   const nth = burstEvery
     ? everyNthBursts(
         rotation,
-        copies !== undefined && first && copies < first
+        !strippedFirst && copies !== undefined && first && copies < first
           ? inCopies(burstEvery, copies / first)
           : burstEvery,
-        copies
+        copies,
+        strippedFirst ? 1 : 0
       )
     : undefined
   const edits = frameOverrides(rotation, timing.edits)
@@ -424,7 +429,9 @@ function prepareWritten({
             : keep,
     openerCounted,
     ...(countCopies && nth && { countCopies: true, keepLast: paceCounted }),
-    skipOptionalBursts: !!startingEmpty,
+    // (the first few from no Energy: only the opener can't afford an optional Burst)
+    skipOptionalBursts:
+      startingEmpty === 'checks' && first ? 'opener' : !!startingEmpty,
     auraTimeline,
     sacrificial,
     ...(energyWaits && { energyWaits }),

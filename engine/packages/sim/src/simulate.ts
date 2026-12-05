@@ -153,8 +153,11 @@ export interface SimulationRequest {
    * rotations and not counted (a setup for the loop)
    */
   openerCounted?: boolean
-  /** Opening ER estimates take the fallback for optional Bursts. */
-  skipOptionalBursts?: boolean
+  /**
+   * Opening ER estimates take the fallback for optional Bursts: everywhere, or in the opener only
+   * ('opener': from no Energy, the rotations after it play them as the counted play does)
+   */
+  skipOptionalBursts?: boolean | 'opener'
   /** The enemy can't be frozen (see `ReactionOptions.freezeImmune`) */
   freezeImmune?: boolean
   /** The enemy's own element (see `ReactionOptions.innateAura`) */
@@ -316,7 +319,9 @@ function simulateWith(
     members,
     repeats: rotations,
     rotation,
-    skipOptionalBursts,
+    skipOptionalBursts: (opener) =>
+      skipOptionalBursts === true ||
+      (skipOptionalBursts === 'opener' && opener),
     swapFrames,
   })
   const {

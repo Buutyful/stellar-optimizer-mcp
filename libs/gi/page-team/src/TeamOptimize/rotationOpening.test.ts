@@ -322,6 +322,42 @@ describe('the first rotation from no energy', () => {
     expect(starts).toHaveLength(2 + counted)
   })
 
+  it('checks an optional Burst every 2nd of the first 4 from no Energy where the counted play has it', () => {
+    // (a player report: from no Energy, "First 4 rotations" left every optional Burst out of its
+    // ER play, so a "Q?" every 2nd the damage counted in rotations 1 and 3 read 100% Min ER; only
+    // the first rotation, played without its Bursts, can't afford one)
+    database.teams.set(teamId, { fightSettings: { fullEnergy: false } })
+    const text = 'Bennett E Q? W10 -> Sucrose E Q W10'
+    const timing = { edits: {}, rotations: 4 }
+    const replay = teamRotationEnergy({
+      ...playArgs,
+      text,
+      burstEvery: { Bennett: 2, Sucrose: 1 },
+      saved: { opener: '', timing, frameData: {} },
+    })!
+    const opening = replay.energy!.timeline!.opening!
+    const bursts = (key: CharacterKey) =>
+      opening.events.filter((e) => e.kind === 'burst' && e.character === key)
+    // (rotation 1 without Bursts; Bennett's in rotation 3, Sucrose's in rotations 2–4)
+    expect(bursts('Bennett')).toHaveLength(1)
+    expect(bursts('Sucrose')).toHaveLength(3)
+    expect(bursts('Bennett')[0].frame).toBeGreaterThan(
+      bursts('Sucrose')[0].frame
+    )
+    const settings = withRotationEnergy(
+      {
+        ...defaultEnergyCalculator(MEMBERS, replay.rotationTime),
+        enemyParticles: 0,
+        method: 'timed',
+      },
+      MEMBERS,
+      replay.energy
+    )
+    expect(
+      calculateEnergyRecharge(MEMBERS, settings).targets.Bennett
+    ).toBeGreaterThan(100)
+  })
+
   it('counts the first rotation alone as one rotation with a Burst every 2nd, its Bursts paid by the full start', () => {
     // (a player report: "First rotation" still asked for ER: it played and counted the whole
     // 2-rotation loop, and the optional Burst's cadence read as undecided)
