@@ -10,13 +10,13 @@ import {
   timedEnergyStatus,
   withRotationEnergy,
 } from '@genshin-optimizer/engine/energy'
+import { flatActions } from '@genshin-optimizer/engine/sim'
 import {
   replayWithEnergy,
   simulateWritten,
   teamOptMembers,
   writtenKqmReplay,
 } from '@genshin-optimizer/engine/team'
-import { flatActions } from '@genshin-optimizer/engine/sim'
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import type { LoadoutDatum } from '@genshin-optimizer/gi/db'
 import {
@@ -28,6 +28,7 @@ import {
 import { getCharEle } from '@genshin-optimizer/gi/stats'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { teamRotationEnergy } from './rotationReplay'
+import { energyUntimed } from './useEnergyTimeline'
 
 const MEMBERS: CharacterKey[] = ['Bennett', 'Sucrose']
 const stored = new Map<string, string>()
@@ -258,6 +259,16 @@ describe('the first rotation from no energy', () => {
     const casts = played.gauges.Bennett!.casts
     expect(played.waits).toEqual({})
     expect(casts[1].short).toBeGreaterThan(1)
+    // (a source typed by hand puts the calculator on the rotation average: no timed Energy then)
+    expect(energyUntimed(settings, MEMBERS)).toBeUndefined()
+    const typed = {
+      ...settings,
+      members: {
+        ...settings.members,
+        Bennett: { ...settings.members.Bennett!, edited: ['skillUses'] },
+      },
+    } as typeof settings
+    expect(energyUntimed(typed, MEMBERS)).toBe('editedSources')
     expect(casts.slice(2).every((c) => c.short < 0.05)).toBe(true)
   })
 

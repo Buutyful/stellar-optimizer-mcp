@@ -235,7 +235,12 @@ export const RotationTimeline = memo(function RotationTimeline({
    */
   energy?: TimelineEnergy
   /** Energy shown or not (`useEnergyShown`): a toggle beside the controls, while it can be shown */
-  energyToggle?: { on: boolean; onChange: (on: boolean) => void }
+  energyToggle?: {
+    on: boolean
+    onChange: (on: boolean) => void
+    /** Why the ER calculator takes the rotation average, so there is no timed Energy to show */
+    untimed?: string
+  }
   /** Beside the detailed view's button: what the timeline shows (the writer's rotations) */
   control?: ReactNode
   /** With several rotations shown: the first counted one (its index), each after it counted too */
@@ -740,6 +745,7 @@ export const RotationTimeline = memo(function RotationTimeline({
               members={members}
               on={energyToggle.on}
               onChange={energyToggle.onChange}
+              untimed={energyToggle.untimed}
             />
           )}
           <Readout
@@ -2096,15 +2102,69 @@ function EnergyToggle({
   members,
   on,
   onChange,
+  untimed,
 }: {
   sim: SimulationResult
   energy: TimelineEnergy | undefined
   members: CharacterKey[]
   on: boolean
   onChange: (on: boolean) => void
+  untimed?: string
 }) {
   const { t } = useTranslation('page_team')
   const { gender } = useDBMeta()
+  if (untimed)
+    return (
+      <Tooltip
+        arrow
+        title={
+          <TipCard
+            title={t(
+              'teamOpt.timeline.energyAverageTip',
+              'ER from the rotation average'
+            )}
+            note={
+              untimed === 'editedSources'
+                ? t(
+                    'teamOpt.timeline.energyAverageEdited',
+                    'A source is typed by hand in the ER calculator, so Energy isn’t timed here.'
+                  )
+                : untimed === 'pendingCadence'
+                  ? t(
+                      'teamOpt.timeline.energyAverageCadence',
+                      'An optional Burst’s cadence isn’t set yet, so Energy isn’t timed here.'
+                    )
+                  : t(
+                      'teamOpt.timeline.energyAverageOther',
+                      'The ER calculator can’t time this rotation, so Energy isn’t timed here.'
+                    )
+            }
+          />
+        }
+      >
+        <Box
+          component="span"
+          sx={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 0.375,
+            px: 1,
+            minHeight: 26,
+            flexShrink: 0,
+            borderRadius: 999,
+            fontSize: 12,
+            fontWeight: 650,
+            whiteSpace: 'nowrap',
+            color: 'text.secondary',
+            border: `1px solid ${tokens.hairlineStrong}`,
+            '& svg': { fontSize: 14 },
+          }}
+        >
+          <BoltIcon />
+          {t('teamOpt.timeline.energyAverage', 'Energy: average')}
+        </Box>
+      </Tooltip>
+    )
   const ready = on && !!energy
   const waited = ready
     ? (sim.stallSpans ?? [])

@@ -1,6 +1,7 @@
 import {
   calculateEnergyRecharge,
   energyMethod,
+  timedEnergyStatus,
 } from '@genshin-optimizer/engine/energy'
 import { startsWithoutEnergy } from '@genshin-optimizer/engine/fight'
 import { keptRotations, lastRotation } from '@genshin-optimizer/engine/sim'
@@ -16,7 +17,10 @@ import {
   teamOptMembers,
 } from '@genshin-optimizer/engine/team'
 import type { CharacterKey, WeaponKey } from '@genshin-optimizer/gi/consts'
-import type { TeamOptKqm } from '@genshin-optimizer/gi/db'
+import type {
+  TeamOptEnergyCalculator,
+  TeamOptKqm,
+} from '@genshin-optimizer/gi/db'
 import { useDatabase, useDBMeta, useTeam } from '@genshin-optimizer/gi/db-ui'
 import { uiDataForTeam } from '@genshin-optimizer/gi/uidata'
 import {
@@ -70,6 +74,20 @@ export function useEnergyShown() {
 export type TimelineEnergy = EnergyReplay & {
   er: Partial<Record<CharacterKey, number>>
   need: Partial<Record<CharacterKey, number>>
+}
+
+/**
+ * Why the tab's ER calculator, on its timed method, takes the rotation average for these members
+ * (a source typed by hand, an optional Burst's cadence not set): no timed Energy to show against
+ * its Min ER. Undefined: it times the rotation, or it isn't on the timed method.
+ */
+export function energyUntimed(
+  settings: TeamOptEnergyCalculator | undefined,
+  members: readonly CharacterKey[]
+) {
+  if (!settings || energyMethod(settings) !== 'timed') return undefined
+  const status = timedEnergyStatus(members, settings)
+  return status === 'ready' ? undefined : status
 }
 
 function neededEr({
@@ -173,9 +191,11 @@ export function useEnergyTimeline(
   const team = useTeam(teamId)
   const settings = kqm ? kqm.energyCalculator : team?.teamOpt?.energyCalculator
   const timed = !!settings && energyMethod(settings) === 'timed'
+  const untimed = args ? energyUntimed(settings, args.team.members) : undefined
+  const replays = timed && !untimed
   const er = useBuildEr(
     teamId,
-    primed && timed && shown && !!args,
+    primed && replays && shown && !!args,
     kqm,
     overrides
   )
@@ -185,10 +205,10 @@ export function useEnergyTimeline(
   // biome-ignore lint/correctness/useExhaustiveDependencies: `erKey` stands for `er`
   const inputs = useMemo(
     () =>
-      timed && shown && settings && er && args
+      replays && shown && settings && er && args
         ? { args, settings, er, empty }
         : undefined,
-    [timed, shown, settings, erKey, args, empty]
+    [replays, shown, settings, erKey, args, empty]
   )
   const [replay, setReplay] = useState<{
     inputs: typeof inputs
@@ -219,6 +239,7 @@ export function useEnergyTimeline(
   }, [inputs])
   return {
     available: timed,
+    untimed,
     energy: replay && replay.inputs === inputs ? replay.energy : undefined,
   }
 }

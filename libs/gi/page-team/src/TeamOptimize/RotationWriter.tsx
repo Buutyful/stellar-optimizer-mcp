@@ -999,19 +999,26 @@ function WriterModal({
   // with the ER calculator's timed method, Energy shown: the play from the start at each build's
   // ER, its Bursts waiting for their Energy (the last rotation of it, or all of it, as shown)
   const [energyOn, setEnergyOn] = useEnergyShown()
-  const { energy, available: energyAvailable } = useEnergyTimeline(
-    teamId,
-    primed ? playArgs : undefined,
-    { primed, kqm, overrides: kqmOverrides, shown: energyOn }
-  )
+  const {
+    energy,
+    available: energyAvailable,
+    untimed: energyUntimed,
+  } = useEnergyTimeline(teamId, primed ? playArgs : undefined, {
+    primed,
+    kqm,
+    overrides: kqmOverrides,
+    shown: energyOn,
+  })
   const energySim = useMemo(
     () => energyShownSim(energy, repeating, wholeAsked),
     [energy, repeating, wholeAsked]
   )
   const energyToggle = useMemo(
     () =>
-      energyAvailable ? { on: energyOn, onChange: setEnergyOn } : undefined,
-    [energyAvailable, energyOn, setEnergyOn]
+      energyAvailable
+        ? { on: energyOn, onChange: setEnergyOn, untimed: energyUntimed }
+        : undefined,
+    [energyAvailable, energyOn, setEnergyOn, energyUntimed]
   )
   const timelineSim =
     (!wholeShown && sacView ? examples[sacView] : undefined) ??

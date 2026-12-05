@@ -382,11 +382,16 @@ export function KqmTimeline({
       ...(burstEvery && { burstEvery }),
     }
   }, [simKey, isKqm, applied, opener, database, teamId, gender, current])
-  const { energy, available: energyAvailable } = useEnergyTimeline(
-    teamId,
-    result ? energyArgs : undefined,
-    { primed: !!result, kqm, overrides, shown: energyOn }
-  )
+  const {
+    energy,
+    available: energyAvailable,
+    untimed: energyUntimed,
+  } = useEnergyTimeline(teamId, result ? energyArgs : undefined, {
+    primed: !!result,
+    kqm,
+    overrides,
+    shown: energyOn,
+  })
   const energySim = useMemo(
     () =>
       energyShownSim(
@@ -398,8 +403,10 @@ export function KqmTimeline({
   )
   const energyToggle = useMemo(
     () =>
-      energyAvailable ? { on: energyOn, onChange: setEnergyOn } : undefined,
-    [energyAvailable, energyOn, setEnergyOn]
+      energyAvailable
+        ? { on: energyOn, onChange: setEnergyOn, untimed: energyUntimed }
+        : undefined,
+    [energyAvailable, energyOn, setEnergyOn, energyUntimed]
   )
   // each hit of a play, its attack (its first sample): the run's play's, and the one shown's
   const mapping = useMemo(
