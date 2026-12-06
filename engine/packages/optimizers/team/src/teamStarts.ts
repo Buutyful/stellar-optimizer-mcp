@@ -25,6 +25,11 @@ type StartRequest = Pick<
  * A run's start: the members' own builds (`setup.state`), or the warm start that beats them most
  * (as `warmStartState` resolves it), written into `setup.state`. A tie keeps the members' own, so
  * runs stay deterministic. `setup.start` and `worn` stay the members' own.
+ *
+ * A warm start meets every optimized member's minimums: an earlier run's builds can miss one once
+ * the inventory changed (a weapon gone), and a run that starts below a minimum gives up damage to
+ * reach it, so it would end below its start. The members' own builds can miss one too (members
+ * who wear nothing), which is why `worsened` alone does not rule such a start out.
  */
 export function chooseTeamStart(
   setup: TeamSetup,
@@ -34,6 +39,8 @@ export function chooseTeamStart(
 ): TeamOptStart {
   const { before, breaksSetRules, evaluateIn, order, shownIn, state } = setup
   const cold = copyState(state)
+  const meetsMinimums = (evaluation: TeamOptEvaluation) =>
+    order.every((m) => !evaluation.unmet[m.characterKey]?.length)
   let best:
     | {
         warm: TeamOptWarmStart
@@ -47,6 +54,7 @@ export function chooseTeamStart(
     const evaluation = evaluateIn(next)
     if (
       !evaluation ||
+      !meetsMinimums(evaluation) ||
       worsened(before, evaluation) ||
       breaksSetRules(cold, next) ||
       !(evaluation.total >= beatOf((best?.evaluation ?? before).total))

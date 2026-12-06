@@ -129,6 +129,33 @@ describe('a warm start', () => {
     })
     expect(ask(false)).toEqual(weapons)
   })
+  it("is not the start when it misses a minimum, even one the members' own builds miss", () => {
+    const { database, teamId, pieces } = team()
+    const better = warm({
+      [ayaka]: pieces[gladiators],
+      [shenhe]: pieces[noblesse],
+    })
+    const first = prepared(database, teamId)
+    expect(
+      chooseTeamStart(first.setup, first.steps.worsened, first.request, [
+        better,
+      ]).kind
+    ).toBe('warm')
+    // (no build reaches it: the members' own miss it by as much as the warm start)
+    const shenheChar = database.teams.get(teamId)!.loadoutData[1]!.teamCharId
+    database.optConfigs.set(database.teamChars.get(shenheChar)!.optConfigId, {
+      statFilters: {
+        [JSON.stringify(['basic', 'eleMas'])]: [
+          { value: 5000, disabled: false },
+        ],
+      },
+    })
+    const { setup, steps, request } = prepared(database, teamId)
+    expect(setup.before.unmet[shenhe]).toHaveLength(1)
+    expect(chooseTeamStart(setup, steps.worsened, request, [better]).kind).toBe(
+      'cold'
+    )
+  })
   it("keeps the members' own builds on a tie", () => {
     const { database, teamId, pieces } = team()
     const { setup, steps, request } = prepared(database, teamId)
