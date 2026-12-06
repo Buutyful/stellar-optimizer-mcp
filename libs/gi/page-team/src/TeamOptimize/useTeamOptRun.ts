@@ -1,4 +1,5 @@
 import type {
+  SolveMemoEntry,
   TeamOptGearComparison,
   TeamOptMemberOptions,
   TeamOptResult,
@@ -17,6 +18,7 @@ import {
   TeamOptSetRulesUnmet,
   TeamOptWorkerUnavailable,
   teamOptRotationForRun,
+  teamOptRunFingerprint,
   teamOptSolver,
 } from '@genshin-optimizer/engine/optimizers/team'
 import type { BonusStats, RunAttackState } from '@genshin-optimizer/engine/team'
@@ -40,6 +42,16 @@ import { useTranslation } from 'react-i18next'
 import { readAutoRankEquipment } from './autoRankEquipment'
 import { teamRunRotationForRun } from './rotationReplay'
 import { playedRotationKey } from './rotationStore'
+import { libraryContext, saveLibraryBuilds } from './runCache/buildLibrary'
+import { engineVersion } from './runCache/engineVersion'
+import {
+  findCachedRun,
+  loadSolveMemo,
+  saveCachedRun,
+  saveSolveMemo,
+  takeRunCache,
+} from './runCache/runCache'
+import { warmStartsFor } from './runCache/warmStarts'
 import { runErrorMessage } from './runErrorMessage'
 import { sameBuildRoster, teamRoster, teamRunKey } from './runScope'
 import { damageInputsKey, inventoryRequirementsKey } from './useTeamOpt'
@@ -73,6 +85,10 @@ export type TeamOptRunState =
       rotationKey?: string
       /** Ranking-only buffs for the inspector of a freshly computed result. */
       rankingBonusStats?: Partial<Record<CharacterKey, BonusStats>>
+      /** The run's fingerprint (`teamOptRunFingerprint`): what the run cache keeps it under */
+      fingerprint?: string
+      /** Not searched: found before with the same fingerprint, shown again `at` */
+      cache?: { hit: 'exact'; at: number }
     }
   | {
       type: 'error'
@@ -270,6 +286,10 @@ export function useTeamOptRun(teamId: string) {
   const cancelRef = useRef<() => void>(() => {})
   /** The latest run: an earlier one (its other builds stopped) leaves the state to it */
   const latestRun = useRef(0)
+  /** `rankEquipment`, for a result the cache gave whose other builds were not all ranked */
+  const rankRef = useRef<
+    (run: Extract<TeamOptRunState, { type: 'done' }>) => Promise<void>
+  >(async () => {})
   useEffect(() => {
     mounted.current = true
     return () => {
@@ -414,6 +434,42 @@ export function useTeamOptRun(teamId: string) {
           maxWorkers,
           lowImpact: window.matchMedia?.('(pointer: coarse)').matches ?? false,
         }
+        const cacheMode = takeRunCache(teamId)
+        const version = engineVersion()
+        if (cacheMode === 'use' && version && !evaluateOnly) {
+          const cached = await findCachedRun(database, job, version)
+          if (cancelled || !mine()) throw new TeamOptCancelled()
+          if (cached) {
+            const hit: TeamOptRunState & { type: 'done' } = {
+              ...cached,
+              cache: { hit: 'exact', at: Date.now() },
+            }
+            setState(hit, true)
+            if (
+              autoRank &&
+              !hit.result.rankingsComplete &&
+              hit.result.optimized.length
+            )
+              queueMicrotask(() => void rankRef.current(hit))
+            return
+          }
+        }
+        const library = evaluateOnly ? [] : libraryContext(database, job)
+        const cold = cacheMode === 'off'
+        const warmStarts = cold ? [] : await warmStartsFor(library)
+        const solveMemo =
+          version && !cold && !evaluateOnly ? await loadSolveMemo(version) : []
+        if (cancelled || !mine()) throw new TeamOptCancelled()
+        const runJob = {
+          ...job,
+          ...(warmStarts.length ? { warmStarts } : {}),
+          ...(solveMemo.length ? { solveMemo } : {}),
+          ...(cold ? { coldMemo: true } : {}),
+        }
+        // (taken as the worker gets its snapshot: the result is kept under it)
+        const fingerprint = version
+          ? teamOptRunFingerprint(database, job, version)
+          : undefined
         const updates = {
           onResult: (result: TeamOptResult) => {
             const rotation = result.writtenRotation
@@ -438,6 +494,7 @@ export function useTeamOptRun(teamId: string) {
                 rankingBonusStats,
                 ...(enemy ? { enemy } : {}),
                 ...(willRank ? { optionsRunning: true } : {}),
+                ...(fingerprint ? { fingerprint } : {}),
               },
               true
             )
@@ -454,9 +511,12 @@ export function useTeamOptRun(teamId: string) {
                 result: { ...shown.result, gearComparisons },
               })
           },
+          onSolveMemo: (entries: SolveMemoEntry[]) => {
+            if (version) void saveSolveMemo(version, entries)
+          },
         }
         try {
-          const worker = startTeamOptWorker(database, job, {
+          const worker = startTeamOptWorker(database, runJob, {
             ...updates,
             onProgress: (next) => {
               if (!cancelled && mine()) Object.assign(status.current, next)
@@ -469,7 +529,7 @@ export function useTeamOptRun(teamId: string) {
             throw error
           await runTeamOpt(
             database,
-            job,
+            runJob,
             status.current,
             updates,
             () => cancelled,
@@ -479,6 +539,17 @@ export function useTeamOptRun(teamId: string) {
           )
         }
         if (shown?.optionsRunning) settle(shown, undefined, !cancelled)
+        const found = lastRuns[key]
+        if (
+          fingerprint &&
+          version &&
+          !cancelled &&
+          found?.type === 'done' &&
+          found.savedAt === shown?.savedAt
+        ) {
+          void saveCachedRun(fingerprint, version, teamId, found)
+          void saveLibraryBuilds(library, found, fingerprint)
+        }
       } catch (e) {
         if (shown) {
           const optionsError =
@@ -679,10 +750,17 @@ export function useTeamOptRun(teamId: string) {
           setState({ ...run, result: found, optionsError }, true)
           cancelRef.current = () => {}
         }
+        const version = engineVersion()
+        if (run.fingerprint && version && found.rankingsComplete)
+          void saveCachedRun(run.fingerprint, version, teamId, {
+            ...run,
+            result: found,
+          })
       }
     },
     [database, gender, maxWorkers, setState, teamId]
   )
+  rankRef.current = rankEquipment
 
   const cancel = useCallback(() => cancelRef.current(), [])
   const clear = useCallback(() => {

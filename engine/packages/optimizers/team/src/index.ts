@@ -15,9 +15,11 @@ export {
 export type { TeamOptWorkerReply } from './runClient'
 export {
   disposeTeamOptWorkerPool,
+  setTeamOptWorkerIdle,
   startTeamOptWorker,
   TeamOptWorkerUnavailable,
 } from './runClient'
+export { teamOptRunFingerprint } from './runFingerprint'
 export type { TeamOptStatus } from './runSolver'
 export { initStatus, teamOptSolver } from './runSolver'
 export type { TeamOptRunJob, TeamOptRunRotation } from './runTeam'
@@ -37,7 +39,12 @@ export {
 } from './sensitivity'
 export { meetsSetRules } from './setRules'
 export { optimizeTeam } from './solve'
-export { clearTeamOptSolveMemo, hash53 } from './solveMemo'
+export type { SolveMemoEntry } from './solveMemo'
+export {
+  clearTeamOptSolveMemo,
+  exportSolveMemo,
+  hash53,
+} from './solveMemo'
 export type {
   TeamOptEvaluation,
   TeamOptGearComparison,
@@ -51,7 +58,10 @@ export type {
   TeamOptSetChoice,
   TeamOptShortfall,
   TeamOptSolver,
+  TeamOptStart,
+  TeamOptStartSource,
   TeamOptStep,
+  TeamOptWarmStart,
 } from './solveTypes'
 export {
   TeamOptCancelled,

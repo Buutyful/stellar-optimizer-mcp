@@ -118,6 +118,11 @@ export function AgentBridge() {
       }
     }
 
+    // (Team optimize keeps its worker warm longer while an agent drives the tab)
+    const setConnected = (connected: boolean) =>
+      import('@genshin-optimizer/gi/page-team/agent')
+        .then(({ setAgentConnected }) => setAgentConnected(connected))
+        .catch(() => {})
     const retry = () => {
       if (stopped || timer) return
       timer = setTimeout(connect, delay)
@@ -130,6 +135,7 @@ export function AgentBridge() {
       socket = ws
       ws.onopen = () => {
         delay = RETRY_MIN_MS
+        void setConnected(true)
         ws.send(
           JSON.stringify({
             type: 'hello',
@@ -146,6 +152,7 @@ export function AgentBridge() {
       ws.onclose = (event) => {
         if (socket !== ws) return
         socket = undefined
+        void setConnected(false)
         // Another tab took over: this one connects again once it is looked at
         if (event.code === REPLACED || event.code === STANDBY) replaced = true
         else retry()
@@ -164,6 +171,7 @@ export function AgentBridge() {
       clearTimeout(timer)
       document.removeEventListener('visibilitychange', onShown)
       socket?.close()
+      void setConnected(false)
     }
   }, [])
   return null

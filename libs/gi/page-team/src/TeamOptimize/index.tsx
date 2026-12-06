@@ -1871,6 +1871,7 @@ export default function TeamBuildWorkspace({
               Date.now() - result.savedAt < FRESH_MS
             }
             seconds={result.seconds}
+            cachedFrom={result.cache ? result.savedAt : undefined}
             refreshDps={{
               applied: !!refreshed,
               running: !!refresh.state?.running,

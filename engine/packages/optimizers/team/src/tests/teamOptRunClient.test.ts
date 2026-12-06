@@ -3,6 +3,7 @@ import { ArtCharDatabase, initTeamOpt } from '@genshin-optimizer/gi/db'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   disposeTeamOptWorkerPool,
+  setTeamOptWorkerIdle,
   startTeamOptWorker,
   type TeamOptWorkerReply,
   TeamOptWorkerUnavailable,
@@ -37,6 +38,7 @@ function start() {
     onOptions: vi.fn(),
     onSetOptions: vi.fn(),
     onGearComparisons: vi.fn(),
+    onSolveMemo: vi.fn(),
     onProgress: vi.fn(),
   }
   const run = startTeamOptWorker(
@@ -55,7 +57,9 @@ function start() {
 
 afterEach(() => {
   disposeTeamOptWorkerPool()
+  setTeamOptWorkerIdle()
   vi.unstubAllGlobals()
+  vi.useRealTimers()
 })
 
 describe('Team Optimize worker', () => {
@@ -104,6 +108,42 @@ describe('Team Optimize worker', () => {
     second.run.stop()
     await expect(second.run.done).rejects.toBeInstanceOf(TeamOptCancelled)
     expect(worker.terminate).toHaveBeenCalledTimes(1)
+  })
+
+  it('gives the solves the run kept', async () => {
+    const { run, worker, updates } = start()
+    const solveMemo = [['key', { below: 1 }]] satisfies [
+      string,
+      { below: number },
+    ][]
+    worker.reply({ type: 'ready' })
+    worker.reply({ type: 'done', solveMemo })
+    await run.done
+    expect(updates.onSolveMemo).toHaveBeenCalledWith(solveMemo)
+  })
+
+  it('keeps a finished worker warm as long as it is told to', async () => {
+    vi.useFakeTimers()
+    const finished = async () => {
+      const { run, worker } = start()
+      worker.reply({ type: 'ready' })
+      worker.reply({ type: 'done' })
+      await run.done
+      return worker
+    }
+    const worker = await finished()
+    vi.advanceTimersByTime(119_000)
+    expect(worker.terminate).not.toHaveBeenCalled()
+    // (from now on: the worker already waiting too)
+    setTeamOptWorkerIdle(15 * 60_000)
+    vi.advanceTimersByTime(14 * 60_000)
+    expect(worker.terminate).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(60_000)
+    expect(worker.terminate).toHaveBeenCalledTimes(1)
+    setTeamOptWorkerIdle()
+    const next = await finished()
+    vi.advanceTimersByTime(120_000)
+    expect(next.terminate).toHaveBeenCalledTimes(1)
   })
 
   it('stops an active run and ignores late progress', async () => {

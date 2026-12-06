@@ -4,6 +4,7 @@ import { prewarmSolver, setGpuPageVisible } from '@genshin-optimizer/gi/solver'
 import type { TeamOptWorkerMessage, TeamOptWorkerReply } from './runClient'
 import { initStatus } from './runSolver'
 import { runTeamOpt } from './runTeam'
+import type { SolveMemoEntry } from './solveMemo'
 import { TeamOptRequirementsUnmet, TeamOptSetRulesUnmet } from './solveTypes'
 
 const post = (reply: TeamOptWorkerReply) => self.postMessage(reply)
@@ -34,6 +35,7 @@ self.onmessage = async ({ data }: MessageEvent<TeamOptWorkerMessage>) => {
     post({ type: 'ready' })
     const { dbIndex, entries, visible: _v, ...job } = req
     const database = new ArtCharDatabase(dbIndex, new SandboxStorage(entries))
+    let solveMemo: SolveMemoEntry[] | undefined
     await runTeamOpt(database, job, status, {
       onResult: (result) => {
         clearInterval(timer)
@@ -45,8 +47,11 @@ self.onmessage = async ({ data }: MessageEvent<TeamOptWorkerMessage>) => {
         post({ type: 'setOptions', characterKey, options }),
       onGearComparisons: (comparisons) =>
         post({ type: 'gearComparisons', comparisons }),
+      onSolveMemo: (kept) => {
+        solveMemo = kept
+      },
     })
-    post({ type: 'done' })
+    post({ type: 'done', solveMemo })
   } catch (error) {
     if (error instanceof TeamOptRequirementsUnmet)
       post({ type: 'requirements', shortfalls: error.shortfalls })

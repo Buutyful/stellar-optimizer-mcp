@@ -3,6 +3,7 @@ import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import type { ArtCharDatabase } from '@genshin-optimizer/gi/db'
 import type { TeamOptStatus } from './runSolver'
 import type { TeamOptRunJob, TeamOptRunUpdates } from './runTeam'
+import type { SolveMemoEntry } from './solveMemo'
 import type {
   TeamOptGearComparison,
   TeamOptMemberOptions,
@@ -35,7 +36,7 @@ export type TeamOptWorkerReply =
       options: TeamOptMemberOptions
     }
   | { type: 'gearComparisons'; comparisons: TeamOptGearComparison[] }
-  | { type: 'done' }
+  | { type: 'done'; solveMemo?: SolveMemoEntry[] }
   | { type: 'unavailable'; message: string }
   | {
       type: 'requirements'
@@ -48,6 +49,7 @@ export class TeamOptWorkerUnavailable extends Error {}
 
 /** Keep one finished worker warm across consecutive runs (memo, GPU device, pipelines, solver pool). */
 const IDLE_WORKER_MS = 120_000
+let idleWorkerMs = IDLE_WORKER_MS
 let pooledWorker: Worker | undefined
 let pooledTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -72,11 +74,18 @@ function releaseWorker(worker: Worker) {
   if (pooledWorker) pooledWorker.terminate()
   pooledWorker = worker
   clearTimeout(pooledTimer)
-  pooledTimer = setTimeout(() => {
-    pooledWorker?.terminate()
-    pooledWorker = undefined
-    pooledTimer = undefined
-  }, IDLE_WORKER_MS)
+  pooledTimer = setTimeout(disposeTeamOptWorkerPool, idleWorkerMs)
+}
+
+/**
+ * How long a finished worker is kept warm for the next run (absent: 2 minutes), from now on: longer
+ * while an agent drives the site, its runs minutes apart
+ */
+export function setTeamOptWorkerIdle(ms?: number) {
+  idleWorkerMs = ms ?? IDLE_WORKER_MS
+  if (!pooledWorker) return
+  clearTimeout(pooledTimer)
+  pooledTimer = setTimeout(disposeTeamOptWorkerPool, idleWorkerMs)
 }
 
 /** Drop any pooled worker immediately (used by tests and hot module replacement). */
@@ -100,6 +109,7 @@ export function startTeamOptWorker(
     onOptions,
     onSetOptions,
     onGearComparisons,
+    onSolveMemo,
     onProgress,
   }: TeamOptRunUpdates & { onProgress: (status: TeamOptStatus) => void }
 ) {
@@ -172,6 +182,7 @@ export function startTeamOptWorker(
           onGearComparisons?.(data.comparisons)
           break
         case 'done':
+          if (data.solveMemo?.length) onSolveMemo?.(data.solveMemo)
           finish(undefined, true)
           break
         case 'unavailable':

@@ -12,6 +12,7 @@ import { viteStaticCopy } from 'vite-plugin-static-copy'
 // biome-ignore lint/style/noRestrictedImports: the build plugin below must run the exact derivation used at runtime
 import { deriveCoreStats } from '../../engine/packages/data/stats/src/coreStats/derive'
 import pkg from '../../package.json' with { type: 'json' }
+import { engineVersionPlugin } from './vite-plugin-engine-version.mts'
 import {
   betaKeys,
   betaKeyTest,
@@ -198,6 +199,8 @@ export default defineConfig(({ command }) => ({
     }),
     coreStatsPlugin(),
     buildVersionPlugin(),
+    // the engine code's hash: saved Team optimize results are reused only with the same code
+    engineVersionPlugin(resolve(__dirname, '../../engine/packages')),
     cloudflareWebAnalyticsPlugin(),
     // static landing pages (/<name>-optimizer/, /optimizers/), sitemap.xml and robots.txt
     seoPagesPlugin({

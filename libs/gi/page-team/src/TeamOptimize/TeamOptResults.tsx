@@ -213,6 +213,7 @@ export function TeamOptResults({
   members,
   result,
   seconds,
+  cachedFrom,
   runTeamOpt,
   rotationTime,
   onCompareInvestments,
@@ -270,6 +271,8 @@ export function TeamOptResults({
   members: TeamOptMember[]
   result: TeamOptResult
   seconds: number
+  /** Shown from the run cache: when the run that found it ended */
+  cachedFrom?: number
   /** The enemy it was found for (absent: found before this was kept) */
   enemy?: RunEnemy
   /** The team's enemy now, when it is not the same: shown after the run's */
@@ -289,7 +292,7 @@ export function TeamOptResults({
   onCompareInvestments?: () => void
   onDiscard: () => void
 }) {
-  const { t } = useTranslation('page_team')
+  const { t, i18n } = useTranslation('page_team')
   const database = useDatabase()
   const team = useTeam(teamId)
   const [savedFormat, setSavedFormat] = useSavedBuildNameFormat()
@@ -797,6 +800,41 @@ export function TeamOptResults({
                       count: result.rounds,
                     })}
                   </span>
+                  {cachedFrom !== undefined && (
+                    <>
+                      <Box component="span" aria-hidden sx={{ opacity: 0.5 }}>
+                        ·
+                      </Box>
+                      <span>
+                        {t('teamOpt.result.fromCache', {
+                          defaultValue: 'From cache · found {{ago}}',
+                          ago: timeAgo(cachedFrom, i18n.language),
+                        })}
+                      </span>
+                    </>
+                  )}
+                  {result.start?.kind === 'warm' &&
+                    !!Object.keys(result.start.members).length && (
+                      <>
+                        <Box component="span" aria-hidden sx={{ opacity: 0.5 }}>
+                          ·
+                        </Box>
+                        <span>
+                          {t(
+                            'teamOpt.result.warmStart',
+                            'Started from earlier builds:'
+                          )}{' '}
+                          <Names
+                            keys={
+                              Object.keys(
+                                result.start.members
+                              ) as CharacterKey[]
+                            }
+                            gender={gender}
+                          />
+                        </span>
+                      </>
+                    )}
                   {enemy && (
                     <>
                       <Box component="span" aria-hidden sx={{ opacity: 0.5 }}>
@@ -2122,6 +2160,16 @@ export function RestoreTeamBuildsButton({ teamId }: { teamId: string }) {
 }
 
 /** Characters' names, bold, separated by commas */
+/** How long ago `at` was, in words ("5 minutes ago", "yesterday") */
+function timeAgo(at: number, language: string) {
+  const format = new Intl.RelativeTimeFormat(language, { numeric: 'auto' })
+  const minutes = Math.round((Date.now() - at) / 60_000)
+  if (minutes < 60) return format.format(-minutes, 'minute')
+  const hours = Math.round(minutes / 60)
+  if (hours < 48) return format.format(-hours, 'hour')
+  return format.format(-Math.round(hours / 24), 'day')
+}
+
 function Names({
   keys,
   gender,

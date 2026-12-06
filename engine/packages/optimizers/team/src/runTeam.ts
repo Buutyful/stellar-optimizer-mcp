@@ -34,10 +34,17 @@ import { teamOptResultGear } from './display'
 import { evaluateTeamRotation } from './evaluate'
 import { type TeamOptStatus, teamOptSolver } from './runSolver'
 import { optimizeTeam } from './solve'
+import type { SolveMemoEntry } from './solveMemo'
+import {
+  clearTeamOptSolveMemo,
+  exportSolveMemo,
+  importSolveMemo,
+} from './solveMemo'
 import type {
   TeamOptGearComparison,
   TeamOptMemberOptions,
   TeamOptResult,
+  TeamOptWarmStart,
 } from './solveTypes'
 import { teamOptRunGear } from './teamState'
 
@@ -68,6 +75,12 @@ export interface TeamOptRunJob {
   warmStart?: Pick<TeamOptResult, 'builds' | 'weapons'>
   /** Skip provisional piece-taking in round 1 when warm-starting */
   skipProvisional?: boolean
+  /** Builds earlier runs found, to start from when they beat the members' own (`chooseTeamStart`) */
+  warmStarts?: TeamOptWarmStart[]
+  /** Solves earlier runs kept (`exportSolveMemo`), for this run to look up first */
+  solveMemo?: SolveMemoEntry[]
+  /** Start with no solve kept from earlier runs (a cold reference run) */
+  coldMemo?: boolean
 }
 
 export interface TeamOptRunUpdates {
@@ -78,6 +91,8 @@ export interface TeamOptRunUpdates {
     options: TeamOptMemberOptions
   ) => void
   onGearComparisons?: (comparisons: TeamOptGearComparison[]) => void
+  /** Given, once the run is done, the solves it kept (`exportSolveMemo`) */
+  onSolveMemo?: (entries: SolveMemoEntry[]) => void
 }
 
 export function teamOptRotationForRun(
@@ -300,7 +315,13 @@ export async function runTeamOpt(
   database: ArtCharDatabase,
   job: TeamOptRunJob,
   status: TeamOptStatus,
-  { onResult, onOptions, onSetOptions, onGearComparisons }: TeamOptRunUpdates,
+  {
+    onResult,
+    onOptions,
+    onSetOptions,
+    onGearComparisons,
+    onSolveMemo,
+  }: TeamOptRunUpdates,
   isCancelled?: () => boolean,
   onSolver: (stop: (() => void) | undefined) => void = () => {}
 ) {
@@ -317,6 +338,8 @@ export async function runTeamOpt(
     maxWorkers,
     lowImpact,
   } = job
+  if (job.coldMemo) clearTeamOptSolveMemo()
+  if (job.solveMemo) importSolveMemo(job.solveMemo)
   const rotation = teamOptRotationForRun(database, job)
   const attacks = rotation?.base.attacks
   let lastPaint = performance.now()
@@ -328,6 +351,7 @@ export async function runTeamOpt(
     maxRounds: job.rankFrom ? 0 : undefined,
     from: job.rankFrom ?? job.warmStart,
     skipProvisional: job.skipProvisional,
+    warmStarts: job.rankFrom ? undefined : job.warmStarts,
     skipRankings: job.ranking === false,
     rotationForWeapons: rotation?.forWeapons,
     rotationKey: rotation?.key,
@@ -367,4 +391,5 @@ export async function runTeamOpt(
     onGearComparisons,
   })
   if (!result) throw new Error('The team could not be computed.')
+  onSolveMemo?.(exportSolveMemo())
 }

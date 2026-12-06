@@ -6,17 +6,20 @@ import {
   loadAgentRuns,
   saveAgentRuns,
 } from '@genshin-optimizer/gi/ui'
+import DeleteSweepIcon from '@mui/icons-material/DeleteSweep'
 import FileDownloadIcon from '@mui/icons-material/FileDownload'
 import FileUploadIcon from '@mui/icons-material/FileUpload'
 import { Alert, alpha, Box, Button } from '@mui/material'
 import { type ChangeEvent, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { transferBtnSx } from '../TeamOptimize/RotationTransfer'
+import { clearRunCache } from '../TeamOptimize/runCache/runCache'
 import { tokens } from '../TeamOptimize/ui'
 
 /**
  * The Run history as a JSON file: exported whole (every database's runs and comparisons), and
- * imported back here or in another browser, adding only what is not kept yet
+ * imported back here or in another browser, adding only what is not kept yet. And Team optimize's
+ * cache emptied (its results, build library and solves; the Run history stays).
  */
 export function HistoryTransfer() {
   const { t } = useTranslation('page_team')
@@ -74,6 +77,26 @@ export function HistoryTransfer() {
     }
   }
 
+  const clearCache = async () => {
+    if (
+      !window.confirm(
+        t(
+          'runs.clearCacheConfirm',
+          'Clear the optimizer cache? Runs asked again search again from your own gear. The Run history stays.'
+        )
+      )
+    )
+      return
+    await clearRunCache()
+    setOutcome({
+      severity: 'success',
+      text: t(
+        'runs.cacheCleared',
+        'Optimizer cache cleared: results, earlier builds and solves.'
+      ),
+    })
+  }
+
   return (
     <Box
       sx={{
@@ -117,6 +140,20 @@ export function HistoryTransfer() {
           sx={transferBtnSx}
         >
           {t('runs.import', 'Import JSON')}
+        </Button>
+        <Box
+          aria-hidden
+          sx={{ width: '1px', height: 16, bgcolor: tokens.hairlineStrong }}
+        />
+        <Button
+          size="small"
+          variant="text"
+          color="inherit"
+          startIcon={<DeleteSweepIcon />}
+          onClick={() => void clearCache()}
+          sx={transferBtnSx}
+        >
+          {t('runs.clearCache', 'Clear optimizer cache')}
         </Button>
         <input
           ref={input}

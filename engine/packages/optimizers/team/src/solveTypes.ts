@@ -92,6 +92,34 @@ export type TeamOptBuilds = Partial<
   Record<CharacterKey, Record<ArtifactSlotKey, string | undefined>>
 >
 
+/** Where a member's start build is from: the run that found it */
+export interface TeamOptStartSource {
+  fingerprint: string
+  foundAt: number
+}
+
+/** Builds found before for a run to start from, when they beat the members' own (`chooseTeamStart`) */
+export interface TeamOptWarmStart {
+  /** What the start is, for the result (an earlier run's team, each member's best build...) */
+  label: string
+  builds: Partial<
+    Record<CharacterKey, Partial<Record<ArtifactSlotKey, string>>>
+  >
+  weapons: Partial<Record<CharacterKey, string>>
+  sources: Partial<Record<CharacterKey, TeamOptStartSource>>
+}
+
+/** What a run started from: the members' own builds, or a warm start that beat them */
+export interface TeamOptStart {
+  kind: 'cold' | 'warm'
+  /** The warm start's `label` */
+  label?: string
+  /** The team's damage at the start, as the result shows it */
+  value: number
+  /** The members the warm start gave other gear, and where it is from */
+  members: Partial<Record<CharacterKey, TeamOptStartSource>>
+}
+
 export interface TeamOptEvaluation {
   /** The rotation's damage */
   total: number
@@ -187,6 +215,8 @@ export interface TeamOptResult {
   rankingsComplete?: boolean
   rankingBonusStats?: Partial<Record<CharacterKey, BonusStats>>
   gearComparisons?: TeamOptGearComparison[]
+  /** What the run started from, when it was given warm starts (`TeamOptRunJob.warmStarts`) */
+  start?: TeamOptStart
 }
 
 export type TeamOptSetPair = readonly [ArtifactSetKey, ArtifactSetKey]

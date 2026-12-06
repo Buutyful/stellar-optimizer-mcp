@@ -61,11 +61,12 @@ before it starts.
 | `show_team` | Shows one of your teams |
 | `team_options` | Reads or changes what Optimize gear does: members optimized, Quick or Full search, weapons too and which ones each member may get (`memberWeapons`: its own, any, only some, all but some), artifacts of other characters, Energy Recharge minimums, a 4-piece set a member must wear. It also shows the written rotation and the ER calculator's working (`energyBreakdown`) |
 | `set_character` | Changes a character's constellation, level or talents, for what-ifs ("with Anastasya C2"); your own characters only with `confirm: true`, after the agent asked you |
-| `run_team_optimize` | Runs Optimize gear on the team's page, as its dialog's Start does, and returns the result (`label` names the scenario; `onUnreachable: "relax"` lowers an Energy Recharge minimum no build reaches and runs again) |
+| `run_team_optimize` | Runs Optimize gear on the team's page, as its dialog's Start does, and returns the result (`label` names the scenario; `onUnreachable: "relax"` lowers an Energy Recharge minimum no build reaches and runs again; `cache`: `"use"`, `"refresh"` or `"off"`, see below) |
 | `team_results` | The team's latest result, or the progress of a run still going |
 | `compare_runs` | The results seen so far, compact, the best one marked, and what differs between the ones asked for |
 | `run_investment` | Runs the Investment comparison under the team's result: for each budget of pulls (a constellation or a signature refinement each), the best ways to spend it, by team DPS |
 | `investment_results` | The team's Investment comparison as its page shows it, or its progress |
+| `clear_cache` | Empties Team optimize's cache: kept results, the build library and kept solves (the Run history stays) |
 
 A result gives the team's damage and DPS before and after, and per member its share, weapon,
 artifact sets and main stats (`movedFrom`: the pieces it takes from another character or the
@@ -79,6 +80,26 @@ the settings and constellations it was found with; the latest 100, in the browse
 `agentRuns`, which the Run history page exports as a JSON file and imports back) for
 `compare_runs`. Team optimize improves one member at a time, so a run can settle
 below a team another run found, even one with more rules: the best run is the best team known.
+
+Team optimize caches its work in the browser's IndexedDB (`stellar-opt-cache`, apart from the
+site's database):
+- **Results**, kept per question: the members, their gear and characters, the settings, the
+  rotation and the engine's code. Asking the same question again returns the result found before
+  at once, with `cache.hit: "exact"` and the earlier `runId`.
+- **A library of builds** earlier runs found, 30 per character. A new question starts from the
+  best of two warm starts when it beats the members' own builds: the earlier run sharing the most
+  members (`start.from: "team"`), or each member's build found in the most alike context
+  (`"members"`). A warm start meets every member's minimums. The result's `start` says which, for
+  whom, and the damage it began at; a run never ends below a warm start (`kind: "cold"` is the
+  members' own gear, which a result can end below when that gear misses a minimum).
+- **The solves** of each member's problem, the latest 2,000, so a worker started later (after a
+  reload or a pause) does not search them again. While the bridge is connected, the worker itself
+  stays warm for 15 minutes between runs (2 otherwise).
+
+`cache: "refresh"` searches again, still from earlier builds; `cache: "off"` is a cold reference
+run from the members' own gear, reading nothing cached. The page shows "From cache · found …" or
+"Started from earlier builds: …" under a result, and the Run history page has **Clear optimizer
+cache** next to Export and Import, as `clear_cache` does.
 
 `energyBreakdown` (in `team_options`) is the ER calculator's working with the weapons the members
 hold now, member by member: the target, which Burst sets it (the first one of a fight that starts

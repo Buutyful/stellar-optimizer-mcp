@@ -8,6 +8,8 @@ import {
   readStored,
   rotationIdOf,
 } from '../TeamOptimize/rotationStore'
+import type { RunCacheMode } from '../TeamOptimize/runCache/runCache'
+import { setNextRunCache } from '../TeamOptimize/runCache/runCache'
 import type { TeamOptRunState } from '../TeamOptimize/useTeamOptRun'
 import type { AgentContext, Command } from './common'
 import {
@@ -37,7 +39,7 @@ function doneSummary(
   teamId: string,
   result: TeamOptResult,
   teamOpt: TeamOpt,
-  found: { savedAt?: number; searchSeconds: number; rankingRunning: boolean },
+  found: Parameters<typeof resultSummary>[4],
   detail: Detail
 ) {
   const summary = resultSummary(context, teamId, result, teamOpt, found, detail)
@@ -99,6 +101,7 @@ function stateSummary(
             savedAt: state.savedAt,
             searchSeconds: state.seconds,
             rankingRunning: !!state.optionsRunning,
+            ...(state.cache ? { cache: state.cache } : {}),
           },
           detail
         ),
@@ -142,6 +145,22 @@ async function untilRotationPlayed(
 }
 
 /**
+ * Whether the page shows the result of a run started at `startedAt`: one found since (a result
+ * saved before it was `previous`), or one the cache gave since, which keeps when it was found
+ */
+export function isNewResult(
+  state: TeamOptRunState,
+  previous: number | undefined,
+  startedAt: number
+) {
+  return (
+    state.type === 'done' &&
+    (state.savedAt !== previous ||
+      (state.cache !== undefined && state.cache.at >= startedAt))
+  )
+}
+
+/**
  * Runs Optimize gear on the team's page in the tab (opening it), as its dialog's Start does, and
  * waits for the result
  */
@@ -153,6 +172,9 @@ export const runTeamOptimize: Command = async (context, args) => {
   const wait = args['waitSeconds']
   if (wait !== undefined && typeof wait !== 'number')
     throw new AgentCommandError('waitSeconds: a number of seconds')
+  const cache = args['cache'] ?? 'use'
+  if (cache !== 'use' && cache !== 'refresh' && cache !== 'off')
+    throw new AgentCommandError('cache: "use", "refresh" or "off"')
   // (the pane fails the run's workers with a message that says to refresh: say why instead)
   if (inClaudePane()) throw new AgentCommandError(CLAUDE_PANE_RUN)
   const waitSeconds = Math.min(
@@ -185,7 +207,9 @@ export const runTeamOptimize: Command = async (context, args) => {
     const current = agentTeamOptPage(teamId) ?? page
     const was = current.state()
     const previous = was.type === 'done' ? was.savedAt : undefined
+    const startedAt = Date.now()
     labelNextRun(teamId, runLabel)
+    setNextRunCache(teamId, cache as RunCacheMode)
     current.start()
     let sawRunning = false
     // (followed by team: the page may register again without leaving)
@@ -197,7 +221,7 @@ export const runTeamOptimize: Command = async (context, args) => {
         sawRunning = true
         return undefined
       }
-      if (state.type === 'done' && state.savedAt !== previous) return { state }
+      if (isNewResult(state, previous, startedAt)) return { state }
       return sawRunning ? { state, cancelled: true } : undefined
     }, waitMs)
   }

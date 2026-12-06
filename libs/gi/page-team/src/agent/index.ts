@@ -1,4 +1,5 @@
 import { SandboxStorage } from '@genshin-optimizer/common/database'
+import { setTeamOptWorkerIdle } from '@genshin-optimizer/engine/optimizers/team'
 import type { RotationTemplate } from '@genshin-optimizer/engine/sim'
 import {
   rotationTemplates,
@@ -25,6 +26,7 @@ import {
   TEAM_LINK_LIMITS,
   TEAM_LINK_VERSION,
 } from '@genshin-optimizer/gi/ui'
+import { clearRunCache } from '../TeamOptimize/runCache/runCache'
 import { importTeamFromLink } from '../teamLinkApply'
 import type { AgentContext, Args, Command } from './common'
 import {
@@ -45,6 +47,17 @@ import { addWeapon, agentWeaponIds, listWeapons, removeWeapon } from './weapons'
 
 export type { AgentContext } from './common'
 export { AgentCommandError } from './common'
+
+/** How long a finished Team optimize worker stays warm while an agent drives the site */
+const AGENT_WORKER_IDLE_MS = 15 * 60_000
+
+/**
+ * Whether an agent's bridge is connected: its runs come minutes apart (it sets characters and
+ * checks rotations in between), so the worker and the solves it keeps stay warm for them
+ */
+export function setAgentConnected(connected: boolean) {
+  setTeamOptWorkerIdle(connected ? AGENT_WORKER_IDLE_MS : undefined)
+}
 
 const AGENT_SOURCE = { name: 'AI agent' }
 const TEMPLATE_LIMIT = 8
@@ -397,6 +410,15 @@ const showTeam: Command = ({ database, navigate }, args) => {
   return teamSummary(database, teamId)
 }
 
+/** Empties Team optimize's cache: its results, build library and solves (the Run history stays) */
+const clearCache: Command = async () => {
+  await clearRunCache()
+  return {
+    cleared: ['results', 'builds', 'solves'],
+    note: 'Runs start again from the gear the members wear until new results are kept. The Run history (compare_runs) is unchanged.',
+  }
+}
+
 const commands = new Map<string, Command>([
   ['status', status],
   ['import_database', importDatabase],
@@ -416,6 +438,7 @@ const commands = new Map<string, Command>([
   ['remove_weapon', removeWeapon],
   ['run_investment', runInvestment],
   ['investment_results', investmentResults],
+  ['clear_cache', clearCache],
 ])
 
 export async function runAgentCommand(

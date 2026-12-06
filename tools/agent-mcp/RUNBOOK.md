@@ -13,6 +13,10 @@ are described in [README.md](README.md).
   "No Stellar Optimizer tab is connected".
 - Call `stellar_status` first. An empty database needs `import_database` with the user's export
   file. Keep that file out of git.
+- **Call `list_teams` before `open_team`.** Reuse a team that already has the same members and
+  rotation (change its options with `team_options` instead of opening a copy): one team per
+  line-up keeps its results and Run history together. An earlier session opened three teams with
+  the same four members. Only a different rotation needs a new team.
 - **Use character keys, not nicknames or other spellings.** `Aliosha` fails; the key is
   `Alyosha`. Take keys from `list_characters`. Rotation text also takes nicknames, such as
   `Tsaritsa` for Anastasya; the tool arguments do not.
@@ -52,8 +56,17 @@ The house standard for numbers reported to the user:
 - **Give every run a `label`** that names the scenario, for example
   "T10 Mitya DPS: Furnace Odette". The label shows in `compare_runs` and on the Run history
   page.
-- **Wait times:** Full search took 30–75 s per run here; use `waitSeconds: 900`.
+- **Wait times:** Full search took 30–75 s per cold run here; use `waitSeconds: 900`.
   `run_investment` with `budget: 6, top: 3` takes longer; use `waitSeconds: 1200`.
+- **The cache** (`cache` on `run_team_optimize`, README "Team optimize caches its work"):
+  - Cached and warm-started numbers count as house-standard numbers. A result with
+    `cache.hit: "exact"` is the earlier run's answer to the same question, with its `runId`.
+  - Read `start` in the result: `kind: "warm"` means the run began from builds earlier runs
+    found (`from: "team"` or `"members"`, and for whom), at `start.damage`; it never ends below
+    that.
+  - Use `cache: "off"` only for a cold reference run (a timing baseline, or to check that a
+    warm start did not hide a better team), and `"refresh"` to search again without the kept
+    result. `clear_cache` is rarely needed.
 - **Check each member's sets in the result.** A set rule used to pass with an empty build: the
   member got no artifacts and there was no error. That bug is fixed in `meetsSetRules`, but a
   member with `no set bonus` or missing pieces still means something is wrong.
@@ -110,6 +123,9 @@ The house standard for numbers reported to the user:
   - **Export JSON** saves everything to a file; **Import JSON** adds back what is missing.
     Suggest an export after a long session.
 - `compare_runs` without `runIds` lists only the latest 40 runs. Ask for older ones by id.
+- Team optimize's cache (kept results, the build library, kept solves) is in this browser's
+  IndexedDB `stellar-opt-cache`, also outside the site's database. **Clear optimizer cache** on
+  the Run history page, or `clear_cache`, empties it; the Run history stays.
 
 ## 7. If you change the code
 
@@ -124,4 +140,5 @@ The house standard for numbers reported to the user:
 - **Windows checkout (`autocrlf=true`):** biome reports every CRLF file. Format only the files
   you changed: pipe their LF content through `npx biome check --write --stdin-file-path=<path>`.
 - **MCP server changes:** a change to `tools/agent-mcp/src/main.mts`, such as a tool's
-  description, takes effect when the MCP server restarts.
+  description or a new option (`cache`, `clear_cache`), takes effect when the MCP server
+  restarts.
