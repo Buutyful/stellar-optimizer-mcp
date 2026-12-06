@@ -26,7 +26,7 @@ export {
   isCalcEnergyWeapon,
   isFavonius,
 } from './energyWeapons'
-export { shortBurstOf } from './kitEnergy'
+export { HIT_MARKED, shortBurstOf } from './kitEnergy'
 export type { RotationEnergy } from './rotationEnergy'
 export {
   automaticEnergyCalculator,

@@ -4,6 +4,7 @@ import {
   energyMethod,
   energySkillConstellation,
   energyWeaponPerBurst,
+  HIT_MARKED,
   isCalcEnergyWeapon,
   isFavonius,
   shortBurstOf,
@@ -1074,9 +1075,10 @@ function MemberEnergy({
   const readOnly = useContext(ReadOnly)
   const [secondOpen, setSecondOpen] = useState(false)
   const data = energyCalcData[characterKey]
-  // (a turret counted as the rotation plays it: its uses no longer count)
+  // (a turret, or a kit whose hits drop its particles, counted as the rotation plays it: its uses
+  // no longer count)
   const turretMade =
-    member && data ? turretParticlesOf(member, data) : undefined
+    member && data ? turretParticlesOf(characterKey, member, data) : undefined
   const name = t(`charNames_gen:${characterKey}`, characterKey)
   // Favonius and energy weapon triggers count only with such a weapon, which the run picks from
   // these: shown when it may hold one (or something was entered)
@@ -1580,11 +1582,17 @@ function MemberEnergy({
             <Typography
               sx={{ mt: 0.5, fontSize: 12.5, color: 'text.secondary' }}
             >
-              {t('teamOpt.kqm.calc.turretMade', {
-                defaultValue:
-                  'Its turret: {{value}} particles a rotation, as the rotation plays it',
-                value: turretMade,
-              })}
+              {HIT_MARKED.has(characterKey)
+                ? t('teamOpt.kqm.calc.hitsMade', {
+                    defaultValue:
+                      'Its hits: {{value}} particles a rotation, as the rotation plays them',
+                    value: turretMade,
+                  })
+                : t('teamOpt.kqm.calc.turretMade', {
+                    defaultValue:
+                      'Its turret: {{value}} particles a rotation, as the rotation plays it',
+                    value: turretMade,
+                  })}
               {turretShares &&
                 `, ${t('teamOpt.kqm.calc.caughtBy', 'caught by')} ${turretShares}`}
             </Typography>

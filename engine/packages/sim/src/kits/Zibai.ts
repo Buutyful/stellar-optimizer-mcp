@@ -3,10 +3,10 @@ import type { SimContext } from '../types'
 import { defineKit } from '../types'
 import {
   GCSIM,
+  hitParticles,
   type NormalHit,
   normalString,
   templateJump,
-  turretParticles,
   withHitlag,
 } from './common'
 
@@ -400,15 +400,8 @@ export const kit = defineKit({
     if (s.modeEnd === undefined) return
     // game files' Zibai_Elemball_Drop: a Normal Attack or Skill hit in the mode drops 1 particle,
     // then 2 s of cooldown on her clock (no chance roll; kqmsim's 67% is not in them)
-    const own = ctx.characterFrame('Zibai')
-    if (
-      hit.characterKey === 'Zibai' &&
-      PARTICLE_HITS.has(hit.path[1] ?? '') &&
-      own >= s.particleUntil
-    ) {
-      s.particleUntil = own + 121
-      turretParticles(ctx, 0, 1)
-    }
+    if (hit.characterKey === 'Zibai' && PARTICLE_HITS.has(hit.path[1] ?? ''))
+      s.particleUntil = hitParticles(ctx, 'Zibai', s.particleUntil, 120, 1)
     // +5 radiance per Phase Shift normal hit (30-frame ICD), +35 per Lunar-Crystallize
     // reaction (240-frame ICD, reset by Stride)
     if (

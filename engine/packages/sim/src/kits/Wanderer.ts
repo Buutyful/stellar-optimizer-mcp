@@ -5,6 +5,7 @@ import {
   atkSpdAdjust,
   flatEnergy,
   GCSIM,
+  hitParticles,
   type NormalHit,
   normalString,
   particleMarker,
@@ -92,6 +93,8 @@ interface WandererState {
   a4Prob: number
   descent: boolean
   a4IcdEnd: number
+  /** His clock's frame the next Windfavored particle can drop */
+  particleReady: number
 }
 
 const inWf = (s: WandererState, t: number) =>
@@ -270,6 +273,7 @@ export const kit = defineKit({
     a4Prob: 0.16,
     descent: false,
     a4IcdEnd: -1,
+    particleReady: -1e9,
   }),
   // In Windfavored his normal attacks (Kuugo: Fushoudan), charged attack (Kuugo: Toufukai), E
   // (which ends it), Q, dash and jump have frames of their own
@@ -422,7 +426,8 @@ export const kit = defineKit({
           label: 'Hanega: Song of the Wind',
         })
         // a use of the Skill for the ER calculator (its cooldown starts only when Windfavored
-        // ends): its particles come from the Kuugo hits while it lasts (the calculator's option)
+        // ends): its particles come from the Kuugo hits while it lasts (onHit; typed uses count
+        // the calculator's option)
         particleMarker(ctx, 2, 'Windfavored')
         // (the cooldown starts when Windfavored ends: endWf)
         return { frames: 28 }
@@ -543,6 +548,14 @@ export const kit = defineKit({
         ? 'skill'
         : undefined,
   onHit(ctx, s: WandererState, hit: SimHit) {
+    // game files' drop: a Kuugo hit in Windfavored drops 1 particle, then 2 s of cooldown on his
+    // clock (gcsim's particleCB)
+    if (
+      hit.characterKey === 'Wanderer' &&
+      (hit.tag === 'normal' || hit.tag === 'charged') &&
+      inWf(s, ctx.now)
+    )
+      s.particleReady = hitParticles(ctx, 'Wanderer', s.particleReady, 120, 1)
     // A1 (Electro): his normal and charged hits in Windfavored restore 0.8 Energy, once per 0.2 s
     const frame = ctx.characterFrame('Wanderer')
     if (

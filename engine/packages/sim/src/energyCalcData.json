@@ -2631,11 +2631,11 @@
     "skills": [
       {
         "label": "Press",
-        "particles": 0,
+        "particles": 4.7,
         "flatEnergy": 0,
-        "variance": 0,
-        "perSecond": 0.5,
-        "duration": 10,
+        "variance": 0.06,
+        "perSecond": 0,
+        "duration": 0,
         "cooldown": 18
       }
     ],

@@ -26,9 +26,9 @@ import {
   KIT_ENERGY,
   MARKER_OPTIONS,
   PARTICLE_MARKED,
+  particlesMarked,
   REACTION_ENERGY,
   SHORT_BURSTS,
-  TURRET_MARKED,
   USE_OPTIONS,
 } from './kitEnergy'
 import {
@@ -472,11 +472,12 @@ export function energyFromRotation(
       member.secondaryMode = shortOption
       member.secondaryUses = shortBursts / per
     }
-    // the particles its turret made, as its kit marks them (`turretParticles`): a turret that needs
-    // the party's hits, ends early, or is replaced by its Burst's counts what it made
-    // (and who is on the field as each lot arrives, `particleDelay` after its hit)
+    // the particles its turret or its hits made, as its kit marks them (`turretParticles`): a
+    // turret that needs the party's hits, ends early, or is replaced by its Burst, or a state cut
+    // short, counts what it made (and who is on the field as each lot arrives, `particleDelay`
+    // after its hit)
     member.turretCatchShares = undefined
-    if (TURRET_MARKED.has(key)) {
+    if (particlesMarked(key)) {
       let made = 0
       const caught = new Map<CharacterKey, number>()
       for (const h of sim.hits)
@@ -556,7 +557,7 @@ export function energyFromRotation(
         const hit = use.particlesAt ?? firstHits[i]?.t ?? use.t
         if (key === 'Dori') flatAt(use.t, key, 5, key)
         if (skill.flatEnergy) flatAt(hit, key, skill.flatEnergy)
-        if (TURRET_MARKED.has(key)) return
+        if (particlesMarked(key)) return
         if (skill.perSecond > 0) {
           // Kits without a particle marker use the workbook's expected turret rate.
           const duration = Math.min(
