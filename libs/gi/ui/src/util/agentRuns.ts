@@ -27,6 +27,8 @@ export interface AgentRunMember {
   /** runMainStatsText: sands / goblet / circlet */
   mainStats: string
   energyRecharge?: number
+  /** The Energy Recharge the run asked of it (the ER calculator's target or the manual minimum); kept since December 2026 */
+  energyNeeded?: number
 }
 
 export interface AgentRun {
@@ -40,6 +42,10 @@ export interface AgentRun {
   search: string
   settings: Record<string, unknown>
   constellations: Partial<Record<CharacterKey, number>>
+  /** Each member's talents (normal attack, skill, burst); not kept before December 2026 */
+  talents?: Partial<Record<CharacterKey, [number, number, number]>>
+  /** The written rotation it played, when the team's page uses one */
+  rotation?: string
   dps: number | null
   damage: number
   rotationSeconds: number | null

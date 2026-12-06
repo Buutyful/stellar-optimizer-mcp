@@ -7,10 +7,16 @@ import {
   type LoadoutDatum,
   randomDevArtifact,
 } from '@genshin-optimizer/gi/db'
-import { saveAgentRuns } from '@genshin-optimizer/gi/ui'
+import { loadAgentRuns, saveAgentRuns } from '@genshin-optimizer/gi/ui'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { setWrittenRotation } from '../TeamOptimize/rotationStore'
 import type { AgentContext } from './common'
-import { compareRuns, labelNextRun, recordRun } from './runHistory'
+import {
+  compareRuns,
+  labelNextRun,
+  recordRun,
+  withTeamRecord,
+} from './runHistory'
 import { isNewResult } from './teamOpt'
 import { teamOptions } from './teamOptions'
 import { resultSummary } from './teamOptResult'
@@ -254,6 +260,61 @@ describe('the runs the agent has seen', () => {
     expect(compared.differences.members['Bennett']).toHaveProperty('weapon')
     expect(compared.differences.members['Bennett']).toHaveProperty('dps')
     expect(compared.differences.members).not.toHaveProperty('Sucrose')
+    // (each run keeps the talents it was found with, for the reports)
+    const { auto, skill, burst } = database.chars.get('Bennett')!.talent
+    expect(
+      loadAgentRuns().runs.find((run) => run.runId === first)?.talents
+    ).toMatchObject({ Bennett: [auto, skill, burst] })
+  })
+
+  it('keeps the rotation and Energy Recharge a run asked for, and fills older runs from their team', () => {
+    const { context, database, teamId, spareSword, result } = setup()
+    setWrittenRotation(database, teamId, {
+      text: 'Bennett E Q -> Sucrose E',
+      opener: '',
+    })
+    teamOptions(context, { teamId, minEnergyRecharge: { Bennett: 160 } })
+    const teamOpt = database.teams.get(teamId)!.teamOpt!
+    const id = recordRun(
+      database,
+      teamId,
+      resultSummary(
+        context,
+        teamId,
+        result(2000, spareSword),
+        teamOpt,
+        { savedAt: 1, searchSeconds: 3, rankingRunning: false },
+        'compact'
+      ),
+      teamOpt,
+      1
+    )
+    const run = loadAgentRuns().runs.find((r) => r.runId === id)!
+    const bennett = (r: typeof run) =>
+      r.members.find((m) => m.key === 'Bennett')
+    expect(run.rotation).toBe('Bennett E Q -> Sucrose E')
+    expect(bennett(run)?.energyNeeded).toBe(160)
+
+    // (a run kept before runs recorded them: filled from the team as it is now)
+    const older = (energyRecharge: number) => ({
+      ...run,
+      rotation: undefined,
+      members: run.members.map((m) => ({
+        ...m,
+        energyNeeded: undefined,
+        energyRecharge,
+      })),
+    })
+    const filled = withTeamRecord(database, older(170))
+    expect(filled.rotation).toBe('Bennett E Q -> Sucrose E')
+    expect(bennett(filled)?.energyNeeded).toBe(160)
+    // (but never with a target the run did not reach: the team changed since)
+    expect(bennett(withTeamRecord(database, older(120)))?.energyNeeded).toBe(
+      undefined
+    )
+    // (nor for a team no longer there)
+    database.teams.remove(teamId)
+    expect(withTeamRecord(database, older(170)).rotation).toBe(undefined)
   })
 
   it('compare_runs lists the latest 40 runs kept, and older ones by their ids', () => {

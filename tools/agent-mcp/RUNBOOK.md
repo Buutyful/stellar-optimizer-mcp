@@ -127,7 +127,23 @@ The house standard for numbers reported to the user:
   IndexedDB `stellar-opt-cache`, also outside the site's database. **Clear optimizer cache** on
   the Run history page, or `clear_cache`, empties it; the Run history stays.
 
-## 7. If you change the code
+## 7. Sheets for the user (TheSheetMan)
+
+- To show results as a page rather than numbers in chat, make TheSheetMan's Team DPS and Pull
+  priority sheets ([tools/report/README.md](../report/README.md)): ask the user for a Run history
+  export (Export JSON), then render it with `tools/report/render.ts` (`--character Key` for a
+  themed pair, such as every Anastasya team). The site's Run history page has the same sheets as
+  buttons; they also fill older runs' rotations from the teams.
+- The sheets are public infographics: they show only house-standard runs, and never the run
+  labels or team names (labels are still how you and `compare_runs` tell scenarios apart).
+- A run records its written rotation and each member's Energy Recharge target, which the team
+  sheet shows: keep one team per rotation (section 1), so a team's rotation is the one its runs
+  played.
+- An export and its reports hold the user's account: keep them out of git. On the user's
+  machine `.git/info/exclude` lists `Database_*.json`, `stellar-run-history-*.json` and
+  `/reports/` (the script's default output).
+
+## 8. If you change the code
 
 - `engine/` has its own rules in `engine/AGENTS.md`: a changelog line per change, a test for
   every bug fix, biome formatting, no comments that narrate the code.

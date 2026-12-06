@@ -1,4 +1,5 @@
 import { downloadJson } from '@genshin-optimizer/common/ui'
+import { useDatabase } from '@genshin-optimizer/gi/db-ui'
 import { giTokens } from '@genshin-optimizer/gi/theme'
 import {
   exportAgentRuns,
@@ -9,12 +10,63 @@ import {
 import DeleteSweepIcon from '@mui/icons-material/DeleteSweep'
 import FileDownloadIcon from '@mui/icons-material/FileDownload'
 import FileUploadIcon from '@mui/icons-material/FileUpload'
+import InsertChartOutlinedIcon from '@mui/icons-material/InsertChartOutlined'
+import TimelineIcon from '@mui/icons-material/Timeline'
 import { Alert, alpha, Box, Button } from '@mui/material'
-import { type ChangeEvent, useRef, useState } from 'react'
+import { type ChangeEvent, type ReactNode, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { transferBtnSx } from '../TeamOptimize/RotationTransfer'
 import { clearRunCache } from '../TeamOptimize/runCache/runCache'
 import { tokens } from '../TeamOptimize/ui'
+import {
+  downloadHtml,
+  englishNames,
+  type ReportKind,
+  renderReport,
+} from './report/siteReport'
+
+const groupSx = {
+  display: 'inline-flex',
+  alignItems: 'center',
+  height: 30,
+  borderRadius: tokens.radius.control,
+  border: `1px solid ${tokens.hairlineStrong}`,
+  bgcolor: alpha(giTokens.parchment, 0.02),
+  overflow: 'hidden',
+} as const
+
+const divider = (
+  <Box
+    aria-hidden
+    sx={{ width: '1px', height: 16, bgcolor: tokens.hairlineStrong }}
+  />
+)
+
+function GroupButton({
+  icon,
+  onClick,
+  children,
+  title,
+}: {
+  icon: ReactNode
+  onClick: () => void
+  children: ReactNode
+  title?: string
+}) {
+  return (
+    <Button
+      size="small"
+      variant="text"
+      color="inherit"
+      startIcon={icon}
+      onClick={onClick}
+      title={title}
+      sx={transferBtnSx}
+    >
+      {children}
+    </Button>
+  )
+}
 
 /**
  * The Run history as a JSON file: exported whole (every database's runs and comparisons), and
@@ -22,7 +74,8 @@ import { tokens } from '../TeamOptimize/ui'
  * cache emptied (its results, build library and solves; the Run history stays).
  */
 export function HistoryTransfer() {
-  const { t } = useTranslation('page_team')
+  const { t, i18n } = useTranslation('page_team')
+  const database = useDatabase()
   const input = useRef<HTMLInputElement>(null)
   const [outcome, setOutcome] = useState<{
     severity: 'success' | 'info' | 'error'
@@ -97,6 +150,29 @@ export function HistoryTransfer() {
     })
   }
 
+  const report = async (kind: ReportKind) => {
+    try {
+      const html = await renderReport(
+        kind,
+        loadAgentRuns(),
+        database,
+        await englishNames(i18n)
+      )
+      downloadHtml(
+        `thesheetman-${kind === 'team' ? 'team-dps' : 'pull-priority'}-${new Date().toISOString().slice(0, 10)}.html`,
+        html
+      )
+    } catch (error) {
+      setOutcome({
+        severity: 'error',
+        text: t('runs.reportFailed', {
+          defaultValue: 'Could not make the report: {{reason}}.',
+          reason: error instanceof Error ? error.message : String(error),
+        }),
+      })
+    }
+  }
+
   return (
     <Box
       sx={{
@@ -108,61 +184,62 @@ export function HistoryTransfer() {
     >
       <Box
         sx={{
-          display: 'inline-flex',
-          alignItems: 'center',
-          height: 30,
-          borderRadius: tokens.radius.control,
-          border: `1px solid ${tokens.hairlineStrong}`,
-          bgcolor: alpha(giTokens.parchment, 0.02),
-          overflow: 'hidden',
+          display: 'flex',
+          flexWrap: 'wrap',
+          justifyContent: 'flex-end',
+          gap: 1,
         }}
       >
-        <Button
-          size="small"
-          variant="text"
-          color="inherit"
-          startIcon={<FileUploadIcon />}
-          onClick={exportFile}
-          sx={transferBtnSx}
-        >
-          {t('runs.export', 'Export JSON')}
-        </Button>
-        <Box
-          aria-hidden
-          sx={{ width: '1px', height: 16, bgcolor: tokens.hairlineStrong }}
-        />
-        <Button
-          size="small"
-          variant="text"
-          color="inherit"
-          startIcon={<FileDownloadIcon />}
-          onClick={() => input.current?.click()}
-          sx={transferBtnSx}
-        >
-          {t('runs.import', 'Import JSON')}
-        </Button>
-        <Box
-          aria-hidden
-          sx={{ width: '1px', height: 16, bgcolor: tokens.hairlineStrong }}
-        />
-        <Button
-          size="small"
-          variant="text"
-          color="inherit"
-          startIcon={<DeleteSweepIcon />}
-          onClick={() => void clearCache()}
-          sx={transferBtnSx}
-        >
-          {t('runs.clearCache', 'Clear optimizer cache')}
-        </Button>
-        <input
-          ref={input}
-          type="file"
-          accept="application/json,.json"
-          hidden
-          data-testid="run-history-file"
-          onChange={importFile}
-        />
+        <Box sx={groupSx}>
+          <GroupButton
+            icon={<InsertChartOutlinedIcon />}
+            onClick={() => void report('team')}
+            title={t(
+              'runs.teamReportTip',
+              'A TheSheetMan page of every team measured: the best team for each number of pulls, a ranking, and a sheet per team'
+            )}
+          >
+            {t('runs.teamReport', 'Team DPS sheet')}
+          </GroupButton>
+          {divider}
+          <GroupButton
+            icon={<TimelineIcon />}
+            onClick={() => void report('pulls')}
+            title={t(
+              'runs.pullReportTip',
+              'A TheSheetMan page of the Investment comparisons: for each character, which copies to pull first'
+            )}
+          >
+            {t('runs.pullReport', 'Pull priority sheet')}
+          </GroupButton>
+        </Box>
+        <Box sx={groupSx}>
+          <GroupButton icon={<FileUploadIcon />} onClick={exportFile}>
+            {t('runs.export', 'Export JSON')}
+          </GroupButton>
+          {divider}
+          <GroupButton
+            icon={<FileDownloadIcon />}
+            onClick={() => input.current?.click()}
+          >
+            {t('runs.import', 'Import JSON')}
+          </GroupButton>
+          {divider}
+          <GroupButton
+            icon={<DeleteSweepIcon />}
+            onClick={() => void clearCache()}
+          >
+            {t('runs.clearCache', 'Clear optimizer cache')}
+          </GroupButton>
+          <input
+            ref={input}
+            type="file"
+            accept="application/json,.json"
+            hidden
+            data-testid="run-history-file"
+            onChange={importFile}
+          />
+        </Box>
       </Box>
       {outcome && (
         <Alert
