@@ -89,8 +89,9 @@ site's database):
 - **A library of builds** earlier runs found, 30 per character. A new question starts from the
   best of two warm starts when it beats the members' own builds: the earlier run sharing the most
   members (`start.from: "team"`), or each member's build found in the most alike context
-  (`"members"`). The result's `start` says which, for whom, and the damage it began at; a run
-  never ends below its start.
+  (`"members"`). A warm start meets every member's minimums. The result's `start` says which, for
+  whom, and the damage it began at; a run never ends below a warm start (`kind: "cold"` is the
+  members' own gear, which a result can end below when that gear misses a minimum).
 - **The solves** of each member's problem, the latest 2,000, so a worker started later (after a
   reload or a pause) does not search them again. While the bridge is connected, the worker itself
   stays warm for 15 minutes between runs (2 otherwise).

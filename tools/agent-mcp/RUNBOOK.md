@@ -13,10 +13,10 @@ are described in [README.md](README.md).
   "No Stellar Optimizer tab is connected".
 - Call `stellar_status` first. An empty database needs `import_database` with the user's export
   file. Keep that file out of git.
-- **Call `list_teams` before `open_team`.** Reuse a team that already has the same members
-  (change its rotation or options instead of opening a copy): one team per line-up keeps its
-  results, cache and Run history together. An earlier session opened three teams with the same
-  four members.
+- **Call `list_teams` before `open_team`.** Reuse a team that already has the same members and
+  rotation (change its options with `team_options` instead of opening a copy): one team per
+  line-up keeps its results and Run history together. An earlier session opened three teams with
+  the same four members. Only a different rotation needs a new team.
 - **Use character keys, not nicknames or other spellings.** `Aliosha` fails; the key is
   `Alyosha`. Take keys from `list_characters`. Rotation text also takes nicknames, such as
   `Tsaritsa` for Anastasya; the tool arguments do not.
