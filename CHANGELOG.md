@@ -4,6 +4,13 @@ Every release of [Stellar Optimizer](https://gi-beta73.github.io/). The app show
 (home page, and the version in the footer). Generated from
 `libs/gi/ui/src/changelog/changelog.json` by `tools/site/release.mjs`: edit that file, not this one.
 
+## [v1.72.4](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.72.4) (2026-12-06)
+
+### Fixed
+
+- Yoimiya, Hu Tao, Kamisato Ayato, Clorinde, Tartaglia, Wanderer and Lohen get the particles their attacks drop during their Skill as the rotation plays them, one drop per cooldown, instead of a fixed amount per Skill: a Skill state cut short makes fewer, a long one more. The ER calculator shows how many their hits make a rotation.
+- For Zibai, a Skill use typed by hand in the ER calculator counts her usual Skill particles again, caught by her, instead of sharing them out by field time.
+
 ## [v1.72.3](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.72.3) (2026-12-05)
 
 ### Improved
