@@ -422,6 +422,36 @@ export const kit = defineKit({
       s.lcrIcd = hit.t
     }
   },
+  meters(ctx, s: ZibaiState) {
+    // (zibaiSettle's ticker, read without settling)
+    const until =
+      s.modeEnd === undefined ? s.radianceAt : Math.min(ctx.now, s.modeEnd)
+    const radiance =
+      until > s.radianceAt
+        ? Math.min(
+            100,
+            s.radiance + Math.floor((until - s.radianceAt) / 6) * s.rate
+          )
+        : s.radiance
+    const inMode = s.modeEnd !== undefined && ctx.now < s.modeEnd
+    return [
+      {
+        name: 'Phase Shift Radiance',
+        value: Math.floor(radiance),
+        max: 100,
+        about:
+          'In Lunar Phase Shift: +1 every 0.1 s, +5 per Phase Shift Normal Attack hit (0.5 s apart at least) and +35 per Lunar-Crystallize reaction (4 s apart); C6 gains half as much again. Spirit Steed’s Stride spends 70 (C6: all of it), and C1 starts the mode at 100.',
+      },
+      {
+        name: 'Lunar Phase Shift',
+        value: inMode ? 1 : 0,
+        max: 1,
+        ...(inMode && { text: 'on' }),
+        about:
+          'The mode her Skill starts: 15 s, longer by her own hitlag. Leaving the field ends it.',
+      },
+    ]
+  },
   onSwapOut(ctx, s: ZibaiState) {
     zibaiSettle(s, ctx.now)
     s.modeEnd = undefined

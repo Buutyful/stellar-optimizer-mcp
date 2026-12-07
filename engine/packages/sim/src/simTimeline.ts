@@ -165,6 +165,8 @@ export function createSimTimeline({
   }
   const liveStates = new Map<string, SimBuffWindow>()
   const resources: SimResourceWindow[] = []
+  /** Reads the kits' meters up to a frame, as time moves (the play sets it: `KitModel.meters`) */
+  const meters: { sample?: (t: number) => void } = {}
   const liveResources = new Map<string, SimResourceWindow>()
   /** A kit resource's value from frame `t` (`SimContext.resource`) */
   const setResource = (
@@ -344,7 +346,11 @@ export function createSimTimeline({
                   events[i].seq < events[best].seq))))
         )
           best = i
-      if (best < 0) return
+      if (best < 0) {
+        meters.sample?.(t)
+        return
+      }
+      meters.sample?.(events[best].t)
       const [e] = events.splice(best, 1)
       live.processingT = e.t
       e.run()
@@ -377,6 +383,7 @@ export function createSimTimeline({
     playerAura,
     push,
     reactions,
+    meters,
     resources,
     runUntil,
     selfInfuse,

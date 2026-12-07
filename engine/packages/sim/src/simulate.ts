@@ -1,6 +1,7 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import type { InnateAura } from '@genshin-optimizer/gi/db'
 import { Health } from './health'
+import { sampleKitMeters } from './kitMeters'
 import { kitModels } from './kits'
 import type { ParsedRotation } from './parse'
 import { parseRotation } from './parse'
@@ -309,6 +310,7 @@ function simulateWith(
     )
     for (const member of members) live.health.ratio(member)
   }
+  sampleKitMeters(timeline, core, members, kits)
   const player = createSimPlay(timeline, core, {
     energySkills,
     energyWaits,

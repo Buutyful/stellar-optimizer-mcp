@@ -260,6 +260,15 @@ export const kit = defineKit({
     !(inWf(s, ctx.now) && s.descent)
       ? Number.POSITIVE_INFINITY
       : ctx.now,
+  meters: (ctx, s: WandererState) => [
+    {
+      name: 'Kuugoryoku Points',
+      value: inWf(s, ctx.now) ? pointsAt(s, ctx.now) : 0,
+      max: s.maxPoints || WF_POINTS,
+      about:
+        'Windfavored runs on them: 100 as his Skill starts it, one lost every 0.1 s; A1’s Hydro adds 20 and C6’s Kuugo hits 4 each. Windfavored ends when they run out (20 s at most).',
+    },
+  ],
   init: (): WandererState => ({
     a1EnergyReady: -1,
     wfLimit: -1,

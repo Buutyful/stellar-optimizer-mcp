@@ -94,6 +94,7 @@ export type {
   SimContext,
   SimGear,
   SimHit,
+  SimMeter,
   SimResourceWindow,
 } from './types'
 export { defineKit, FPS } from './types'
