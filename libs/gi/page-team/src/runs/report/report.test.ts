@@ -550,6 +550,30 @@ describe('the pages', () => {
     )
   })
 
+  it('call the first team free only when it needs no other limited 5★', () => {
+    const { model, comparisons } = pathData()
+    const free = pullPriorityReport(comparisons, model, catalog)
+    expect(free).toContain('Free team')
+    expect(free).not.toContain('Cheapest team')
+    // (every Odette team here has Anastasya: its first team costs her too)
+    const runs = [
+      run(['Anastasya', 'Odette', 'Alyosha', 'Qiqi'], 130_000, {
+        teamId: 't1',
+      }),
+      run(['Anastasya', 'Odette', 'Danica', 'Alyosha'], 170_000, {
+        teamId: 't3',
+      }),
+    ]
+    const support = pullPriorityReport(
+      [],
+      teamReportModel(runs, { character: 'Odette' }),
+      catalog
+    )
+    expect(support).toContain('Cheapest team')
+    expect(support).toContain('cheapest team')
+    expect(support).not.toContain('Free team')
+  })
+
   it('draw the opener, what plays by itself and the Bursts left out', () => {
     const r = run(['Anastasya', 'Odette', 'YaeMiko', 'Danica'], 300_000, {
       rotation:

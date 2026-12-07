@@ -244,12 +244,19 @@ function alternativesOf(ctx: Ctx, pulls: PathPull[], label: string) {
   return `<details class="path-alts"><summary>${esc(label)}</summary><ul>${items}</ul></details>`
 }
 
+/** Whether the path's first team needs no limited 5★ but the character (a support's carry does) */
+const startIsFree = (path: PullPath, focus: string) =>
+  [...path.start.team.needs.keys()].every(
+    (unit) => !unit.startsWith('c:') || unit === `c:${focus}`
+  )
+
 function pathCard(ctx: Ctx, path: PullPath, focus: string) {
   const { start, steps } = path
   const last = steps[steps.length - 1]
-  const startRow = `<li class="start"><span class="n">0</span><span class="icons">${portrait(ctx, focus, { cons: start.team.constellations[focus] ?? 0, size: 'md' })}</span><div class="what">Free team<small>${pullsText(start.pulls)} · ${esc(ctx.catalog.character(focus).name)} with 4★ and standard characters</small>${teamOf(ctx, start.team)}</div><div class="gain">${num(start.team.dps)}<small>DPS</small></div>${
+  const free = startIsFree(path, focus)
+  const startRow = `<li class="start"><span class="n">0</span><span class="icons">${portrait(ctx, focus, { cons: start.team.constellations[focus] ?? 0, size: 'md' })}</span><div class="what">${free ? 'Free team' : 'Cheapest team'}<small>${pullsText(start.pulls)} · ${esc(ctx.catalog.character(focus).name)} ${free ? 'with 4★ and standard characters' : 'in the team with the fewest pulls measured'}</small>${teamOf(ctx, start.team)}</div><div class="gain">${num(start.team.dps)}<small>DPS</small></div>${
     start.alternatives.length
-      ? `<details class="path-alts"><summary>Other free teams</summary><ul>${start.alternatives
+      ? `<details class="path-alts"><summary>${free ? 'Other free teams' : 'Other teams at these pulls'}</summary><ul>${start.alternatives
           .map(
             (team) =>
               `<li>${teamOf(ctx, team)}<span class="g">${num(team.dps)}<small>DPS</small></span></li>`
@@ -326,7 +333,7 @@ function characterView(
     return `${crumbs}
 <div class="hero">${portrait(ctx, key, { cons: path.start.team.constellations[key] ?? 0, size: 'xl' })}
 <div><div class="kicker">Pull priority</div><h1>${esc(focusName(character.name, options))}</h1>
-<div class="facts"><span class="fact">free team <b>${num(path.start.team.dps)}</b>DPS</span>${last ? `<span class="fact">${pullsText(last.total)} <b>${num(last.team.dps)}</b>DPS</span>` : ''}</div>
+<div class="facts"><span class="fact">${startIsFree(path, key) ? 'free team' : 'cheapest team'} <b>${num(path.start.team.dps)}</b>DPS</span>${last ? `<span class="fact">${pullsText(last.total)} <b>${num(last.team.dps)}</b>DPS</span>` : ''}</div>
 ${basisTags(options)}</div></div>
 ${pathCard(ctx, path, key)}
 ${priority ? `<div class="part">${esc(character.name)}'s own copies</div>${ownCopies(ctx, priority)}` : ''}
