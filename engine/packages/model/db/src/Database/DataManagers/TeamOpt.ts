@@ -281,6 +281,12 @@ export interface TeamOptEnergyCalculator {
   timeline?: TeamEnergyTimeline
   /** Encounter inputs set by hand: the written rotation no longer fills them in */
   edited?: 'electroInterval'[]
+  /**
+   * Each Favonius hit's CRIT chance by its context's key (the traces' `critHits`) for the members'
+   * builds, filled in with the rotation's inputs; a run's builds have their own. Absent or
+   * missing a key: 50%
+   */
+  favoniusCrit?: Record<string, number>
 }
 
 /** KQM mode's settings */

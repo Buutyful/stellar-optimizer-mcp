@@ -11,7 +11,7 @@ import {
   type SimulationResult,
 } from '@genshin-optimizer/engine/sim'
 import type { WrittenOptions } from './writtenRotation'
-import { simulateWritten } from './writtenRotation'
+import { simulateWritten, writtenAttackReader } from './writtenRotation'
 
 /** Play a zero-energy start, including the transition to the repeating rotation. */
 function playOpening(args: WrittenOptions, wholeEncounter: boolean) {
@@ -45,6 +45,7 @@ export function writtenEnergy(
   play?: SimulationResult
 ): RotationEnergy {
   const { members, constellations } = args.team
+  const crit = writtenAttackReader(args)
   const withCadence = (
     trace: ReturnType<typeof trackedEnergyFromRotation>['trace']
   ) => {
@@ -85,7 +86,9 @@ export function writtenEnergy(
           members,
           counted,
           constellations,
-          repeated
+          repeated,
+          undefined,
+          crit
         )
       : {
           energy: energyFromRotation(sim, members, counted, constellations),
@@ -95,7 +98,8 @@ export function writtenEnergy(
             counted,
             constellations,
             false,
-            repeated ? counted : undefined
+            repeated ? counted : undefined,
+            crit
           ),
         }
   const { energy } = tracked
@@ -108,7 +112,15 @@ export function writtenEnergy(
       !repeated && firstRotations(args.timing) ? playOpening(args, true) : first
     if (whole)
       opening = withCadence(
-        energyTraceFromRotation(whole, members, 1, constellations, false)
+        energyTraceFromRotation(
+          whole,
+          members,
+          1,
+          constellations,
+          false,
+          undefined,
+          crit
+        )
       )
   }
   const rotation =

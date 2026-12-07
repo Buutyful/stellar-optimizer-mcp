@@ -100,6 +100,7 @@ import {
   validateTeamEnemy,
 } from './TeamEnemy'
 import type {
+  TeamEnergyCritHit,
   TeamEnergyEvent,
   TeamEnergyTimeline,
   TeamEnergyTrace,
@@ -183,6 +184,7 @@ export type {
   Team,
   TeamCharacter,
   TeamEnemy,
+  TeamEnergyCritHit,
   TeamEnergyEvent,
   TeamEnergyTimeline,
   TeamEnergyTrace,

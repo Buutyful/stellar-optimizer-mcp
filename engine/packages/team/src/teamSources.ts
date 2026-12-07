@@ -395,6 +395,65 @@ export function reactionAttackNode(
       snapshotFor(characterKey, attack, current, view),
       view.nodes
     )
+  const contributions = reactionContributions(
+    view,
+    attack,
+    hitMode,
+    snapshotFor,
+    source,
+    active
+  )
+  if (!contributions.length) return constant(0)
+  const ranked = (values: NumNode[]) => {
+    const highest = max(...values)
+    const pairs = values.flatMap((a, i) =>
+      values.slice(i + 1).map((b) => min(a, b))
+    )
+    const second = pairs.length ? max(...pairs) : constant(0)
+    return sum(
+      prod(0.05, sum(...values)),
+      prod(0.55, highest),
+      prod(0.25, second)
+    )
+  }
+  const mode = attack.hitMode === 'global' ? hitMode : attack.hitMode
+  if (mode === 'hit') return ranked(contributions.map((c) => c.base))
+  if (mode === 'critHit') return ranked(contributions.map((c) => c.crit))
+  return sum(
+    ...Array.from({ length: 1 << contributions.length }, (_, mask) => {
+      const values = contributions.map((c, i) =>
+        mask & (1 << i) ? c.crit : c.base
+      )
+      const probability = prod(
+        ...contributions.map((c, i) =>
+          mask & (1 << i) ? c.chance : sum(1, prod(-1, c.chance))
+        )
+      )
+      const damage = ranked(values)
+      collectRoll?.(damage, probability)
+      return prod(probability, damage)
+    })
+  )
+}
+
+/**
+ * Each contributor of a shared (Lunar or Stellar) reaction's hit, in its own context: the hit's
+ * damage from its stats without a CRIT and with one, and its CRIT chance
+ */
+export function reactionContributions(
+  view: TeamView,
+  attack: TeamOptAttack,
+  hitMode: string,
+  snapshotFor: ReturnType<typeof snapshotReader>,
+  source: TeamSource,
+  /** Who is on the field for an attack that does not say (its group's) */
+  active?: CharacterKey
+): {
+  characterKey: CharacterKey
+  base: NumNode
+  crit: NumNode
+  chance: NumNode
+}[] {
   const nodeName = attack.path[1] ?? ''
   const variant = nodeName.startsWith('stellarswirl')
     ? 'stellarswirl'
@@ -409,7 +468,7 @@ export function reactionAttackNode(
       : variant === 'lunarcrystallize'
         ? 'geo'
         : 'electro'
-  const contributions = attack.reactionContributors.flatMap((key) => {
+  return (attack.reactionContributors ?? []).flatMap((key) => {
     const capturedStates = attack.reactionContributorStates?.[key]
     const onField = attack.onField ?? active
     const from =
@@ -446,39 +505,8 @@ export function reactionAttackNode(
       )
     )
     const [base, crit, chance] = from.fold([normal, critical, cr], own)
-    return [{ base, crit, chance }]
+    return [{ characterKey: key, base, crit, chance }]
   })
-  if (!contributions.length) return constant(0)
-  const ranked = (values: NumNode[]) => {
-    const highest = max(...values)
-    const pairs = values.flatMap((a, i) =>
-      values.slice(i + 1).map((b) => min(a, b))
-    )
-    const second = pairs.length ? max(...pairs) : constant(0)
-    return sum(
-      prod(0.05, sum(...values)),
-      prod(0.55, highest),
-      prod(0.25, second)
-    )
-  }
-  const mode = attack.hitMode === 'global' ? hitMode : attack.hitMode
-  if (mode === 'hit') return ranked(contributions.map((c) => c.base))
-  if (mode === 'critHit') return ranked(contributions.map((c) => c.crit))
-  return sum(
-    ...Array.from({ length: 1 << contributions.length }, (_, mask) => {
-      const values = contributions.map((c, i) =>
-        mask & (1 << i) ? c.crit : c.base
-      )
-      const probability = prod(
-        ...contributions.map((c, i) =>
-          mask & (1 << i) ? c.chance : sum(1, prod(-1, c.chance))
-        )
-      )
-      const damage = ranked(values)
-      collectRoll?.(damage, probability)
-      return prod(probability, damage)
-    })
-  )
 }
 
 /** Whether an attack has a buff off for all its hits (a limit of 0, or a state of '') */

@@ -216,6 +216,10 @@ const energyCalculatorSchema = z.object({
   electroInterval: z.number().finite().min(0),
   nightsoulBursts: z.number().finite().min(0).optional().catch(undefined),
   timeline: energyTimelineSchema.optional().catch(undefined),
+  favoniusCrit: z
+    .record(z.string(), z.number().min(0).max(1))
+    .optional()
+    .catch(undefined),
   opening: z
     .array(
       z.object({

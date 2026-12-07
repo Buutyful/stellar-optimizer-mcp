@@ -104,6 +104,7 @@ async function runKqm({
     comparison,
     database,
     from,
+    gender,
     inline,
     isCancelled,
     maxRounds,

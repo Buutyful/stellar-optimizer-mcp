@@ -345,10 +345,13 @@ export function favoniusFromRotation(
   return out
 }
 
+// (Lunar and Stellar Swirl damage can CRIT: kqmsim gives the hit its trigger's ActorIndex)
+const CRIT_REACTION = /^(lunar|stellarswirl)/
+
 export function favoniusHit(hit: SimHit) {
   return (
     hit.characterKey === hit.onField &&
     !hit.path[0].startsWith('_') &&
-    !(hit.path[0] === 'reaction' && !hit.path[1]?.startsWith('lunar'))
+    (hit.path[0] !== 'reaction' || CRIT_REACTION.test(hit.path[1] ?? ''))
   )
 }

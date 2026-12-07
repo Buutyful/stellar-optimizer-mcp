@@ -1,4 +1,4 @@
-import type { SimulationResult } from '@genshin-optimizer/engine/sim'
+import type { SimHit, SimulationResult } from '@genshin-optimizer/engine/sim'
 import { energyCalcData } from '@genshin-optimizer/engine/sim'
 import type { CharacterKey, ElementKey } from '@genshin-optimizer/gi/consts'
 import type {
@@ -76,6 +76,8 @@ export interface EnergyEventCollector {
   add: (event: TeamEnergyEvent) => void
   pendingOptional: CharacterKey[]
   repeat: boolean
+  /** A Favonius hit's CRIT context: its key in the trace's `critHits` */
+  critOf?: (hit: SimHit) => string | undefined
 }
 
 /**
@@ -246,12 +248,15 @@ export function energyFromRotation(
   )
   if (trace)
     for (const hit of sim.hits)
-      if (inWindow(hit.t) && favoniusHit(hit))
+      if (inWindow(hit.t) && favoniusHit(hit)) {
+        const crit = trace.critOf?.(hit)
         trace.add({
           kind: 'favonius',
           frame: hit.t,
           character: hit.characterKey,
+          ...(crit !== undefined && { crit }),
         })
+      }
   // (members whose constellations give flat Energy as the rotation plays them)
   const kitEnergy: Partial<Record<CharacterKey, number>> = {}
   for (const [owner, count] of Object.entries(KIT_ENERGY) as [

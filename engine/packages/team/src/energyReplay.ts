@@ -11,8 +11,9 @@ import {
 } from '@genshin-optimizer/engine/sim'
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import type { TeamOptEnergyCalculator } from '@genshin-optimizer/gi/db'
+import { favoniusCritChances, favoniusHolders } from './favoniusCrit'
 import type { WrittenOptions, WrittenRotation } from './writtenRotation'
-import { simulateWrittenAsync } from './writtenRotation'
+import { simulateWrittenAsync, writtenAttackReader } from './writtenRotation'
 
 /** Replays at most (a few for each Burst short of Energy, the earliest first) */
 const MAX_REPLAYS = 48
@@ -65,6 +66,9 @@ export async function replayWithEnergy(
     refinements: Object.fromEntries(keys.map((k) => [k, gear[k]?.refinement])),
     sets: Object.fromEntries(keys.map((k) => [k, gear[k]?.sets])),
   }
+  const crit = writtenAttackReader(args)
+  const holders = favoniusHolders(loadout.weapons)
+  let settings = energy.settings
   const waits: EnergyReplay['waits'] = {}
   const skills: Partial<Record<CharacterKey, number[]>> = {}
   const never = new Set<string>()
@@ -96,10 +100,33 @@ export async function replayWithEnergy(
       keys,
       1,
       constellations,
-      false
+      false,
+      undefined,
+      crit
     )
+    // (a CRIT context the waits made anew: its chance with the builds played)
+    const unknown = trace?.critHits?.filter(
+      (hit) =>
+        holders.includes(hit.characterKey) &&
+        settings.favoniusCrit?.[hit.key] === undefined
+    )
+    if (trace && unknown?.length)
+      settings = {
+        ...settings,
+        favoniusCrit: {
+          ...settings.favoniusCrit,
+          ...favoniusCritChances(
+            args.database,
+            args.teamId,
+            args.gender,
+            [{ ...trace, critHits: unknown }],
+            holders,
+            args.calculation
+          ),
+        },
+      }
     const { gauges, shortfalls } = trace
-      ? energyGauges(trace, energy.settings, loadout, energy.er, energy.empty)
+      ? energyGauges(trace, settings, loadout, energy.er, energy.empty)
       : { gauges: {}, shortfalls: [] }
     if (trial && replay < MAX_REPLAYS) {
       const { character, cast, from, need } = trial

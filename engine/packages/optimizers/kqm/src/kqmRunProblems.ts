@@ -7,16 +7,23 @@ import {
 import type { IConditionalValues } from '@genshin-optimizer/engine/formulas'
 import type { KqmPlayed } from '@genshin-optimizer/engine/team'
 import {
+  favoniusHolders,
   teamOptBonusStats,
   withEnergyRelief,
   withErTarget,
+  withFavoniusCrit,
 } from '@genshin-optimizer/engine/team'
 import type {
   ArtifactSetKey,
   CharacterKey,
   WeaponKey,
 } from '@genshin-optimizer/gi/consts'
-import type { ICachedWeapon, StatFilters } from '@genshin-optimizer/gi/db'
+import type {
+  ICachedWeapon,
+  StatFilters,
+  TeamEnergyTimeline,
+  TeamOptEnergyCalculator,
+} from '@genshin-optimizer/gi/db'
 import type { KqmSetSearch } from '@genshin-optimizer/gi/solver'
 import { kqmStandardOf, sameKqmStandard } from '@genshin-optimizer/gi/solver'
 import { getWeaponStat } from '@genshin-optimizer/gi/stats'
@@ -32,7 +39,12 @@ import {
 } from './kqmSettings'
 import type { MemberSpace, Problem } from './kqmSpace'
 import { memberSpace } from './kqmSpace'
-import { kqmEnergyRelief, kqmRuleConditionals, startBuild } from './kqmTeam'
+import {
+  kqmEnergyRelief,
+  kqmOwnSettings,
+  kqmRuleConditionals,
+  startBuild,
+} from './kqmTeam'
 import type { KqmBuild, KqmResult, KqmRunArgs, KqmWeapon } from './kqmTypes'
 import { KQM_ONE_COPY } from './kqmWeaponSources'
 import { kqmLockedWeapon, kqmWeaponData, kqmWeapons } from './kqmWeapons'
@@ -147,6 +159,7 @@ export function createKqmRunProblems(
     comparison,
     database,
     from,
+    gender,
     inline,
     isCancelled,
     maxRounds,
@@ -161,6 +174,7 @@ export function createKqmRunProblems(
     comparison: KqmRunRequest['comparison']
     database: KqmRunRequest['database']
     from: KqmRunRequest['from']
+    gender: KqmRunRequest['gender']
     inline: KqmRunRequest['inline']
     isCancelled: NonNullable<KqmRunRequest['isCancelled']>
     maxRounds: NonNullable<KqmRunRequest['maxRounds']>
@@ -448,6 +462,48 @@ export function createKqmRunProblems(
     }
     return { arts, weapons }
   }
+  // (a state's Favonius CRIT chances, by its play's timeline: the same builds, the same chances)
+  const critKept = new WeakMap<
+    TeamEnergyTimeline,
+    Map<string, TeamOptEnergyCalculator['favoniusCrit']>
+  >()
+  /** The calculator with the Favonius holders' CRIT chances for `state`'s builds */
+  const withStateCrit = (
+    state: Partial<Record<CharacterKey, KqmBuild>>,
+    settings: TeamOptEnergyCalculator
+  ) => {
+    const holders = favoniusHolders(
+      Object.fromEntries(
+        Object.entries(state).map(([ck, b]) => [ck, b?.weapon.key])
+      )
+    )
+    const timeline = settings.timeline
+    if (!holders.length || !timeline) return settings
+    let kept = critKept.get(timeline)
+    if (!kept) critKept.set(timeline, (kept = new Map()))
+    const key = Object.entries(state)
+      .map(([ck, b]) => `${ck}=${buildId(b!)}`)
+      .sort()
+      .join(';')
+    if (!kept.has(key)) {
+      const { arts, weapons } = gearOf(state)
+      if (kept.size >= 64) kept.delete(kept.keys().next().value!)
+      kept.set(
+        key,
+        withFavoniusCrit(database, teamId, gender, settings, holders, {
+          arts,
+          weapons,
+          extraConditionals: conditionals.value.extra,
+          conditionalOverrides,
+          ...kqmOwnSettings(kqm),
+          characters,
+          bonusStats,
+        }).favoniusCrit
+      )
+    }
+    const favoniusCrit = kept.get(key)
+    return favoniusCrit ? { ...settings, favoniusCrit } : settings
+  }
   // (every member has a KQM build in `state`: its weapon is the one counted)
   const filtersFor = (
     state: Partial<Record<CharacterKey, KqmBuild>>,
@@ -460,7 +516,7 @@ export function createKqmRunProblems(
     const calculated = settings
       ? calculateEnergyRecharge(
           keys,
-          settings,
+          withStateCrit(state, settings),
           Object.fromEntries(
             Object.entries(state).map(([ck, b]) => [ck, b!.weapon.key])
           ),
@@ -537,16 +593,26 @@ export function createKqmRunProblems(
     return found
   }
   /** The team's damage as a function of `ck`'s artifacts, with `weapon` on it, the others as in `state` */
+  // (with a Favonius in the team, the ER filters take the member's own CRIT: its build in `state`)
   const problemKey = (
     ck: CharacterKey,
     weapon: KqmWeapon,
     state: Partial<Record<CharacterKey, KqmBuild>>
-  ) =>
-    `${ck}|${weapon.key}@${weapon.refinement}|${Object.entries(state)
+  ) => {
+    const own =
+      state[ck] &&
+      (isFavonius(weapon.key) ||
+        Object.entries(state).some(
+          ([k, b]) => k !== ck && isFavonius(b?.weapon.key)
+        ))
+        ? `|own=${buildId(state[ck]!)}`
+        : ''
+    return `${ck}|${weapon.key}@${weapon.refinement}|${Object.entries(state)
       .filter(([k]) => k !== ck)
       .map(([k, b]) => `${k}=${buildId(b!)}`)
       .sort()
-      .join(';')}|${setsOf(ck)?.id ?? ''}`
+      .join(';')}|${setsOf(ck)?.id ?? ''}${own}`
+  }
   const builder = inline ? undefined : builders?.builder(database, isCancelled)
 
   // Progress: a member's search is a unit, a member's rankings 2.5 (every weapon and every set

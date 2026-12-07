@@ -1,4 +1,7 @@
-import type { RotationEnergy } from '@genshin-optimizer/engine/energy'
+import type {
+  CritContextReader,
+  RotationEnergy,
+} from '@genshin-optimizer/engine/energy'
 import {
   burstCycle,
   everyNthBursts,
@@ -461,20 +464,15 @@ function prepareWritten({
 
   function finish(played: ReturnType<typeof simulateRotationSamples>) {
     const sim = writtenSteps(played)
-    const own =
-      current ??
-      ((owner: SimBuffOwner, path: string[]) =>
-        (kqm ? kqmConditional : ownConditional)(
-          database,
-          teamId,
-          members,
-          owner,
-          path
-        ))
+    const { current: own, explicitGear } = writtenAttackReader({
+      current,
+      kqm,
+      database,
+      teamId,
+      members,
+    })
     const attacksOf = () =>
-      timelineOnly
-        ? {}
-        : rotationAttacks(sim, own, [], undefined, !kqm && !current)
+      timelineOnly ? {} : rotationAttacks(sim, own, [], undefined, explicitGear)
     /** The written rotations the play counts (the steady pace's, or the first few) */
     const countedRotations =
       fromStart ?? (countCopies && nth ? paceCounted : STEADY_COUNTED * loops)
@@ -634,6 +632,34 @@ export function writtenWaits(result: WrittenRotation) {
     .sort((a, b) => b.seconds - a.seconds)
   const seconds = waits.reduce((n, w) => n + w.seconds, 0)
   return seconds >= 0.2 ? { seconds, waits } : undefined
+}
+/**
+ * What a written play's attacks carry their buff states against (`rotationAttacks`): the given
+ * states, else the KQM tab's or the members' own; its energy trace's CRIT contexts take the same
+ */
+export function writtenAttackReader({
+  current,
+  kqm,
+  database,
+  teamId,
+  members,
+}: Pick<
+  WrittenOptions,
+  'current' | 'kqm' | 'database' | 'teamId' | 'members'
+>): CritContextReader {
+  return {
+    current:
+      current ??
+      ((owner, path) =>
+        (kqm ? kqmConditional : ownConditional)(
+          database,
+          teamId,
+          members,
+          owner,
+          path
+        )),
+    explicitGear: !kqm && !current,
+  }
 }
 /** A conditional's state as the member (or the team) has it set */
 export function ownConditional(

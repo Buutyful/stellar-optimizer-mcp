@@ -52,6 +52,7 @@ export type {
   Team,
   TeamCharacter,
   TeamEnemy,
+  TeamEnergyCritHit,
   TeamEnergyEvent,
   TeamEnergyTimeline,
   TeamEnergyTrace,

@@ -19,6 +19,8 @@ import {
   teamCalculatorEnergy,
   teamCalculatorTargets,
   teamEnergyAuto,
+  teamFavoniusCrit,
+  teamOptBonusStats,
   teamOptCurrentWeapons,
   teamOptWeaponCandidates,
 } from '@genshin-optimizer/engine/team'
@@ -122,8 +124,8 @@ function useTeamEnergyAuto(
     energy?: RotationEnergy
     rotationTime?: number
   }>()
-  const latest = useRef({ own, names, members })
-  latest.current = { own, names, members }
+  const latest = useRef({ own, names, members, teamOpt })
+  latest.current = { own, names, members, teamOpt }
   useEffect(() => {
     if (!written) {
       setWorked(undefined)
@@ -173,27 +175,68 @@ function useTeamEnergyAuto(
   const energy = ready ? worked?.energy : undefined
   const playedTime = ready ? worked?.rotationTime : undefined
 
+  // The Favonius hits' CRIT chances for the members' builds as they are, after the play
+  const arts = useDataManagerValues(database.arts)
+  const weapons = useDataManagerValues(database.weapons)
+  const gearVersion = useMemo(() => ({ arts, weapons }), [arts, weapons])
+  const timeline = energy?.timeline
+  const critInputs = JSON.stringify([
+    members.map((m) => [m.characterKey, m.weaponId, m.artifactIds, m.isTc]),
+    teamOpt.assumeMaxMain,
+    teamOpt.bonusStats,
+  ])
+  const [crit, setCrit] = useState<{
+    for: unknown[]
+    chances?: Record<string, number>
+  }>()
+  const critFor = [timeline, gearVersion, critInputs]
+  const critReady = !!crit && crit.for.every((value, i) => value === critFor[i])
+  useEffect(() => {
+    if (!timeline) return undefined
+    const id = setTimeout(() => {
+      const { members: now, teamOpt: settings } = latest.current
+      setCrit({
+        for: [timeline, gearVersion, critInputs],
+        chances: teamFavoniusCrit(
+          database,
+          teamId,
+          gender,
+          { timeline },
+          {
+            mainStatAssumptionLevel: settings.assumeMaxMain ? 20 : 0,
+            bonusStats: teamOptBonusStats(
+              settings,
+              now.map((m) => m.characterKey)
+            ),
+          }
+        ),
+      })
+    }, 0)
+    return () => clearTimeout(id)
+  }, [database, teamId, gender, timeline, gearVersion, critInputs])
+  const favoniusCrit = critReady ? crit?.chances : undefined
+
   // Automatic ER's calculator: from the rotation alone (only the fight's settings kept)
-  const automatic = useMemo(
-    () =>
-      automaticEnergyCalculator(
-        keys,
-        teamOpt.energyCalculator,
-        playedTime || (teamOpt.rotationTime ?? 20),
-        teamOpt.onField ?? keys[0],
-        own.constellations,
-        energy
-      ),
-    [
+  const automatic = useMemo(() => {
+    const settings = automaticEnergyCalculator(
       keys,
       teamOpt.energyCalculator,
-      playedTime,
-      teamOpt.rotationTime,
-      teamOpt.onField,
+      playedTime || (teamOpt.rotationTime ?? 20),
+      teamOpt.onField ?? keys[0],
       own.constellations,
-      energy,
-    ]
-  )
+      energy
+    )
+    return favoniusCrit ? { ...settings, favoniusCrit } : settings
+  }, [
+    keys,
+    teamOpt.energyCalculator,
+    playedTime,
+    teamOpt.rotationTime,
+    teamOpt.onField,
+    own.constellations,
+    energy,
+    favoniusCrit,
+  ])
   // Manual ER's calculator: the inputs changed by hand kept, the rotation's filling in the rest
   const calculatorOf = useCallback(
     (saved: TeamOptEnergyCalculator | undefined) => {
@@ -211,6 +254,7 @@ function useTeamEnergyAuto(
       return {
         ...withRotationEnergy(settings, keys, energy),
         rotationTime: playedTime || (teamOpt.rotationTime ?? 20),
+        ...(favoniusCrit && { favoniusCrit }),
       }
     },
     [
@@ -222,6 +266,7 @@ function useTeamEnergyAuto(
       playedTime,
       zeroEnergy,
       written,
+      favoniusCrit,
     ]
   )
 
@@ -232,8 +277,8 @@ function useTeamEnergyAuto(
     const source = teamOpt.energySource
     if (source === 'manual') return
     // (not before the rotation's energy is worked out: the typed rotation time would be saved, then
-    // the played one, on every visit)
-    if (updating) return
+    // the played one, on every visit; nor before its Favonius CRIT chances)
+    if (updating || (timeline && !critReady)) return
     const newRotation = ready && teamOpt.energyRotation !== written
     if (source !== 'calculator' && !(ready && !source)) return
     const applied = teamOpt.energyCalculator
@@ -255,7 +300,16 @@ function useTeamEnergyAuto(
       o.energyCalculator = energyCalculator
       if (ready) o.energyRotation = written
     })
-  }, [teamOpt, ready, updating, written, automatic, setTeamOpt])
+  }, [
+    teamOpt,
+    ready,
+    updating,
+    written,
+    automatic,
+    setTeamOpt,
+    timeline,
+    critReady,
+  ])
 
   return {
     keys,

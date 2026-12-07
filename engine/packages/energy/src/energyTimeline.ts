@@ -10,12 +10,10 @@ import {
   energyWeaponFlat,
   energyWeaponPerBurst,
   energyWeaponTeam,
-  favoniusChance,
-  favoniusCooldown,
   isCalcEnergyWeapon,
   isFavonius,
 } from './energyWeapons'
-import { favoniusCrit } from './weaponTriggers'
+import { favoniusTriggers } from './favoniusCrit'
 
 type TeamValues<T> = Partial<Record<CharacterKey, T>>
 /** What gives Energy besides a Skill's particles: a weapon, an artifact set, Electro Resonance */
@@ -136,7 +134,7 @@ function gaugeEvents(
   }
   const casts = new Map<CharacterKey, number>()
   const burstRefunds: { frame: number; character: CharacterKey }[] = []
-  const favonius = new Map<CharacterKey, number[]>()
+  const favonius = new Map<CharacterKey, { frame: number; crit?: string }[]>()
   const electro = keys.filter((key) => elements[key] === 'electro')
   const resonance =
     keys.length === 4 &&
@@ -226,7 +224,7 @@ function gaugeEvents(
         if (!isFavonius(weapons?.[event.character])) break
         let hits = favonius.get(event.character)
         if (!hits) favonius.set(event.character, (hits = []))
-        hits.push(frame)
+        hits.push({ frame, crit: event.crit })
         break
       }
       case 'resonance':
@@ -264,39 +262,24 @@ function gaugeEvents(
                 item: { kind: 'set', key: 'TheExile' },
               })
     }
+  // (each trigger gives 3 clear particles)
   for (const [character, hits] of favonius) {
-    hits.sort((a, b) => a - b)
-    const refinement = refinements?.[character]
-    const cooldown = favoniusCooldown(refinement) * 60
-    const p = favoniusCrit(character) * favoniusChance(refinement)
-    const procs: { frame: number; chance: number }[] = []
-    let expired = 0
-    let unavailable = 0
-    // Mutually exclusive proc probabilities during a single cooldown. Seed prior cycles so a proc
-    // late in a loop can suppress the next loop's early proc. Each proc gives 3 clear particles.
-    const warm = trace.repeat ? Math.ceil(cooldown / trace.frames) + 1 : 0
-    for (let cycle = -warm; cycle <= 0; cycle++)
-      for (const hit of hits) {
-        const frame = hit + cycle * trace.frames
-        while (
-          expired < procs.length &&
-          procs[expired].frame + cooldown <= frame
-        )
-          unavailable -= procs[expired++].chance
-        const chance = Math.max(0, 1 - unavailable) * p
-        procs.push({ frame, chance })
-        unavailable += chance
-        if (cycle === 0) {
-          const arrival = hit + particleDelay(character)
-          const weapon = weapons?.[character]
-          particles(arrival, 3 * chance, catcherAt(trace, arrival), undefined, {
-            cause: hit,
-            source: character,
-            ...(weapon && { item: { kind: 'weapon', key: weapon } }),
-            chance,
-          })
-        }
-      }
+    const weapon = weapons?.[character]
+    for (const { frame, chance } of favoniusTriggers(
+      trace,
+      settings,
+      character,
+      hits,
+      refinements?.[character]
+    )) {
+      const arrival = frame + particleDelay(character)
+      particles(arrival, 3 * chance, catcherAt(trace, arrival), undefined, {
+        cause: frame,
+        source: character,
+        ...(weapon && { item: { kind: 'weapon', key: weapon } }),
+        chance,
+      })
+    }
   }
   // The calculator exposes a drop rate, without damage thresholds or a drop schedule.
   // Integrate the expected rate over each active interval, at most a second per installment.
@@ -573,6 +556,7 @@ export function trackEnergyRecharge(
 ): Requirements {
   const signature = JSON.stringify([
     opening,
+    settings.favoniusCrit,
     settings.rng,
     settings.enemyParticles,
     settings.clearTime,

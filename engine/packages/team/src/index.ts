@@ -6,6 +6,12 @@ export { databaseSnapshot } from './databaseSnapshot'
 export { calibrateDirectStats } from './directStats'
 export type { EnergyReplay } from './energyReplay'
 export { replayWithEnergy } from './energyReplay'
+export {
+  favoniusCritChances,
+  favoniusHolders,
+  teamFavoniusCrit,
+  withFavoniusCrit,
+} from './favoniusCrit'
 export type {
   FightApplications,
   PlayedHit,
