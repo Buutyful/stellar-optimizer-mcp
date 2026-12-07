@@ -1,3 +1,4 @@
+import type { SubstatKey } from '@genshin-optimizer/gi/consts'
 import type {
   KqmMains,
   KqmMainValues,
@@ -22,13 +23,15 @@ import { kqmTier, MAINS_SEARCHED } from './standards.js'
  * (an HP% sands for an ATK scaler) is as good as any other unread one, and the three slots' main
  * stats in another order are the same build, unless the tier gives the slots different rolls (a
  * Custom one whose rolls do not split evenly over five pieces). The first of each kind is kept (the
- * one the full search would pick on a tie).
+ * one the full search would pick on a tie). A main stat Custom's own rolls are on counts as read:
+ * it leaves them less room.
  */
 export function distinctMains(
   problem: KqmProblem,
   mains: readonly KqmMains[]
 ): KqmMains[] {
-  const pieces = kqmTier(problem.standard)?.pieces
+  const tier = kqmTier(problem.standard)
+  const pieces = tier?.pieces
   const alike =
     !pieces ||
     pieces
@@ -37,7 +40,7 @@ export function distinctMains(
   const seen = new Set<string>()
   return mains.filter((m) => {
     const keys = [m.sands, m.goblet, m.circlet].map((k) =>
-      problem.scales.has(k) ? k : '-'
+      problem.scales.has(k) || tier?.own?.[k as SubstatKey] ? k : '-'
     )
     const id = (alike ? keys.sort() : keys).join('+')
     if (seen.has(id)) return false

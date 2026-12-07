@@ -115,6 +115,7 @@ import type {
   TeamOptEnergyMember,
   TeamOptEnergyRotationField,
   TeamOptKqm,
+  TeamOptLockedWeapon,
   TeamOptOpeningEnergy,
 } from './TeamOpt'
 import {
@@ -198,6 +199,7 @@ export type {
   TeamOptEnergyMember,
   TeamOptEnergyRotationField,
   TeamOptKqm,
+  TeamOptLockedWeapon,
   TeamOptOpeningEnergy,
   TeamRotation,
 }

@@ -41,6 +41,7 @@ import {
   TEAM_OPT_MAX_ATTACKS,
   teamOptEnergyRotationFields,
 } from './TeamOpt'
+import { lockedSetsSchema, lockedWeaponsSchema } from './teamOptLocks'
 
 const reactionKeys = [...allAmpReactionKeys, ...allAdditiveReactions] as const
 
@@ -606,20 +607,8 @@ const teamOptSchema = z.object({
               result[ck as CharacterKey] = r
           return Object.keys(result).length ? result : undefined
         }),
-      lockedWeapons: z
-        .unknown()
-        .optional()
-        .transform((record) => {
-          if (typeof record !== 'object' || record === null) return undefined
-          const result: NonNullable<TeamOptKqm['lockedWeapons']> = {}
-          for (const [ck, key] of Object.entries(record))
-            if (
-              allCharacterKeys.includes(ck as CharacterKey) &&
-              allWeaponKeys.includes(key as WeaponKey)
-            )
-              result[ck as CharacterKey] = key as WeaponKey
-          return Object.keys(result).length ? result : undefined
-        }),
+      lockedWeapons: lockedWeaponsSchema,
+      lockedSets: lockedSetsSchema,
       weaponEnergy: z
         .unknown()
         .optional()

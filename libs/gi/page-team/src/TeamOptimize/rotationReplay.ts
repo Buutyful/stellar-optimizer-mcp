@@ -4,7 +4,7 @@ import { enemyFreezeImmune } from '@genshin-optimizer/engine/fight'
 import type { KqmBuild } from '@genshin-optimizer/engine/optimizers/kqm'
 import {
   backgroundTeamReplay,
-  kqmLockedWeapon,
+  kqmLockedWeapons,
   kqmMemberConstellation,
   kqmSimGear,
 } from '@genshin-optimizer/engine/optimizers/kqm'
@@ -346,9 +346,10 @@ export function simTeamFor(
       own.members.flatMap((k) => {
         const build = kqmBuilds?.[k]
         if (build) return [[k, kqmSimGear(build)]]
-        const locked = kqmLockedWeapon(k, kqm)
-        return locked
-          ? [[k, { weapon: locked.key, refinement: locked.refinement }]]
+        // (a member locked to one weapon plays with it; to several, the search has yet to pick)
+        const locked = kqmLockedWeapons(k, kqm)
+        return locked?.length === 1
+          ? [[k, { weapon: locked[0].key, refinement: locked[0].refinement }]]
           : []
       })
     ),

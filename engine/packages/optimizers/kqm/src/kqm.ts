@@ -224,14 +224,12 @@ async function runKqm({
     // (a build of Custom's set substat rolls is made of pieces: one without found none that holds them)
     for (const { characterKey } of optimized) {
       const build = builds[characterKey]
-      if (
-        build &&
-        kqmTier(build.standard)?.limits &&
-        !build.layout &&
-        !comparison
-      )
+      const tier = build && kqmTier(build.standard)
+      if (tier && (tier.limits || tier.own) && !build.layout && !comparison)
         throw new Error(
-          `No artifacts can hold ${characterKey}'s Custom substat rolls: loosen a substat's limit or change the wanted rolls.`
+          tier.own
+            ? `No artifacts can hold ${characterKey}'s Custom substat rolls with the main stats KQM may use: lower a substat's rolls.`
+            : `No artifacts can hold ${characterKey}'s Custom substat rolls: loosen a substat's limit or change the wanted rolls.`
         )
     }
     // Played again with the builds found (their weapons' and sets' effects in it): while that

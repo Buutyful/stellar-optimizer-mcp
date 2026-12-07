@@ -59,6 +59,7 @@ import { energyEstimate, kqmEnergyGear } from './energyEstimate'
 import { MemberAvatar } from './MemberAvatar'
 import { TimedErExplainer } from './TimedErNotice'
 import {
+  controlSx,
   EmptyLine,
   focusSx,
   insetSx,
@@ -2000,23 +2001,6 @@ function MemberEnergy({
     </Box>
   )
 }
-
-/** The compact controls' look: 32 px, a hairline, gold when focused */
-const controlSx = (theme: Theme) => ({
-  height: 32,
-  borderRadius: tokens.radius.control,
-  fontSize: 13.5,
-  bgcolor: alpha(theme.palette.text.primary, 0.03),
-  boxShadow: `inset 0 0 0 1px ${tokens.hairlineStrong}`,
-  ...quickSx,
-  '&:hover': {
-    boxShadow: `inset 0 0 0 1px ${alpha(theme.palette.text.primary, 0.28)}`,
-  },
-  '&.Mui-focused': {
-    boxShadow: `inset 0 0 0 1px ${theme.palette.primary.main}, 0 0 0 3px ${alpha(theme.palette.primary.main, 0.16)}`,
-  },
-  '&.Mui-error': { boxShadow: `inset 0 0 0 1px ${theme.palette.error.main}` },
-})
 
 const selectSx = (theme: Theme) => ({
   ...controlSx(theme),

@@ -3,6 +3,7 @@ import {
   SuspenseTooltip,
 } from '@genshin-optimizer/common/ui'
 import type { RotationEnergy } from '@genshin-optimizer/engine/energy'
+import { isFavonius } from '@genshin-optimizer/engine/energy'
 import type { FightEnemy, FightTeam } from '@genshin-optimizer/engine/fight'
 import {
   appliedStygianPreset,
@@ -24,7 +25,8 @@ import {
   kqmEnergyRequirement,
   kqmExcludedWeapons,
   kqmHasEnergyRequirement,
-  kqmLockedWeapon,
+  kqmLockedSets,
+  kqmLockedWeapons,
   kqmMemberConstellation,
   kqmMemberStandard,
   kqmTalentLevel,
@@ -117,6 +119,7 @@ import {
 } from './KqmChoosers'
 import { KqmCompare, setKqmPicks } from './KqmComparison'
 import { KqmEnergyCalculator } from './KqmEnergyCalculator'
+import { KqmMemberLock } from './KqmMemberLock'
 import { KqmShareMenu } from './KqmShareMenu'
 import { KqmSheet } from './KqmSheet'
 import {
@@ -128,7 +131,6 @@ import {
   useKqmCustom,
 } from './KqmStandard'
 import { KqmTopTeams } from './KqmTopTeams'
-import { KqmWeaponLock } from './KqmWeaponLock'
 import {
   kqmAutomaticCalculator,
   kqmEnergyUpdate,
@@ -390,6 +392,8 @@ export function KqmSettings({
   disabled = false,
   active = true,
   hasResult = false,
+  runEr,
+  runBuilds,
   canRun,
   onStart,
   teamId,
@@ -405,6 +409,10 @@ export function KqmSettings({
   active?: boolean
   /** There are results: its action runs again */
   hasResult?: boolean
+  /** The result's ER, when it is for this setup: what its builds need */
+  runEr?: KqmResult['energyRecharge']
+  /** The last run's builds (for this setup or not): where Custom's rolls start */
+  runBuilds?: KqmResult['builds']
   canRun: boolean
   onStart: (settings: TeamOpt) => void
   teamId: string
@@ -567,6 +575,14 @@ export function KqmSettings({
   const missingWeapons = useMemo(
     () => optimized.filter((m) => !kqmWeapons(m.characterKey, kqm).length),
     [optimized, kqm]
+  )
+  // (Favonius triggers on CRIT hits: the estimate assumes a CRIT Rate, each build has its own)
+  const favoniusInPlay = useMemo(
+    () =>
+      members.some((m) =>
+        kqmWeapons(m.characterKey, kqm).some((w) => isFavonius(w.key))
+      ),
+    [members, kqm]
   )
   const [erText, setErText] = useState<Partial<Record<CharacterKey, string>>>(
     () =>
@@ -923,6 +939,7 @@ export function KqmSettings({
             <KqmArtifactStandard
               kqm={kqm}
               members={memberKeys}
+              builds={runBuilds}
               custom={customStandards}
               setCustom={setCustomStandards}
               setTeamOpt={setTeamOpt}
@@ -998,6 +1015,14 @@ export function KqmSettings({
           {members.map(({ characterKey }, index) => {
             const text = erText[characterKey] ?? ''
             const invalid = erTextInvalid(text)
+            const runMinimum = runEr?.[characterKey]?.minimum
+            const estimate = kqmEnergyRequirement(kqm, characterKey)
+            const built =
+              runMinimum !== undefined &&
+              Number.isFinite(runMinimum) &&
+              Math.abs(runMinimum - estimate) >= 0.05
+                ? +runMinimum.toFixed(1)
+                : undefined
             // (marked only when the invalid targets are what blocks Generate)
             const missing =
               problemIsEr &&
@@ -1052,7 +1077,7 @@ export function KqmSettings({
                     />
                   </Typography>
                   <Box sx={{ ml: 'auto', pl: 0.5, display: 'flex' }}>
-                    <KqmWeaponLock
+                    <KqmMemberLock
                       compact
                       characterKey={characterKey}
                       members={members}
@@ -1084,6 +1109,7 @@ export function KqmSettings({
                     characterKey={characterKey}
                     members={memberKeys}
                     kqm={kqm}
+                    builds={runBuilds}
                     custom={customStandards}
                     setCustom={setCustomStandards}
                     setTeamOpt={setTeamOpt}
@@ -1099,10 +1125,21 @@ export function KqmSettings({
                               'teamOpt.kqm.erUpdating',
                               'Working out ER for the rotation…'
                             )
-                          : t(
-                              'teamOpt.kqm.erAutoTarget',
-                              'Worked out by the ER calculator for this rotation, and again for each weapon a build tries. Choose Manual to type your own.'
-                            )
+                          : built !== undefined
+                            ? t('teamOpt.kqm.erAutoBuilt', {
+                                defaultValue:
+                                  'What the generated builds need, with their own weapons and CRIT Rate (Favonius triggers on CRIT hits). Estimated before the run: {{estimate}}%.',
+                                estimate,
+                              })
+                            : favoniusInPlay
+                              ? t(
+                                  'teamOpt.kqm.erAutoTargetFavonius',
+                                  'Worked out by the ER calculator for this rotation, with Favonius at 50% CRIT Rate. The run works it out again with each build’s weapon and CRIT Rate. Choose Manual to type your own.'
+                                )
+                              : t(
+                                  'teamOpt.kqm.erAutoTarget',
+                                  'Worked out by the ER calculator for this rotation, and again for each weapon a build tries. Choose Manual to type your own.'
+                                )
                       }
                     >
                       <Box
@@ -1139,7 +1176,7 @@ export function KqmSettings({
                         >
                           {t('teamOpt.kqm.erShort', 'ER')}
                         </Box>
-                        {erUpdating ? '…' : text || KQM_ER_DEFAULT}
+                        {erUpdating ? '…' : (built ?? (text || KQM_ER_DEFAULT))}
                         <Box component="span" sx={type.label}>
                           %
                         </Box>
@@ -1448,10 +1485,13 @@ export function KqmSetupSummary({
   enemy,
   enemyNow,
   fight,
+  er: runEr,
   sx,
 }: {
   members: TeamOptMember[]
   settings: TeamOpt
+  /** The run's ER: with Automatic ER, what its builds need (the setup's is an estimate) */
+  er?: KqmResult['energyRecharge']
   /** The builds in the fight (a Stygian boss: how long they take to defeat it) */
   fight?: FightTeam
   /** The setup as it is now */
@@ -1464,7 +1504,11 @@ export function KqmSetupSummary({
   rotation?: 'played' | 'entered'
   sx?: SxProps<Theme>
 }) {
-  const { t } = useTranslation(['page_team', 'weaponNames_gen'])
+  const { t } = useTranslation([
+    'page_team',
+    'weaponNames_gen',
+    'artifactNames_gen',
+  ])
   const { gender } = useDBMeta()
   const kqm = settings.kqm ?? defaultTeamOptKqm
   const nowKqm = now ? (now.kqm ?? defaultTeamOptKqm) : undefined
@@ -1521,7 +1565,16 @@ export function KqmSetupSummary({
           const nowCons = nowKqm && kqmMemberConstellation(characterKey, nowKqm)
           const er = kqmEnergyRequirement(kqm, characterKey)
           const nowEr = nowKqm && kqmEnergyRequirement(nowKqm, characterKey)
-          const lock = kqmLockedWeapon(characterKey, kqm)
+          const runMinimum =
+            kqm.energySource === 'calculator'
+              ? runEr?.[characterKey]?.minimum
+              : undefined
+          const shownEr =
+            runMinimum !== undefined && Number.isFinite(runMinimum)
+              ? +runMinimum.toFixed(1)
+              : er
+          const lockedWeapons = kqmLockedWeapons(characterKey, kqm)
+          const lockedSets = kqmLockedSets(characterKey, kqm)
           const memberStandard = kqmMemberStandard(characterKey, kqm)
           const nowMemberStandard =
             nowKqm && kqmMemberStandard(characterKey, nowKqm)
@@ -1532,10 +1585,12 @@ export function KqmSetupSummary({
               title={
                 <>
                   <CharacterName characterKey={characterKey} gender={gender} />
-                  {`: C${cons}, ${t('teamOpt.kqm.minEr', 'Min ER')} ${er}%`}
+                  {`: C${cons}, ${t('teamOpt.kqm.minEr', 'Min ER')} ${shownEr}%`}
                   {standardsMixed && `, ${kqmStandardName(t, memberStandard)}`}
-                  {lock &&
-                    `, ${t(`weaponNames_gen:${lock.key}`, lock.key)} R${lock.refinement} (${t('teamOpt.kqm.weaponLocked', 'Weapon locked')})`}
+                  {lockedWeapons &&
+                    `, ${lockedWeapons.map((w) => `${t(`weaponNames_gen:${w.key}`, w.key)} R${w.refinement}`).join(' / ')} (${t('teamOpt.kqm.weaponLocked', 'Weapon locked')})`}
+                  {lockedSets &&
+                    `, ${lockedSets.map((k) => t(`artifactNames_gen:${k}`, k)).join(' / ')} (${t('teamOpt.kqm.setsLocked', 'Sets locked')})`}
                 </>
               }
             >
@@ -1564,16 +1619,16 @@ export function KqmSetupSummary({
                   nowCons !== cons &&
                   nowIs(`C${nowCons}`)}
                 <Box component="span" sx={{ color: 'text.secondary' }}>
-                  {er}% {t('teamOpt.kqm.erShort', 'ER')}
+                  {shownEr}% {t('teamOpt.kqm.erShort', 'ER')}
                 </Box>
                 {nowKqm && nowEr !== er && nowIs(`${nowEr}%`)}
                 {standardsMixed &&
                   nowMemberStandard !== undefined &&
                   nowMemberStandard !== memberStandard &&
                   nowIs(kqmStandardName(t, nowMemberStandard))}
-                {lock && (
+                {(lockedWeapons || lockedSets) && (
                   <LockOutlinedIcon
-                    aria-label={t('teamOpt.kqm.weaponLocked', 'Weapon locked')}
+                    aria-label={t('teamOpt.kqm.locked', 'Locked')}
                     sx={{ fontSize: 14, color: 'primary.main', ml: -0.25 }}
                   />
                 )}
@@ -2987,6 +3042,7 @@ export function KqmResults({
         <KqmSetupSummary
           members={members}
           settings={setup ?? runSettings}
+          er={result.energyRecharge}
           now={stale ? now : undefined}
           rotation={rotation}
           enemy={fightEnemy}

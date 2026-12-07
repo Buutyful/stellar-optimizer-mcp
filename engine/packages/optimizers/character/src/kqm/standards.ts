@@ -1,5 +1,6 @@
 import type {
   KqmCustomStandard,
+  KqmOwnRolls,
   KqmRollLimit,
   KqmStandardKey,
   SubstatKey,
@@ -10,6 +11,7 @@ import {
   kqmCustomMaxRolls,
   kqmCustomRollRange,
   kqmCustomValue,
+  kqmOwnRollsValue,
 } from '@genshin-optimizer/gi/consts'
 
 /** Rolls placed freely on top of the fixed ones (KQMS) */
@@ -24,10 +26,15 @@ export const KQM_FIXED_ROLLS = 2
 export const KQM_STANDARDS = allKqmStandardKeys
 
 /**
- * A named standard, or Custom: how many of the set's 45 rolls land on wanted stats, or that with
- * more set (`KqmCustomStandard`: 3-liners, highest rolls, each substat's wanted rolls)
+ * A named standard, or Custom: each substat's rolls as the player sets them (`KqmOwnRolls`).
+ * Saved before that, Custom was how many of the set's 45 rolls land on wanted stats, or that with
+ * more set (`KqmCustomStandard`: 3-liners, highest rolls, each substat's wanted rolls).
  */
-export type KqmStandard = KqmStandardKey | number | KqmCustomStandard
+export type KqmStandard =
+  | KqmStandardKey
+  | number
+  | KqmCustomStandard
+  | KqmOwnRolls
 
 /** Custom's range of wanted rolls */
 export const KQM_CUSTOM_ROLLS = kqmCustomRollRange
@@ -56,6 +63,8 @@ export interface KqmTier {
   free?: true
   /** Custom: the wanted rolls a substat must get (lines and upgrades placed on it) */
   limits?: Partial<Record<SubstatKey, KqmRollLimit>>
+  /** Custom: each substat's rolls, as set (none placed by the search) */
+  own?: Partial<Record<SubstatKey, number>>
 }
 
 /**
@@ -91,12 +100,22 @@ const customTiers = new Map<string, KqmTier>()
  * Custom: `rolls` of the set's 45 (9 a piece; 40 and 8 for 3-liners) on wanted stats, an even
  * share a piece (the flower's first for what does not divide by 5), each piece's share split into
  * lines and upgrades on them as the build wants (`free`; `pieces` holds the tiers' split, which
- * a 4★ piece's 2 fewer upgrades come off); the rest random
+ * a 4★ piece's 2 fewer upgrades come off); the rest random. Custom's own rolls: Top's pieces
+ * holding each substat's rolls as set (`own`).
  */
-export function kqmCustomTier(custom: number | KqmCustomStandard): KqmTier {
+export function kqmCustomTier(
+  custom: number | KqmCustomStandard | KqmOwnRolls
+): KqmTier {
   const id = kqmStandardId(custom)
   let tier = customTiers.get(id)
-  if (!tier) {
+  if (tier) return tier
+  if (typeof custom === 'object' && 'subs' in custom)
+    tier = {
+      ...KQM_TIERS.top,
+      own: custom.subs,
+      ...(custom.highest && { highest: true }),
+    }
+  else {
     const { rolls, liners, highest, limits } =
       typeof custom === 'number' ? { rolls: custom } : custom
     tier = {
@@ -105,8 +124,9 @@ export function kqmCustomTier(custom: number | KqmCustomStandard): KqmTier {
       ...(highest && { highest }),
       ...(limits && { limits }),
     }
-    customTiers.set(id, tier)
   }
+  if (customTiers.size > 256) customTiers.clear()
+  customTiers.set(id, tier)
   return tier
 }
 
@@ -132,15 +152,22 @@ export const kqmTier = (standard?: KqmStandard): KqmTier | undefined =>
       ? KQM_TIERS[standard]
       : undefined
 
-/** A Custom standard in full (its rolls alone as one with nothing else set); none for the others */
+/**
+ * A Custom standard saved as wanted rolls, in full (its rolls alone as one with nothing else set);
+ * none for the others
+ */
 export const kqmCustomOf = (
   standard: KqmStandard
 ): KqmCustomStandard | undefined =>
   typeof standard === 'number'
     ? { rolls: standard }
-    : typeof standard === 'object'
+    : typeof standard === 'object' && !('subs' in standard)
       ? standard
       : undefined
+
+/** Custom's own rolls of each substat; none for the other standards */
+export const kqmOwnOf = (standard: KqmStandard): KqmOwnRolls | undefined =>
+  typeof standard === 'object' && 'subs' in standard ? standard : undefined
 
 const clampRolls = (rolls: number, liners?: number) =>
   Math.min(
@@ -153,6 +180,7 @@ export function kqmStandardOf(standard?: unknown): KqmStandard {
   if (typeof standard === 'number' && Number.isFinite(standard))
     return clampRolls(standard)
   if (typeof standard === 'object' && standard !== null) {
+    if ('subs' in standard) return kqmOwnRollsValue(standard) ?? 'kqms'
     const { rolls, liners } = standard as Partial<KqmCustomStandard>
     return (
       (typeof rolls === 'number' &&
@@ -169,6 +197,11 @@ export function kqmStandardOf(standard?: unknown): KqmStandard {
 /** A standard as text, the same for the same standard (a Custom one's settings in a set order) */
 export function kqmStandardId(standard: KqmStandard): string {
   if (typeof standard !== 'object') return String(standard)
+  if ('subs' in standard)
+    return `own:${allSubstatKeys
+      .filter((k) => standard.subs[k])
+      .map((k) => `${k}${standard.subs[k]}`)
+      .join(',')}${standard.highest ? '/max' : ''}`
   const { rolls, liners, highest, limits } = standard
   const set = allSubstatKeys
     .filter((k) => limits?.[k])

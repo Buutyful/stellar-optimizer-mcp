@@ -295,6 +295,8 @@ export function KqmRollLine({
 }) {
   const { t } = useTranslation('page_team')
   const tier = !!build.standard && build.standard !== 'kqms'
+  // (Custom's own rolls: as set, nothing random or chosen to show apart)
+  const own = !!kqmTier(build.standard)?.own
   // (a tier's rolls as its pieces have them, a 4★ piece's whole too)
   const counts = tier ? kqmRollCounts(build) : undefined
   const chosen = counts?.wanted ?? kqmChosenRolls(build)
@@ -336,24 +338,34 @@ export function KqmRollLine({
           <Box
             sx={{
               display: 'grid',
-              gridTemplateColumns: 'minmax(0, 1fr) auto auto auto',
+              gridTemplateColumns: own
+                ? 'minmax(0, 1fr) auto'
+                : 'minmax(0, 1fr) auto auto auto',
               columnGap: 1.5,
               alignItems: 'center',
               fontSize: 12.5,
             }}
           >
             <span />
+            {!own && (
+              <>
+                <Box sx={head}>
+                  {tier
+                    ? t('teamOpt.kqm.rollsRandom', 'Random')
+                    : t('teamOpt.kqm.rollsFixed', 'Fixed')}
+                </Box>
+                <Box sx={head}>
+                  {tier
+                    ? t('teamOpt.kqm.rollsWanted', 'Wanted')
+                    : t('teamOpt.kqm.rollsAdded', 'Added')}
+                </Box>
+              </>
+            )}
             <Box sx={head}>
-              {tier
-                ? t('teamOpt.kqm.rollsRandom', 'Random')
-                : t('teamOpt.kqm.rollsFixed', 'Fixed')}
+              {own
+                ? t('teamOpt.kqm.rollsSet', 'Rolls')
+                : t('teamOpt.kqm.rollsTotal', 'Total')}
             </Box>
-            <Box sx={head}>
-              {tier
-                ? t('teamOpt.kqm.rollsWanted', 'Wanted')
-                : t('teamOpt.kqm.rollsAdded', 'Added')}
-            </Box>
-            <Box sx={head}>{t('teamOpt.kqm.rollsTotal', 'Total')}</Box>
             {rows.map((key) => {
               const total = totalOf(key)
               const wanted = chosen[key] ?? 0
@@ -382,10 +394,14 @@ export function KqmRollLine({
                       {name(key)}
                     </Box>
                   </Box>
-                  <Box sx={{ ...cell, color: 'text.secondary' }}>
-                    {rollCount(tier ? total - wanted : fixed)}
-                  </Box>
-                  <Box sx={cell}>{rollCount(wanted)}</Box>
+                  {!own && (
+                    <>
+                      <Box sx={{ ...cell, color: 'text.secondary' }}>
+                        {rollCount(tier ? total - wanted : fixed)}
+                      </Box>
+                      <Box sx={cell}>{rollCount(wanted)}</Box>
+                    </>
+                  )}
                   <Box sx={{ ...cell, fontWeight: 600 }}>
                     {rollCount(total)}
                   </Box>

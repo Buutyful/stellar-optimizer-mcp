@@ -79,6 +79,7 @@ export type {
   TeamOptEnergyMember,
   TeamOptEnergyRotationField,
   TeamOptKqm,
+  TeamOptLockedWeapon,
   TeamOptOpeningEnergy,
   TeamRotation,
 } from './DataManagers'

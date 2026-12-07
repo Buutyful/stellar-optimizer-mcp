@@ -2,6 +2,7 @@ import type { SubstatKey } from '@genshin-optimizer/gi/consts'
 import { allSubstatKeys } from '@genshin-optimizer/gi/consts'
 import { solveKqmsExact } from './exactKqms.js'
 import { solveTierExact } from './exactTier.js'
+import { ownLayout, packOwnRolls } from './ownRolls.js'
 import type {
   KqmMains,
   KqmMainValues,
@@ -9,12 +10,23 @@ import type {
   KqmRolls,
   KqmSets,
 } from './pieces.js'
-import { kqmRarity, kqmRollCaps, kqmStatValues, OFF_SLOTS } from './pieces.js'
+import {
+  kqmRarity,
+  kqmRollCaps,
+  kqmStatValues,
+  OFF_SLOTS,
+  slotMains,
+} from './pieces.js'
 import type { KqmProblem, KqmScore } from './problem.js'
 import { betterScore, scoreAt } from './problem.js'
 import { refineRollVector, refineTierCrossPiece } from './refineRolls.js'
 import type { KqmStandard, KqmTier } from './standards.js'
-import { KQM_SUBSTAT_ROLLS, kqmRollValue, kqmTier } from './standards.js'
+import {
+  KQM_SUBSTAT_ROLLS,
+  kqmRollValue,
+  kqmStandardId,
+  kqmTier,
+} from './standards.js'
 import {
   createTierPacker,
   isUniformPieces,
@@ -101,6 +113,7 @@ export function placeRollsWithCutoff(
     return best
   }
   const tier = kqmTier(problem.standard)
+  if (tier?.own) return placeOwnRolls(problem, sets, given, mainValues, tier)
   if (tier) {
     if (exact) {
       // Only pay for a refined warm start when no cutoff exists (first main stat) or root UB passes
@@ -214,6 +227,50 @@ export function placeRollsWithCutoff(
   }
   score = scoreAt(problem, stats)
   return { rolls, score, mains }
+}
+
+/** Custom's own rolls laid on pieces, per standard, main stats and 4★ pieces (none: no room) */
+const ownPacks = new Map<string, KqmPiece[] | null>()
+
+/**
+ * Custom's own rolls with these sets and main stats, nothing placed: laid on pieces the game can
+ * make (none when these main stats leave no room for them), each roll at the set's average rarity
+ * (a 4★ piece's 0.8, as KQMS counts them)
+ */
+function placeOwnRolls(
+  problem: KqmProblem,
+  sets: KqmSets,
+  mains: KqmMains,
+  mainValues: KqmMainValues,
+  tier: KqmTier
+): PlacedRolls | undefined {
+  const own = tier.own!
+  const specs = pieceSpecs(sets, mains, mainValues, tier)
+  const key = `${kqmStandardId(problem.standard)}|${slotMains(mains)}|${specs.map((s) => s.scale)}`
+  let layout = ownPacks.get(key)
+  if (layout === undefined) {
+    const packed = packOwnRolls(
+      specs.map((s) => ({
+        eligible: s.eligible,
+        ups: s.wantedUps + s.randomUps,
+      })),
+      own
+    )
+    layout = packed ? ownLayout(packed) : null
+    if (ownPacks.size > 4096) ownPacks.clear()
+    ownPacks.set(key, layout)
+  }
+  if (!layout) return undefined
+  const { subScale } = kqmRarity(sets, mainValues)
+  const rolls: KqmRolls = {}
+  for (const k of allSubstatKeys) if (own[k]) rolls[k] = own[k]! * subScale
+  const stats = problem.statsOf(
+    kqmStatValues(
+      { sets, mains, rolls, standard: problem.standard },
+      mainValues
+    )
+  )
+  return { rolls, score: scoreAt(problem, stats), mains, layout }
 }
 
 /** A tier's rolls per substat, from its pieces (see `KqmRolls`) */

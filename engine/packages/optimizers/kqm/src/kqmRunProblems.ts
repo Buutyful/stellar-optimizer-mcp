@@ -47,7 +47,7 @@ import {
 } from './kqmTeam'
 import type { KqmBuild, KqmResult, KqmRunArgs, KqmWeapon } from './kqmTypes'
 import { KQM_ONE_COPY } from './kqmWeaponSources'
-import { kqmLockedWeapon, kqmWeaponData, kqmWeapons } from './kqmWeapons'
+import { kqmLockedWeapons, kqmWeaponData, kqmWeapons } from './kqmWeapons'
 
 /** A run's problems and finished set searches, for one way of playing the rotation */
 interface KqmWork {
@@ -202,10 +202,11 @@ export function createKqmRunProblems(
       throw new Error(
         `Select at least one weapon for ${m.characterKey} in KQM settings.`
       )
-  // (a one-copy weapon locked for a member is no one else's)
+  // (a one-copy weapon that is all a member is locked to is no one else's)
   const lockedOnce = new Map<WeaponKey, CharacterKey>()
   for (const { characterKey: ck } of optimized) {
-    const key = kqmLockedWeapon(ck, kqm)?.key
+    const locked = kqmLockedWeapons(ck, kqm)
+    const key = locked?.length === 1 ? locked[0].key : undefined
     if (!key || !KQM_ONE_COPY.includes(key)) continue
     const other = lockedOnce.get(key)
     if (other)
@@ -259,7 +260,9 @@ export function createKqmRunProblems(
   for (const [ck, { weapons }] of spaces)
     if (!weapons.length)
       throw new Error(
-        `Select another weapon for ${ck} in KQM settings: its only one is locked for another member.`
+        (kqmLockedWeapons(ck, kqm)?.length ?? 0) > 1
+          ? `Select another weapon for ${ck} in KQM settings: each one it is locked to is another member’s only one.`
+          : `Select another weapon for ${ck} in KQM settings: its only one is locked for another member.`
       )
   // (members refitted: their weapons and sets as they were, their main stats free; the others
   // keep their builds)

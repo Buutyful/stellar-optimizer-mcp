@@ -585,26 +585,37 @@ export default function TeamBuildWorkspace({
   // they played, its damage, and each attack's buffs, read with those builds
   const [kqmView, setKqmView] = useState<KqmResult>()
   useEffect(() => setKqmView(undefined), [kqmResult?.result])
-  const kqmShown = kqmRotation ? (kqmView ?? kqmRotation.result) : undefined
+  // (the results show their run also once the setup changed since: their timeline and its hit
+  // windows still read with its builds, never the members' own)
+  const kqmRun = mode === 'kqm' ? kqmResult : undefined
+  const kqmRunShown = kqmRun ? (kqmView ?? kqmRun.result) : undefined
+  const kqmRunAttacks =
+    kqmRun &&
+    (kqmRun.rotation === 'played' && kqmRunShown?.played
+      ? kqmRunShown.played.attacks
+      : kqmRun.runTeamOpt.attacks)
+  const kqmShown = kqmRotation ? kqmRunShown : undefined
   const kqmPlayed = kqmRotation?.rotation === 'played'
-  const kqmAttacks =
-    kqmRotation &&
-    (kqmPlayed && kqmShown?.played
-      ? kqmShown.played.attacks
-      : kqmRotation.runTeamOpt.attacks)
+  const kqmAttacks = kqmRotation ? kqmRunAttacks : undefined
   const kqmRotationTime = kqmRotation
     ? ((kqmPlayed ? kqmShown?.played?.rotationTime : undefined) ??
       kqmRotation.runTeamOpt.rotationTime)
     : undefined
   // (its attacks, played or entered, are read with the KQM builds shown)
-  const kqmOverrides = useMemo(
+  const kqmRunOverrides = useMemo(
     () =>
-      kqmRotation && kqmShown
-        ? kqmTeamOverrides(database, teamId, kqmRotation.runTeamOpt, kqmShown)
+      kqmRun && kqmRunShown
+        ? kqmTeamOverrides(database, teamId, kqmRun.runTeamOpt, kqmRunShown)
         : undefined,
-    [kqmRotation, kqmShown, database, teamId]
+    [kqmRun, kqmRunShown, database, teamId]
   )
-  const kqmBuffs = useKqmTeamBuffs(teamId, teamData, kqmOverrides, kqmShown)
+  const kqmOverrides = kqmRotation ? kqmRunOverrides : undefined
+  const kqmBuffs = useKqmTeamBuffs(
+    teamId,
+    teamData,
+    kqmRunOverrides,
+    kqmRunShown
+  )
   // (the weapon and sets each KQM build holds: the played attacks' other gear names no part)
   const kqmGear = useMemo(
     () =>
@@ -1706,6 +1717,12 @@ export default function TeamBuildWorkspace({
           <KqmSettings
             active={mode === 'kqm'}
             hasResult={!!kqmResult}
+            runEr={
+              kqmResult && !kqmBaseStale
+                ? kqmResult.result.energyRecharge
+                : undefined
+            }
+            runBuilds={kqmResult?.result.builds}
             disabled={running}
             canRun={!!attackCount}
             onStart={(settings) => kqm.run(settings, lowHp?.states)}
@@ -1797,11 +1814,11 @@ export default function TeamBuildWorkspace({
                   members={members}
                   teamData={teamData}
                   kqm={teamOpt.kqm ?? defaultTeamOptKqm}
-                  kqmBuilds={kqmShown?.builds}
+                  kqmBuilds={kqmRunShown?.builds}
                   kqmBuffs={kqmBuffs}
-                  kqmAttacks={kqmAttacks}
-                  kqmDamage={kqmShown?.after.attacks}
-                  overrides={kqmOverrides}
+                  kqmAttacks={kqmRunAttacks}
+                  kqmDamage={kqmRunShown?.after.attacks}
+                  overrides={kqmRunOverrides}
                   onField={onField}
                   mainStatAssumptionLevel={teamOpt.assumeMaxMain ? 20 : 0}
                 />

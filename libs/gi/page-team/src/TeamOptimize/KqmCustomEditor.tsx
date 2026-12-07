@@ -1,22 +1,27 @@
+import type { KqmBuild } from '@genshin-optimizer/engine/optimizers/kqm'
+import { kqmBuildRollTotals } from '@genshin-optimizer/engine/optimizers/kqm'
 import type {
   CharacterKey,
-  KqmCustomStandard,
-  KqmRollLimit,
+  KqmOwnRolls,
   SubstatKey,
 } from '@genshin-optimizer/gi/consts'
+import { kqmOwnRollsMax } from '@genshin-optimizer/gi/consts'
+import type { KqmStandard, OwnRollsProblem } from '@genshin-optimizer/gi/solver'
 import {
-  kqmCustomMaxRolls,
-  kqmCustomRollRange,
-  kqmLimitMax,
-} from '@genshin-optimizer/gi/consts'
-import type { KqmStandard } from '@genshin-optimizer/gi/solver'
-import {
+  KQM_SUBSTAT_MAX,
+  KQM_SUBSTAT_ROLLS,
   kqmCustomOf,
-  kqmCustomTier,
+  kqmOwnOf,
   kqmStandardOf,
+  ownRollsProblem,
+  ownRollsTotal,
+  ownStatMax,
   sameKqmStandard,
 } from '@genshin-optimizer/gi/solver'
+import { StatIcon } from '@genshin-optimizer/gi/svgicons'
+import AddIcon from '@mui/icons-material/Add'
 import CloseIcon from '@mui/icons-material/Close'
+import RemoveIcon from '@mui/icons-material/Remove'
 import TuneIcon from '@mui/icons-material/Tune'
 import {
   Badge,
@@ -24,7 +29,7 @@ import {
   Button,
   IconButton,
   InputAdornment,
-  MenuItem,
+  InputBase,
   Popover,
   TextField,
   Tooltip,
@@ -32,17 +37,20 @@ import {
 } from '@mui/material'
 import type { TFunction } from 'i18next'
 import type { ReactNode } from 'react'
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { artifactStatValue } from './KqmBuildView'
 import { mainStatCaption } from './format'
 import { MemberAvatar } from './MemberAvatar'
-import { FieldLabel, hairline, numSx, Segmented, tokens, type } from './ui'
-
-/*
- * A member's Custom artifacts in full: its wanted rolls, whether its pieces start with 3 or 4
- * lines, every roll at the average or the highest value, and per substat the wanted rolls it must
- * get (Free: KQM places them; Exactly; or a range, either end open)
- */
+import {
+  controlSx,
+  FieldLabel,
+  hairline,
+  numSx,
+  Segmented,
+  tokens,
+  type,
+} from './ui'
 
 /** The substats in the editor's order: crit, the scaling stats, EM and ER */
 const SUBSTATS: readonly SubstatKey[] = [
@@ -58,148 +66,52 @@ const SUBSTATS: readonly SubstatKey[] = [
   'enerRech_',
 ]
 
-type Mode = 'free' | 'exact' | 'range'
-interface Row {
-  mode: Mode
-  min: string
-  max: string
-}
 interface Draft {
-  rolls: string
-  liners: 3 | 4
+  rolls: Partial<Record<SubstatKey, string>>
   highest: boolean
-  rows: Partial<Record<SubstatKey, Row>>
 }
 
-function draftOf(standard: KqmStandard): Draft {
-  const custom = kqmCustomOf(standard) ?? { rolls: 30 }
-  const rows: Draft['rows'] = {}
+const draftOf = (subs: KqmOwnRolls['subs'], highest: boolean): Draft => ({
+  rolls: Object.fromEntries(
+    SUBSTATS.filter((k) => subs[k]).map((k) => [k, `${subs[k]}`])
+  ),
+  highest,
+})
+
+/** A typed count: 0 when blank, NaN when not a whole number */
+const whole = (text: string | undefined) =>
+  !text?.trim() ? 0 : /^\d+$/.test(text.trim()) ? Number(text) : Number.NaN
+
+/** A draft as Custom's rolls, and what is wrong with it (a substat typed wrong, or no fit) */
+function readDraft(draft: Draft) {
+  const subs: KqmOwnRolls['subs'] = {}
+  let typo: SubstatKey | undefined
   for (const k of SUBSTATS) {
-    const limit = custom.limits?.[k]
-    if (!limit) continue
-    const least = limit.min ?? 0
-    rows[k] =
-      limit.max === least
-        ? { mode: 'exact', min: `${least}`, max: '' }
-        : {
-            mode: 'range',
-            min: limit.min ? `${limit.min}` : '',
-            max: limit.max !== undefined ? `${limit.max}` : '',
-          }
+    const n = whole(draft.rolls[k])
+    if (Number.isNaN(n)) typo ??= k
+    else if (n) subs[k] = n
   }
-  return {
-    rolls: `${custom.rolls}`,
-    liners: custom.liners === 3 ? 3 : 4,
-    highest: !!custom.highest,
-    rows,
+  const own: KqmOwnRolls = {
+    subs,
+    ...(draft.highest && { highest: true as const }),
   }
+  const problem = typo ? undefined : ownRollsProblem(own)
+  return { own, typo, problem, ok: !typo && !problem }
 }
 
-/**
- * The most wanted rolls a substat can get: a line and every upgrade on each piece that can have it
- * (not flat HP on the flower, nor flat ATK on the plume), within each piece's share
- */
-function mostRollsOf(key: SubstatKey, rolls: number, liners: 3 | 4) {
-  const ups = liners === 3 ? 4 : 5
-  return kqmCustomTier({ rolls, ...(liners === 3 && { liners }) })
-    .pieces!.filter(
-      (_, i) => !(key === 'hp' && i === 0) && !(key === 'atk' && i === 1)
-    )
-    .reduce(
-      (sum, { lines, ups: wanted }) => sum + Math.min(lines + wanted, 1 + ups),
-      0
-    )
+/** Custom's rolls in a line: CR 10, CD 14, ATK% 6, ER 2 */
+export function kqmOwnText(t: TFunction, own: KqmOwnRolls) {
+  return SUBSTATS.filter((k) => own.subs[k])
+    .map((k) => `${mainStatCaption(k, t)} ${own.subs[k]}`)
+    .join(', ')
 }
 
-/** A typed whole number: none when blank, NaN when not one */
-const whole = (text: string) =>
-  text.trim() === ''
-    ? undefined
-    : /^\d+$/.test(text.trim())
-      ? Number(text)
-      : Number.NaN
-
-/** A draft as a standard (none while something in it is wrong: its errors say what) */
-function readDraft(t: TFunction, draft: Draft) {
-  const most = kqmCustomMaxRolls(draft.liners)
-  const rolls = whole(draft.rolls)
-  const errors: { rolls?: string; total?: string } & Partial<
-    Record<SubstatKey, string>
-  > = {}
-  if (
-    rolls === undefined ||
-    !Number.isInteger(rolls) ||
-    rolls < kqmCustomRollRange.min ||
-    rolls > most
-  )
-    errors.rolls = t('teamOpt.kqm.custom.rollsRange', {
-      defaultValue: '{{min}} to {{max}}',
-      min: kqmCustomRollRange.min,
-      max: most,
-    })
-  const limits: Partial<Record<SubstatKey, KqmRollLimit>> = {}
-  let set = 0
-  const inRange = (n: number | undefined) =>
-    n === undefined || (Number.isInteger(n) && n >= 0 && n <= kqmLimitMax)
-  for (const k of SUBSTATS) {
-    const row = draft.rows[k]
-    if (!row || row.mode === 'free') continue
-    const least = whole(row.min)
-    const top = row.mode === 'exact' ? least : whole(row.max)
-    if (
-      (row.mode === 'exact' && least === undefined) ||
-      !inRange(least) ||
-      !inRange(top)
-    ) {
-      errors[k] = t('teamOpt.kqm.custom.limitRange', {
-        defaultValue: '0 to {{max}}',
-        max: kqmLimitMax,
-      })
-      continue
-    }
-    if (least !== undefined && top !== undefined && least > top) {
-      errors[k] = t('teamOpt.kqm.custom.limitOrder', 'Least above most')
-      continue
-    }
-    const reach =
-      rolls !== undefined && !errors.rolls
-        ? mostRollsOf(k, rolls, draft.liners)
-        : kqmLimitMax
-    if (least !== undefined && least > reach) {
-      errors[k] = t('teamOpt.kqm.custom.limitReach', {
-        defaultValue: 'At most {{max}}',
-        max: reach,
-      })
-      continue
-    }
-    set += least ?? 0
-    if (!least && top === undefined) continue
-    limits[k] = {
-      ...(least ? { min: least } : {}),
-      ...(top !== undefined && { max: top }),
-    }
-  }
-  if (rolls !== undefined && !errors.rolls && set > rolls)
-    errors.total = t('teamOpt.kqm.custom.tooMany', {
-      defaultValue: 'The set rolls ({{set}}) are more than the wanted rolls',
-      set,
-    })
-  const wrong = Object.keys(errors).length > 0
-  const standard: KqmStandard | undefined = wrong
-    ? undefined
-    : kqmStandardOf({
-        rolls,
-        ...(draft.liners === 3 && { liners: 3 }),
-        ...(draft.highest && { highest: true }),
-        limits,
-      } satisfies Partial<KqmCustomStandard>)
-  return { standard, errors, set, rolls, most }
-}
-
-/** A Custom standard in a few marks: 3L (3-liners), MAX (highest rolls), and its set substats */
+/** A Custom standard saved as wanted rolls in a few marks: 3L (3-liners), MAX, its set substats */
 export function kqmCustomMarks(t: TFunction, standard: KqmStandard) {
   const custom = kqmCustomOf(standard)
-  if (!custom) return []
+  const own = kqmOwnOf(standard)
+  if (!custom)
+    return own?.highest ? [t('teamOpt.kqm.custom.markMax', 'MAX')] : []
   const limited = Object.keys(custom.limits ?? {}).length
   return [
     ...(custom.liners === 3 ? [t('teamOpt.kqm.custom.mark3', '3L')] : []),
@@ -229,18 +141,46 @@ export function kqmCustomLimitsText(t: TFunction, standard: KqmStandard) {
     .join(', ')
 }
 
+/** What is wrong with Custom's rolls, in words */
+function problemText(t: TFunction, problem: OwnRollsProblem) {
+  switch (problem.kind) {
+    case 'stat':
+      return t('teamOpt.kqm.custom.statMax', {
+        defaultValue: '{{stat}}: {{max}} at most on five artifacts',
+        stat: mainStatCaption(problem.key, t),
+        max: problem.max,
+      })
+    case 'total':
+      return t('teamOpt.kqm.custom.totalMax', {
+        defaultValue: '{{total}} rolls: five artifacts hold {{max}}',
+        total: problem.total,
+        max: problem.max,
+      })
+    default:
+      return t(
+        'teamOpt.kqm.custom.noFit',
+        'These rolls do not fit on five artifacts: a piece has 4 substats and 5 upgrades, and no substat on its main stat'
+      )
+  }
+}
+
 /**
- * A member's Custom artifacts in its row: its wanted rolls typed in, its marks, and a button for
- * the rest (the editor)
+ * A member's Custom artifacts in its row: its rolls in all, and its editor on a click (before it
+ * has rolls of its own: its standard's name, `label`)
  */
 export function KqmCustomField({
   characterKey,
   standard,
+  label,
+  build,
   tip,
   onChange,
 }: {
   characterKey: CharacterKey
   standard: KqmStandard
+  label: string
+  /** The member's build in the last run: where its rolls can start */
+  build?: KqmBuild
   /** What its artifacts are, on hover (not while the editor is open) */
   tip?: ReactNode
   onChange: (standard: KqmStandard) => void
@@ -248,75 +188,51 @@ export function KqmCustomField({
   const { t } = useTranslation('page_team')
   const [anchor, setAnchor] = useState<HTMLElement | null>(null)
   const field = useRef<HTMLDivElement>(null)
-  const custom = kqmCustomOf(standard) ?? { rolls: 30 }
+  const own = kqmOwnOf(standard)
   const marks = kqmCustomMarks(t, standard)
-  const most = kqmCustomMaxRolls(custom.liners)
-  const [text, setText] = useState(`${custom.rolls}`)
-  useEffect(() => setText(`${custom.rolls}`), [custom.rolls])
-  const valid = (n: number) =>
-    Number.isInteger(n) && n >= kqmCustomRollRange.min && n <= most
-  const invalid = !valid(Number(text))
+  const total = own ? ownRollsTotal(own) : undefined
+  const open = () => setAnchor(field.current)
   return (
     <>
-      <Tooltip
-        arrow
-        title={
-          anchor
-            ? ''
-            : invalid
-              ? t('teamOpt.kqm.standardRange', {
-                  defaultValue: '{{min}} to {{max}}',
-                  min: kqmCustomRollRange.min,
-                  max: most,
-                })
-              : (tip ?? '')
-        }
-      >
+      <Tooltip arrow title={anchor ? '' : (tip ?? '')}>
         <TextField
           ref={field}
           size="small"
           fullWidth
-          value={text}
-          error={invalid}
-          onChange={(e) => {
-            setText(e.target.value)
-            const n = Number(e.target.value)
-            if (!valid(n)) return
-            const next = kqmStandardOf({ ...custom, rolls: n })
-            if (!sameKqmStandard(next, standard)) onChange(next)
+          value={
+            total === undefined
+              ? label
+              : t('teamOpt.kqm.custom.rollsShort', {
+                  defaultValue: '{{count}} rolls',
+                  count: total,
+                })
+          }
+          onClick={open}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault()
+              open()
+            }
           }}
           inputProps={{
-            inputMode: 'numeric',
-            'aria-label': t('teamOpt.kqm.memberRollsInput', {
-              defaultValue: '{{character}} artifact rolls',
-              character: characterKey,
-            }),
+            readOnly: true,
+            'aria-haspopup': 'dialog',
+            'aria-label': [
+              t('teamOpt.kqm.custom.open', {
+                defaultValue: '{{character}} substat rolls',
+                character: characterKey,
+              }),
+              ...marks,
+            ].join(' · '),
           }}
           InputProps={{
             endAdornment: (
               <InputAdornment position="end" sx={{ ml: 0.5 }}>
-                {/* (more than its wanted rolls set: a dot, its marks in the button's name) */}
-                <IconButton
-                  size="small"
-                  edge="end"
-                  aria-haspopup="dialog"
-                  aria-label={[
-                    t('teamOpt.kqm.custom.open', {
-                      defaultValue: 'More {{character}} artifact settings',
-                      character: characterKey,
-                    }),
-                    ...marks,
-                  ].join(' · ')}
-                  onClick={() => setAnchor(field.current)}
-                >
-                  <Badge
-                    variant="dot"
-                    color="primary"
-                    invisible={!marks.length}
-                  >
-                    <TuneIcon sx={{ fontSize: 17 }} />
-                  </Badge>
-                </IconButton>
+                <Badge variant="dot" color="primary" invisible={!marks.length}>
+                  <TuneIcon
+                    sx={{ fontSize: 17, color: 'text.secondary', mr: 0.25 }}
+                  />
+                </Badge>
               </InputAdornment>
             ),
           }}
@@ -325,12 +241,14 @@ export function KqmCustomField({
               fontSize: 14,
               pl: { xs: 1, sm: 1.25 },
               pr: 0.75,
+              cursor: 'pointer',
             },
             '& .MuiInputBase-input': {
               py: 0.875,
               px: 0,
               minWidth: '2.5ch',
-              textAlign: 'right',
+              cursor: 'pointer',
+              textOverflow: 'ellipsis',
               ...numSx,
             },
           }}
@@ -350,9 +268,9 @@ export function KqmCustomField({
               character: characterKey,
             }),
             sx: {
-              width: 360,
+              width: 340,
               maxWidth: 'calc(100vw - 24px)',
-              maxHeight: 'min(620px, calc(100vh - 32px))',
+              maxHeight: 'min(640px, calc(100vh - 32px))',
               display: 'flex',
               flexDirection: 'column',
               bgcolor: tokens.raised,
@@ -366,6 +284,7 @@ export function KqmCustomField({
           <KqmCustomEditor
             characterKey={characterKey}
             standard={standard}
+            build={build}
             onChange={onChange}
             onClose={() => setAnchor(null)}
           />
@@ -375,67 +294,131 @@ export function KqmCustomField({
   )
 }
 
-/** The editor: wanted rolls, start lines, roll value, then each substat's set rolls */
+/** A substat's rolls with − and + (whole, from 0 to its most) */
+function RollStepper({
+  value,
+  max,
+  error,
+  label,
+  onText,
+}: {
+  value: string
+  max: number
+  error: boolean
+  label: string
+  onText: (text: string) => void
+}) {
+  const n = whole(value)
+  const step = (d: number) =>
+    onText(`${Math.min(max, Math.max(0, (Number.isNaN(n) ? 0 : n) + d))}`)
+  const button = (d: number, icon: ReactNode, name: string) => (
+    <IconButton
+      size="small"
+      tabIndex={-1}
+      aria-label={name}
+      onClick={() => step(d)}
+      disabled={d < 0 ? !(n > 0) : n >= max}
+      sx={{
+        p: 0.375,
+        borderRadius: 1,
+        color: 'text.secondary',
+        '&:hover': { color: 'text.primary' },
+      }}
+    >
+      {icon}
+    </IconButton>
+  )
+  return (
+    <Box
+      className={error ? 'Mui-error' : undefined}
+      sx={(theme) => ({
+        ...controlSx(theme),
+        display: 'inline-flex',
+        alignItems: 'center',
+        px: 0.25,
+        '&:focus-within': {
+          boxShadow: `inset 0 0 0 1px ${theme.palette.primary.main}`,
+        },
+      })}
+    >
+      {button(-1, <RemoveIcon sx={{ fontSize: 16 }} />, `${label} −1`)}
+      <InputBase
+        value={value}
+        error={error}
+        placeholder="0"
+        onChange={(e) => onText(e.target.value)}
+        onFocus={(e) => e.target.select()}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+            e.preventDefault()
+            step(e.key === 'ArrowUp' ? 1 : -1)
+          }
+        }}
+        inputProps={{
+          inputMode: 'numeric',
+          'aria-label': label,
+          style: { textAlign: 'center', padding: 0 },
+        }}
+        sx={{ width: 34, fontSize: 14, fontWeight: 600, ...numSx }}
+      />
+      {button(1, <AddIcon sx={{ fontSize: 16 }} />, `${label} +1`)}
+    </Box>
+  )
+}
+
+/** The editor: each substat's rolls, and the roll value */
 function KqmCustomEditor({
   characterKey,
   standard,
+  build,
   onChange,
   onClose,
 }: {
   characterKey: CharacterKey
   standard: KqmStandard
+  build?: KqmBuild
   onChange: (standard: KqmStandard) => void
   onClose: () => void
 }) {
   const { t } = useTranslation('page_team')
-  const [draft, setDraft] = useState(() => draftOf(standard))
-  const { errors, set, rolls, most } = readDraft(t, draft)
-  const wrongStat = SUBSTATS.find((k) => errors[k])
-  // (each change kept at once when it all holds; a wrong one stays here, marked, until put right)
+  const own = kqmOwnOf(standard)
+  const fromRun = build ? kqmBuildRollTotals(build) : undefined
+  const [draft, setDraft] = useState(() =>
+    draftOf(
+      own?.subs ?? fromRun ?? {},
+      own?.highest ??
+        (!!kqmCustomOf(standard)?.highest || standard === 'perfect')
+    )
+  )
+  const read = readDraft(draft)
+  const total = ownRollsTotal(read.own)
+  // (each change kept at once when the rolls can be; wrong ones stay here, marked, until put right)
   const update = (next: Draft) => {
     setDraft(next)
-    const read = readDraft(t, next)
-    if (read.standard && !sameKqmStandard(read.standard, standard))
-      onChange(read.standard)
+    const { own: rolls, ok } = readDraft(next)
+    const value = kqmStandardOf(rolls)
+    if (ok && !sameKqmStandard(value, standard)) onChange(value)
   }
-  const setRow = (k: SubstatKey, row: Partial<Row>) =>
-    update({
-      ...draft,
-      rows: {
-        ...draft.rows,
-        [k]: {
-          ...(draft.rows[k] ?? { mode: 'free', min: '', max: '' }),
-          ...row,
-        },
-      },
-    })
-  const numberField = (
-    value: string,
-    onText: (text: string) => void,
-    label: string,
-    error: boolean,
-    placeholder?: string
-  ) => (
-    <TextField
-      size="small"
-      value={value}
-      error={error}
-      placeholder={placeholder}
-      onChange={(e) => onText(e.target.value)}
-      inputProps={{ inputMode: 'numeric', 'aria-label': label }}
-      sx={{
-        width: 52,
-        '& .MuiInputBase-input': {
-          py: 0.5,
-          px: 0.75,
-          textAlign: 'right',
-          fontSize: 13.5,
-          ...numSx,
-        },
-      }}
-    />
-  )
-  const anyLimit = Object.values(draft.rows).some((r) => r?.mode !== 'free')
+  const setRolls = (k: SubstatKey, text: string) =>
+    update({ ...draft, rolls: { ...draft.rolls, [k]: text } })
+  const value = draft.highest ? KQM_SUBSTAT_MAX : KQM_SUBSTAT_ROLLS
+  const wrongStat =
+    read.typo ?? (read.problem?.kind === 'stat' ? read.problem.key : undefined)
+  const status = read.typo
+    ? t('teamOpt.kqm.custom.typo', {
+        defaultValue: '{{stat}}: a whole number of rolls',
+        stat: mainStatCaption(read.typo, t),
+      })
+    : read.problem
+      ? problemText(t, read.problem)
+      : t('teamOpt.kqm.custom.ownSummary', {
+          defaultValue: '{{total}} of {{max}} rolls',
+          total,
+          max: kqmOwnRollsMax,
+        })
+  const sameAsRun =
+    !!fromRun &&
+    SUBSTATS.every((k) => (read.own.subs[k] ?? 0) === (fromRun[k] ?? 0))
   return (
     <>
       <Box
@@ -460,71 +443,129 @@ function KqmCustomEditor({
           <CloseIcon fontSize="small" />
         </IconButton>
       </Box>
-      <Box sx={{ overflowY: 'auto', px: 1.5, py: 1.25 }}>
+      <Box sx={{ overflowY: 'auto', px: 1.5, pt: 1, pb: 1.25 }}>
         <Box
           sx={{
-            display: 'grid',
-            gridTemplateColumns: 'auto 1fr',
+            display: 'flex',
             alignItems: 'center',
-            columnGap: 1.5,
-            rowGap: 1,
+            gap: 0.5,
+            mb: 0.75,
           }}
         >
           <FieldLabel
             tip={t(
-              'teamOpt.kqm.custom.rollsTip',
-              'How many of the set’s rolls land on stats the build wants (lines and upgrades), shared evenly over the five pieces; the rest are random, on stats it does not use.'
+              'teamOpt.kqm.custom.ownTip',
+              'Each substat’s rolls on the five artifacts, lines and upgrades together. KQM keeps them as set and searches the sets, main stats and weapons around them, skipping main stats that leave no room for them. Each piece holds 4 substats (never its main stat) and 5 upgrades on them, a 4★ piece 3; rolls not set here are on stats nobody counts.'
             )}
           >
-            {t('teamOpt.kqm.custom.rolls', 'Wanted rolls')}
+            {t('teamOpt.kqm.custom.substats', 'Substat rolls')}
           </FieldLabel>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
-            {numberField(
-              draft.rolls,
-              (text) => update({ ...draft, rolls: text }),
-              t('teamOpt.kqm.custom.rolls', 'Wanted rolls'),
-              !!errors.rolls
-            )}
-            <Typography component="span" sx={type.label}>
-              {errors.rolls ??
-                t('teamOpt.kqm.custom.ofRolls', {
-                  defaultValue: 'of {{max}}',
-                  max: most,
-                })}
-            </Typography>
-          </Box>
-          <FieldLabel
-            tip={t(
-              'teamOpt.kqm.custom.linersTip',
-              'A 5★ artifact that drops with 4 lines gets 5 upgrades (9 rolls); one with 3 gets its 4th line at +4 and 4 upgrades (8 rolls). 4★ pieces have 2 fewer either way.'
-            )}
-          >
-            {t('teamOpt.kqm.custom.liners', 'Pieces start as')}
-          </FieldLabel>
-          <Segmented
-            size="small"
-            value={draft.liners}
-            aria-label={t('teamOpt.kqm.custom.liners', 'Pieces start as')}
-            options={[
-              {
-                value: 4,
-                label: t('teamOpt.kqm.custom.liner4', '4-liners'),
-              },
-              {
-                value: 3,
-                label: t('teamOpt.kqm.custom.liner3', '3-liners'),
-              },
-            ]}
-            onChange={(liners) => {
-              const n = whole(draft.rolls)
-              const cap = kqmCustomMaxRolls(liners)
-              update({
-                ...draft,
-                liners,
-                rolls: n !== undefined && n > cap ? `${cap}` : draft.rolls,
-              })
-            }}
-          />
+          <Box sx={{ flex: 1 }} />
+          {fromRun && !sameAsRun && (
+            <Button
+              size="small"
+              onClick={() =>
+                update({ ...draft, ...draftOf(fromRun, draft.highest) })
+              }
+              sx={{ minWidth: 0, py: 0, fontSize: 12.5 }}
+            >
+              {t('teamOpt.kqm.custom.fromRun', 'From the last run')}
+            </Button>
+          )}
+          {total > 0 && (
+            <Button
+              size="small"
+              color="inherit"
+              onClick={() => update({ ...draft, rolls: {} })}
+              sx={{
+                minWidth: 0,
+                py: 0,
+                fontSize: 12.5,
+                color: 'text.secondary',
+              }}
+            >
+              {t('teamOpt.kqm.custom.clear', 'Clear')}
+            </Button>
+          )}
+        </Box>
+        <Box
+          sx={{
+            display: 'grid',
+            gridTemplateColumns: 'minmax(0, 1fr) auto 58px',
+            alignItems: 'center',
+            columnGap: 1,
+            rowGap: 0.5,
+          }}
+        >
+          {SUBSTATS.map((k) => {
+            const n = whole(draft.rolls[k])
+            const name = mainStatCaption(k, t)
+            const wrong = wrongStat === k
+            return (
+              <Box key={k} sx={{ display: 'contents' }}>
+                <Box
+                  sx={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 0.75,
+                    minWidth: 0,
+                    fontSize: 13.5,
+                    color: wrong
+                      ? 'error.main'
+                      : n
+                        ? 'text.primary'
+                        : 'text.secondary',
+                    '& svg': { fontSize: 15, flexShrink: 0 },
+                  }}
+                >
+                  <StatIcon statKey={k} />
+                  <Box
+                    component="span"
+                    sx={{
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {name}
+                  </Box>
+                </Box>
+                <RollStepper
+                  value={draft.rolls[k] ?? ''}
+                  max={ownStatMax(k)}
+                  error={wrong}
+                  label={t('teamOpt.kqm.custom.statRolls', {
+                    defaultValue: '{{stat}} rolls',
+                    stat: name,
+                  })}
+                  onText={(text) => setRolls(k, text)}
+                />
+                <Typography
+                  component="span"
+                  sx={{
+                    ...type.label,
+                    fontSize: 12.5,
+                    textAlign: 'right',
+                    ...numSx,
+                  }}
+                >
+                  {n > 0 ? `+${artifactStatValue(k, n * value[k])}` : ''}
+                </Typography>
+              </Box>
+            )
+          })}
+        </Box>
+        <Box
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 1,
+            mt: 1.5,
+            pt: 1.25,
+            borderTop: hairline,
+          }}
+        >
           <FieldLabel
             tip={t(
               'teamOpt.kqm.custom.valueTip',
@@ -544,166 +585,33 @@ function KqmCustomEditor({
             onChange={(v) => update({ ...draft, highest: v === 'max' })}
           />
         </Box>
-        <Box
-          sx={{
-            display: 'flex',
-            alignItems: 'baseline',
-            justifyContent: 'space-between',
-            mt: 1.75,
-            mb: 0.5,
-            pt: 1.25,
-            borderTop: hairline,
-          }}
-        >
-          <FieldLabel
-            tip={t(
-              'teamOpt.kqm.custom.substatsTip',
-              'Free: KQM places that stat’s rolls where they help most. Exactly or a range: its wanted rolls (each line and upgrade on it) are held to that, counted in the wanted rolls; random rolls never land on it. A range may leave either end open.'
-            )}
-          >
-            {t('teamOpt.kqm.custom.substats', 'Substat rolls')}
-          </FieldLabel>
-          {anyLimit && (
-            <Button
-              size="small"
-              onClick={() => update({ ...draft, rows: {} })}
-              sx={{ minWidth: 0, py: 0, fontSize: 12.5 }}
-            >
-              {t('teamOpt.kqm.custom.reset', 'All free')}
-            </Button>
-          )}
-        </Box>
-        <Box
-          sx={{
-            display: 'grid',
-            gridTemplateColumns: 'minmax(0, 1fr) auto auto',
-            alignItems: 'center',
-            columnGap: 0.75,
-            rowGap: 0.5,
-          }}
-        >
-          {SUBSTATS.map((k) => {
-            const row = draft.rows[k] ?? { mode: 'free', min: '', max: '' }
-            const name = mainStatCaption(k, t)
-            return (
-              <Box key={k} sx={{ display: 'contents' }}>
-                <Typography
-                  component="span"
-                  sx={{
-                    fontSize: 13.5,
-                    color: errors[k] ? 'error.main' : undefined,
-                  }}
-                >
-                  {name}
-                </Typography>
-                <TextField
-                  select
-                  size="small"
-                  value={row.mode}
-                  onChange={(e) => setRow(k, { mode: e.target.value as Mode })}
-                  inputProps={{
-                    'aria-label': t('teamOpt.kqm.custom.modeLabel', {
-                      defaultValue: '{{stat}} rolls',
-                      stat: name,
-                    }),
-                  }}
-                  sx={{
-                    width: 104,
-                    '& .MuiSelect-select': { py: 0.5, fontSize: 13 },
-                  }}
-                >
-                  <MenuItem value="free">
-                    {t('teamOpt.kqm.custom.free', 'Free')}
-                  </MenuItem>
-                  <MenuItem value="exact">
-                    {t('teamOpt.kqm.custom.exact', 'Exactly')}
-                  </MenuItem>
-                  <MenuItem value="range">
-                    {t('teamOpt.kqm.custom.range', 'Range')}
-                  </MenuItem>
-                </TextField>
-                <Box
-                  sx={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 0.5,
-                    width: 124,
-                    justifyContent: 'flex-end',
-                  }}
-                >
-                  {row.mode === 'exact' &&
-                    numberField(
-                      row.min,
-                      (text) => setRow(k, { min: text }),
-                      t('teamOpt.kqm.custom.exactLabel', {
-                        defaultValue: '{{stat}} rolls, exactly',
-                        stat: name,
-                      }),
-                      !!errors[k]
-                    )}
-                  {row.mode === 'range' && (
-                    <>
-                      {numberField(
-                        row.min,
-                        (text) => setRow(k, { min: text }),
-                        t('teamOpt.kqm.custom.minLabel', {
-                          defaultValue: '{{stat}} rolls, at least',
-                          stat: name,
-                        }),
-                        !!errors[k],
-                        '0'
-                      )}
-                      <Box component="span" sx={type.label}>
-                        –
-                      </Box>
-                      {numberField(
-                        row.max,
-                        (text) => setRow(k, { max: text }),
-                        t('teamOpt.kqm.custom.maxLabel', {
-                          defaultValue: '{{stat}} rolls, at most',
-                          stat: name,
-                        }),
-                        !!errors[k],
-                        '∞'
-                      )}
-                    </>
-                  )}
-                </Box>
-              </Box>
-            )
-          })}
-        </Box>
       </Box>
       <Box
         role="status"
         sx={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 1,
           px: 1.5,
           py: 1,
           borderTop: hairline,
           fontSize: 12.5,
           ...numSx,
-          color: errors.total || wrongStat ? 'error.main' : 'text.secondary',
+          color: read.ok ? 'text.secondary' : 'error.main',
         }}
       >
-        {errors.total ??
-          (wrongStat
-            ? t('teamOpt.kqm.custom.statError', {
-                defaultValue: '{{stat}}: {{error}}',
-                stat: mainStatCaption(wrongStat, t),
-                error: errors[wrongStat],
-              })
-            : rolls !== undefined && !errors.rolls
-              ? t('teamOpt.kqm.custom.summary', {
-                  defaultValue:
-                    '{{set}} of {{rolls}} wanted rolls set · {{free}} placed by KQM',
-                  set,
-                  rolls,
-                  free: Math.max(0, rolls - set),
-                })
-              : t(
-                  'teamOpt.kqm.custom.fixRolls',
-                  'Fix the wanted rolls to keep these settings'
-                ))}
+        <Box sx={{ flex: 1 }}>{status}</Box>
+        {/* (a standard not yet its own rolls: kept on the first change, or here as they are) */}
+        {!own && read.ok && (
+          <Button
+            size="small"
+            variant="contained"
+            onClick={() => onChange(kqmStandardOf(read.own))}
+            sx={{ py: 0.25, fontSize: 12.5, flexShrink: 0 }}
+          >
+            {t('teamOpt.kqm.custom.use', 'Use these')}
+          </Button>
+        )}
       </Box>
     </>
   )
