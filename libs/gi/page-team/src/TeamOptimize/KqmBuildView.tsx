@@ -13,10 +13,13 @@ import {
 import { artifactAsset } from '@genshin-optimizer/gi/assets'
 import type {
   ArtifactSetKey,
+  ArtifactSlotKey,
   CharacterKey,
+  MainStatKey,
   SubstatKey,
 } from '@genshin-optimizer/gi/consts'
 import { allSubstatKeys } from '@genshin-optimizer/gi/consts'
+import type { BuildTc } from '@genshin-optimizer/gi/db'
 import { KQM_FIXED_ROLLS, kqmTier } from '@genshin-optimizer/gi/solver'
 import { getArtSetStat } from '@genshin-optimizer/gi/stats'
 import { StatIcon } from '@genshin-optimizer/gi/svgicons'
@@ -34,6 +37,7 @@ import type { ReactNode } from 'react'
 import { Fragment } from 'react'
 import { useTranslation } from 'react-i18next'
 import { mainStatLabel } from './format'
+import { TcBuildGear } from './TcBuildGear'
 import { WeaponDetails, WeaponThumb } from './TeamOptResults'
 import { hairline, numSx, type } from './ui'
 
@@ -281,6 +285,54 @@ export function KqmBuildView({
  */
 const rollCount = (n: number) =>
   Math.abs(n - Math.round(n)) < 0.05 ? `${Math.round(n)}` : n.toFixed(1)
+
+/**
+ * A KQM build laid out as Team optimize's stats window shows a build: its five pieces (set,
+ * rarity, main stat), its weapon and sets, then its substat rolls
+ */
+export function KqmBuildGear({
+  characterKey,
+  build,
+}: {
+  characterKey: CharacterKey
+  build: KqmBuild
+}) {
+  // (a 4★ set: its four pieces are 4★ +16, the off-piece of sands, goblet and circlet 5★)
+  const fourStar = kqmBuildRarity(build).four >= 4
+  const off = build.mains.off ?? 'circlet'
+  const piece = (slotKey: ArtifactSlotKey, statKey: MainStatKey) => {
+    const four = fourStar && slotKey !== off
+    return { level: four ? 16 : 20, rarity: four ? 4 : 5, statKey }
+  }
+  const weapon = kqmWeaponData(build.weapon, characterKey)
+  const gear = {
+    weapon: {
+      key: weapon.key,
+      level: weapon.level,
+      ascension: weapon.ascension,
+      refinement: weapon.refinement,
+    },
+    artifact: {
+      sets: build.sets,
+      slots: {
+        flower: piece('flower', 'hp'),
+        plume: piece('plume', 'atk'),
+        sands: piece('sands', build.mains.sands),
+        goblet: piece('goblet', build.mains.goblet),
+        circlet: piece('circlet', build.mains.circlet),
+      },
+      substats: { type: 'max', stats: {}, rarity: 5 },
+    },
+  } as unknown as Pick<BuildTc, 'artifact' | 'weapon' | 'directStats'>
+  return (
+    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+      <TcBuildGear buildTc={gear} />
+      <Box sx={{ pt: 1.25, borderTop: hairline }}>
+        <KqmRollLine build={build} />
+      </Box>
+    </Box>
+  )
+}
 
 /**
  * Where a build's rolls went, compactly: each substat given any, as its icon and count (most

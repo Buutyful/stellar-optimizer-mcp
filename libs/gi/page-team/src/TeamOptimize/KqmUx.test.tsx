@@ -187,6 +187,7 @@ vi.mock('@genshin-optimizer/engine/fight', () => ({
   startsWithoutEnergy: () => false,
 }))
 vi.mock('@genshin-optimizer/engine/optimizers/kqm', () => ({
+  kqmTeamOverrides: () => ({}),
   kqmConstellation: (key: string) => (key === 'Bennett' ? 6 : 0),
   KQM_TALENT_DEFAULT: 10,
   kqmBuildThreads: () => undefined,
@@ -319,6 +320,7 @@ vi.mock('@genshin-optimizer/engine/optimizers/team', () => ({
   TeamOptCancelled: class extends Error {},
 }))
 vi.mock('@genshin-optimizer/engine/team', () => ({
+  getTeamDataWith: () => undefined,
   teamOptMembers: () => [{ characterKey: 'KamisatoAyaka' }],
   parseTiming: () => ({ edits: {} }),
   parseFrameData: () => ({}),
@@ -387,6 +389,15 @@ vi.mock('./TeamOptResults', () => ({
   WeaponThumb: () => <span />,
   WeaponDetails: () => <span />,
   elementColor: () => '#888',
+  ViewStatsButton: ({ onClick }: { onClick: () => void }) => (
+    <button type="button" onClick={onClick}>
+      View stats
+    </button>
+  ),
+}))
+vi.mock('./MemberStatsDialog', () => ({
+  MemberStatsDialog: ({ characterKey }: { characterKey?: string }) =>
+    characterKey ? <div role="dialog">{`Stats of ${characterKey}`}</div> : null,
 }))
 
 const keys = ['KamisatoAyaka', 'Shenhe', 'KaedeharaKazuha', 'Bennett'] as const
@@ -566,9 +577,7 @@ describe('KQM first-time setup', () => {
     const row = (key: string) =>
       screen.queryByRole('combobox', { name: `${key} artifacts` })
     const box = (key: string) =>
-      screen.queryByLabelText(
-        `${key} substat rolls`
-      ) as HTMLInputElement | null
+      screen.queryByLabelText(`${key} substat rolls`) as HTMLInputElement | null
     const choose = async (combo: HTMLElement, option: RegExp) => {
       fireEvent.mouseDown(combo)
       fireEvent.click(await screen.findByRole('option', { name: option }))
@@ -1021,9 +1030,9 @@ describe('KQM first-time setup', () => {
     )
     expect(cell().textContent).toMatch(/(^|[^\d.])132\.4%$/)
     fireEvent.mouseOver(cell())
-    expect(
-      (await screen.findByRole('tooltip')).textContent
-    ).toContain('Estimated before the run: 135%')
+    expect((await screen.findByRole('tooltip')).textContent).toContain(
+      'Estimated before the run: 135%'
+    )
     ui.rerender(<Setup begin={automatic} />)
     expect(cell().textContent).toMatch(/(^|[^\d.])135%$/)
   })
@@ -1177,6 +1186,25 @@ describe('KQM focused results', () => {
       ).toBeNull()
     )
     expect(onView).toHaveBeenLastCalledWith(undefined)
+  })
+  it("opens a member's stats window from its tile, as Team optimize's", () => {
+    render(
+      <KqmResults
+        teamId="ui"
+        runSettings={initial()}
+        members={members}
+        result={sampleResult()}
+        seconds={1}
+        rotationTime={20}
+        onDiscard={vi.fn()}
+      />,
+      { wrapper: wrap }
+    )
+    expect(screen.queryByRole('dialog')).toBeNull()
+    fireEvent.click(screen.getAllByRole('button', { name: 'View stats' })[0])
+    expect(screen.getByRole('dialog').textContent).toBe(
+      'Stats of KamisatoAyaka'
+    )
   })
   it('replaces four repeated stat cards with compact member selection and one artifact view', () => {
     const result = sampleResult()

@@ -100,6 +100,7 @@ export function KqmEnergyCalculator({
   setSettings: setSettingsProp,
   fromRotation = false,
   readOnly = false,
+  mode,
 }: {
   members: TeamOptMember[]
   /** KQM's settings: the members' constellations and the weapons they may use */
@@ -114,6 +115,8 @@ export function KqmEnergyCalculator({
   ) => void
   /** Automatic ER: worked out from the rotation alone, shown but not changed here */
   readOnly?: boolean
+  /** Automatic or Manual, switched here too (absent: only `readOnly`'s note) */
+  mode?: { automatic: boolean; onChange: (automatic: boolean) => void }
 }) {
   const { t } = useTranslation(['page_team', 'charNames_gen'])
   const keys = members.map((m) => m.characterKey)
@@ -207,23 +210,63 @@ export function KqmEnergyCalculator({
   return (
     <ReadOnly.Provider value={readOnly}>
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
-        {readOnly && (
-          <Typography
+        {(readOnly || mode) && (
+          <Box
             role="note"
             sx={{
-              fontSize: 12.5,
-              color: 'text.secondary',
+              display: 'flex',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              columnGap: 1.5,
+              rowGap: 1,
               px: 1.5,
               py: 1,
               borderRadius: tokens.radius.control,
               bgcolor: tokens.inset,
             }}
           >
-            {t(
-              'teamOpt.kqm.calc.readOnly',
-              'Automatic: everything here is worked out from the rotation as it is now. Choose Manual to change it.'
+            {mode && (
+              <Segmented
+                size="small"
+                aria-label={t('teamOpt.energy.modeLabel', 'ER requirements')}
+                value={mode.automatic ? 'auto' : 'manual'}
+                onChange={(value) => mode.onChange(value === 'auto')}
+                options={[
+                  {
+                    value: 'auto',
+                    label: t('teamOpt.energy.auto', 'Automatic'),
+                  },
+                  {
+                    value: 'manual',
+                    label: t('teamOpt.energy.manual', 'Manual'),
+                  },
+                ]}
+              />
             )}
-          </Typography>
+            <Typography
+              sx={{
+                flex: 1,
+                minWidth: 200,
+                fontSize: 12.5,
+                color: 'text.secondary',
+              }}
+            >
+              {!readOnly
+                ? t(
+                    'teamOpt.kqm.calc.manualNote',
+                    'Manual: the inputs below are yours to set.'
+                  )
+                : mode
+                  ? t(
+                      'teamOpt.kqm.calc.readOnlyShort',
+                      'Everything here is worked out from the rotation as it is now.'
+                    )
+                  : t(
+                      'teamOpt.kqm.calc.readOnly',
+                      'Automatic: everything here is worked out from the rotation as it is now. Choose Manual to change it.'
+                    )}
+            </Typography>
+          </Box>
         )}
         <Box>
           <Label

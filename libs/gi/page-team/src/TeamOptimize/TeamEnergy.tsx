@@ -711,6 +711,10 @@ export function TeamEnergyDrawer({
             gear={energy.gear}
             fromRotation={energy.fromRotation}
             readOnly={energy.calculated}
+            mode={{
+              automatic: energy.calculated,
+              onChange: (on) => (on ? energy.toAuto() : energy.toManual()),
+            }}
             settings={settings}
             setSettings={updateDraft}
           />

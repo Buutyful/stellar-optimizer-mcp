@@ -34,6 +34,7 @@ import {
   kqmWeapons,
   setKqmBuildThreads,
 } from '@genshin-optimizer/engine/optimizers/kqm'
+import type { TeamOptResult } from '@genshin-optimizer/engine/optimizers/team'
 import type {
   FightApplications,
   TeamOptMember,
@@ -110,7 +111,7 @@ import { DamageShare } from './DamageShare'
 import { kqmEnergyEstimate } from './energyEstimate'
 import { fightTeamOf, useCocoonEvaluations } from './fightTeam'
 import { formatRateFull, formatRateShort, formatShare } from './format'
-import { KqmGearIcons, KqmRollLine } from './KqmBuildView'
+import { KqmBuildGear, KqmGearIcons, KqmRollLine } from './KqmBuildView'
 import {
   KqmPool,
   KqmSetChooser,
@@ -138,6 +139,7 @@ import {
   teamCalculator,
 } from './kqmEnergy'
 import { MemberAvatar } from './MemberAvatar'
+import { MemberStatsDialog } from './MemberStatsDialog'
 import { ConsBadge, erPillSx } from './memberBadges'
 import {
   AnimatedNumber,
@@ -150,6 +152,7 @@ import {
   sheenOnceSx,
   useTitlePrefix,
 } from './motion'
+import { useOverrideDetails } from './ResultDetails'
 import { ResultLayoutSwitch } from './ResultLayoutSwitch'
 import { elementColor, RunMembers, useElementColor } from './RunMembers'
 import { useResultView } from './resultView'
@@ -160,6 +163,7 @@ import {
   useAppliedRotation,
   useRotationSettings,
 } from './rotationStore'
+import { ViewStatsButton } from './TeamOptResults'
 import { memberAccents, TeamShareRows } from './TeamShare'
 import {
   capsLabelSx,
@@ -1346,6 +1350,10 @@ export function KqmSettings({
               kqm={kqm}
               fromRotation={!!rotationEnergy}
               readOnly={automatic}
+              mode={{
+                automatic,
+                onChange: (on) => (on ? toAuto() : toManual()),
+              }}
               settings={shownCalculator}
               setSettings={(update) => {
                 setCalculatorDraft((previous) =>
@@ -2472,6 +2480,23 @@ export function KqmResults({
       ),
     [members, view.after.members]
   )
+  // a member's stats window, as Team optimize's (its build's pieces and final stats with the
+  // builds shown), worked out once it opens
+  const [statsOf, setStatsOf] = useState<CharacterKey>()
+  const statsOpen = statsOf !== undefined
+  const statsOverrides = useMemo(
+    () =>
+      statsOpen
+        ? kqmTeamOverrides(database, teamId, runSettings, view)
+        : undefined,
+    [statsOpen, database, teamId, runSettings, view]
+  )
+  const statsDetails = useOverrideDetails(
+    teamId,
+    statsOverrides,
+    view.played?.attacks ?? runSettings.attacks,
+    statsOpen
+  )
   const unit = rotationTime
     ? t('teamOpt.kqm.dpsUnit', 'DPS')
     : t('teamOpt.kqm.dmgUnit', 'DMG')
@@ -2753,240 +2778,325 @@ export function KqmResults({
                 format={(v) => formatRateShort(v, rotationTime)}
               />
             )
+            const disabled = !build || (running && !improving)
             return (
-              <ButtonBase
+              <Box
                 key={characterKey}
-                role="tab"
-                aria-selected={selected}
-                aria-label={characterKey}
-                disabled={!build || (running && !improving)}
-                // (its inspector follows as a transition: the tap paints at once)
-                onClick={() => startTransition(() => setShown(characterKey))}
+                role="presentation"
                 className={`bento-member bento-${variant}`}
                 data-member={characterKey}
                 sx={(theme) => ({
                   ...memberTileSx(theme, selected, 120 + i * 80),
                   display: 'flex',
                   flexDirection: 'column',
-                  alignItems: 'stretch',
-                  justifyContent: 'flex-start',
-                  textAlign: 'left',
-                  p: compact ? 1.5 : 2,
-                  ...focusSx,
-                  '&.Mui-disabled': { opacity: build ? 0.6 : 0.5 },
+                  ...(disabled && { opacity: build ? 0.6 : 0.5 }),
+                  // (its View stats, a pill in the corner, rises on hover or focus only, taking
+                  // no room: a picture of the tiles stays clean; a touch screen shows it on the
+                  // tile tapped)
+                  '& .tile-stats': {
+                    opacity: 0,
+                    transform: 'translateY(6px)',
+                    pointerEvents: 'none',
+                    transition: `opacity .18s, transform .22s ${ease.silk}`,
+                  },
+                  '&:hover .tile-stats, &:focus-within .tile-stats': {
+                    opacity: 1,
+                    transform: 'none',
+                    pointerEvents: 'auto',
+                  },
+                  ...(selected && {
+                    '@media (hover: none)': {
+                      '& .tile-stats': {
+                        opacity: 1,
+                        transform: 'none',
+                        pointerEvents: 'auto',
+                      },
+                    },
+                  }),
+                  '@media (prefers-reduced-motion: reduce)': {
+                    '& .tile-stats': { transition: 'none' },
+                  },
                 })}
               >
-                {variant !== 'compact' && (
-                  <TileArt characterKey={characterKey} variant={variant} />
-                )}
-                <Box
+                <ButtonBase
+                  role="tab"
+                  aria-selected={selected}
+                  aria-label={characterKey}
+                  disabled={disabled}
+                  // (its inspector follows as a transition: the tap paints at once)
+                  onClick={() => startTransition(() => setShown(characterKey))}
                   sx={{
-                    position: 'relative',
-                    zIndex: 1,
+                    flex: 1,
                     display: 'flex',
                     flexDirection: 'column',
-                    gap: compact ? 1.25 : 1.5,
-                    width: '100%',
-                    textShadow: compact
-                      ? 'none'
-                      : '0 2px 18px rgba(0, 0, 0, .55)',
-                    ...(carry && {
-                      '@container (min-width: 600px)': { maxWidth: '58%' },
-                    }),
+                    alignItems: 'stretch',
+                    justifyContent: 'flex-start',
+                    textAlign: 'left',
+                    p: compact ? 1.5 : 2,
+                    borderRadius: 'inherit',
+                    ...focusSx,
                   }}
                 >
-                  {carry ? (
-                    <Box
-                      sx={{
-                        display: 'flex',
-                        flexDirection: 'column',
-                        justifyContent: 'flex-end',
-                        minHeight: strip - 24,
-                        '@container (min-width: 600px)': {
-                          minHeight: 0,
-                          justifyContent: 'flex-start',
-                          pt: 0.5,
-                        },
-                      }}
-                    >
-                      <Box
-                        sx={{ display: 'flex', alignItems: 'center', gap: 1 }}
-                      >
-                        <Box
-                          component="span"
-                          sx={{
-                            fontSize: 10.5,
-                            fontWeight: 750,
-                            letterSpacing: '0.09em',
-                            textTransform: 'uppercase',
-                            lineHeight: 1,
-                            px: 0.875,
-                            py: 0.5,
-                            borderRadius: '6px',
-                            color: '#0b0b0e',
-                            bgcolor:
-                              accents[characterKey] ?? giTokens.parchment,
-                            textShadow: 'none',
-                          }}
-                        >
-                          {t('teamOpt.result.mainDps', 'Main DPS')}
-                        </Box>
-                        <Box
-                          component="span"
-                          sx={{
-                            ...capsLabelSx,
-                            ...numSx,
-                            color: 'text.secondary',
-                          }}
-                        >
-                          {t('teamOpt.result.shareOfTeam', {
-                            defaultValue: '{{share}} of team',
-                            share: formatShare(share),
-                          })}
-                        </Box>
-                      </Box>
-                      <Typography
-                        noWrap
-                        sx={{
-                          mt: 1.5,
-                          fontSize: { xs: 26, sm: 32 },
-                          fontWeight: 750,
-                          letterSpacing: '-0.03em',
-                          lineHeight: 1.05,
-                        }}
-                      >
-                        <CharacterName
-                          characterKey={characterKey}
-                          gender={gender}
-                        />
-                      </Typography>
-                      {tags}
+                  {variant !== 'compact' && (
+                    <TileArt characterKey={characterKey} variant={variant} />
+                  )}
+                  <Box
+                    sx={{
+                      position: 'relative',
+                      zIndex: 1,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: compact ? 1.25 : 1.5,
+                      width: '100%',
+                      textShadow: compact
+                        ? 'none'
+                        : '0 2px 18px rgba(0, 0, 0, .55)',
+                      ...(carry && {
+                        '@container (min-width: 600px)': { maxWidth: '58%' },
+                      }),
+                    }}
+                  >
+                    {carry ? (
                       <Box
                         sx={{
                           display: 'flex',
-                          alignItems: 'baseline',
-                          columnGap: 1,
-                          mt: 1.75,
-                          ...numSx,
+                          flexDirection: 'column',
+                          justifyContent: 'flex-end',
+                          minHeight: strip - 24,
+                          '@container (min-width: 600px)': {
+                            minHeight: 0,
+                            justifyContent: 'flex-start',
+                            pt: 0.5,
+                          },
                         }}
                       >
+                        <Box
+                          sx={{ display: 'flex', alignItems: 'center', gap: 1 }}
+                        >
+                          <Box
+                            component="span"
+                            sx={{
+                              fontSize: 10.5,
+                              fontWeight: 750,
+                              letterSpacing: '0.09em',
+                              textTransform: 'uppercase',
+                              lineHeight: 1,
+                              px: 0.875,
+                              py: 0.5,
+                              borderRadius: '6px',
+                              color: '#0b0b0e',
+                              bgcolor:
+                                accents[characterKey] ?? giTokens.parchment,
+                              textShadow: 'none',
+                            }}
+                          >
+                            {t('teamOpt.result.mainDps', 'Main DPS')}
+                          </Box>
+                          <Box
+                            component="span"
+                            sx={{
+                              ...capsLabelSx,
+                              ...numSx,
+                              color: 'text.secondary',
+                            }}
+                          >
+                            {t('teamOpt.result.shareOfTeam', {
+                              defaultValue: '{{share}} of team',
+                              share: formatShare(share),
+                            })}
+                          </Box>
+                        </Box>
                         <Typography
-                          component="span"
+                          noWrap
                           sx={{
-                            ...numSx,
-                            fontSize: { xs: 34, sm: 44 },
+                            mt: 1.5,
+                            fontSize: { xs: 26, sm: 32 },
                             fontWeight: 750,
-                            letterSpacing: '-0.045em',
-                            lineHeight: 1,
+                            letterSpacing: '-0.03em',
+                            lineHeight: 1.05,
                           }}
                         >
-                          {dps}
+                          <CharacterName
+                            characterKey={characterKey}
+                            gender={gender}
+                          />
                         </Typography>
-                        <Typography
-                          component="span"
+                        {tags}
+                        <Box
                           sx={{
-                            fontSize: 14,
-                            fontWeight: 550,
-                            color: 'text.secondary',
+                            display: 'flex',
+                            alignItems: 'baseline',
+                            columnGap: 1,
+                            mt: 1.75,
+                            ...numSx,
                           }}
                         >
-                          {unit}
-                        </Typography>
+                          <Typography
+                            component="span"
+                            sx={{
+                              ...numSx,
+                              fontSize: { xs: 34, sm: 44 },
+                              fontWeight: 750,
+                              letterSpacing: '-0.045em',
+                              lineHeight: 1,
+                            }}
+                          >
+                            {dps}
+                          </Typography>
+                          <Typography
+                            component="span"
+                            sx={{
+                              fontSize: 14,
+                              fontWeight: 550,
+                              color: 'text.secondary',
+                            }}
+                          >
+                            {unit}
+                          </Typography>
+                        </Box>
                       </Box>
-                    </Box>
-                  ) : (
-                    <Box
-                      sx={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 1.5,
-                        // (compact: room for a second row of badges, so the cards' gear lines up)
-                        minHeight: compact ? 66 : strip - 28,
-                      }}
-                    >
+                    ) : (
                       <Box
                         sx={{
                           display: 'flex',
                           alignItems: 'center',
-                          gap: 1.25,
-                          minWidth: 0,
+                          justifyContent: 'space-between',
+                          gap: 1.5,
+                          // (compact: room for a second row of badges, so the cards' gear lines up)
+                          minHeight: compact ? 66 : strip - 28,
                         }}
                       >
-                        {compact && (
-                          <MemberAvatar characterKey={characterKey} size={40} />
-                        )}
-                        <Box sx={{ minWidth: 0 }}>
+                        <Box
+                          sx={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 1.25,
+                            minWidth: 0,
+                          }}
+                        >
+                          {compact && (
+                            <MemberAvatar
+                              characterKey={characterKey}
+                              size={40}
+                            />
+                          )}
+                          <Box sx={{ minWidth: 0 }}>
+                            <Typography
+                              noWrap
+                              sx={{
+                                fontSize: compact ? 16 : 19,
+                                fontWeight: 750,
+                                letterSpacing: '-0.02em',
+                                lineHeight: 1.15,
+                              }}
+                            >
+                              <CharacterName
+                                characterKey={characterKey}
+                                gender={gender}
+                              />
+                            </Typography>
+                            {tags}
+                          </Box>
+                        </Box>
+                        <Box
+                          sx={{ flexShrink: 0, textAlign: 'right', ...numSx }}
+                        >
                           <Typography
-                            noWrap
+                            component="span"
                             sx={{
-                              fontSize: compact ? 16 : 19,
+                              ...numSx,
+                              display: 'block',
+                              fontSize: compact ? 20 : 24,
                               fontWeight: 750,
-                              letterSpacing: '-0.02em',
-                              lineHeight: 1.15,
+                              letterSpacing: '-0.035em',
+                              lineHeight: 1.1,
                             }}
                           >
-                            <CharacterName
-                              characterKey={characterKey}
-                              gender={gender}
-                            />
+                            {dps}
                           </Typography>
-                          {tags}
+                          <Typography
+                            component="span"
+                            sx={{
+                              ...numSx,
+                              display: 'block',
+                              mt: 0.25,
+                              fontSize: 12,
+                              fontWeight: 550,
+                              whiteSpace: 'nowrap',
+                              color: 'text.secondary',
+                            }}
+                          >
+                            {unit} · {formatShare(share)}
+                          </Typography>
                         </Box>
                       </Box>
-                      <Box sx={{ flexShrink: 0, textAlign: 'right', ...numSx }}>
-                        <Typography
-                          component="span"
-                          sx={{
-                            ...numSx,
-                            display: 'block',
-                            fontSize: compact ? 20 : 24,
-                            fontWeight: 750,
-                            letterSpacing: '-0.035em',
-                            lineHeight: 1.1,
-                          }}
-                        >
-                          {dps}
-                        </Typography>
-                        <Typography
-                          component="span"
-                          sx={{
-                            ...numSx,
-                            display: 'block',
-                            mt: 0.25,
-                            fontSize: 12,
-                            fontWeight: 550,
-                            whiteSpace: 'nowrap',
-                            color: 'text.secondary',
-                          }}
-                        >
-                          {unit} · {formatShare(share)}
-                        </Typography>
+                    )}
+                    {build && (
+                      <Box sx={{ textShadow: 'none' }}>
+                        <KqmGearIcons
+                          characterKey={characterKey}
+                          build={build}
+                          size={narrow ? 32 : 40}
+                        />
                       </Box>
-                    </Box>
-                  )}
-                  {build && (
-                    <Box sx={{ textShadow: 'none' }}>
-                      <KqmGearIcons
-                        characterKey={characterKey}
-                        build={build}
-                        size={narrow ? 32 : 40}
-                      />
-                    </Box>
-                  )}
-                  {build && (
-                    <Box
-                      sx={{ pt: 1.25, borderTop: hairline, textShadow: 'none' }}
-                    >
-                      <KqmRollLine build={build} />
-                    </Box>
-                  )}
-                </Box>
-              </ButtonBase>
+                    )}
+                    {build && (
+                      <Box
+                        sx={{
+                          pt: 1.25,
+                          borderTop: hairline,
+                          textShadow: 'none',
+                        }}
+                      >
+                        <KqmRollLine build={build} />
+                      </Box>
+                    )}
+                  </Box>
+                </ButtonBase>
+                {build && (
+                  <Box
+                    className="tile-stats"
+                    sx={{
+                      position: 'absolute',
+                      right: 12,
+                      bottom: 12,
+                      zIndex: 2,
+                    }}
+                  >
+                    <ViewStatsButton
+                      compact
+                      disabled={disabled}
+                      onClick={() => setStatsOf(characterKey)}
+                    />
+                  </Box>
+                )}
+              </Box>
             )
           })}
         </Box>
       </BentoGrid>
+      <MemberStatsDialog
+        characterKey={statsOf}
+        members={ordered}
+        onChange={setStatsOf}
+        onClose={() => setStatsOf(undefined)}
+        // (its header reads the team's damage only: the builds are KQM's, shown by `buildOf`)
+        result={view as unknown as TeamOptResult}
+        details={statsDetails}
+        teamOpt={runSettings}
+        rotationTime={rotationTime}
+        compare={false}
+        teamData={teamData}
+        buffs={[]}
+        onField={runSettings.onField}
+        damage={false}
+        buildOf={(m) => {
+          const build = view.builds[m.characterKey]
+          return build ? (
+            <KqmBuildGear characterKey={m.characterKey} build={build} />
+          ) : null
+        }}
+      />
       {/* what these builds were run with (what has changed since: → now), and what to know about the
           run, as chips at its right */}
       <Box
