@@ -159,6 +159,7 @@ export function optionsSummary(database: ArtCharDatabase, teamId: string) {
       ])
     ),
     useOtherCharacters: teamOpt.useOtherChars,
+    minArtifactLevel: teamOpt.levelLow,
     energy: manual ? 'manual' : 'auto',
     minEnergyRecharge: manual
       ? manualMinimums(database, teamId)
@@ -302,6 +303,20 @@ export const teamOptions: Command = ({ database }, args) => {
   if (optimizeWeapons !== undefined) patch.optimizeWeapons = optimizeWeapons
   const useOtherChars = readBoolean(args, 'useOtherCharacters')
   if (useOtherChars !== undefined) patch.useOtherChars = useOtherChars
+  const minLevel = args['minArtifactLevel']
+  if (minLevel !== undefined) {
+    if (
+      typeof minLevel !== 'number' ||
+      !Number.isInteger(minLevel) ||
+      minLevel < 0 ||
+      minLevel > 20
+    )
+      throw new AgentCommandError(
+        'minArtifactLevel: a whole number from 0 to 20 (16 lets in 4★ pieces at their maximum level)'
+      )
+    patch.levelLow = minLevel
+    patch.levelHigh = Math.max(current.levelHigh, minLevel)
+  }
   const search = args['search']
   if (search !== undefined) {
     if (search !== 'quick' && search !== 'full')

@@ -417,6 +417,21 @@ describe('weapons for what-ifs', () => {
     ).toThrow(/none of SkywardHarp/)
   })
 
+  it('minArtifactLevel sets the lowest artifact level taken (16 lets 4★ sets in)', () => {
+    const { context, database, teamId } = setup()
+    expect(teamOptions(context, { teamId })).toMatchObject({
+      minArtifactLevel: 20,
+    })
+    expect(
+      teamOptions(context, { teamId, minArtifactLevel: 16 })
+    ).toMatchObject({ minArtifactLevel: 16 })
+    const teamOpt = database.teams.get(teamId)!.teamOpt!
+    expect([teamOpt.levelLow, teamOpt.levelHigh]).toEqual([16, 20])
+    expect(() =>
+      teamOptions(context, { teamId, minArtifactLevel: 21 })
+    ).toThrow(/0 to 20/)
+  })
+
   it('"exclude" leaves out the weapons named, and does not tick the ones the team leaves out', () => {
     const { context, database, teamId, spareSword } = setup()
     database.weapons.new({

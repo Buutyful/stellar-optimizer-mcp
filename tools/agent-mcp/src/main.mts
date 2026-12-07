@@ -348,7 +348,7 @@ server.registerTool(
   {
     title: 'Team optimize settings',
     description:
-      'Reads a team\'s Optimize gear settings and changes the ones given: which members are optimized (the others keep their current build), Quick or Full search, whether weapons are chosen too and which weapons each member may get, whether artifacts equipped on characters outside the team may be taken, Energy Recharge minimums, and a 4-piece set a member must wear. Energy "auto" works each minimum out from the rotation; giving minEnergyRecharge switches to "manual". Its weapons field says, per member, what weapon it can end up with. It also returns the team\'s written rotation and energyBreakdown: the ER calculator\'s working with the weapons held now, per member (the target and which Burst sets it, Bursts per rotation and the energy they spend, particle energy at 100% ER by source, flat energy, Skill uses). Call it with only teamId to read the settings.',
+      'Reads a team\'s Optimize gear settings and changes the ones given: which members are optimized (the others keep their current build), Quick or Full search, whether weapons are chosen too and which weapons each member may get, whether artifacts equipped on characters outside the team may be taken, Energy Recharge minimums, a 4-piece set a member must wear, and the lowest artifact level taken (16 for 4★ sets). Energy "auto" works each minimum out from the rotation; giving minEnergyRecharge switches to "manual". Its weapons field says, per member, what weapon it can end up with. It also returns the team\'s written rotation and energyBreakdown: the ER calculator\'s working with the weapons held now, per member (the target and which Burst sets it, Bursts per rotation and the energy they spend, particle energy at 100% ER by source, flat energy, Skill uses). Call it with only teamId to read the settings.',
     inputSchema: {
       teamId,
       optimize: members
@@ -384,6 +384,15 @@ server.registerTool(
         .optional()
         .describe(
           'Also take artifacts equipped on characters outside the team'
+        ),
+      minArtifactLevel: z
+        .number()
+        .int()
+        .min(0)
+        .max(20)
+        .optional()
+        .describe(
+          'Lowest artifact level the optimizer takes (default 20). 4★ pieces stop at 16, so a 4★ set such as Instructor needs 16 or it fails with setRulesUnmet'
         ),
       energy: z
         .enum(['auto', 'manual'])
