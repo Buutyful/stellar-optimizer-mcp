@@ -837,8 +837,8 @@ function energySection(ctx: Ctx, data: Takeaways) {
   ]
   return section(
     `How much Energy Recharge ${name} needs`,
-    'the ER calculator, per rotation',
-    `What each team's rotation asks of ${esc(name)}, in the best run of each line-up.${
+    'what each rotation asks',
+    `What each team's rotation asks of ${esc(name)}, line-up by line-up.${
       splitters.length
         ? ` The teammate that changes it the most: ${listText(splitters.map((key) => esc(charName(ctx, key))))}.`
         : ''
@@ -1037,7 +1037,7 @@ function assumptionsSection(
     ['Talents', '10/10/10 for every member.'],
     [
       'Energy Recharge',
-      "Every member reaches what the team's rotation needs, as the ER calculator works it out.",
+      "Every member reaches the Energy Recharge the team's rotation needs.",
     ],
     [
       'Rotation',
@@ -1079,7 +1079,7 @@ function footer(data: Takeaways) {
       [
         'Measured',
         data.since
-          ? `Runs and comparisons since ${esc(dayText(data.since))}, all on the same weapons and rules`
+          ? `Teams measured since ${esc(dayText(data.since))}, all on the same weapons and rules`
           : undefined,
       ],
     ],
@@ -1171,7 +1171,7 @@ export function takeawaysReport(
   ].filter(Boolean)
   const body = `<div class="view-static">
 <div class="tk-head">${portrait(ctx, data.character, { size: 'xl' })}<div><div class="kicker">Takeaways</div><h1>${esc(character.name)}</h1>
-<div class="sub">What ${data.counts.lineups} line-ups and ${data.counts.comparisons} investment comparisons show${data.exportedAt ? ` · ${esc(dayText(data.exportedAt))}` : ''}</div>
+<div class="sub">${data.counts.lineups} line-ups tested, ${data.counts.comparisons} measured copy by copy${data.exportedAt ? ` · ${esc(dayText(data.exportedAt))}` : ''}</div>
 ${basisTags(options)}</div></div>
 ${found.length ? `<ol class="flist" aria-label="Findings">${found.map((f) => `<li><div class="ffig">${f.figure}</div><div><h3>${esc(f.head)}</h3><p>${f.text}</p></div></li>`).join('')}</ol>` : ''}
 ${assumptionsSection(ctx, data, options)}
