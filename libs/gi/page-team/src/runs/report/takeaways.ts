@@ -37,7 +37,10 @@ export interface RoleModel {
 /** One measurement of a copy: in one team, from where that team started */
 export interface CopyPoint {
   role: Role
-  comparison: AgentComparison
+  /** The comparison that measured it; none when two runs of one line-up measured it */
+  comparison?: AgentComparison
+  /** The team's members */
+  keys: readonly string[]
   /** The run it was compared from, when the agent kept it */
   baseRun?: AgentRun
   /** The members' constellations as the team started */
@@ -213,6 +216,7 @@ function copyRows(
             row.points.push({
               role,
               comparison,
+              keys: comparison.keys,
               baseRun,
               cons,
               baseDps: comparison.base.dps,
@@ -226,6 +230,42 @@ function copyRows(
         })
       )
     }
+  for (const { role, build: low, high } of ownConstellationPairs(
+    roles,
+    character
+  )) {
+    const from = low.constellations[character] ?? 0
+    const level = high.constellations[character] ?? 0
+    const id = `${character}:cons:${from}:${level}`
+    const row = rows.get(id) ?? {
+      key: character,
+      kind: 'cons' as const,
+      from,
+      level,
+      pulls: level - from,
+      points: [],
+    }
+    const lineup = [...low.keys].sort().join()
+    const same = (point: CopyPoint) =>
+      [...point.keys].sort().join() === lineup &&
+      low.keys.every(
+        (key) => (point.cons[key] ?? 0) === (low.constellations[key] ?? 0)
+      )
+    if (row.points.some(same)) continue
+    row.points.push({
+      role,
+      keys: low.keys,
+      baseRun: low.best.run,
+      cons: { ...low.constellations },
+      baseDps: low.best.dps,
+      dps: high.best.dps,
+      gainPercent: (high.best.dps / low.best.dps - 1) * 100,
+      share: low.best.run.members.find((member) => member.key === character)
+        ?.sharePercent,
+      unmet: false,
+    })
+    rows.set(id, row)
+  }
   const best = (row: CopyRow) =>
     Math.max(
       ...row.points.map((point) => (point.unmet ? 0 : point.gainPercent))
@@ -250,6 +290,35 @@ const standardBuilds = (roles: readonly RoleModel[]) =>
   roles.flatMap(({ role, model }) =>
     model.builds.filter((build) => build.rank).map((build) => ({ role, build }))
   )
+
+/**
+ * The character's own constellations measured by runs: two house-standard builds of one line-up
+ * in one role, every member at the same constellation but the character
+ */
+function ownConstellationPairs(roles: readonly RoleModel[], character: string) {
+  const builds = standardBuilds(roles)
+  const pairs: { role: Role; build: Build; high: Build }[] = []
+  for (const a of builds)
+    for (const b of builds) {
+      const from = a.build.constellations[character] ?? 0
+      const level = b.build.constellations[character] ?? 0
+      if (
+        a.role !== b.role ||
+        level <= from ||
+        a.build.keys.length !== b.build.keys.length ||
+        a.build.keys.some(
+          (key) =>
+            !b.build.keys.includes(key) ||
+            (key !== character &&
+              (a.build.constellations[key] ?? 0) !==
+                (b.build.constellations[key] ?? 0))
+        )
+      )
+        continue
+      pairs.push({ role: a.role, build: a.build, high: b.build })
+    }
+  return pairs
+}
 
 function swapRows(roles: readonly RoleModel[]): SwapRow[] {
   const builds = standardBuilds(roles)
@@ -495,7 +564,9 @@ export function takeaways(
     rotations: rotationLengths(roles),
     counts: {
       comparisons: new Set(
-        copies.flatMap((row) => row.points.map((p) => p.comparison.id))
+        copies.flatMap((row) =>
+          row.points.flatMap((p) => (p.comparison ? [p.comparison.id] : []))
+        )
       ).size,
       lineups: standardBuilds(roles).length,
     },

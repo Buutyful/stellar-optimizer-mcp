@@ -919,4 +919,47 @@ describe('takeaways', () => {
     expect(html).toContain('Which teammate')
     expect(html).not.toMatch(/undefined|NaN|Infinity/)
   })
+
+  it('reads the character’s own constellations from runs of one line-up, and lists the teammate swaps', () => {
+    const team = ['Anastasya', 'Alyosha', 'Diona', 'Sucrose']
+    const runs = [
+      run(team, 100, { teamId: 'c0' }),
+      run(team, 130, { teamId: 'c1', cons: { Anastasya: 1 } }),
+      run(team, 160, { teamId: 'c2', cons: { Anastasya: 2 } }),
+      // (another member's constellation too: not the same team)
+      run(team, 400, { teamId: 'c2q', cons: { Anastasya: 2, Diona: 2 } }),
+    ]
+    const swaps = ['Bennett', 'Xilonen', 'Kaeya'].flatMap((mate, i) => [
+      run(['Anastasya', 'Alyosha', mate, 'Sucrose'], 100 + i, {
+        teamId: `${mate}a`,
+      }),
+      run(['Anastasya', 'Alyosha', mate, 'Qiqi'], 110 + i, {
+        teamId: `${mate}b`,
+      }),
+    ])
+    const data = takeaways([...runs, ...swaps], [], {
+      db: 1,
+      character: 'Anastasya',
+    })
+    const own = (level: number) =>
+      data.copies.find(
+        (r) =>
+          r.key === 'Anastasya' &&
+          r.kind === 'cons' &&
+          r.from === 0 &&
+          r.level === level
+      )
+    expect(own(1)?.points).toHaveLength(1)
+    expect(own(1)?.points[0].gainPercent).toBeCloseTo(30)
+    expect(own(2)?.points).toHaveLength(1)
+    expect(own(2)?.points[0].gainPercent).toBeCloseTo(60)
+    expect(data.counts.comparisons).toBe(0)
+    const html = takeawaysReport(data, catalog, {})
+    expect(html).toContain('Anastasya C2 adds +60% as DPS')
+    expect(html).toContain('Who to play beside Anastasya')
+    expect(html).toMatch(
+      /Qiqi C\d for Sucrose C\d <b>\+[\d.]+% to \+[\d.]+%<\/b> \(3 teams\)/
+    )
+    expect(html).not.toMatch(/undefined|NaN|Infinity/)
+  })
 })

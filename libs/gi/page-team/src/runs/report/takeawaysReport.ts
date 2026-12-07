@@ -252,7 +252,7 @@ function section(title: string, sub: string, lead: string, content: string) {
 }
 
 const pointTeam = (ctx: Ctx, point: CopyPoint) =>
-  teamText(ctx, point.comparison.keys, point.cons)
+  teamText(ctx, point.keys, point.cons)
 
 // ——— findings ———
 
@@ -380,11 +380,18 @@ function swapFinding(
   return pairs.sort((a, b) => rank(b) - rank(a) || b.spread - a.spread)[0]
 }
 
+/** The teammate swaps a finding lists: the ones measured in the most teams, at least this many */
+const SWAPS_LISTED = 8
+const SWAP_MIN_TEAMS = 3
+
 function findings(ctx: Ctx, data: Takeaways): Finding[] {
   const name = charName(ctx, data.character)
   const out: Finding[] = []
   const stop = consStop(data)
   const sig = firstRefinement(data)
+
+  const own = ownConstellations(ctx, data)
+  if (own) out.push(own)
 
   if (stop && sig) {
     const role = mainRole(stop)
@@ -456,6 +463,9 @@ function findings(ctx: Ctx, data: Takeaways): Finding[] {
     })
   }
 
+  const beside = teammateSwaps(ctx, data)
+  if (beside) out.push(beside)
+
   const swap = swapFinding(data.swaps, data.character)
   if (swap) {
     const { only, hi, lo } = swap
@@ -497,6 +507,73 @@ function findings(ctx: Ctx, data: Takeaways): Finding[] {
     })
   }
   return out
+}
+
+/** The character's own constellations from none, each role's teams: C1, then C2… */
+function ownConstellations(ctx: Ctx, data: Takeaways): Finding | undefined {
+  const rows = data.copies
+    .filter(
+      (row) =>
+        row.key === data.character &&
+        row.kind === 'cons' &&
+        row.from === 0 &&
+        met(row.points).length
+    )
+    .sort((a, b) => a.level - b.level)
+  if (!rows.length) return undefined
+  const top = rows[rows.length - 1]
+  const role = mainRole(top)
+  const name = charName(ctx, data.character)
+  const parts = ROLES.flatMap((r) => {
+    const items = rows.flatMap((row) => {
+      const list = gains(row.points.filter((p) => p.role === r))
+      return list.length
+        ? [
+            `${esc(consName(ctx, row.key, row.level))} <b>${range(list)}</b> (${plural(list.length, 'team')})`,
+          ]
+        : []
+    })
+    return items.length
+      ? [`${r === 'DPS' ? 'As DPS' : 'As support'}: ${items.join(', ')}`]
+      : []
+  })
+  const figure = median(gains(top.points.filter((p) => p.role === role)))
+  return {
+    head: `${consName(ctx, data.character, top.level)} adds ${roundSigned(figure)} as ${role === 'DPS' ? 'DPS' : 'support'}`,
+    figure: roundSigned(figure),
+    text: `${esc(name)}'s own constellations, each over the same team at C0. ${parts.join('. ')}.`,
+  }
+}
+
+/** The teammate swaps measured in the most teams: one teammate for another beside the character */
+function teammateSwaps(ctx: Ctx, data: Takeaways): Finding | undefined {
+  const rows = data.swaps
+    .filter(
+      (row) => row.add.key !== data.character && row.drop.key !== data.character
+    )
+    .map((row) => ({
+      row,
+      gains: row.contexts.map((c) => c.gainPercent),
+    }))
+    .filter(({ gains }) => gains.length >= SWAP_MIN_TEAMS)
+    .sort(
+      (a, b) =>
+        b.gains.length - a.gains.length ||
+        Math.abs(median(b.gains)) - Math.abs(median(a.gains))
+    )
+    .slice(0, SWAPS_LISTED)
+  if (!rows.length) return undefined
+  const [first] = rows
+  return {
+    head: `Who to play beside ${charName(ctx, data.character)}`,
+    figure: roundSigned(median(first.gains)),
+    text: `The same three members with one teammate or the other: ${rows
+      .map(
+        ({ row, gains }) =>
+          `${esc(swapName(ctx, row))} <b>${range(gains)}</b> (${plural(gains.length, 'team')})`
+      )
+      .join('; ')}.`,
+  }
 }
 
 const swapName = (ctx: Ctx, row: SwapRow) =>
