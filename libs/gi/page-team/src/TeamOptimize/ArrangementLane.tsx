@@ -19,7 +19,7 @@ import { secondTap } from './arrangementModel'
 import { focusSx, numSx, quickSx, tokens } from './ui'
 
 /** The strip naming a region (an action, a wait, the hits off the field) */
-const HEADER = 14
+export const HEADER = 14
 
 /**
  * A region's name kept in view while the strip is scrolled past its start (`--view-left` and

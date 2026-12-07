@@ -8,7 +8,7 @@ import type {
   SimulationResult,
 } from '@genshin-optimizer/engine/sim'
 import { momentSnapshots } from '@genshin-optimizer/engine/sim'
-import type { CharacterKey } from '@genshin-optimizer/gi/consts'
+import type { CharacterKey, WeaponKey } from '@genshin-optimizer/gi/consts'
 import { allCharacterKeys } from '@genshin-optimizer/gi/consts'
 import type { TeamOptAttack } from '@genshin-optimizer/gi/db'
 import { useDBMeta } from '@genshin-optimizer/gi/db-ui'
@@ -36,6 +36,7 @@ import type { Theme } from '@mui/material/styles'
 import type { ReactNode } from 'react'
 import {
   createContext,
+  Fragment,
   memo,
   Suspense,
   useCallback,
@@ -53,6 +54,7 @@ import {
   coarse,
   GroupToggle,
   IdleRegion,
+  HEADER as REGION_STRIP,
   Region,
   TapContext,
   TimelineControls,
@@ -244,6 +246,8 @@ export interface TimelineMoment {
 export interface TimelinePin {
   frame: number
   hit?: SimHit
+  /** The lane it was set on (its member's Energy stands out beside the time) */
+  lane?: CharacterKey
 }
 
 /**
@@ -857,7 +861,7 @@ export const RotationTimeline = memo(function RotationTimeline({
   const placeAt = (moment: Moment | undefined) => {
     if (!moment) return undefined
     const hit = hitAt(moment)
-    setPin({ frame: hit?.t ?? moment.frame, hit })
+    setPin({ frame: hit?.t ?? moment.frame, hit, lane: moment.lane })
     return hit
   }
   const openAt = (e: { clientX: number; target: EventTarget }) => {
@@ -1226,6 +1230,7 @@ export const RotationTimeline = memo(function RotationTimeline({
             store={store}
             pin={pin}
             sim={sim}
+            members={members}
             teamData={teamData}
             hitAt={hitAt}
             damage={figures ? damage : undefined}
@@ -1724,6 +1729,24 @@ export const RotationTimeline = memo(function RotationTimeline({
                           index !== undefined && index === selected
                         const isEdited =
                           index !== undefined && edited.has(index)
+                        // (a part of an action and its state, in words: the action, a wait
+                        // in the state, or out of range while it lasts)
+                        const partName = (p: typeof a, head?: string) =>
+                          p.outOfRange
+                            ? t(
+                                'teamOpt.timeline.partOutOfRange',
+                                'Out of range: clouds wait'
+                              )
+                            : head
+                              ? head
+                              : p.wait
+                                ? t('teamOpt.timeline.partWait', {
+                                    defaultValue: '{{state}} · wait',
+                                    state:
+                                      p.during ??
+                                      t('teamOpt.timing.kind.wait', 'Wait'),
+                                  })
+                                : p.text
                         const rangeLabel = a.outOfRange
                           ? t('teamOpt.timing.kind.outOfRange', 'Out of range')
                           : undefined
@@ -1762,33 +1785,45 @@ export const RotationTimeline = memo(function RotationTimeline({
                             {seconds(a.start - start)}–
                             {seconds(a.start - start + a.frames)} s · {a.frames}{' '}
                             {t('teamOpt.timing.framesShort', 'f')}
-                            {a.parts?.map((p) => (
+                            {a.parts && (
+                              // (each part: what it is in words, when, how long)
                               <Box
-                                key={p.start}
                                 sx={{
-                                  display: 'flex',
-                                  gap: 1,
-                                  opacity: 0.85,
+                                  display: 'grid',
+                                  gridTemplateColumns: 'auto auto auto',
+                                  columnGap: 1.5,
+                                  rowGap: 0.25,
+                                  mt: 0.5,
+                                  opacity: 0.9,
                                 }}
                               >
-                                <Box
-                                  component="span"
-                                  sx={{
-                                    fontFamily: 'ui-monospace, monospace',
-                                  }}
-                                >
-                                  {p.outOfRange
-                                    ? 'OUT'
-                                    : p.during
-                                      ? `${p.during} ${p.text}`
-                                      : p.text}
-                                </Box>
-                                <span>
-                                  {seconds(p.start - start)}–
-                                  {seconds(p.start - start + p.frames)} s
-                                </span>
+                                {a.parts.map((p, i) => (
+                                  <Fragment key={p.start}>
+                                    <Box
+                                      component="span"
+                                      sx={{
+                                        whiteSpace: 'nowrap',
+                                        color: p.outOfRange
+                                          ? 'warning.light'
+                                          : undefined,
+                                      }}
+                                    >
+                                      {partName(p, i === 0 ? own : undefined)}
+                                    </Box>
+                                    <span>
+                                      {seconds(p.start - start)}–
+                                      {seconds(p.start - start + p.frames)} s
+                                    </span>
+                                    <Box
+                                      component="span"
+                                      sx={{ color: 'text.secondary' }}
+                                    >
+                                      {seconds(p.frames)} s
+                                    </Box>
+                                  </Fragment>
+                                ))}
                               </Box>
-                            ))}
+                            )}
                             {isEdited && (
                               <Box sx={{ color: 'primary.main' }}>
                                 {t('teamOpt.timing.edited', 'Edited')}
@@ -1859,6 +1894,47 @@ export const RotationTimeline = memo(function RotationTimeline({
                             }
                             onOpen={open}
                           >
+                            {/* (out of range while its state lasts: a hatched band where it is) */}
+                            {a.parts
+                              ?.filter((p) => p.outOfRange && a.frames > 0)
+                              .map((p) => (
+                                <Box
+                                  key={`out${p.start}`}
+                                  aria-hidden
+                                  sx={(theme) => ({
+                                    position: 'absolute',
+                                    top: REGION_STRIP,
+                                    bottom: 0,
+                                    left: `${((p.start - a.start) / a.frames) * 100}%`,
+                                    width: `${(p.frames / a.frames) * 100}%`,
+                                    zIndex: 1,
+                                    pointerEvents: 'none',
+                                    containerType: 'inline-size',
+                                    backgroundImage: `repeating-linear-gradient(135deg, ${alpha(theme.palette.warning.light, 0.22)} 0 3px, transparent 3px 7px)`,
+                                    borderLeft: `1px dashed ${alpha(theme.palette.warning.light, 0.6)}`,
+                                    borderRight: `1px dashed ${alpha(theme.palette.warning.light, 0.6)}`,
+                                    '& .out-label': {
+                                      position: 'absolute',
+                                      left: 3,
+                                      bottom: 1,
+                                      fontSize: 9.5,
+                                      fontWeight: 650,
+                                      whiteSpace: 'nowrap',
+                                      color: 'warning.light',
+                                    },
+                                    '@container (max-width: 64px)': {
+                                      '& .out-label': { display: 'none' },
+                                    },
+                                  })}
+                                >
+                                  <span className="out-label">
+                                    {t(
+                                      'teamOpt.timeline.outOfRangeShort',
+                                      'out of range'
+                                    )}
+                                  </span>
+                                </Box>
+                              ))}
                             <Waveform
                               start={a.start}
                               end={a.start + a.frames}
@@ -1895,6 +1971,9 @@ export const RotationTimeline = memo(function RotationTimeline({
                         never={rows.energy.never
                           .filter((n) => n.character === characterKey)
                           .map((n) => n.frame)}
+                        skipped={rows.energy.skipped.filter(
+                          (w) => w.character === characterKey
+                        )}
                         detail={detail}
                         store={store}
                         pin={pin}
@@ -2465,6 +2544,7 @@ function EnergyRow({
   er,
   need,
   never,
+  skipped,
   detail,
   store,
   pin,
@@ -2479,6 +2559,8 @@ function EnergyRow({
   need: number | undefined
   /** Its Bursts that never have the Energy (frames) */
   never: readonly number[]
+  /** Its energy weapon's triggers its cooldown left out: which, when, and when it was ready */
+  skipped: readonly { weapon: WeaponKey; frame: number; ready: number }[]
   /** The detailed view: the gains a full gauge took none of too */
   detail: boolean
   store: MomentStore
@@ -2609,9 +2691,11 @@ function EnergyRow({
           (group) => {
             const [first] = group
             const last = group.at(-1)!
-            // (on a full gauge they give nothing: left out, but in the detailed view faint)
+            // (on a full gauge they give nothing: left out, but in the detailed view faint; a
+            // weapon's, set's or kit's own Energy stays faint in both, given and lost)
             const wasted = last.after - first.before < SHORT_ENERGY
-            if (wasted && !detail) return null
+            const gift = group.some((a) => a.flat && a.item)
+            if (wasted && !detail && !gift) return null
             // (particles over flat Energy, for the mark's look)
             const lead = group.find((a) => !a.flat) ?? first
             const name = (a: EnergyArrival) => (
@@ -2736,8 +2820,15 @@ function EnergyRow({
                       ? colorOf(theme, lead.source)
                       : theme.palette.text.secondary
                     const surface = theme.palette.contentDark.main
-                    const dot =
-                      wasted || !lead.caught ? 4 : size === ROOMY ? 7 : 6
+                    const dot = wasted
+                      ? gift
+                        ? 5
+                        : 4
+                      : !lead.caught
+                        ? 4
+                        : size === ROOMY
+                          ? 7
+                          : 6
                     return {
                       position: 'absolute',
                       left: pct(first.frame),
@@ -2753,7 +2844,13 @@ function EnergyRow({
                       boxShadow: lead.caught
                         ? `0 0 0 1.5px ${surface}`
                         : `inset 0 0 0 1px ${color}, 0 0 0 1px ${surface}`,
-                      opacity: wasted ? 0.35 : lead.caught ? 1 : 0.7,
+                      opacity: wasted
+                        ? gift
+                          ? 0.55
+                          : 0.35
+                        : lead.caught
+                          ? 1
+                          : 0.7,
                       zIndex: 1,
                     }
                   }}
@@ -2762,6 +2859,53 @@ function EnergyRow({
             )
           }
         )}
+        {skipped
+          .filter((w) => inView(w.frame))
+          .map((w) => (
+            <Tooltip
+              key={`skip${w.frame}${w.weapon}`}
+              arrow
+              disableInteractive
+              title={
+                <TipCard
+                  title={energyItemName(t, { kind: 'weapon', key: w.weapon })}
+                  aside={`${seconds(w.frame - start)} s`}
+                  rows={[
+                    {
+                      key: 'cooldown',
+                      label: t('teamOpt.timeline.skippedEnergy', 'No Energy'),
+                      value: t('teamOpt.timeline.readyAt', {
+                        defaultValue: 'ready at {{seconds}} s',
+                        seconds: seconds(w.ready - start),
+                      }),
+                    },
+                  ]}
+                  note={t(
+                    'teamOpt.timeline.skippedEnergyNote',
+                    'It would have given Energy here, but its cooldown had not ended.'
+                  )}
+                />
+              }
+            >
+              <Box
+                sx={(theme) => ({
+                  position: 'absolute',
+                  left: pct(w.frame),
+                  top: top(energyAt(gauge, w.frame)),
+                  width: 6,
+                  height: 6,
+                  ml: '-3px',
+                  mt: '-3px',
+                  borderRadius: '1px',
+                  transform: 'rotate(45deg)',
+                  border: `1px dashed ${colorOf(theme, characterKey)}`,
+                  bgcolor: theme.palette.contentDark.main,
+                  opacity: 0.8,
+                  zIndex: 1,
+                })}
+              />
+            </Tooltip>
+          ))}
         {gauge.casts
           .filter((c) => inView(c.frame))
           .map((c) => {
@@ -3818,6 +3962,7 @@ function Readout({
   store,
   pin,
   sim,
+  members,
   teamData,
   hitAt,
   damage,
@@ -3837,6 +3982,8 @@ function Readout({
   /** Where the playhead rests (shown when pointing at nothing) */
   pin: TimelinePin | undefined
   sim: SimulationResult
+  /** The lanes' members, in order: each one's Energy then */
+  members: readonly CharacterKey[]
   teamData: TeamData | undefined
   hitAt: (moment: Moment) => SimHit | undefined
   damage?: (hit: SimHit) => number | undefined
@@ -3862,10 +4009,31 @@ function Readout({
   if (!moment) return <Box sx={lineSx} />
   const hit = pointed ? hitAt(pointed) : pin?.hit
   const frame = hit && pointed ? hit.t : moment.frame
-  const lane = pointed?.lane
+  const lane = pointed ? pointed.lane : pin?.lane
   const gauge = lane && energy?.gauges[lane]
   const laneEnergy = lane && gauge && (
     <EnergyReadout characterKey={lane} gauge={gauge} frame={frame} />
+  )
+  // (each member's Energy then, the one pointed at or clicked on standing out; a narrow screen:
+  // that one's alone)
+  const gauges = energy
+    ? members.flatMap((k) => {
+        const g = energy.gauges[k]
+        return g ? [{ characterKey: k, gauge: g }] : []
+      })
+    : []
+  const allEnergy = !narrow && gauges.length > 0 && (
+    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexShrink: 0 }}>
+      {gauges.map((g) => (
+        <EnergyReadout
+          key={g.characterKey}
+          characterKey={g.characterKey}
+          gauge={g.gauge}
+          frame={frame}
+          dim={!!lane && g.characterKey !== lane}
+        />
+      ))}
+    </Box>
   )
   const figures = !!damage && total > 0
   if (brief)
@@ -3913,7 +4081,7 @@ function Readout({
       >
         {seconds(frame - sim.start)} s
       </Typography>
-      {laneEnergy}
+      {allEnergy || laneEnergy}
       {hit && (
         <Box
           sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}
@@ -3995,15 +4163,25 @@ function EnergyReadout({
   characterKey,
   gauge,
   frame,
+  dim,
 }: {
   characterKey: CharacterKey
   gauge: EnergyGauge
   frame: number
+  /** Another member is the one pointed at: this one recedes */
+  dim?: boolean
 }) {
   const colorOf = useLaneColor()
   return (
     <Box
-      sx={{ display: 'flex', alignItems: 'center', gap: 0.5, flexShrink: 0 }}
+      sx={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: 0.5,
+        flexShrink: 0,
+        opacity: dim ? 0.5 : 1,
+        transition: 'opacity .15s',
+      }}
     >
       <MemberAvatar characterKey={characterKey} size={18} />
       <Box
