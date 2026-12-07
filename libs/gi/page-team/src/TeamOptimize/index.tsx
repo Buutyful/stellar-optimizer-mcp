@@ -2436,7 +2436,7 @@ function HeaderStats({
           }}
         >
           <Box
-            key={delta?.id}
+            key={`label-${delta?.id}`}
             component="span"
             sx={{
               fontSize: 12.5,
@@ -2459,7 +2459,9 @@ function HeaderStats({
               ? t('teamOpt.header.currentDps', 'Current DPS')
               : t('teamOpt.header.teamDps', 'Team DPS')}
           </Box>
-          {delta && <DeltaFlash key={delta.id} delta={delta.value} />}
+          {delta && (
+            <DeltaFlash key={`flash-${delta.id}`} delta={delta.value} />
+          )}
         </Box>
       </Box>
       <Box
