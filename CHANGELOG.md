@@ -4,6 +4,22 @@ Every release of [Stellar Optimizer](https://gi-beta73.github.io/). The app show
 (home page, and the version in the footer). Generated from
 `libs/gi/ui/src/changelog/changelog.json` by `tools/site/release.mjs`: edit that file, not this one.
 
+## [v1.73.1](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.73.1) (2026-12-07)
+
+### New
+
+- KQM results: hover a member's tile for View stats, the build's pieces, weapon and sets beside its final stats, as in Team optimize.
+
+### Improved
+
+- Clicking a moment on the rotation timeline shows every member's Energy then, the hit there and the damage per second over the last 3 s.
+- The Energy rows show weapon Energy a full gauge wasted, and a trigger its cooldown left out with when it is ready again.
+- The ER calculator has the Automatic / Manual switch at its top.
+
+### Fixed
+
+- Qiqi's C6 now counts only for the hits after her Burst, where turning it on applied it to every hit.
+
 ## [v1.73.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.73.0) (2026-12-07)
 
 ### New

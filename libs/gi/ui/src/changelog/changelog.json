@@ -1,5 +1,20 @@
 [
   {
+    "version": "1.73.1",
+    "date": "2026-12-07",
+    "new": [
+      "KQM results: hover a member's tile for View stats, the build's pieces, weapon and sets beside its final stats, as in Team optimize."
+    ],
+    "improved": [
+      "Clicking a moment on the rotation timeline shows every member's Energy then, the hit there and the damage per second over the last 3 s.",
+      "The Energy rows show weapon Energy a full gauge wasted, and a trigger its cooldown left out with when it is ready again.",
+      "The ER calculator has the Automatic / Manual switch at its top."
+    ],
+    "fixed": [
+      "Qiqi's C6 now counts only for the hits after her Burst, where turning it on applied it to every hit."
+    ]
+  },
+  {
     "version": "1.73.0",
     "date": "2026-12-07",
     "new": [
