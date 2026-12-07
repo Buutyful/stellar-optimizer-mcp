@@ -4,6 +4,26 @@ Every release of [Stellar Optimizer](https://gi-beta73.github.io/). The app show
 (home page, and the version in the footer). Generated from
 `libs/gi/ui/src/changelog/changelog.json` by `tools/site/release.mjs`: edit that file, not this one.
 
+## [v1.73.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.73.0) (2026-12-07)
+
+### New
+
+- A redesigned rotation timeline: each member's actions as blocks, with their hits drawn by damage. Hover a hit for its damage, the member's Energy and the damage per second over the last 3 s; double-click a hit or block for its details.
+- The timeline shows the gauges a kit keeps, such as Zibai's Radiance and Natlan characters' Nightsoul points.
+- KQM Custom artifacts take each substat's roll count, member by member.
+- KQM can lock a member to several weapons, each at its own refinement, and to artifact sets.
+
+### Improved
+
+- Favonius weapons trigger on each hit's own CRIT Rate instead of 50% for every hit, and Stellar Swirl hits count.
+- The timeline's Energy is a simple on/off switch, quicker to toggle, and each Burst shows the Energy it had (such as 60/60).
+- KQM's Setup shows the ER the generated builds need.
+- Anastasya's Sealing gauges show on the timeline, and her Skill waits for the others' Sealing to fill before Palestar Edict: Doom.
+
+### Fixed
+
+- KQM's attack window keeps its builds' damage and buffs after the setup changes.
+
 ## [v1.72.4](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.72.4) (2026-12-06)
 
 ### Fixed
