@@ -68,6 +68,9 @@ export function keptRotations(
       ),
     }),
     ...(sim.swaps && { swaps: sim.swaps.filter((w) => within(w.start)) }),
+    ...(sim.applications && {
+      applications: sim.applications.filter((a) => a.t >= start),
+    }),
     ...(sim.stallSpans && {
       stallSpans,
       stalls: stallSpans.reduce<Record<string, number>>((out, w) => {

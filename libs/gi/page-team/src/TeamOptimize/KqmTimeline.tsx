@@ -440,6 +440,8 @@ export function KqmTimeline({
     characterKey: CharacterKey
     parts: Part[]
     index: number
+    /** Opened at a hit's mark: the window steps through the member's hits from it */
+    hit?: SimHit
   }>()
   const openAction = ({
     characterKey,
@@ -538,52 +540,65 @@ export function KqmTimeline({
   }
   // Match each distinct timeline attack once, with the same first-match rule
   // as the attack list. Every hit of that attack uses its per-hit damage.
-  const hitDamage = useMemo(() => {
-    if (!mapping || !kqmDamage) return undefined
-    const damage = new Map<CharacterKey, (number | undefined)[]>()
-    for (const [ck, attacks] of Object.entries(mapping.attacks) as [
-      CharacterKey,
-      TeamOptAttack[],
-    ][]) {
-      const exact = new Map<string, number>()
-      const withoutGear = new Map<string, number>()
-      const byPath = new Map<string, { sum: number; hits: number }>()
-      const listed = kqmAttacks?.[ck] ?? []
-      for (const [i, attack] of listed.entries()) {
-        const full = attackKey(attack, heldGear)
-        const loose = attackKey(attack, heldGear, true)
-        if (!exact.has(full)) exact.set(full, i)
-        if (!withoutGear.has(loose)) withoutGear.set(loose, i)
-        const total = kqmDamage[ck]?.[i]
-        if (total === undefined) continue
-        const path = JSON.stringify(attack.path)
-        const sums = byPath.get(path) ?? { sum: 0, hits: 0 }
-        sums.sum += total
-        sums.hits += attack.hits || 1
-        byPath.set(path, sums)
-      }
-      damage.set(
-        ck,
-        attacks.map((attack) => {
-          const i =
-            exact.get(attackKey(attack, heldGear)) ??
-            withoutGear.get(attackKey(attack, heldGear, true))
-          if (i === undefined) {
-            // (a state the run sampled apart from this play, e.g. Furina's Fanfare: the run's
-            // average hit of that attack)
-            const sums = byPath.get(JSON.stringify(attack.path))
-            return sums?.hits ? sums.sum / sums.hits : undefined
-          }
+  const hitDamageOf = useMemo(() => {
+    if (!kqmDamage) return undefined
+    return (of: NonNullable<typeof mapping>) => {
+      const damage = new Map<CharacterKey, (number | undefined)[]>()
+      for (const [ck, attacks] of Object.entries(of.attacks) as [
+        CharacterKey,
+        TeamOptAttack[],
+      ][]) {
+        const exact = new Map<string, number>()
+        const withoutGear = new Map<string, number>()
+        const byPath = new Map<string, { sum: number; hits: number }>()
+        const listed = kqmAttacks?.[ck] ?? []
+        for (const [i, attack] of listed.entries()) {
+          const full = attackKey(attack, heldGear)
+          const loose = attackKey(attack, heldGear, true)
+          if (!exact.has(full)) exact.set(full, i)
+          if (!withoutGear.has(loose)) withoutGear.set(loose, i)
           const total = kqmDamage[ck]?.[i]
-          return total === undefined ? undefined : total / (listed[i].hits || 1)
-        })
-      )
+          if (total === undefined) continue
+          const path = JSON.stringify(attack.path)
+          const sums = byPath.get(path) ?? { sum: 0, hits: 0 }
+          sums.sum += total
+          sums.hits += attack.hits || 1
+          byPath.set(path, sums)
+        }
+        damage.set(
+          ck,
+          attacks.map((attack) => {
+            const i =
+              exact.get(attackKey(attack, heldGear)) ??
+              withoutGear.get(attackKey(attack, heldGear, true))
+            if (i === undefined) {
+              // (a state the run sampled apart from this play, e.g. Furina's Fanfare: the run's
+              // average hit of that attack)
+              const sums = byPath.get(JSON.stringify(attack.path))
+              return sums?.hits ? sums.sum / sums.hits : undefined
+            }
+            const total = kqmDamage[ck]?.[i]
+            return total === undefined
+              ? undefined
+              : total / (listed[i].hits || 1)
+          })
+        )
+      }
+      return (hit: SimHit) => {
+        const at = of.hitAttacks.get(hit)
+        return at && damage.get(at.characterKey)?.[at.index]
+      }
     }
-    return (hit: SimHit) => {
-      const at = mapping.hitAttacks.get(hit)
-      return at && damage.get(at.characterKey)?.[at.index]
-    }
-  }, [mapping, kqmAttacks, kqmDamage, heldGear])
+  }, [kqmAttacks, kqmDamage, heldGear])
+  const hitDamage = useMemo(
+    () => mapping && hitDamageOf?.(mapping),
+    [mapping, hitDamageOf]
+  )
+  // (the shown play's: the timeline's marks as tall as their damage)
+  const shownHitDamage = useMemo(
+    () => shownMapping && hitDamageOf?.(shownMapping),
+    [shownMapping, hitDamageOf]
+  )
   // (the rotation's Cryo Resonance and Polestar Field, for Damage share beside it)
   const conditions = useMemo(
     () =>
@@ -606,8 +621,26 @@ export function KqmTimeline({
   const openHit = (hit: SimHit) => {
     const part = partOf(hit)
     if (part)
-      setOpened({ characterKey: hit.characterKey, parts: [part], index: 0 })
+      setOpened({
+        characterKey: hit.characterKey,
+        parts: [part],
+        index: 0,
+        hit,
+      })
   }
+  // (the opened member's hits in play order, for stepping through them)
+  const openedHit = opened?.hit
+  const memberHits =
+    openedHit && shownSim && shownMapping
+      ? shownSim.hits
+          .filter(
+            (h) =>
+              h.characterKey === openedHit.characterKey &&
+              shownMapping.hitAttacks.has(h)
+          )
+          .sort((a, b) => a.t - b.t)
+      : []
+  const openedIndex = openedHit ? memberHits.indexOf(openedHit) : -1
   // the members' stats at the moment shown and what each buff up then gives, with these builds
   const [moment, setMoment] = useState<TimelineMoment>()
   const [detailOpen, setDetailOpen] = useState(false)
@@ -687,9 +720,7 @@ export function KqmTimeline({
         onHit={openHit}
         teamData={teamData}
         buffs={kqmBuffs}
-        stats={detailOpen ? undefined : stats}
-        effects={detailOpen ? undefined : effects}
-        onMoment={overrides && !detailOpen ? setMoment : undefined}
+        damage={shownHitDamage}
       />
       <TimelineDetailDialog
         open={detailOpen}
@@ -709,6 +740,7 @@ export function KqmTimeline({
           onHit={openHit}
           teamData={teamData}
           buffs={kqmBuffs}
+          damage={shownHitDamage}
           detail
           stats={stats}
           effects={effects}
@@ -728,6 +760,22 @@ export function KqmTimeline({
           data={teamData?.[opened.characterKey]?.target}
           attack={opened.parts[opened.index].attack}
           moment={opened.parts[opened.index].moment}
+          stepper={
+            openedIndex < 0
+              ? undefined
+              : {
+                  index: openedIndex,
+                  total: memberHits.length,
+                  onPrev:
+                    openedIndex > 0
+                      ? () => openHit(memberHits[openedIndex - 1])
+                      : undefined,
+                  onNext:
+                    openedIndex < memberHits.length - 1
+                      ? () => openHit(memberHits[openedIndex + 1])
+                      : undefined,
+                }
+          }
           switcher={
             opened.parts.length > 1 &&
             opened.parts.map((part, i) => (

@@ -338,7 +338,6 @@ vi.mock('./buffs', () => ({
 vi.mock('./TimelineFigures', () => ({
   useTimelineFigures: () => ({}),
   useMomentFigures: () => ({}),
-  TimelineHitStats: () => null,
 }))
 vi.mock('./KqmChoosers', () => ({
   kqmChooserCounts: () => ({ weapons: { allowed: 3 }, sets: { allowed: 3 } }),

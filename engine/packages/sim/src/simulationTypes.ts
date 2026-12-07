@@ -69,6 +69,14 @@ export interface SimulationResult {
    * there (by aura, their durability) until the next entry
    */
   auras?: { t: number; auras: Record<string, number> }[]
+  /** Its hits that applied their element through their ICD (with `auraTimeline`), reacting or not */
+  applications?: {
+    t: number
+    characterKey: CharacterKey
+    label: string
+    element: HitElement
+    durability: number
+  }[]
   /** Character-clock pauses across all passes, including before the retained interval. */
   hitlagEvents?: Pick<
     SimHit,

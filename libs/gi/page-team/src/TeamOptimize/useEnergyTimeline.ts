@@ -29,34 +29,39 @@ import {
   useEffect,
   useMemo,
   useState,
-  useSyncExternalStore,
 } from 'react'
 import type { DraftEnergy } from './draftEnergy'
 import { basicStats } from './ResultDetails'
 
 const shownKey = 'timeline_energy'
 const shownListeners = new Set<() => void>()
+let shownNow: boolean | undefined
 const readShown = () => {
-  try {
-    return localStorage.getItem(shownKey) !== 'off'
-  } catch {
-    return true
-  }
-}
-const subscribeShown = (listener: () => void) => {
-  shownListeners.add(listener)
-  return () => {
-    shownListeners.delete(listener)
-  }
+  if (shownNow === undefined)
+    try {
+      shownNow = localStorage.getItem(shownKey) !== 'off'
+    } catch {
+      shownNow = true
+    }
+  return shownNow
 }
 
 /**
  * Whether the timelines show each member's Energy (when they can): on until turned off, kept on
- * this device, the same for every timeline
+ * this device, the same for every timeline. A change re-renders them in a transition: the
+ * timelines' work never holds up the click (the toggle shows it at once on its own).
  */
 export function useEnergyShown() {
-  const shown = useSyncExternalStore(subscribeShown, readShown, () => true)
+  const [shown, setLocal] = useState(readShown)
+  useEffect(() => {
+    const listener = () => startTransition(() => setLocal(readShown()))
+    shownListeners.add(listener)
+    return () => {
+      shownListeners.delete(listener)
+    }
+  }, [])
   const setShown = useCallback((next: boolean) => {
+    shownNow = next
     try {
       if (next) localStorage.removeItem(shownKey)
       else localStorage.setItem(shownKey, 'off')
@@ -215,9 +220,12 @@ export function useEnergyTimeline(
   const timed = !!settings && energyMethod(settings) === 'timed'
   const untimed = args ? energyUntimed(settings, args.team.members) : undefined
   const replays = timed && !untimed
+  // (once shown, its ER and replay kept while hidden: shown again, it is there at once)
+  const [wanted, setWanted] = useState(shown)
+  if (shown && !wanted) setWanted(true)
   const er = useBuildEr(
     teamId,
-    primed && replays && shown && !!args,
+    primed && replays && wanted && !!args,
     kqm,
     overrides,
     draft === 'stale' ? undefined : draft?.minEr
@@ -228,17 +236,18 @@ export function useEnergyTimeline(
   // biome-ignore lint/correctness/useExhaustiveDependencies: `erKey` stands for `er`
   const inputs = useMemo(
     () =>
-      replays && shown && settings && er && args
+      replays && wanted && settings && er && args
         ? { args, settings, er, empty }
         : undefined,
-    [replays, shown, settings, erKey, args, empty]
+    [replays, wanted, settings, erKey, args, empty]
   )
   const [replay, setReplay] = useState<{
     inputs: typeof inputs
     energy: TimelineEnergy
   }>()
+  const played = !!inputs && replay?.inputs === inputs
   useEffect(() => {
-    if (!inputs) return undefined
+    if (!inputs || !shown || played) return undefined
     let cancelled = false
     const id = setTimeout(() => {
       void replayWithEnergy(
@@ -259,11 +268,11 @@ export function useEnergyTimeline(
       cancelled = true
       clearTimeout(id)
     }
-  }, [inputs])
+  }, [inputs, shown, played])
   return {
     available: timed,
     untimed,
-    energy: replay && replay.inputs === inputs ? replay.energy : undefined,
+    energy: shown && played ? replay?.energy : undefined,
   }
 }
 

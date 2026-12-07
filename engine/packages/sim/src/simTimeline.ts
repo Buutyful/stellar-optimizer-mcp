@@ -270,6 +270,7 @@ export function createSimTimeline({
         w.owner === owner && w.path[1] === cond && w.start <= t && t < w.end
     )
   const auraLog: NonNullable<SimulationResult['auras']> = []
+  const applicationLog: NonNullable<SimulationResult['applications']> = []
   // Elemental reactions (gcsim's reactable: reactions.ts), unless other reactions are given
   const reactions =
     reactionsOption ??
@@ -279,7 +280,18 @@ export function createSimTimeline({
       domainActive: (t) => windowOn('Columbina', 'burstDomain', t),
       // Nilou's A1 (Golden Chalice's Bounty) is on the whole party
       bountiful: (_m, t) => windowOn('Nilou', 'a1AfterSkill', t),
-      trace: auraTrace,
+      trace: auraTimeline
+        ? (entry) => {
+            auraTrace?.(entry)
+            applicationLog.push({
+              t: entry.t,
+              characterKey: entry.characterKey,
+              label: entry.label,
+              element: entry.element as HitElement,
+              durability: entry.durability,
+            })
+          }
+        : auraTrace,
       watch: auraTimeline
         ? (t, auras) => auraLog.push({ t, auras })
         : undefined,
@@ -344,6 +356,7 @@ export function createSimTimeline({
     actionModifierAt,
     actionModifiers,
     addWindow,
+    applicationLog,
     auraLog,
     characterFrameAt,
     characterTasks,

@@ -249,6 +249,7 @@ function simulateWith(
     rotation,
   })
   const {
+    applicationLog,
     auraLog,
     failedAt,
     hits,
@@ -422,9 +423,11 @@ function simulateWith(
   for (const m of unsupported)
     warnings.push(`${m}: no kit model yet (their actions were skipped)`)
   let auras: SimulationResult['auras']
+  let applications: SimulationResult['applications']
   if (auraTimeline) {
     // (the engine follows the hits: played on to the end, so the last auras run out)
     reactions.burningAt?.(end)
+    applications = applicationLog.filter((a) => a.t >= start && a.t <= end)
     const before = auraLog.filter((a) => a.t <= start).pop()
     auras = [
       { t: start, auras: before?.auras ?? {} },
@@ -439,7 +442,7 @@ function simulateWith(
   const keptTo = whole || keep === 'last2' ? rotations : keptLoop + 1
   const keptResources = resources.filter((w) => w.end > start && w.start < end)
   return {
-    ...(auras && { auras }),
+    ...(auras && { auras, applications }),
     hits: kept,
     frames: end - start,
     start,

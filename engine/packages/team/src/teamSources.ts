@@ -395,50 +395,26 @@ export function reactionAttackNode(
       snapshotFor(characterKey, attack, current, view),
       view.nodes
     )
-  const contributions = reactionContributions(
-    view,
+  return rankedReactionNode(
+    reactionContributions(view, attack, hitMode, snapshotFor, source, active),
     attack,
     hitMode,
-    snapshotFor,
-    source,
-    active
-  )
-  if (!contributions.length) return constant(0)
-  const ranked = (values: NumNode[]) => {
-    const highest = max(...values)
-    const pairs = values.flatMap((a, i) =>
-      values.slice(i + 1).map((b) => min(a, b))
-    )
-    const second = pairs.length ? max(...pairs) : constant(0)
-    return sum(
-      prod(0.05, sum(...values)),
-      prod(0.55, highest),
-      prod(0.25, second)
-    )
-  }
-  const mode = attack.hitMode === 'global' ? hitMode : attack.hitMode
-  if (mode === 'hit') return ranked(contributions.map((c) => c.base))
-  if (mode === 'critHit') return ranked(contributions.map((c) => c.crit))
-  return sum(
-    ...Array.from({ length: 1 << contributions.length }, (_, mask) => {
-      const values = contributions.map((c, i) =>
-        mask & (1 << i) ? c.crit : c.base
-      )
-      const probability = prod(
-        ...contributions.map((c, i) =>
-          mask & (1 << i) ? c.chance : sum(1, prod(-1, c.chance))
-        )
-      )
-      const damage = ranked(values)
-      collectRoll?.(damage, probability)
-      return prod(probability, damage)
-    })
+    collectRoll
   )
 }
 
+/** A shared reaction's contributor: its own damage of it, non-crit and crit, and its CRIT Rate */
+export interface ReactionContribution {
+  characterKey: CharacterKey
+  base: NumNode
+  crit: NumNode
+  chance: NumNode
+}
+
 /**
- * Each contributor of a shared (Lunar or Stellar) reaction's hit, in its own context: the hit's
- * damage from its stats without a CRIT and with one, and its CRIT chance
+ * Each contributor to a shared reaction (`attack.reactionContributors`: Lunar-Crystallize,
+ * Lunar-Charged, Stellar Swirl), from its own data (the states it had when the hit landed, when
+ * captured)
  */
 export function reactionContributions(
   view: TeamView,
@@ -448,12 +424,7 @@ export function reactionContributions(
   source: TeamSource,
   /** Who is on the field for an attack that does not say (its group's) */
   active?: CharacterKey
-): {
-  characterKey: CharacterKey
-  base: NumNode
-  crit: NumNode
-  chance: NumNode
-}[] {
+): ReactionContribution[] {
   const nodeName = attack.path[1] ?? ''
   const variant = nodeName.startsWith('stellarswirl')
     ? 'stellarswirl'
@@ -507,6 +478,49 @@ export function reactionContributions(
     const [base, crit, chance] = from.fold([normal, critical, cr], own)
     return [{ characterKey: key, base, crit, chance }]
   })
+}
+
+/**
+ * A shared reaction's damage from its contributors: 5% of all of theirs, then 55% more of the
+ * highest and 25% more of the second; on average, over each one's crit or not
+ */
+export function rankedReactionNode(
+  contributions: readonly ReactionContribution[],
+  attack: TeamOptAttack,
+  hitMode: string,
+  collectRoll?: (damage: NumNode, probability: NumNode) => void
+): NumNode {
+  if (!contributions.length) return constant(0)
+  const ranked = (values: NumNode[]) => {
+    const highest = max(...values)
+    const pairs = values.flatMap((a, i) =>
+      values.slice(i + 1).map((b) => min(a, b))
+    )
+    const second = pairs.length ? max(...pairs) : constant(0)
+    return sum(
+      prod(0.05, sum(...values)),
+      prod(0.55, highest),
+      prod(0.25, second)
+    )
+  }
+  const mode = attack.hitMode === 'global' ? hitMode : attack.hitMode
+  if (mode === 'hit') return ranked(contributions.map((c) => c.base))
+  if (mode === 'critHit') return ranked(contributions.map((c) => c.crit))
+  return sum(
+    ...Array.from({ length: 1 << contributions.length }, (_, mask) => {
+      const values = contributions.map((c, i) =>
+        mask & (1 << i) ? c.crit : c.base
+      )
+      const probability = prod(
+        ...contributions.map((c, i) =>
+          mask & (1 << i) ? c.chance : sum(1, prod(-1, c.chance))
+        )
+      )
+      const damage = ranked(values)
+      collectRoll?.(damage, probability)
+      return prod(probability, damage)
+    })
+  )
 }
 
 /** Whether an attack has a buff off for all its hits (a limit of 0, or a state of '') */

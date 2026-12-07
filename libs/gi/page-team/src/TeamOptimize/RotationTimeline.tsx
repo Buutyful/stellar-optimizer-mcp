@@ -1,5 +1,6 @@
 import { SuspenseTooltip } from '@genshin-optimizer/common/ui'
 import type { EnergyGauge, EnergyItem } from '@genshin-optimizer/engine/energy'
+import { SHORT_ENERGY } from '@genshin-optimizer/engine/energy'
 import type {
   ParsedRotation,
   SimBuffOwner,
@@ -7,41 +8,29 @@ import type {
   SimulationResult,
 } from '@genshin-optimizer/engine/sim'
 import { momentSnapshots } from '@genshin-optimizer/engine/sim'
-import type {
-  ArtifactSetKey,
-  CharacterKey,
-  WeaponKey,
-} from '@genshin-optimizer/gi/consts'
-import {
-  allArtifactSetKeys,
-  allCharacterKeys,
-  allWeaponKeys,
-} from '@genshin-optimizer/gi/consts'
+import type { CharacterKey } from '@genshin-optimizer/gi/consts'
+import { allCharacterKeys } from '@genshin-optimizer/gi/consts'
 import type { TeamOptAttack } from '@genshin-optimizer/gi/db'
 import { useDBMeta } from '@genshin-optimizer/gi/db-ui'
-import { getCharEle } from '@genshin-optimizer/gi/stats'
+import { EnerRechIcon } from '@genshin-optimizer/gi/svgicons'
 import type { TeamData } from '@genshin-optimizer/gi/ui'
-import {
-  ArtifactSetName,
-  CharacterName,
-  WeaponName,
-} from '@genshin-optimizer/gi/ui'
-import BoltIcon from '@mui/icons-material/Bolt'
-import CloseIcon from '@mui/icons-material/Close'
+import { CharacterName } from '@genshin-optimizer/gi/ui'
 import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded'
 import GroupsRoundedIcon from '@mui/icons-material/GroupsRounded'
+import MouseRoundedIcon from '@mui/icons-material/MouseRounded'
 import OpenInFullIcon from '@mui/icons-material/OpenInFull'
-import PushPinOutlinedIcon from '@mui/icons-material/PushPinOutlined'
 import SwapHorizIcon from '@mui/icons-material/SwapHoriz'
+import TouchAppRoundedIcon from '@mui/icons-material/TouchAppRounded'
 import {
   alpha,
   Box,
   ButtonBase,
-  IconButton,
+  lighten,
   Skeleton,
   Tooltip,
   Typography,
   useMediaQuery,
+  useTheme,
 } from '@mui/material'
 import type { Theme } from '@mui/material/styles'
 import type { ReactNode } from 'react'
@@ -52,18 +41,51 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   useSyncExternalStore,
 } from 'react'
 import { useTranslation } from 'react-i18next'
-import { AURA_NAME, AuraChips, auraColor } from './auras'
+import {
+  BurstMarker,
+  coarse,
+  GroupToggle,
+  IdleRegion,
+  Region,
+  TapContext,
+  TimelineControls,
+  touchScreen,
+  useDoubleTap,
+  useTimelineGroups,
+  WaitMarker,
+  WaitRegion,
+  Waveform,
+} from './ArrangementLane'
+import { hitColor } from './AttackName'
+import type { FrameSpan } from './arrangementModel'
+import {
+  burstActions,
+  hitNames,
+  idleSpans,
+  labelRoom,
+  memberShades,
+  ZOOM_STEPS,
+} from './arrangementModel'
+import { AppliedElement, AURA_NAME, AuraChips, auraColor } from './auras'
 import type { TeamBuff } from './buffs'
 import { describeTimed } from './buffs'
-import { EffectText, talentLabel } from './buffText'
+import {
+  EffectText,
+  itemLabel,
+  resonanceElement,
+  talentLabel,
+} from './buffText'
 import { formatDamage } from './format'
+import { LaneColorContext, laneColor, useLaneColor } from './laneColors'
 import { MemberAvatar } from './MemberAvatar'
+import { ease, reducedMotion, workingSx } from './motion'
 import {
   actionName,
   flatActions,
@@ -71,11 +93,13 @@ import {
   seconds,
 } from './RotationTiming'
 import type {
+  AuraKey,
   EnergyArrival,
   MomentEffects,
   TimelineTrack,
 } from './timelineModel'
 import {
+  appliedElement,
   auraLanes,
   aurasAt,
   damagingHits,
@@ -88,6 +112,8 @@ import {
 } from './timelineModel'
 import { focusSx, numSx, quickSx, tokens } from './ui'
 import type { TimelineEnergy } from './useEnergyTimeline'
+
+export { laneColor }
 
 const FPS = 60
 /** Ruler steps, seconds: the first giving at most ten marks */
@@ -104,16 +130,26 @@ interface Sizes {
   label: number
 }
 const COMPACT: Sizes = {
-  lane: 36,
+  lane: 52,
   track: 20,
-  names: 156,
+  names: 168,
   name: 13,
   label: 11.5,
 }
 /** The compact chart on a phone: avatars only, so the chart has the width */
-const PHONE: Sizes = { ...COMPACT, names: 46 }
+const PHONE: Sizes = { ...COMPACT, lane: 48, names: 46 }
+/** The detailed window on a phone held upright: avatars only too, rows a little roomier */
+const PHONE_DETAIL: Sizes = {
+  lane: 56,
+  track: 22,
+  names: 46,
+  name: 13,
+  label: 11.5,
+}
+/** A names column of avatars only: each row's name goes on a line of its own above it */
+const narrowNames = (size: Sizes) => size.names < 80
 const ROOMY: Sizes = {
-  lane: 46,
+  lane: 62,
   track: 26,
   names: 300,
   name: 14.5,
@@ -121,7 +157,7 @@ const ROOMY: Sizes = {
 }
 /** The detailed window on a short screen (a phone in landscape): the chart over the room it has */
 const SHORT: Sizes = {
-  lane: 34,
+  lane: 46,
   track: 18,
   names: 150,
   name: 12.5,
@@ -131,16 +167,31 @@ const SHORT: Sizes = {
 export const SHORT_SCREEN = '(max-height: 520px)'
 const SizeContext = createContext<Sizes>(COMPACT)
 
+/** The chart's measures and how it colours each member, for everything drawn under it */
+function TimelineContext({
+  size,
+  colorOf,
+  tap,
+  children,
+}: {
+  size: Sizes
+  colorOf: (theme: Theme, characterKey: CharacterKey) => string
+  tap?: ReturnType<typeof useDoubleTap>
+  children: ReactNode
+}) {
+  return (
+    <SizeContext.Provider value={size}>
+      <LaneColorContext.Provider value={colorOf}>
+        <TapContext.Provider value={tap}>{children}</TapContext.Provider>
+      </LaneColorContext.Provider>
+    </SizeContext.Provider>
+  )
+}
+
 type SimAction = SimulationResult['actions'][number]
 
-/** A member's lane colour: its element's, from the theme */
-export const laneColor = (theme: Theme, characterKey: CharacterKey) => {
-  const ele = getCharEle(characterKey)
-  const palette = (
-    theme.palette as unknown as Record<string, { main: string }>
-  )[ele]
-  return palette?.main ?? theme.palette.primary.main
-}
+/** The row of Bursts and waits, over the ruler */
+const MARKER_ROW = 34
 
 /* ---------- the moment under the pointer ---------- */
 
@@ -214,14 +265,11 @@ export const RotationTimeline = memo(function RotationTimeline({
   teamData,
   buffs,
   damage,
-  renderHit,
   stats,
   onMoment,
   effects,
   detail = false,
   onOpenDetail,
-  pinned,
-  onPin,
   onAction,
   onHit,
   control,
@@ -252,13 +300,7 @@ export const RotationTimeline = memo(function RotationTimeline({
   detail?: boolean
   /** Opens the detailed view (the simple one's button) */
   onOpenDetail?: () => void
-  /**
-   * The pinned moment, kept by the page (with `onPin`): the writer's timeline and its detailed
-   * window share it, so a moment pinned in one is pinned in the other
-   */
-  pinned?: TimelinePin
-  onPin?: (pin: TimelinePin | undefined) => void
-  /** A bar pressed: its member and its frames (the attack window for it, under KQM's results) */
+  /** A bar double-clicked: its member and its frames (the attack window for it, under KQM's results) */
   onAction?: (action: {
     characterKey: CharacterKey
     start: number
@@ -266,10 +308,7 @@ export const RotationTimeline = memo(function RotationTimeline({
     /** The action as written (E, tE, N4, CA, Q…) */
     text: string
   }) => void
-  /**
-   * A hit clicked (its mark under the lane: an off-field member's too, which has no bar to press),
-   * after it is pinned
-   */
+  /** A hit double-clicked (an off-field member's too): its attack window */
   onHit?: (hit: SimHit) => void
   members: CharacterKey[]
   rotation: ParsedRotation
@@ -287,8 +326,6 @@ export const RotationTimeline = memo(function RotationTimeline({
   buffs?: TeamBuff[]
   /** A hit's damage (absent: no figures are shown) */
   damage?: (hit: SimHit) => number | undefined
-  /** More about a pinned hit (its stats, its attack), under what is up at that moment */
-  renderHit?: (hit: SimHit) => ReactNode
   /** The members' stats at the moment last given to `onMoment` (absent: none are shown) */
   stats?: Partial<Record<CharacterKey, MomentStat[]>>
   /** The moment the panel shows, with the buff states up and off then (undefined: none) */
@@ -300,20 +337,27 @@ export const RotationTimeline = memo(function RotationTimeline({
   const { gender } = useDBMeta()
   const short = useMediaQuery(SHORT_SCREEN)
   const phone = useMediaQuery('(max-width: 599.95px)')
-  const size = detail ? (short ? SHORT : ROOMY) : phone ? PHONE : COMPACT
+  const size = phone
+    ? detail
+      ? PHONE_DETAIL
+      : PHONE
+    : detail
+      ? short
+        ? SHORT
+        : ROOMY
+      : COMPACT
+  const narrow = narrowNames(size)
+  const [touch] = useState(touchScreen)
+  const theme = useTheme()
+  const rows = useRowsEnergy(energy, !!energyToggle?.on)
   const nameColumn = size.names
+  const groups = useTimelineGroups()
+  const laneHeight = size.lane
   const start = sim.start
   const length = Math.max(1, sim.frames)
   const flat = useMemo(() => flatActions(rotation), [rotation])
   const opener = useMemo(() => openerActions(rotation), [rotation])
   const totalSeconds = length / FPS
-  const step =
-    RULER_STEPS.find((s) => totalSeconds / s <= 10) ??
-    RULER_STEPS[RULER_STEPS.length - 1]
-  const marks = Array.from(
-    { length: Math.floor(totalSeconds / step) + 1 },
-    (_, i) => i * step
-  )
   // with several rotations shown: where each starts (the opener played before them, its own)
   const rotationMarks = useMemo(() => {
     const starts = sim.rotationStarts ?? []
@@ -329,6 +373,10 @@ export const RotationTimeline = memo(function RotationTimeline({
       })),
     ]
   }, [sim, start, opener, countedFrom])
+  const rotationRoom = labelRoom(
+    rotationMarks.map((m) => m.t),
+    { start, end: start + length }
+  )
   // the time spent waiting for an action (or a swap) to be ready: on its member's lane
   const stalls = useMemo(() => {
     const byMember = new Map<
@@ -362,7 +410,7 @@ export const RotationTimeline = memo(function RotationTimeline({
             key: 'er',
             label: t('teamOpt.timeline.buildEr', 'Build ER'),
             value: `${erFigure(energy.er[characterKey])}%`,
-            color: 'warning.main',
+            color: 'error.main',
           },
           {
             key: 'need',
@@ -372,6 +420,44 @@ export const RotationTimeline = memo(function RotationTimeline({
         ]
       : undefined
   }
+  const stallTip = (
+    characterKey: CharacterKey,
+    w: { frames: number; action?: string; energy?: boolean }
+  ) =>
+    w.energy ? (
+      <TipCard
+        title={t('teamOpt.timeline.energyWait', {
+          defaultValue: 'Waits {{seconds}} s for Energy',
+          seconds: seconds(w.frames),
+        })}
+        rows={energyWaitRows(characterKey)}
+        note={t('teamOpt.timeline.energyWaitNote', {
+          defaultValue: '{{action}} needs a full gauge',
+          action: w.action,
+        })}
+      />
+    ) : (
+      <Box sx={{ fontVariantNumeric: 'tabular-nums' }}>
+        <Box sx={{ fontWeight: 700 }}>
+          {w.action
+            ? t('teamOpt.timeline.waitsFor', {
+                defaultValue: 'Waits {{seconds}} s for {{action}}',
+                seconds: seconds(w.frames),
+                action: w.action,
+              })
+            : t('teamOpt.timeline.waitsSwap', {
+                defaultValue: 'Waits {{seconds}} s to swap in',
+                seconds: seconds(w.frames),
+              })}
+        </Box>
+        <Box sx={{ color: 'text.secondary' }}>
+          {t(
+            'teamOpt.timeline.waitsWhy',
+            'Not ready again yet: the team stands idle.'
+          )}
+        </Box>
+      </Box>
+    )
   const pct = (frame: number) =>
     `${Math.min(100, Math.max(0, ((frame - start) / length) * 100))}%`
   const span = (from: number, to: number) =>
@@ -422,26 +508,149 @@ export const RotationTimeline = memo(function RotationTimeline({
       byMember.set(w.to, [...(byMember.get(w.to) ?? []), w])
     return byMember
   }, [sim])
-  // the hits, with their damage: per member one mark a frame (its hits there added up)
+  // the hits, with their damage: per member one mark a frame, as its biggest hit there (the one
+  // the readout names)
   const hits = useMemo(() => damagingHits(sim), [sim])
-  const { byMember, top, total, cumulative } = useMemo(() => {
+  const { byMember, hues, top, total, cumulative } = useMemo(() => {
     const byMember = new Map<CharacterKey, Map<number, number>>()
+    // (a frame's mark in its biggest hit's colour, as the hit's name has it: its element's, or
+    // its Stellar or Lunar reaction's)
+    const hues = new Map<
+      CharacterKey,
+      Map<number, { hue: string; d: number }>
+    >()
+    const colors = new Map<string, string>()
+    const colorOf = (h: SimHit) => {
+      const key = `${h.characterKey}:${h.path.join('.')}:${h.element}:${h.tag}`
+      let color = colors.get(key)
+      if (color === undefined) {
+        color =
+          hitColor(theme, teamData?.[h.characterKey]?.target, h) ??
+          theme.palette.text.secondary
+        colors.set(key, color)
+      }
+      return color
+    }
     let top = 0
     let total = 0
     const cumulative: { t: number; total: number }[] = []
     for (const h of hits) {
       const d = damage?.(h) ?? 0
       const frames = byMember.get(h.characterKey) ?? new Map<number, number>()
-      const sum = (frames.get(h.t) ?? 0) + d
-      frames.set(h.t, sum)
+      frames.set(h.t, Math.max(frames.get(h.t) ?? 0, d))
       byMember.set(h.characterKey, frames)
-      top = Math.max(top, sum)
+      const kinds = hues.get(h.characterKey) ?? new Map()
+      const biggest = kinds.get(h.t)
+      if (!biggest || d > biggest.d) kinds.set(h.t, { hue: colorOf(h), d })
+      hues.set(h.characterKey, kinds)
+      top = Math.max(top, d)
       total += d
       cumulative.push({ t: h.t, total })
     }
-    return { byMember, top, total, cumulative }
-  }, [hits, damage])
+    return { byMember, hues, top, total, cumulative }
+  }, [hits, damage, theme, teamData])
   const figures = !!damage && total > 0
+  // the frames a member's hits applied an element at, in its colour
+  const applied = useMemo(() => {
+    const byMember = new Map<CharacterKey, Map<number, string>>()
+    for (const a of sim.applications ?? []) {
+      const frames = byMember.get(a.characterKey) ?? new Map<number, string>()
+      frames.set(a.t, auraColor(theme, a.element as AuraKey))
+      byMember.set(a.characterKey, frames)
+    }
+    return byMember
+  }, [sim, theme])
+  // the lanes' regions: a member's hit marks in a stretch (faint off the field), and its hits
+  // outside its blocks
+  const marksIn = (
+    characterKey: CharacterKey,
+    from: number,
+    to: number,
+    faint = false
+  ) => {
+    const fade = (color: string | undefined) =>
+      color && faint ? alpha(color, 0.6) : color
+    return [...(byMember.get(characterKey) ?? [])]
+      .filter(([frame]) => frame >= from && frame < to)
+      .map(
+        ([frame, d]) =>
+          [
+            frame,
+            d,
+            fade(applied.get(characterKey)?.get(frame)),
+            fade(hues.get(characterKey)?.get(frame)?.hue),
+          ] as const
+      )
+  }
+  const idle = useMemo(() => {
+    const out = new Map<CharacterKey, (FrameSpan & { names: string[] })[]>()
+    for (const characterKey of members) {
+      // (its waits are regions of their own: an idle stretch stops at them)
+      const own = [
+        ...(blocks.get(characterKey) ?? []).map((b) => ({
+          start: b.start,
+          end: b.start + b.frames,
+        })),
+        ...(stalls.get(characterKey) ?? []).map((w) => ({
+          start: w.t,
+          end: w.t + w.frames,
+        })),
+      ]
+      const memberHits = hits.filter((h) => h.characterKey === characterKey)
+      out.set(
+        characterKey,
+        idleSpans(own, [...new Set(memberHits.map((h) => h.t))], {
+          start,
+          end: start + length,
+        }).map((gap) => ({
+          ...gap,
+          names: hitNames(
+            memberHits.filter((h) => h.t >= gap.start && h.t < gap.end),
+            damage
+          ),
+        }))
+      )
+    }
+    return out
+  }, [members, blocks, stalls, hits, damage, start, length])
+  // the markers over the ruler: each Burst, and each wait (for an action, Energy or a swap)
+  const bursts = useMemo(
+    () =>
+      burstActions(sim).filter(
+        (a) => a.start >= start && a.start < start + length
+      ),
+    [sim, start, length]
+  )
+  const waitMarks = useMemo(() => {
+    const marks: {
+      characterKey: CharacterKey
+      t: number
+      frames: number
+      action?: string
+      energy?: boolean
+    }[] = []
+    for (const [characterKey, list] of stalls)
+      for (const w of list) marks.push({ characterKey, ...w })
+    for (const w of sim.swaps ?? []) {
+      const t = w.start - w.cooldown
+      if (
+        w.cooldown >= 6 &&
+        t >= start &&
+        !marks.some((m) => m.characterKey === w.to && Math.abs(m.t - t) < 2)
+      )
+        marks.push({ characterKey: w.to, t, frames: w.cooldown })
+    }
+    return marks.sort((a, b) => a.t - b.t)
+  }, [stalls, sim, start])
+  const view = { start, end: start + length }
+  const burstRoom = labelRoom(
+    bursts.map((b) => b.start),
+    view
+  )
+  const waitRoom = labelRoom(
+    waitMarks.map((w) => w.t),
+    view
+  )
   const tracks = useMemo(() => {
     const timed = timelineTracks(sim)
     const known = new Set(timed.map((x) => x.key))
@@ -505,6 +714,16 @@ export const RotationTimeline = memo(function RotationTimeline({
   const measureEdges = useCallback(() => {
     const el = scrollRef.current
     if (!el) return
+    // (where the view starts on the strip, past the edge's fade: the regions' names follow it)
+    const area = areaRef.current
+    const plot = plotRef.current
+    if (area && plot) {
+      area.style.setProperty(
+        '--view-left',
+        `${el.scrollLeft > 2 ? el.scrollLeft + 10 : 0}px`
+      )
+      area.style.setProperty('--plot-w', `${plot.offsetWidth}px`)
+    }
     const left = el.scrollLeft > 2
     const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 2
     setEdges((e) =>
@@ -520,21 +739,17 @@ export const RotationTimeline = memo(function RotationTimeline({
     if (el.firstElementChild) observer.observe(el.firstElementChild)
     return () => observer.disconnect()
   }, [measureEdges])
-  const [ownPin, setOwnPin] = useState<TimelinePin>()
-  const pin = onPin ? pinned : ownPin
-  const setPin = useCallback(
-    (next: TimelinePin | undefined) => (onPin ? onPin(next) : setOwnPin(next)),
-    [onPin]
-  )
-  // (another rotation: its moments are others; not when first shown, so that a pin handed over
-  // from the writer's timeline to the detailed window stays)
+  // where the playhead rests: put there with a click, the arrow keys or the end of a playback
+  const [pin, setPin] = useState<TimelinePin>()
+  const tap = useDoubleTap()
+  // (another rotation: its moments are others)
   const shownSim = useRef(sim)
   useEffect(() => {
     if (shownSim.current === sim) return
     shownSim.current = sim
     setPin(undefined)
     store.set(undefined)
-  }, [sim, store, setPin])
+  }, [sim, store])
   /** The hit at a moment: the nearest within a few pixels, on the pointed member's lane first */
   const hitAt = useCallback(
     (moment: Moment) => {
@@ -575,6 +790,7 @@ export const RotationTimeline = memo(function RotationTimeline({
   }
   const raf = useRef(0)
   const onPointerMove = (e: React.PointerEvent) => {
+    if (playingRef.current) return
     const moment = momentOf(e)
     cancelAnimationFrame(raf.current)
     raf.current = requestAnimationFrame(() => {
@@ -589,6 +805,7 @@ export const RotationTimeline = memo(function RotationTimeline({
     })
   }
   const onPointerLeave = () => {
+    if (playingRef.current) return
     cancelAnimationFrame(raf.current)
     store.set(undefined)
     if (lineRef.current) lineRef.current.style.opacity = '0'
@@ -611,14 +828,51 @@ export const RotationTimeline = memo(function RotationTimeline({
       behavior: reduce ? 'auto' : 'smooth',
     })
   }, [pinFrame, nameColumn, start, length])
-  const pinAt = (moment: Moment | undefined) => {
+  // (a single click on a hit or block, until a double click has opened one: how to open it)
+  const [openHint, setOpenHint] = useState<OpenHintAt>()
+  const hintTimer = useRef<ReturnType<typeof setTimeout>>()
+  useEffect(() => () => clearTimeout(hintTimer.current), [])
+  const hintAt = (e: { clientX: number; clientY: number }) => {
+    const box = areaRef.current?.getBoundingClientRect()
+    if (!box || readOpenLearned() || openHintsShown >= OPEN_HINTS_PER_VISIT)
+      return
+    const at = {
+      x: e.clientX - box.left,
+      y: e.clientY - box.top,
+      width: box.width,
+    }
+    clearTimeout(hintTimer.current)
+    // (after a double click's time: the second click of one opens instead)
+    hintTimer.current = setTimeout(() => {
+      openHintsShown += 1
+      setOpenHint({ ...at, id: Date.now() })
+      hintTimer.current = setTimeout(() => setOpenHint(undefined), OPEN_HINT_MS)
+    }, 320)
+  }
+  const opened = () => {
+    learnOpen()
+    clearTimeout(hintTimer.current)
+    setOpenHint(undefined)
+  }
+  const placeAt = (moment: Moment | undefined) => {
     if (!moment) return undefined
     const hit = hitAt(moment)
     setPin({ frame: hit?.t ?? moment.frame, hit })
     return hit
   }
+  const openAt = (e: { clientX: number; target: EventTarget }) => {
+    const moment = momentOf(e)
+    const hit = moment && hitAt(moment)
+    if (!hit || !onHit) return
+    opened()
+    onHit(hit)
+  }
   const onKeyDown = (e: React.KeyboardEvent) => {
-    // (Escape unpins first; the detailed window closes on the next one)
+    if (e.key === ' ') {
+      e.preventDefault()
+      return togglePlay()
+    }
+    // (Escape takes the playhead away first; the detailed window closes on the next one)
     if (e.key === 'Escape' && pin) {
       e.stopPropagation()
       return setPin(undefined)
@@ -661,6 +915,191 @@ export const RotationTimeline = memo(function RotationTimeline({
   const shownFrame = shown?.frame
   const membersKey = members.join('|')
   // biome-ignore lint/correctness/useExhaustiveDependencies: `membersKey` stands for `members` (a new array each render)
+  const shades = useMemo(
+    () => memberShades(members, (k) => laneColor(theme, k)),
+    [membersKey, theme]
+  )
+  const colorOf = useCallback(
+    (th: Theme, characterKey: CharacterKey) =>
+      shades.get(characterKey) ?? laneColor(th, characterKey),
+    [shades]
+  )
+  // ---- zoom (× the width that shows the whole view) and playback ----
+  const [zoom, setZoom] = useState(1)
+  const zoomRef = useRef(zoom)
+  zoomRef.current = zoom
+  // (the ruler's marks: at most ten in the width shown, so a zoomed strip keeps its seconds)
+  const step =
+    RULER_STEPS.find((s) => totalSeconds / zoom / s <= 10) ??
+    RULER_STEPS[RULER_STEPS.length - 1]
+  const marks = Array.from(
+    { length: Math.floor(totalSeconds / step) + 1 },
+    (_, i) => i * step
+  )
+  const anchor = useRef<{ frame: number; x: number } | null>(null)
+  const zoomTo = useCallback(
+    (next: number, at?: { frame: number; x: number }) => {
+      const el = scrollRef.current
+      const plot = plotRef.current
+      if (el && plot) {
+        const visible = el.clientWidth - nameColumn
+        const x = at?.x ?? visible / 2
+        const frame =
+          at?.frame ??
+          store.get()?.frame ??
+          start + ((el.scrollLeft + x) / Math.max(1, plot.offsetWidth)) * length
+        anchor.current = { frame, x }
+      }
+      setZoom(
+        Math.min(
+          ZOOM_STEPS[ZOOM_STEPS.length - 1],
+          Math.max(ZOOM_STEPS[0], next)
+        )
+      )
+    },
+    [nameColumn, store, start, length]
+  )
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-anchored when the zoom changes
+  useLayoutEffect(() => {
+    const el = scrollRef.current
+    const plot = plotRef.current
+    const at = anchor.current
+    if (!el || !plot || !at) return
+    anchor.current = null
+    el.scrollLeft = ((at.frame - start) / length) * plot.offsetWidth - at.x
+  }, [zoom])
+  useEffect(() => {
+    const el = scrollRef.current
+    if (!el) return undefined
+    // (⌘ or Ctrl with the wheel, or a pinch: zoom about the pointer)
+    const onWheel = (e: WheelEvent) => {
+      if (!(e.ctrlKey || e.metaKey)) return
+      e.preventDefault()
+      const plot = plotRef.current
+      if (!plot) return
+      const rect = plot.getBoundingClientRect()
+      const frame = start + ((e.clientX - rect.left) / rect.width) * length
+      const x = e.clientX - el.getBoundingClientRect().left - nameColumn
+      const delta = Math.max(-60, Math.min(60, e.deltaY))
+      zoomTo(zoomRef.current * Math.exp(-delta * 0.006), { frame, x })
+    }
+    // (two fingers on a touch screen: the strip zooms about them, not the page; once a frame)
+    let pinch: { distance: number; zoom: number } | undefined
+    let latest: TouchList | undefined
+    let raf = 0
+    const fingers = (touches: TouchList) =>
+      Math.hypot(
+        touches[0].clientX - touches[1].clientX,
+        touches[0].clientY - touches[1].clientY
+      )
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length === 2)
+        pinch = {
+          distance: Math.max(1, fingers(e.touches)),
+          zoom: zoomRef.current,
+        }
+    }
+    const onTouchMove = (e: TouchEvent) => {
+      if (!pinch || e.touches.length !== 2) return
+      e.preventDefault()
+      latest = e.touches
+      if (raf) return
+      raf = requestAnimationFrame(() => {
+        raf = 0
+        const plot = plotRef.current
+        if (!pinch || !latest || !plot) return
+        const mid = (latest[0].clientX + latest[1].clientX) / 2
+        const rect = plot.getBoundingClientRect()
+        const frame = start + ((mid - rect.left) / rect.width) * length
+        const x = mid - el.getBoundingClientRect().left - nameColumn
+        zoomTo((pinch.zoom * fingers(latest)) / pinch.distance, { frame, x })
+      })
+    }
+    const onTouchEnd = (e: TouchEvent) => {
+      if (e.touches.length < 2) pinch = undefined
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    el.addEventListener('touchstart', onTouchStart, { passive: true })
+    el.addEventListener('touchmove', onTouchMove, { passive: false })
+    el.addEventListener('touchend', onTouchEnd)
+    el.addEventListener('touchcancel', onTouchEnd)
+    return () => {
+      cancelAnimationFrame(raf)
+      el.removeEventListener('wheel', onWheel)
+      el.removeEventListener('touchstart', onTouchStart)
+      el.removeEventListener('touchmove', onTouchMove)
+      el.removeEventListener('touchend', onTouchEnd)
+      el.removeEventListener('touchcancel', onTouchEnd)
+    }
+  }, [start, length, nameColumn, zoomTo])
+  const [playing, setPlaying] = useState(false)
+  const playingRef = useRef(false)
+  playingRef.current = playing
+  const pinRef = useRef(pin)
+  pinRef.current = pin
+  useEffect(() => {
+    if (!playing) return undefined
+    let raf = 0
+    let last = performance.now()
+    const from = pinRef.current?.frame
+    let frame = from !== undefined && from < start + length - 2 ? from : start
+    const tick = (now: number) => {
+      frame += ((now - last) / 1000) * FPS
+      last = now
+      if (frame >= start + length) {
+        setPlaying(false)
+        setPin({ frame: start + length - 1 })
+        return
+      }
+      store.set({ frame: Math.round(frame) })
+      const line = lineRef.current
+      if (line) {
+        line.style.opacity = '1'
+        line.style.left = `${((frame - start) / length) * 100}%`
+      }
+      // (the playhead kept in view)
+      const el = scrollRef.current
+      const plot = plotRef.current
+      if (el && plot) {
+        const x = ((frame - start) / length) * plot.offsetWidth
+        if (
+          x < el.scrollLeft ||
+          x > el.scrollLeft + el.clientWidth - nameColumn - 48
+        )
+          el.scrollLeft = x - 48
+      }
+      raf = requestAnimationFrame(tick)
+    }
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [playing, start, length, store, nameColumn, setPin])
+  const togglePlay = () => {
+    if (!playing) return setPlaying(true)
+    const moment = store.get()
+    setPlaying(false)
+    if (moment) setPin({ frame: moment.frame })
+  }
+  // (another rotation shown: stop)
+  useEffect(() => setPlaying(false), [sim])
+  const [viewWidth, setViewWidth] = useState(0)
+  useEffect(() => {
+    const el = scrollRef.current
+    if (!el) return undefined
+    const observer = new ResizeObserver(() => setViewWidth(el.clientWidth))
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+  // (the strip's width changes with the zoom: the regions' names follow the new one)
+  useLayoutEffect(() => measureEdges(), [zoom, viewWidth, measureEdges])
+  const plotWidth =
+    zoom > 1
+      ? Math.max(
+          viewWidth - nameColumn - 12,
+          totalSeconds * MIN_PX_PER_SECOND
+        ) * zoom
+      : undefined
+  const lineTop = MARKER_ROW + 4
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `membersKey` stands for `members` (a new array each render)
   useEffect(() => {
     if (!onMoment) return
     if (shownFrame === undefined) return onMoment(undefined)
@@ -687,8 +1126,33 @@ export const RotationTimeline = memo(function RotationTimeline({
     })
   }, [onMoment, shownFrame, tracks, sim, membersKey])
 
+  const auraRow = (
+    <Row
+      label={t('teamOpt.timeline.enemy', 'Enemy aura')}
+      height={auras.length * 7 + 10}
+      value={<AuraValue store={store} pin={pin} sim={sim} />}
+    >
+      {auras.map(({ aura, segments }, i) =>
+        segments.map((seg) => (
+          <Box
+            key={`${aura}${seg.start}`}
+            sx={(theme) => ({
+              position: 'absolute',
+              top: 6 + i * 7,
+              height: 5,
+              left: pct(seg.start),
+              width: span(seg.start, seg.end),
+              borderRadius: 999,
+              bgcolor: alpha(auraColor(theme, aura), 0.85),
+            })}
+          />
+        ))
+      )}
+    </Row>
+  )
+
   return (
-    <SizeContext.Provider value={size}>
+    <TimelineContext size={size} colorOf={colorOf} tap={tap}>
       <Box
         sx={{
           display: 'grid',
@@ -702,38 +1166,47 @@ export const RotationTimeline = memo(function RotationTimeline({
         <Box
           sx={{
             display: 'flex',
+            flexWrap: 'wrap',
             alignItems: 'center',
             gap: 1,
             gridColumn: '1 / -1',
           }}
         >
+          <TimelineControls playing={playing} onPlay={togglePlay} />
           {onOpenDetail && (
             <Tooltip
               arrow
-              title={t(
-                'teamOpt.timeline.detailedTip',
-                'The enemy’s auras, every stack, resource and buff over time, each member’s stats at any moment, and the damage as it adds up.'
-              )}
+              title={
+                <TipCard
+                  title={t('teamOpt.timeline.openDetail', 'Detailed timeline')}
+                  note={t(
+                    'teamOpt.timeline.detailedTip',
+                    'The enemy’s auras, every stack, resource and buff over time, each member’s stats at any moment, and the damage as it adds up.'
+                  )}
+                />
+              }
             >
               <ButtonBase
                 onClick={onOpenDetail}
+                aria-label={t(
+                  'teamOpt.timeline.openDetail',
+                  'Detailed timeline'
+                )}
                 sx={{
-                  gap: 0.625,
-                  px: 1.25,
-                  minHeight: 30,
+                  width: 26,
+                  minHeight: 26,
+                  [coarse]: { width: 34, minHeight: 34 },
                   flexShrink: 0,
                   borderRadius: tokens.radius.control,
-                  fontSize: 12.5,
-                  fontWeight: 600,
-                  whiteSpace: 'nowrap',
+                  color: 'text.secondary',
                   border: `1px solid ${tokens.hairlineStrong}`,
                   ...quickSx,
                   ...focusSx,
-                  '&:hover': { bgcolor: tokens.hover },
+                  '&:hover': { bgcolor: tokens.hover, color: 'text.primary' },
+                  '& svg': { fontSize: 15 },
                 }}
               >
-                <OpenInFullIcon sx={{ fontSize: 14 }} />
-                {t('teamOpt.timeline.openDetail', 'Detailed timeline')}
+                <OpenInFullIcon />
               </ButtonBase>
             </Tooltip>
           )}
@@ -746,27 +1219,27 @@ export const RotationTimeline = memo(function RotationTimeline({
               on={energyToggle.on}
               onChange={energyToggle.onChange}
               untimed={energyToggle.untimed}
+              short={narrow}
             />
           )}
           <Readout
             store={store}
             pin={pin}
             sim={sim}
-            tracks={teamTracks}
             teamData={teamData}
             hitAt={hitAt}
             damage={figures ? damage : undefined}
             cumulative={cumulative}
             total={total}
             brief={detail}
-            panel={!detail && !!pin}
             energy={energy}
-            onUnpin={() => setPin(undefined)}
+            narrow={narrow}
           />
         </Box>
         <Box
           sx={(theme) => ({
             position: 'relative',
+            isolation: 'isolate',
             borderRadius: detail ? 3 : 2,
             border: `1px solid ${theme.palette.divider}`,
             bgcolor: theme.palette.contentDark.main,
@@ -779,6 +1252,8 @@ export const RotationTimeline = memo(function RotationTimeline({
             sx={(theme) => ({
               overflowX: 'auto',
               overflowY: 'hidden',
+              // (a pinch zooms the strip, not the page)
+              touchAction: 'pan-x pan-y',
               // (a scrollbar that always shows, so more rotations to the right are not missed:
               // drawn in Chrome and Safari, which ignore that drawing while the standard
               // properties are set (the app sets them for every element: reset here); those
@@ -807,27 +1282,133 @@ export const RotationTimeline = memo(function RotationTimeline({
               role="application"
               tabIndex={0}
               aria-label={t('teamOpt.timeline.label', 'Rotation timeline')}
+              onPointerDown={tap.onPointerDown}
               onPointerMove={onPointerMove}
               onPointerLeave={onPointerLeave}
               onClick={(e) => {
-                // (a block opens its step: not a pin)
-                if ((e.target as HTMLElement).closest('button')) return
-                const hit = pinAt(momentOf(e))
-                if (hit) onHit?.(hit)
+                if (playingRef.current) setPlaying(false)
+                // (a block's strip moves the playhead itself)
+                const strip = (e.target as HTMLElement).closest('button')
+                if (strip) {
+                  if (strip.dataset['opens']) hintAt(e)
+                  return
+                }
+                if (tap.second(e)) openAt(e)
+                else if (placeAt(momentOf(e)) && onHit) hintAt(e)
+              }}
+              onDoubleClick={(e) => {
+                if (tap.touch() || (e.target as HTMLElement).closest('button'))
+                  return
+                openAt(e)
               }}
               onKeyDown={onKeyDown}
               sx={{
                 '--timeline-names': `${nameColumn}px`,
                 minWidth: nameColumn + totalSeconds * MIN_PX_PER_SECOND,
+                width:
+                  plotWidth === undefined
+                    ? undefined
+                    : nameColumn + plotWidth + 12,
                 position: 'relative',
                 pb: 0.75,
                 cursor: 'crosshair',
                 outline: 'none',
+                userSelect: 'none',
+                touchAction: 'manipulation',
                 '&:focus-visible': {
                   boxShadow: `inset 0 0 0 2px ${alpha(tokens.gold, 0.6)}`,
                 },
               }}
             >
+              {openHint && (
+                <OpenHint key={openHint.id} at={openHint} touch={touch} />
+              )}
+              <Box
+                sx={(th) => ({
+                  display: 'flex',
+                  height: MARKER_ROW,
+                  borderBottom: `1px solid ${alpha(th.palette.text.primary, 0.06)}`,
+                })}
+              >
+                <Box sx={laneLabelSx}>
+                  {!narrow && (
+                    <Typography
+                      noWrap
+                      component="span"
+                      sx={{ fontSize: 11.5, color: 'text.secondary' }}
+                    >
+                      {t('teamOpt.timeline.markers', 'Bursts and waits')}
+                    </Typography>
+                  )}
+                </Box>
+                <Box sx={{ position: 'relative', flex: 1, mr: 1.5 }}>
+                  {bursts.map((a, i) => (
+                    <BurstMarker
+                      key={`burst${a.start}`}
+                      left={pct(a.start)}
+                      room={burstRoom[i]}
+                      color={colorOf(theme, a.characterKey)}
+                      label={
+                        <CharacterName
+                          characterKey={a.characterKey}
+                          gender={gender}
+                        />
+                      }
+                      tooltip={
+                        <TipCard
+                          title={
+                            <CharacterName
+                              characterKey={a.characterKey}
+                              gender={gender}
+                            />
+                          }
+                          aside={`${seconds(a.start - start)} s`}
+                          rows={[
+                            {
+                              key: 'burst',
+                              label: t('teamOpt.timeline.burst', 'Burst'),
+                              value: a.text,
+                            },
+                          ]}
+                        />
+                      }
+                    />
+                  ))}
+                  {waitMarks.map((w, i) => (
+                    <WaitMarker
+                      key={`wait${w.characterKey}${w.t}`}
+                      left={pct(w.t)}
+                      room={waitRoom[i]}
+                      color={colorOf(theme, w.characterKey)}
+                      energy={!!w.energy}
+                      label={
+                        w.energy ? (
+                          <>
+                            <EnerRechIcon />
+                            {t('teamOpt.timeline.markerEnergy', {
+                              defaultValue: 'Energy {{seconds}} s',
+                              seconds: seconds(w.frames),
+                            })}
+                          </>
+                        ) : w.action ? (
+                          t('teamOpt.timeline.markerCooldown', {
+                            defaultValue: '{{action}} cooldown {{seconds}} s',
+                            action: w.action,
+                            seconds: seconds(w.frames),
+                          })
+                        ) : (
+                          t('teamOpt.timeline.markerSwap', {
+                            defaultValue: 'Swap {{seconds}} s',
+                            seconds: seconds(w.frames),
+                          })
+                        )
+                      }
+                      tooltip={stallTip(w.characterKey, w)}
+                      onPress={() => setPin({ frame: w.t })}
+                    />
+                  ))}
+                </Box>
+              </Box>
               {/* the ruler (each rotation's start above the seconds, when several are shown) */}
               <Box
                 sx={{
@@ -845,34 +1426,57 @@ export const RotationTimeline = memo(function RotationTimeline({
                     mr: 1.5,
                   }}
                 >
-                  {rotationMarks.map((m) => (
-                    <Typography
-                      key={`r${m.t}`}
-                      component="span"
-                      sx={(theme) => ({
-                        position: 'absolute',
-                        left: pct(m.t),
-                        top: 2,
-                        pl: 0.625,
-                        fontSize: 11,
-                        fontWeight: 650,
-                        lineHeight: '15px',
-                        whiteSpace: 'nowrap',
-                        color: m.counted ? tokens.gold : 'text.secondary',
-                        borderLeft: `2px solid ${m.counted ? alpha(tokens.gold, 0.7) : alpha(theme.palette.text.primary, 0.3)}`,
-                      })}
-                    >
-                      {m.label === 'opener'
+                  {rotationMarks.map((m, i) => {
+                    const name =
+                      m.label === 'opener'
                         ? t('teamOpt.timeline.opener', 'Opener')
                         : t('teamOpt.timeline.rotationN', {
                             defaultValue: 'Rotation {{n}}',
                             n: m.label,
-                          })}
-                      {m.counted &&
-                        size !== PHONE &&
-                        ` · ${t('teamOpt.timeline.countedTag', 'counted')}`}
-                    </Typography>
-                  ))}
+                          })
+                    return (
+                      <Typography
+                        key={`r${m.t}`}
+                        component="span"
+                        title={
+                          m.counted
+                            ? `${name} · ${t('teamOpt.timeline.countedTag', 'counted')}`
+                            : name
+                        }
+                        sx={(theme) => ({
+                          position: 'absolute',
+                          left: pct(m.t),
+                          top: 3,
+                          maxWidth: `calc(${rotationRoom[i]}% - 4px)`,
+                          height: 18,
+                          px: 0.75,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          fontSize: 11,
+                          fontWeight: 650,
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          color: m.counted ? 'text.primary' : 'text.secondary',
+                          bgcolor: m.counted
+                            ? alpha(tokens.gold, 0.14)
+                            : alpha(theme.palette.text.primary, 0.06),
+                          borderLeft: `2px solid ${m.counted ? tokens.gold : alpha(theme.palette.text.primary, 0.45)}`,
+                          borderRadius: '0 4px 4px 0',
+                        })}
+                      >
+                        <Box
+                          component="span"
+                          sx={{ overflow: 'hidden', textOverflow: 'ellipsis' }}
+                        >
+                          {name}
+                          {m.counted &&
+                            !narrow &&
+                            ` · ${t('teamOpt.timeline.countedTag', 'counted')}`}
+                        </Box>
+                      </Typography>
+                    )
+                  })}
                   {marks.map((s) => (
                     <Typography
                       key={s}
@@ -894,30 +1498,7 @@ export const RotationTimeline = memo(function RotationTimeline({
                 </Box>
               </Box>
               {/* the enemy's auras, and the team's own stacks (the Polestar Field…) */}
-              {detail && !!auras.length && (
-                <Row
-                  label={t('teamOpt.timeline.enemy', 'Enemy aura')}
-                  height={auras.length * 7 + 10}
-                  value={<AuraValue store={store} pin={pin} sim={sim} />}
-                >
-                  {auras.map(({ aura, segments }, i) =>
-                    segments.map((seg) => (
-                      <Box
-                        key={`${aura}${seg.start}`}
-                        sx={(theme) => ({
-                          position: 'absolute',
-                          top: 6 + i * 7,
-                          height: 5,
-                          left: pct(seg.start),
-                          width: span(seg.start, seg.end),
-                          borderRadius: 999,
-                          bgcolor: alpha(auraColor(theme, aura), 0.85),
-                        })}
-                      />
-                    ))
-                  )}
-                </Row>
-              )}
+              {detail && !!auras.length && auraRow}
               {detail && (
                 <TrackGroup
                   tracks={teamTracks}
@@ -929,38 +1510,80 @@ export const RotationTimeline = memo(function RotationTimeline({
                   span={span}
                 />
               )}
-              {members.map((characterKey) => (
+              {members.map((characterKey, order) => (
                 <Box key={characterKey} data-lane={characterKey}>
                   <Box
-                    sx={(theme) => ({
+                    sx={(th) => ({
                       display: 'flex',
                       alignItems: 'stretch',
-                      height: size.lane,
-                      borderTop: `1px solid ${alpha(theme.palette.text.primary, 0.06)}`,
+                      height: laneHeight,
+                      // (between members: clearer than the lines inside a lane)
+                      borderTop: `1px solid ${alpha(th.palette.text.primary, 0.12)}`,
                     })}
                   >
-                    <Box sx={laneLabelSx}>
+                    <Box
+                      sx={[
+                        laneLabelSx,
+                        {
+                          boxShadow: `inset 3px 0 0 ${colorOf(theme, characterKey)}`,
+                        },
+                      ]}
+                    >
                       <MemberAvatar
                         characterKey={characterKey}
                         size={detail ? 28 : 22}
                       />
-                      {size !== PHONE && (
-                        <Typography
-                          noWrap
-                          sx={{
-                            fontSize: size.name,
-                            fontWeight: 600,
-                            minWidth: 0,
-                          }}
-                        >
-                          <CharacterName
-                            characterKey={characterKey}
-                            gender={gender}
-                          />
-                        </Typography>
+                      {!narrow && (
+                        <Box sx={{ minWidth: 0 }}>
+                          <Typography
+                            noWrap
+                            sx={{
+                              fontSize: size.name,
+                              fontWeight: 600,
+                              lineHeight: 1.3,
+                            }}
+                          >
+                            <CharacterName
+                              characterKey={characterKey}
+                              gender={gender}
+                            />
+                          </Typography>
+                          {energy?.gauges[characterKey] && (
+                            <MemberEr
+                              er={energy.er[characterKey]}
+                              need={erShort(energy, characterKey)}
+                            />
+                          )}
+                        </Box>
                       )}
                     </Box>
                     <Box sx={{ position: 'relative', flex: 1, mr: 1.5 }}>
+                      {(idle.get(characterKey) ?? []).map((gap) => (
+                        <IdleRegion
+                          key={`idle${gap.start}`}
+                          left={pct(gap.start)}
+                          width={span(gap.start, gap.end)}
+                          label={gap.names.join(' · ')}
+                        >
+                          <Waveform
+                            start={gap.start}
+                            end={gap.end}
+                            marks={marksIn(
+                              characterKey,
+                              gap.start,
+                              gap.end,
+                              true
+                            )}
+                            top={figures ? top : 0}
+                            color={alpha(colorOf(theme, characterKey), 0.5)}
+                            picked={
+                              pin?.hit?.characterKey === characterKey
+                                ? pin.hit.t
+                                : undefined
+                            }
+                          />
+                        </IdleRegion>
+                      ))}
                       {/* the second marks, faint */}
                       {marks.map((s) => (
                         <Box
@@ -975,95 +1598,42 @@ export const RotationTimeline = memo(function RotationTimeline({
                           })}
                         />
                       ))}
-                      {rotationMarks.map(
-                        (m) =>
-                          m.t > start && (
-                            <Box
-                              key={`r${m.t}`}
-                              sx={(theme) => ({
-                                position: 'absolute',
-                                top: 0,
-                                bottom: 0,
-                                left: pct(m.t),
-                                borderLeft: `1px dashed ${alpha(theme.palette.text.primary, 0.3)}`,
-                              })}
-                            />
-                          )
-                      )}
                       {(stalls.get(characterKey) ?? []).map((w) => (
-                        <Tooltip
+                        <WaitRegion
                           key={`stall-${w.t}`}
-                          arrow
-                          disableInteractive
-                          title={
-                            w.energy ? (
-                              <TipCard
-                                title={t('teamOpt.timeline.energyWait', {
-                                  defaultValue:
-                                    'Waits {{seconds}} s for Energy',
-                                  seconds: seconds(w.frames),
-                                })}
-                                rows={energyWaitRows(characterKey)}
-                                note={t('teamOpt.timeline.energyWaitNote', {
-                                  defaultValue: '{{action}} needs a full gauge',
-                                  action: w.action,
-                                })}
-                              />
-                            ) : (
-                              <Box sx={{ fontVariantNumeric: 'tabular-nums' }}>
-                                <Box sx={{ fontWeight: 700 }}>
-                                  {w.action
-                                    ? t('teamOpt.timeline.waitsFor', {
-                                        defaultValue:
-                                          'Waits {{seconds}} s for {{action}}',
-                                        seconds: seconds(w.frames),
-                                        action: w.action,
-                                      })
-                                    : t('teamOpt.timeline.waitsSwap', {
-                                        defaultValue:
-                                          'Waits {{seconds}} s to swap in',
-                                        seconds: seconds(w.frames),
-                                      })}
-                                </Box>
-                                <Box sx={{ color: 'text.secondary' }}>
-                                  {t(
-                                    'teamOpt.timeline.waitsWhy',
-                                    'Not ready again yet: the team stands idle.'
-                                  )}
-                                </Box>
-                              </Box>
-                            )
+                          left={pct(w.t)}
+                          width={span(w.t, w.t + w.frames)}
+                          color={colorOf(theme, characterKey)}
+                          energy={!!w.energy}
+                          ariaLabel={`${t('teamOpt.timing.kind.wait', 'Wait')} ${seconds(w.frames)} s`}
+                          tooltip={stallTip(characterKey, w)}
+                          label={
+                            <>
+                              {w.energy ? (
+                                <EnerRechIcon />
+                              ) : (
+                                w.action && `${w.action} `
+                              )}
+                              {seconds(w.frames)} s
+                            </>
                           }
                         >
-                          <Box
-                            aria-label={`${t('teamOpt.timing.kind.wait', 'Wait')} ${seconds(w.frames)} s`}
-                            sx={(theme) => ({
-                              position: 'absolute',
-                              top: 6,
-                              height: size.lane - 16,
-                              left: pct(w.t),
-                              width: span(w.t, w.t + w.frames),
-                              display: 'flex',
-                              alignItems: 'center',
-                              px: 0.5,
-                              overflow: 'hidden',
-                              whiteSpace: 'nowrap',
-                              borderRadius: 1,
-                              fontSize: 10.5,
-                              fontWeight: 700,
-                              ...numSx,
-                              // (an energy wait in its member's colour, a cooldown's in warning)
-                              color: w.energy
-                                ? laneColor(theme, characterKey)
-                                : 'warning.main',
-                              backgroundImage: `repeating-linear-gradient(135deg, ${alpha(w.energy ? laneColor(theme, characterKey) : theme.palette.warning.main, 0.22)} 0 4px, transparent 4px 8px)`,
-                              boxShadow: `inset 0 0 0 1px ${alpha(w.energy ? laneColor(theme, characterKey) : theme.palette.warning.main, 0.45)}`,
-                            })}
-                          >
-                            {w.energy && <BoltIcon />}
-                            {seconds(w.frames)} s
-                          </Box>
-                        </Tooltip>
+                          <Waveform
+                            start={w.t}
+                            end={w.t + w.frames}
+                            marks={marksIn(characterKey, w.t, w.t + w.frames)}
+                            top={figures ? top : 0}
+                            color={alpha(
+                              lighten(colorOf(theme, characterKey), 0.3),
+                              0.75
+                            )}
+                            picked={
+                              pin?.hit?.characterKey === characterKey
+                                ? pin.hit.t
+                                : undefined
+                            }
+                          />
+                        </WaitRegion>
                       ))}
                       {(swaps.get(characterKey) ?? []).map((w) => (
                         <SuspenseTooltip
@@ -1103,8 +1673,8 @@ export const RotationTimeline = memo(function RotationTimeline({
                             aria-label={`${t('teamOpt.timing.swap', 'Swap')} ${seconds(w.start - start)} s`}
                             sx={(theme) => ({
                               position: 'absolute',
-                              top: 6,
-                              height: size.lane - 16,
+                              top: 4,
+                              height: laneHeight - 8,
                               // (the wait for the swap cooldown, hatched, then the swap itself)
                               left: pct(w.start - w.cooldown),
                               width: `max(4px, calc(${pct(start + w.cooldown + w.frames)} - 1px))`,
@@ -1172,225 +1742,167 @@ export const RotationTimeline = memo(function RotationTimeline({
                         // (an action with the state it leaves its member in: named for both)
                         const state = a.parts?.find((p) => p.during)?.during
                         const name = state ? `${own} · ${state}` : own
-                        const headShare = a.parts
-                          ? (a.parts[0]!.frames / Math.max(1, a.frames)) * 100
-                          : 0
-                        return (
-                          <Tooltip
-                            key={`${a.start}-${a.index ?? (a.wait ? 'wait' : 'entry')}`}
-                            arrow
-                            disableInteractive
-                            title={
-                              <Box sx={{ fontVariantNumeric: 'tabular-nums' }}>
-                                <Box sx={{ fontWeight: 700 }}>
-                                  {name}
-                                  {a.text && (
-                                    <Box
-                                      component="span"
-                                      sx={{
-                                        ml: 0.75,
-                                        fontFamily: 'ui-monospace, monospace',
-                                        opacity: 0.7,
-                                      }}
-                                    >
-                                      {a.text}
-                                    </Box>
-                                  )}
+                        const tooltip = (
+                          <Box sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                            <Box sx={{ fontWeight: 700 }}>
+                              {name}
+                              {a.text && (
+                                <Box
+                                  component="span"
+                                  sx={{
+                                    ml: 0.75,
+                                    fontFamily: 'ui-monospace, monospace',
+                                    opacity: 0.7,
+                                  }}
+                                >
+                                  {a.text}
                                 </Box>
-                                {seconds(a.start - start)}–
-                                {seconds(a.start - start + a.frames)} s ·{' '}
-                                {a.frames}{' '}
-                                {t('teamOpt.timing.framesShort', 'f')}
-                                {a.parts?.map((p) => (
-                                  <Box
-                                    key={p.start}
-                                    sx={{
-                                      display: 'flex',
-                                      gap: 1,
-                                      opacity: 0.85,
-                                    }}
-                                  >
-                                    <Box
-                                      component="span"
-                                      sx={{
-                                        fontFamily: 'ui-monospace, monospace',
-                                      }}
-                                    >
-                                      {p.outOfRange
-                                        ? 'OUT'
-                                        : p.during
-                                          ? `${p.during} ${p.text}`
-                                          : p.text}
-                                    </Box>
-                                    <span>
-                                      {seconds(p.start - start)}–
-                                      {seconds(p.start - start + p.frames)} s
-                                    </span>
-                                  </Box>
-                                ))}
-                                {isEdited && (
-                                  <Box sx={{ color: 'primary.main' }}>
-                                    {t('teamOpt.timing.edited', 'Edited')}
-                                  </Box>
-                                )}
-                              </Box>
-                            }
-                          >
-                            <ButtonBase
-                              // (an automatic entry has no step to open: shown, not pressed)
-                              aria-disabled={index === undefined}
-                              tabIndex={index === undefined ? -1 : 0}
-                              disableRipple={index === undefined}
-                              onClick={() => {
-                                // (in the detailed view: the moment it starts, pinned, so the panel
-                                // shows it; the view stays open)
-                                if (detail)
-                                  setPin({
-                                    frame: a.start,
-                                    hit: hits.find((h) => h.t === a.start),
-                                  })
-                                onAction?.({
-                                  characterKey,
-                                  start: a.start,
-                                  frames: a.frames,
-                                  text: a.text,
-                                })
-                                if (index !== undefined) onSelect(index)
-                              }}
-                              aria-label={`${name} ${seconds(a.start - start)} s`}
-                              aria-pressed={isSelected}
-                              sx={(theme) => {
-                                const color = laneColor(theme, characterKey)
-                                return {
-                                  position: 'absolute',
-                                  top: 6,
-                                  height: size.lane - 16,
-                                  left: pct(a.start),
-                                  width: `max(4px, calc(${pct(start + a.frames)} - 1px))`,
-                                  px: 0.5,
-                                  justifyContent: 'flex-start',
-                                  overflow: 'hidden',
-                                  // (a block too short for its label: none, else its end fades
-                                  // out rather than cutting a letter; the tooltip names it)
-                                  containerType: 'inline-size',
-                                  '& .tl-label': {
-                                    maskImage:
-                                      'linear-gradient(90deg, #000 calc(100% - 6px), transparent)',
-                                  },
-                                  '@container (max-width: 18px)': {
-                                    '& .tl-label': { visibility: 'hidden' },
-                                  },
-                                  borderRadius: 1,
-                                  fontSize: 11,
-                                  fontWeight: 700,
-                                  fontFamily: 'ui-monospace, monospace',
-                                  whiteSpace: 'nowrap',
-                                  color: a.during
-                                    ? 'text.primary'
-                                    : a.wait
-                                      ? 'text.secondary'
-                                      : theme.palette.getContrastText(color),
-                                  bgcolor: a.during
-                                    ? alpha(color, 0.28)
-                                    : a.wait
-                                      ? 'transparent'
-                                      : alpha(
-                                          color,
-                                          index !== undefined || action
-                                            ? 0.82
-                                            : 0.35
-                                        ),
-                                  // (the action solid, the state it leaves after it tinted)
-                                  ...(a.parts && {
-                                    color: 'text.primary',
-                                    bgcolor: alpha(color, 0.28),
-                                  }),
-                                  backgroundImage: a.parts
-                                    ? `linear-gradient(90deg, ${alpha(color, 0.82)} 0 ${headShare}%, transparent ${headShare}%)`
-                                    : a.wait && !a.during
-                                      ? `repeating-linear-gradient(135deg, ${alpha(theme.palette.text.primary, 0.12)} 0 4px, transparent 4px 8px)`
-                                      : 'none',
-                                  boxShadow: isSelected
-                                    ? `0 0 0 2px ${theme.palette.background.default}, 0 0 0 4px ${theme.palette.primary.main}`
-                                    : isEdited
-                                      ? `inset 0 0 0 2px ${theme.palette.primary.main}`
-                                      : `inset 0 0 0 1px ${alpha(theme.palette.common.black, 0.25)}`,
-                                  zIndex: isSelected ? 2 : 1,
-                                  transition: 'filter .12s, box-shadow .12s',
-                                  cursor:
-                                    index === undefined ? 'default' : 'pointer',
-                                  '&:hover': {
-                                    filter:
-                                      index === undefined
-                                        ? 'none'
-                                        : 'brightness(1.15)',
-                                  },
-                                }
-                              }}
-                            >
+                              )}
+                            </Box>
+                            {seconds(a.start - start)}–
+                            {seconds(a.start - start + a.frames)} s · {a.frames}{' '}
+                            {t('teamOpt.timing.framesShort', 'f')}
+                            {a.parts?.map((p) => (
                               <Box
-                                component="span"
-                                className="tl-label"
-                                sx={{ display: 'block', minWidth: 0, flex: 1 }}
+                                key={p.start}
+                                sx={{
+                                  display: 'flex',
+                                  gap: 1,
+                                  opacity: 0.85,
+                                }}
                               >
-                                {a.parts
-                                  ? `${a.text}${state ? ` · ${state}` : ''}`
-                                  : rangeLabel
+                                <Box
+                                  component="span"
+                                  sx={{
+                                    fontFamily: 'ui-monospace, monospace',
+                                  }}
+                                >
+                                  {p.outOfRange
                                     ? 'OUT'
-                                    : a.during
-                                      ? `${a.during} ${a.text}`
-                                      : a.text}
+                                    : p.during
+                                      ? `${p.during} ${p.text}`
+                                      : p.text}
+                                </Box>
+                                <span>
+                                  {seconds(p.start - start)}–
+                                  {seconds(p.start - start + p.frames)} s
+                                </span>
                               </Box>
-                            </ButtonBase>
-                          </Tooltip>
+                            ))}
+                            {isEdited && (
+                              <Box sx={{ color: 'primary.main' }}>
+                                {t('teamOpt.timing.edited', 'Edited')}
+                              </Box>
+                            )}
+                            {index !== undefined && (
+                              <Box sx={{ color: 'text.secondary' }}>
+                                {touch
+                                  ? t(
+                                      'teamOpt.timeline.openHintTouch',
+                                      'Double-tap to open'
+                                    )
+                                  : t(
+                                      'teamOpt.timeline.openHint',
+                                      'Double-click to open'
+                                    )}
+                              </Box>
+                            )}
+                          </Box>
+                        )
+                        const open = () => {
+                          opened()
+                          onAction?.({
+                            characterKey,
+                            start: a.start,
+                            frames: a.frames,
+                            text: a.text,
+                          })
+                          if (index !== undefined) onSelect(index)
+                        }
+                        const label = a.parts
+                          ? `${a.text}${state ? ` · ${state}` : ''}`
+                          : rangeLabel
+                            ? 'OUT'
+                            : a.during
+                              ? `${a.during} ${a.text}`
+                              : a.text
+                        const color = colorOf(theme, characterKey)
+                        return (
+                          <Region
+                            key={`${a.start}-${a.index ?? (a.wait ? 'wait' : 'entry')}`}
+                            left={pct(a.start)}
+                            width={`max(3px, calc(${pct(start + a.frames)} - 1px))`}
+                            color={color}
+                            label={label}
+                            short={
+                              label
+                                .replace(/\[[^\]]*\]/g, '')
+                                .replace(/ · .*$/, '')
+                                .trim() || label
+                            }
+                            name={
+                              action && !a.wait && !a.parts ? own : undefined
+                            }
+                            aside={`${a.frames} ${t('teamOpt.timing.framesShort', 'f')}`}
+                            strong={!!a.frameKey?.startsWith('burst')}
+                            pressable={index !== undefined}
+                            selected={isSelected}
+                            edited={isEdited}
+                            muted={!!a.wait && !a.parts}
+                            tooltip={tooltip}
+                            ariaLabel={`${name} ${seconds(a.start - start)} s`}
+                            onPick={() =>
+                              setPin({
+                                frame: a.start,
+                                hit: hits.find((h) => h.t === a.start),
+                              })
+                            }
+                            onOpen={open}
+                          >
+                            <Waveform
+                              start={a.start}
+                              end={a.start + a.frames}
+                              marks={marksIn(
+                                characterKey,
+                                a.start,
+                                a.start + a.frames
+                              )}
+                              top={figures ? top : 0}
+                              color={lighten(color, 0.38)}
+                              picked={
+                                pin?.hit?.characterKey === characterKey
+                                  ? pin.hit.t
+                                  : undefined
+                              }
+                            />
+                          </Region>
                         )
                       })}
-                      {/* each hit, a mark under the lane: as tall as its damage */}
-                      {[...(byMember.get(characterKey) ?? [])].map(
-                        ([frame, d]) => (
-                          <Box
-                            key={frame}
-                            sx={(theme) => ({
-                              position: 'absolute',
-                              bottom: 2,
-                              left: pct(frame),
-                              width: '2px',
-                              height: figures ? 3 + 9 * Math.sqrt(d / top) : 5,
-                              borderRadius: 1,
-                              bgcolor: alpha(
-                                laneColor(theme, characterKey),
-                                pin?.hit?.t === frame &&
-                                  pin.hit.characterKey === characterKey
-                                  ? 1
-                                  : 0.9
-                              ),
-                              boxShadow:
-                                pin?.hit?.t === frame &&
-                                pin.hit.characterKey === characterKey
-                                  ? `0 0 0 2px ${tokens.gold}`
-                                  : 'none',
-                            })}
-                          />
-                        )
-                      )}
                     </Box>
                   </Box>
-                  {energy?.gauges[characterKey] && (
-                    <EnergyRow
-                      characterKey={characterKey}
-                      gauge={energy.gauges[characterKey]!}
-                      er={energy.er[characterKey]}
-                      need={erShort(energy, characterKey)}
-                      never={energy.never
-                        .filter((n) => n.character === characterKey)
-                        .map((n) => n.frame)}
-                      value={detail}
-                      store={store}
-                      pin={pin}
-                      start={start}
-                      length={length}
-                      pct={pct}
-                    />
+                  {rows.energy?.gauges[characterKey] && (
+                    <EnergyReveal
+                      order={order}
+                      color={colorOf(theme, characterKey)}
+                      leaving={rows.leaving}
+                      working={rows.working}
+                    >
+                      <EnergyRow
+                        characterKey={characterKey}
+                        gauge={rows.energy.gauges[characterKey]!}
+                        er={rows.energy.er[characterKey]}
+                        need={erShort(rows.energy, characterKey)}
+                        never={rows.energy.never
+                          .filter((n) => n.character === characterKey)
+                          .map((n) => n.frame)}
+                        detail={detail}
+                        store={store}
+                        pin={pin}
+                        start={start}
+                        length={length}
+                        pct={pct}
+                      />
+                    </EnergyReveal>
                   )}
                   {detail && (
                     <TrackGroup
@@ -1405,6 +1917,111 @@ export const RotationTimeline = memo(function RotationTimeline({
                   )}
                 </Box>
               ))}
+              {!detail && (
+                <>
+                  <Box
+                    sx={(th) => ({
+                      display: 'flex',
+                      height: 26,
+                      borderTop: `1px solid ${alpha(th.palette.text.primary, 0.06)}`,
+                    })}
+                  >
+                    <Box sx={[laneLabelSx, groupLabelSx]}>
+                      <GroupToggle
+                        open={groups.open('team')}
+                        label={t(
+                          'teamOpt.timeline.groupTeam',
+                          'Team and enemy'
+                        )}
+                        count={teamTracks.length + (auras.length ? 1 : 0)}
+                        onToggle={() => groups.toggle('team')}
+                      />
+                    </Box>
+                  </Box>
+                  {groups.open('team') && (
+                    <>
+                      {!!auras.length && auraRow}
+                      <TrackGroup
+                        tracks={teamTracks}
+                        color={tokens.gold}
+                        teamData={teamData}
+                        store={store}
+                        pin={pin}
+                        pct={pct}
+                        span={span}
+                      />
+                    </>
+                  )}
+                  <Box
+                    sx={(th) => ({
+                      display: 'flex',
+                      height: 26,
+                      borderTop: `1px solid ${alpha(th.palette.text.primary, 0.06)}`,
+                    })}
+                  >
+                    <Box sx={[laneLabelSx, groupLabelSx]}>
+                      <GroupToggle
+                        open={groups.open('buffs')}
+                        label={t(
+                          'teamOpt.timeline.groupBuffs',
+                          'Buffs and stacks'
+                        )}
+                        count={tracks.filter((x) => x.group !== 'team').length}
+                        onToggle={() => groups.toggle('buffs')}
+                      />
+                    </Box>
+                  </Box>
+                  {groups.open('buffs') &&
+                    members.map(
+                      (characterKey) =>
+                        !!memberTracks(characterKey).length && (
+                          <Box key={characterKey}>
+                            <Box sx={{ display: 'flex', height: 22 }}>
+                              <Box
+                                sx={[
+                                  laneLabelSx,
+                                  groupLabelSx,
+                                  {
+                                    pr: 1.5,
+                                    borderRadius: '0 4px 4px 0',
+                                    boxShadow: `inset 3px 0 0 ${colorOf(theme, characterKey)}`,
+                                  },
+                                ]}
+                              >
+                                <MemberAvatar
+                                  characterKey={characterKey}
+                                  size={16}
+                                />
+                                <Typography
+                                  noWrap
+                                  component="span"
+                                  sx={{
+                                    fontSize: 11.5,
+                                    fontWeight: 600,
+                                    minWidth: 0,
+                                  }}
+                                >
+                                  <CharacterName
+                                    characterKey={characterKey}
+                                    gender={gender}
+                                  />
+                                </Typography>
+                              </Box>
+                            </Box>
+                            <TrackGroup
+                              tracks={memberTracks(characterKey)}
+                              characterKey={characterKey}
+                              teamData={teamData}
+                              store={store}
+                              pin={pin}
+                              pct={pct}
+                              span={span}
+                            />
+                          </Box>
+                        )
+                    )}
+                </>
+              )}
               {/* the damage as it lands (a bar a hit), and as it adds up (the line) */}
               {detail && figures && (
                 <Row
@@ -1464,10 +2081,7 @@ export const RotationTimeline = memo(function RotationTimeline({
                             ml: '-1px',
                             height: `max(2px, ${(d / top) * 70}%)`,
                             borderRadius: '2px 2px 0 0',
-                            bgcolor: alpha(
-                              laneColor(theme, characterKey),
-                              0.85
-                            ),
+                            bgcolor: alpha(colorOf(theme, characterKey), 0.85),
                           })}
                         />
                       )
@@ -1488,47 +2102,36 @@ export const RotationTimeline = memo(function RotationTimeline({
                   zIndex: 2,
                 }}
               >
+                {/* where each rotation starts: a line through every row, under its flag */}
+                {rotationMarks.map(
+                  (m) =>
+                    m.t > start && (
+                      <Box
+                        key={`rot${m.t}`}
+                        aria-hidden
+                        sx={(theme) => ({
+                          position: 'absolute',
+                          top: lineTop,
+                          bottom: 4,
+                          left: pct(m.t),
+                          borderLeft: `1px solid ${m.counted ? alpha(tokens.gold, 0.55) : alpha(theme.palette.text.primary, 0.32)}`,
+                        })}
+                      />
+                    )
+                )}
                 {pin && (
                   <Box
                     sx={{
                       position: 'absolute',
-                      top: 20,
+                      top: lineTop,
                       bottom: 4,
                       left: pct(pin.frame),
-                      width: '2px',
-                      ml: '-1px',
-                      borderRadius: 1,
+                      width: '1px',
                       bgcolor: tokens.gold,
-                      boxShadow: `0 0 8px ${alpha(tokens.gold, 0.6)}`,
+                      '&::before': playheadHead(tokens.gold),
                       transition: `left .16s ${tokens.ease}`,
                       '@media (prefers-reduced-motion: reduce)': {
                         transition: 'none',
-                      },
-                    }}
-                  />
-                )}
-                {/* a ring where a moment was just pinned */}
-                {pin && (
-                  <Box
-                    key={pin.frame}
-                    aria-hidden
-                    sx={{
-                      position: 'absolute',
-                      top: 14,
-                      left: pct(pin.frame),
-                      width: 12,
-                      height: 12,
-                      ml: '-6px',
-                      borderRadius: '50%',
-                      border: `1.5px solid ${tokens.gold}`,
-                      '@keyframes timelinePinRipple': {
-                        from: { opacity: 0.9, transform: 'scale(.4)' },
-                        to: { opacity: 0, transform: 'scale(2.2)' },
-                      },
-                      animation:
-                        'timelinePinRipple .42s cubic-bezier(.2,.8,.2,1) both',
-                      '@media (prefers-reduced-motion: reduce)': {
-                        display: 'none',
                       },
                     }}
                   />
@@ -1537,25 +2140,12 @@ export const RotationTimeline = memo(function RotationTimeline({
                   ref={lineRef}
                   sx={(theme) => ({
                     position: 'absolute',
-                    top: 20,
+                    top: lineTop,
                     bottom: 4,
                     width: '1px',
                     opacity: 0,
-                    bgcolor: alpha(theme.palette.text.primary, 0.6),
-                    boxShadow: `0 0 6px ${alpha(theme.palette.text.primary, 0.35)}`,
+                    bgcolor: alpha(theme.palette.text.primary, 0.35),
                     transition: 'opacity .12s',
-                    // the playhead's head
-                    '&::before': {
-                      content: '""',
-                      position: 'absolute',
-                      top: -3,
-                      left: -2.5,
-                      width: 6,
-                      height: 6,
-                      borderRadius: '50%',
-                      bgcolor: theme.palette.text.primary,
-                      boxShadow: `0 0 8px ${alpha(theme.palette.text.primary, 0.6)}`,
-                    },
                   })}
                 />
               </Box>
@@ -1581,11 +2171,10 @@ export const RotationTimeline = memo(function RotationTimeline({
             />
           ))}
         </Box>
-        {shown && (
+        {detail && shown && (
           <MomentPanel
             frame={shown.frame}
             hit={shown.hit}
-            pinned={!!pin}
             roomy={detail}
             members={members}
             sim={sim}
@@ -1594,13 +2183,10 @@ export const RotationTimeline = memo(function RotationTimeline({
             stats={stats}
             effects={effects}
             damage={figures ? damage : undefined}
-            onUnpin={() => setPin(undefined)}
-          >
-            {pin?.hit && renderHit?.(pin.hit)}
-          </MomentPanel>
+          />
         )}
       </Box>
-    </SizeContext.Provider>
+    </TimelineContext>
   )
 })
 
@@ -1702,10 +2288,176 @@ function energyAt(gauge: EnergyGauge, frame: number) {
   return found
 }
 
+/** A member's ER beside its name while Energy shows (short of what its rotations need: marked) */
+function MemberEr({
+  er,
+  need,
+}: {
+  er: number | undefined
+  /** The ER (%) its counted rotations need, when its build is under it */
+  need: number | undefined
+}) {
+  const { t } = useTranslation('page_team')
+  return (
+    <Tooltip
+      arrow
+      placement="top-start"
+      title={
+        <TipCard
+          title={t('teamOpt.timeline.energyAt', {
+            defaultValue: 'Energy at {{er}}% ER',
+            er: erFigure(er),
+          })}
+          rows={
+            need === undefined
+              ? undefined
+              : [
+                  {
+                    key: 'need',
+                    label: t('teamOpt.timeline.erNeeded', 'Needs'),
+                    value: `${need}%`,
+                    color: 'error.main',
+                  },
+                ]
+          }
+          note={t(
+            'teamOpt.timeline.energyLegend',
+            '● caught  ○ off-field particles  ◆ Energy from a weapon, set or skill'
+          )}
+        />
+      }
+    >
+      <Typography
+        noWrap
+        component="span"
+        sx={{
+          display: 'block',
+          fontSize: 11,
+          lineHeight: 1.35,
+          color: 'text.secondary',
+          ...numSx,
+        }}
+      >
+        <EnerRechIcon
+          titleAccess={t('teamOpt.timeline.energy', 'Energy')}
+          sx={{ fontSize: '1.1em', verticalAlign: '-0.2em', mr: 0.375 }}
+        />
+        {erFigure(er)}%
+        {need !== undefined && (
+          <Box component="span" sx={{ color: 'error.main', fontWeight: 650 }}>
+            {` / ${need}%`}
+          </Box>
+        )}
+      </Typography>
+    </Tooltip>
+  )
+}
+
+/** How long Energy's rows take to go once it is hidden (ms) */
+const ENERGY_FOLD = 320
+
+/**
+ * The Energy the rows draw: the timeline's; while it is worked out again (still shown) the last
+ * one, under a passing light; just hidden, the last one while the rows fold away
+ */
+function useRowsEnergy(energy: TimelineEnergy | undefined, on: boolean) {
+  const [kept, setKept] = useState(energy)
+  if (energy && energy !== kept) setKept(energy)
+  const leaving = !energy && !on && !!kept
+  useEffect(() => {
+    if (!leaving) return undefined
+    const id = setTimeout(() => setKept(undefined), ENERGY_FOLD)
+    return () => clearTimeout(id)
+  }, [leaving])
+  return {
+    energy: energy ?? kept,
+    leaving,
+    working: !energy && on && !!kept,
+  }
+}
+
+/**
+ * A member's Energy row arriving: it unfolds (the lanes under it eased down) and its gauge draws
+ * itself left to right behind a light of the member's colour, each member a little after the one
+ * above (`order`); leaving, it is wiped the same way and folds
+ */
+function EnergyReveal({
+  order,
+  color,
+  leaving,
+  working,
+  children,
+}: {
+  order: number
+  color: string
+  leaving: boolean
+  working: boolean
+  children: ReactNode
+}) {
+  const delay = order * 70
+  return (
+    <Box
+      sx={{
+        display: 'grid',
+        gridTemplateRows: '1fr',
+        animation: leaving
+          ? `energyRowFold 240ms ${ease.silk} ${30 + order * 15}ms forwards`
+          : `energyRowUnfold .42s ${ease.silk} ${delay}ms backwards`,
+        '@keyframes energyRowUnfold': {
+          from: { gridTemplateRows: '0fr', opacity: 0 },
+          to: { gridTemplateRows: '1fr', opacity: 1 },
+        },
+        '@keyframes energyRowFold': {
+          from: { gridTemplateRows: '1fr', opacity: 1 },
+          to: { gridTemplateRows: '0fr', opacity: 0 },
+        },
+        '& > .energy-fold': { minHeight: 0, ...(working && workingSx) },
+        '& .energy-plot': {
+          animation: leaving
+            ? `energyPlotWipe .2s ${ease.silk} forwards`
+            : `energyPlotDraw .9s ${ease.silk} ${delay + 90}ms backwards`,
+        },
+        '@keyframes energyPlotDraw': {
+          from: { clipPath: 'inset(-12px 100% -12px 0)' },
+          to: { clipPath: 'inset(-12px 0 -12px 0)' },
+        },
+        '@keyframes energyPlotWipe': {
+          from: { clipPath: 'inset(-12px 0 -12px 0)' },
+          to: { clipPath: 'inset(-12px 0 -12px 100%)' },
+        },
+        // (the light at the drawing edge: a 200% wide band whose middle crosses the row as it draws)
+        '& .energy-plot::after': {
+          content: '""',
+          position: 'absolute',
+          inset: 0,
+          pointerEvents: 'none',
+          opacity: 0,
+          background: `linear-gradient(90deg, transparent 43%, ${alpha(color, 0.4)} 49.7%, ${alpha('#fff', 0.7)} 50%, transparent 50.25%)`,
+          backgroundSize: '200% 100%',
+          animation: leaving
+            ? 'none'
+            : `energyPlotLight .9s ${ease.silk} ${delay + 90}ms backwards`,
+        },
+        '@keyframes energyPlotLight': {
+          from: { backgroundPosition: '100% 0', opacity: 1 },
+          '85%': { opacity: 1 },
+          to: { backgroundPosition: '0% 0', opacity: 0 },
+        },
+        [reducedMotion]: {
+          animation: 'none',
+          '& .energy-plot, & .energy-plot::after': { animation: 'none' },
+        },
+      }}
+    >
+      <div className="energy-fold">{children}</div>
+    </Box>
+  )
+}
+
 /**
  * A member's Energy under its lane (the timed ER calculator's): its gauge as the rotation fills
- * and spends it at the member's ER, a dot where particles reach it (filled: caught on the field)
- * on the gauge, and at each Burst the Energy it had then (short of what it needs: marked)
+ * and spends it at the member's ER, shaded while it charges and faint while full, a dot where
+ * particles add to it (filled: caught on the field), and a Burst short of Energy marked
  */
 function EnergyRow({
   characterKey,
@@ -1713,7 +2465,7 @@ function EnergyRow({
   er,
   need,
   never,
-  value,
+  detail,
   store,
   pin,
   start,
@@ -1727,346 +2479,365 @@ function EnergyRow({
   need: number | undefined
   /** Its Bursts that never have the Energy (frames) */
   never: readonly number[]
-  /** Its Energy at the moment beside its name (the detailed view; else the readout shows it) */
-  value: boolean
+  /** The detailed view: the gains a full gauge took none of too */
+  detail: boolean
   store: MomentStore
   pin: TimelinePin | undefined
   start: number
   length: number
   pct: (frame: number) => string
 }) {
+  const theme = useTheme()
+  const colorOf = useLaneColor()
   const { t } = useTranslation('page_team')
   const { gender } = useDBMeta()
   const size = useContext(SizeContext)
-  const height = size.track + 10
+  // (avatars only beside the lanes: its ER goes on the line above it, as the name's place is gone)
+  const narrow = narrowNames(size)
+  // its own band under the lane's actions: apart from them, and room under it before the next lane
+  const band = narrow
+    ? { top: 2, height: size.track, below: 7 }
+    : { top: 5, height: size.track, below: 9 }
+  const height = band.top + band.height + band.below
   const end = start + length
-  // (a step line: the Energy at the view's start, then each change in it)
-  const line = useMemo(() => {
+  const full = gauge.capacity - SHORT_ENERGY
+  // (the gauge as steps: each level it holds in the view, and each change between them)
+  const steps = useMemo(() => {
     const x = (frame: number) => ((frame - start) / length) * 1000
-    const y = (energy: number) => 100 - (energy / gauge.capacity) * 100
-    let last =
-      gauge.points.filter((p) => p.frame <= start).at(-1)?.energy ??
-      gauge.points[0]?.energy ??
-      0
-    const points = [`0,${y(last)}`]
+    let energy = energyAt(gauge, start)
+    let from = 0
+    const levels: { key: number; x1: number; x2: number; energy: number }[] = []
+    const changes: { key: number; x: number; from: number; to: number }[] = []
     for (const p of gauge.points) {
-      if (p.frame <= start || p.frame >= end) continue
-      points.push(`${x(p.frame)},${y(last)}`, `${x(p.frame)},${y(p.energy)}`)
-      last = p.energy
+      if (p.frame <= start || p.frame >= end || p.energy === energy) continue
+      levels.push({ key: levels.length, x1: from, x2: x(p.frame), energy })
+      changes.push({
+        key: changes.length,
+        x: x(p.frame),
+        from: energy,
+        to: p.energy,
+      })
+      energy = p.energy
+      from = x(p.frame)
     }
-    points.push(`1000,${y(last)}`)
-    return points.join(' ')
+    levels.push({ key: levels.length, x1: from, x2: 1000, energy })
+    return { levels, changes }
   }, [gauge, start, end, length])
+  const y = (energy: number) => 100 - Math.min(1, energy / gauge.capacity) * 100
   const inView = (frame: number) => frame >= start && frame < end
   const top = (energy: number) =>
-    `calc(3px + ${(1 - energy / gauge.capacity) * (height - 6)}px)`
+    `${band.top + 3 + (1 - Math.min(1, energy / gauge.capacity)) * (band.height - 6)}px`
   return (
     <Row
       indent
       height={height}
-      label={
-        <Tooltip
-          arrow
-          placement="top-start"
-          title={
-            <TipCard
-              title={t('teamOpt.timeline.energyAt', {
-                defaultValue: 'Energy at {{er}}% ER',
-                er: erFigure(er),
-              })}
-              rows={
-                need === undefined
-                  ? undefined
-                  : [
-                      {
-                        key: 'need',
-                        label: t('teamOpt.timeline.erNeeded', 'Needs'),
-                        value: `${need}%`,
-                        color: 'warning.main',
-                      },
-                    ]
-              }
-              note={t(
-                'teamOpt.timeline.energyLegend',
-                '● caught  ○ off-field particles  ◆ Energy from a weapon, set or skill'
-              )}
-            />
-          }
-        >
-          <span>
-            {t('teamOpt.timeline.energy', 'Energy')}
-            <Box
-              component="span"
-              sx={{
-                ml: 0.5,
-                ...numSx,
-                ...(need === undefined
-                  ? { opacity: 0.7 }
-                  : { color: 'warning.main', fontWeight: 650 }),
-              }}
-            >
-              {erFigure(er)}%{need !== undefined && ` / ${need}%`}
-            </Box>
-          </span>
-        </Tooltip>
-      }
-      value={value && <EnergyValue gauge={gauge} store={store} pin={pin} />}
+      accent={colorOf(theme, characterKey)}
+      label={narrow ? <MemberEr er={er} need={need} /> : null}
+      value={<EnergyValue gauge={gauge} store={store} pin={pin} />}
     >
-      <Box
-        component="svg"
-        viewBox="0 0 1000 100"
-        preserveAspectRatio="none"
-        sx={(theme) => ({
-          position: 'absolute',
-          inset: '3px 0 3px 0',
-          width: '100%',
-          height: 'calc(100% - 6px)',
-          overflow: 'visible',
-          color: laneColor(theme, characterKey),
-        })}
-      >
-        <line
-          x1="0"
-          y1="0"
-          x2="1000"
-          y2="0"
-          stroke="currentColor"
-          strokeOpacity="0.25"
-          strokeDasharray="4 4"
-          vectorEffect="non-scaling-stroke"
+      <Box className="energy-plot" sx={{ position: 'absolute', inset: 0 }}>
+        <Box
+          aria-hidden
+          sx={{
+            position: 'absolute',
+            top: band.top,
+            height: band.height,
+            left: 0,
+            right: 0,
+            borderRadius: '4px',
+            bgcolor: alpha(theme.palette.text.primary, 0.035),
+          }}
         />
-        <polygon
-          points={`${line} 1000,100 0,100`}
-          fill="currentColor"
-          fillOpacity="0.14"
-        />
-        <polyline
-          points={line}
-          fill="none"
-          stroke="currentColor"
-          strokeOpacity="0.9"
-          strokeWidth="1.25"
-          vectorEffect="non-scaling-stroke"
-        />
-      </Box>
-      {groupArrivals(gauge.arrivals.filter((a) => inView(a.frame))).map(
-        (group) => {
-          const [first] = group
-          const last = group.at(-1)!
-          // (particles over flat Energy, for the mark's look)
-          const lead = group.find((a) => !a.flat) ?? first
-          const name = (a: EnergyArrival) => (
-            <>
-              {a.item ? (
-                energyItemName(t, a.item)
-              ) : a.source ? (
-                <CharacterName characterKey={a.source} gender={gender} />
-              ) : null}
-              {!a.flat && <> {t('teamOpt.timeline.particles', 'particles')}</>}
-            </>
-          )
-          const kept = (a: EnergyArrival) => a.after - a.before
-          const gain = (a: EnergyArrival) =>
-            `+${Math.round(a.energy * 10) / 10}`
-          // (a gauge filled by it keeps only the rest)
-          const capped = (a: EnergyArrival) => kept(a) < a.energy - 0.05
-          const keptText = (a: EnergyArrival) =>
-            kept(a) < 0.05
-              ? t('teamOpt.timeline.keptNone', 'None, gauge full')
-              : t('teamOpt.timeline.keptSome', {
-                  defaultValue: '+{{kept}}, gauge full',
-                  kept: Math.round(kept(a) * 10) / 10,
-                })
-          const single = group.length === 1
-          return (
-            <SuspenseTooltip
-              key={`${first.frame}-${first.source}-${first.item?.key}-${first.energy}`}
-              arrow
-              disableInteractive
-              title={
-                <TipCard
-                  title={
-                    single
-                      ? name(first)
-                      : t('teamOpt.timeline.energyGains', 'Energy gained')
-                  }
-                  aside={`${seconds(first.frame - start)} s`}
-                  rows={
-                    single
-                      ? [
-                          ...(first.item && first.source
-                            ? [
-                                {
-                                  key: 'from',
-                                  label: t('teamOpt.timeline.from', 'From'),
-                                  value: (
-                                    <CharacterName
-                                      characterKey={first.source}
-                                      gender={gender}
-                                    />
-                                  ),
-                                },
-                              ]
-                            : []),
-                          ...(first.chance !== undefined
-                            ? [
-                                {
-                                  key: 'chance',
-                                  label: t('teamOpt.timeline.chance', 'Chance'),
-                                  value: `${Math.round(first.chance * 100)}%`,
-                                },
-                              ]
-                            : []),
-                          {
-                            key: 'gain',
-                            label: first.flat
-                              ? t('teamOpt.timeline.restored', 'Restored')
-                              : first.caught
-                                ? t('teamOpt.timeline.caught', 'Caught')
-                                : t('teamOpt.timeline.offField', 'Off-field'),
-                            value: gain(first),
-                          },
-                          ...(capped(first)
-                            ? [
-                                {
-                                  key: 'kept',
-                                  label: t('teamOpt.timeline.kept', 'Kept'),
-                                  value: keptText(first),
-                                },
-                              ]
-                            : []),
-                          {
-                            key: 'gauge',
-                            label: t('teamOpt.timeline.gauge', 'Gauge'),
-                            value: `${energyFigure(first.after)}/${gauge.capacity}`,
-                          },
-                        ]
-                      : [
-                          // (each gain as it came, in order: a later one may find the gauge full)
-                          ...group.map((a, i) => ({
-                            key: `gain${i}`,
-                            label: (
-                              <>
-                                {name(a)}
-                                {a.chance !== undefined &&
-                                  ` · ${Math.round(a.chance * 100)}%`}
-                              </>
-                            ),
-                            value: capped(a)
-                              ? `${gain(a)} · ${keptText(a)}`
-                              : gain(a),
-                          })),
-                          {
-                            key: 'gauge',
-                            label: t('teamOpt.timeline.gauge', 'Gauge'),
-                            value: `${energyFigure(first.before)} → ${energyFigure(last.after)}/${gauge.capacity}`,
-                          },
-                        ]
-                  }
+        <Box
+          component="svg"
+          viewBox="0 0 1000 100"
+          preserveAspectRatio="none"
+          aria-hidden
+          sx={{
+            position: 'absolute',
+            top: band.top + 3,
+            height: band.height - 6,
+            left: 0,
+            width: '100%',
+            overflow: 'visible',
+            color: colorOf(theme, characterKey),
+          }}
+        >
+          {steps.levels.map(
+            (l) =>
+              l.energy > 0 &&
+              l.energy < full && (
+                <rect
+                  key={l.key}
+                  x={l.x1}
+                  y={y(l.energy)}
+                  width={Math.max(0, l.x2 - l.x1)}
+                  height={100 - y(l.energy)}
+                  fill="currentColor"
+                  fillOpacity="0.12"
                 />
-              }
-            >
-              <Box
-                sx={(theme) => {
-                  const color = lead.source
-                    ? laneColor(theme, lead.source)
-                    : theme.palette.text.secondary
-                  // (on a full gauge they give nothing: faint and small)
-                  const wasted = last.after - first.before < 0.05
-                  const dot = wasted ? 5 : single ? 7 : 8
-                  return {
-                    position: 'absolute',
-                    left: pct(first.frame),
-                    top: top(last.after),
-                    width: dot,
-                    height: dot,
-                    ml: `${-dot / 2}px`,
-                    mt: `${-dot / 2}px`,
-                    // (flat Energy, from a weapon, set or kit: a diamond)
-                    borderRadius: lead.flat ? '1px' : '50%',
-                    ...(lead.flat && { transform: 'rotate(45deg)' }),
-                    bgcolor: lead.caught
-                      ? color
-                      : theme.palette.contentDark.main,
-                    border: `1.5px solid ${color}`,
-                    opacity: wasted ? 0.35 : 1,
-                    zIndex: 1,
-                  }
-                }}
-              />
-            </SuspenseTooltip>
-          )
-        }
-      )}
-      {gauge.casts
-        .filter((c) => inView(c.frame))
-        .map((c) => {
-          const short = c.short > 0.05
-          // (a short Burst that doesn't wait: a warm-up one, before the counted rotations)
-          const lacking = short && never.includes(c.frame)
-          const color = lacking
-            ? 'error.main'
-            : short
-              ? 'warning.main'
-              : undefined
-          return (
-            <Tooltip
-              key={c.frame}
-              arrow
-              disableInteractive
-              title={
-                <TipCard
-                  title={t('teamOpt.timeline.burst', 'Burst')}
-                  aside={`${seconds(c.frame - start)} s`}
-                  rows={[
-                    {
-                      key: 'energy',
-                      label: t('teamOpt.timeline.energy', 'Energy'),
-                      value: `${energyFigure(c.energy)}/${c.cost}`,
-                      color,
-                    },
-                  ]}
-                  note={
-                    lacking
-                      ? t(
-                          'teamOpt.timeline.burstNever',
-                          'Never enough within 30 s'
-                        )
-                      : short
-                        ? t(
-                            'teamOpt.timeline.burstWarmup',
-                            'Warm-up rotation, not counted: plays short'
-                          )
-                        : undefined
-                  }
-                />
-              }
-            >
-              <Box
-                component="span"
-                sx={{
-                  position: 'absolute',
-                  left: pct(c.frame),
-                  top: 0,
-                  transform: 'translateX(calc(-100% - 2px))',
-                  px: 0.375,
-                  borderRadius: 0.75,
-                  fontSize: 9.5,
-                  fontWeight: 700,
-                  lineHeight: '13px',
-                  whiteSpace: 'nowrap',
-                  ...numSx,
-                  color: color ?? 'text.secondary',
-                  bgcolor: (theme) =>
-                    alpha(theme.palette.contentDark.main, 0.85),
-                  zIndex: 1,
-                }}
+              )
+          )}
+          {steps.levels.map((l) => (
+            <line
+              key={l.key}
+              x1={l.x1}
+              x2={l.x2}
+              y1={y(l.energy)}
+              y2={y(l.energy)}
+              stroke="currentColor"
+              strokeOpacity={l.energy < full ? 0.95 : 0.4}
+              strokeWidth="1.5"
+              vectorEffect="non-scaling-stroke"
+            />
+          ))}
+          {steps.changes.map((c) => (
+            <line
+              key={c.key}
+              x1={c.x}
+              x2={c.x}
+              y1={y(c.from)}
+              y2={y(c.to)}
+              stroke="currentColor"
+              strokeOpacity="0.95"
+              strokeWidth="1.5"
+              vectorEffect="non-scaling-stroke"
+            />
+          ))}
+        </Box>
+        {groupArrivals(gauge.arrivals.filter((a) => inView(a.frame))).map(
+          (group) => {
+            const [first] = group
+            const last = group.at(-1)!
+            // (on a full gauge they give nothing: left out, but in the detailed view faint)
+            const wasted = last.after - first.before < SHORT_ENERGY
+            if (wasted && !detail) return null
+            // (particles over flat Energy, for the mark's look)
+            const lead = group.find((a) => !a.flat) ?? first
+            const name = (a: EnergyArrival) => (
+              <>
+                {a.item ? (
+                  energyItemName(t, a.item)
+                ) : a.source ? (
+                  <CharacterName characterKey={a.source} gender={gender} />
+                ) : null}
+                {!a.flat && (
+                  <> {t('teamOpt.timeline.particles', 'particles')}</>
+                )}
+              </>
+            )
+            const kept = (a: EnergyArrival) => a.after - a.before
+            const gain = (a: EnergyArrival) =>
+              `+${Math.round(a.energy * 10) / 10}`
+            // (a gauge filled by it keeps only the rest)
+            const capped = (a: EnergyArrival) => kept(a) < a.energy - 0.05
+            const keptText = (a: EnergyArrival) =>
+              kept(a) < 0.05
+                ? t('teamOpt.timeline.keptNone', 'None, gauge full')
+                : t('teamOpt.timeline.keptSome', {
+                    defaultValue: '+{{kept}}, gauge full',
+                    kept: Math.round(kept(a) * 10) / 10,
+                  })
+            const single = group.length === 1
+            return (
+              <SuspenseTooltip
+                key={`${first.frame}-${first.source}-${first.item?.key}-${first.energy}`}
+                arrow
+                disableInteractive
+                title={
+                  <TipCard
+                    title={
+                      single
+                        ? name(first)
+                        : t('teamOpt.timeline.energyGains', 'Energy gained')
+                    }
+                    aside={`${seconds(first.frame - start)} s`}
+                    rows={
+                      single
+                        ? [
+                            ...(first.item && first.source
+                              ? [
+                                  {
+                                    key: 'from',
+                                    label: t('teamOpt.timeline.from', 'From'),
+                                    value: (
+                                      <CharacterName
+                                        characterKey={first.source}
+                                        gender={gender}
+                                      />
+                                    ),
+                                  },
+                                ]
+                              : []),
+                            ...(first.chance !== undefined
+                              ? [
+                                  {
+                                    key: 'chance',
+                                    label: t(
+                                      'teamOpt.timeline.chance',
+                                      'Chance'
+                                    ),
+                                    value: `${Math.round(first.chance * 100)}%`,
+                                  },
+                                ]
+                              : []),
+                            {
+                              key: 'gain',
+                              label: first.flat
+                                ? t('teamOpt.timeline.restored', 'Restored')
+                                : first.caught
+                                  ? t('teamOpt.timeline.caught', 'Caught')
+                                  : t('teamOpt.timeline.offField', 'Off-field'),
+                              value: gain(first),
+                            },
+                            ...(capped(first)
+                              ? [
+                                  {
+                                    key: 'kept',
+                                    label: t('teamOpt.timeline.kept', 'Kept'),
+                                    value: keptText(first),
+                                  },
+                                ]
+                              : []),
+                            {
+                              key: 'gauge',
+                              label: t('teamOpt.timeline.gauge', 'Gauge'),
+                              value: `${energyFigure(first.after)}/${gauge.capacity}`,
+                            },
+                          ]
+                        : [
+                            // (each gain as it came, in order: a later one may find the gauge full)
+                            ...group.map((a, i) => ({
+                              key: `gain${i}`,
+                              label: (
+                                <>
+                                  {name(a)}
+                                  {a.chance !== undefined &&
+                                    ` · ${Math.round(a.chance * 100)}%`}
+                                </>
+                              ),
+                              value: capped(a)
+                                ? `${gain(a)} · ${keptText(a)}`
+                                : gain(a),
+                            })),
+                            {
+                              key: 'gauge',
+                              label: t('teamOpt.timeline.gauge', 'Gauge'),
+                              value: `${energyFigure(first.before)} → ${energyFigure(last.after)}/${gauge.capacity}`,
+                            },
+                          ]
+                    }
+                  />
+                }
               >
-                {energyFigure(c.energy)}/{c.cost}
-              </Box>
-            </Tooltip>
-          )
-        })}
+                <Box
+                  sx={(theme) => {
+                    const color = lead.source
+                      ? colorOf(theme, lead.source)
+                      : theme.palette.text.secondary
+                    const surface = theme.palette.contentDark.main
+                    const dot =
+                      wasted || !lead.caught ? 4 : size === ROOMY ? 7 : 6
+                    return {
+                      position: 'absolute',
+                      left: pct(first.frame),
+                      top: top(last.after),
+                      width: dot,
+                      height: dot,
+                      ml: `${-dot / 2}px`,
+                      mt: `${-dot / 2}px`,
+                      // (flat Energy, from a weapon, set or kit: a diamond)
+                      borderRadius: lead.flat ? '1px' : '50%',
+                      ...(lead.flat && { transform: 'rotate(45deg)' }),
+                      bgcolor: lead.caught ? color : surface,
+                      boxShadow: lead.caught
+                        ? `0 0 0 1.5px ${surface}`
+                        : `inset 0 0 0 1px ${color}, 0 0 0 1px ${surface}`,
+                      opacity: wasted ? 0.35 : lead.caught ? 1 : 0.7,
+                      zIndex: 1,
+                    }
+                  }}
+                />
+              </SuspenseTooltip>
+            )
+          }
+        )}
+        {gauge.casts
+          .filter((c) => inView(c.frame))
+          .map((c) => {
+            const short = c.short > SHORT_ENERGY
+            // (a short Burst that doesn't wait: a warm-up one, before the counted rotations)
+            const lacking = short && never.includes(c.frame)
+            const color = short ? 'error.main' : undefined
+            return (
+              <Tooltip
+                key={c.frame}
+                arrow
+                disableInteractive
+                title={
+                  <TipCard
+                    title={t('teamOpt.timeline.burst', 'Burst')}
+                    aside={`${seconds(c.frame - start)} s`}
+                    rows={[
+                      {
+                        key: 'energy',
+                        label: t('teamOpt.timeline.energy', 'Energy'),
+                        value: `${energyFigure(c.energy)}/${c.cost}`,
+                        color,
+                      },
+                    ]}
+                    note={
+                      lacking
+                        ? t(
+                            'teamOpt.timeline.burstNever',
+                            'Never enough within 30 s'
+                          )
+                        : short
+                          ? t(
+                              'teamOpt.timeline.burstWarmup',
+                              'Warm-up rotation, not counted: plays short'
+                            )
+                          : undefined
+                    }
+                  />
+                }
+              >
+                <Box
+                  component="span"
+                  sx={{
+                    position: 'absolute',
+                    left: pct(c.frame),
+                    top: band.top,
+                    height: band.height,
+                    width: 10,
+                    ml: '-5px',
+                    zIndex: 1,
+                  }}
+                >
+                  <Box
+                    component="span"
+                    sx={{
+                      position: 'absolute',
+                      right: 7,
+                      top: 1,
+                      px: 0.375,
+                      borderRadius: 0.75,
+                      fontSize: 9.5,
+                      fontWeight: 700,
+                      lineHeight: '13px',
+                      whiteSpace: 'nowrap',
+                      ...numSx,
+                      color: color ?? 'text.secondary',
+                      bgcolor: alpha(theme.palette.contentDark.main, 0.85),
+                    }}
+                  >
+                    {energyFigure(c.energy)}/{c.cost}
+                  </Box>
+                </Box>
+              </Tooltip>
+            )
+          })}
+      </Box>
     </Row>
   )
 }
@@ -2092,9 +2863,9 @@ function EnergyValue({
 }
 
 /**
- * Beside the timeline's controls: Energy shown or not (`energyToggle`), and while shown how long
- * the Bursts in view waited for it at the members' ER (each member's ER in its tooltip), that none
- * did, or that it is still being worked out
+ * Beside the timeline's controls: Energy shown or not (`energyToggle`), a switch. Its icon turns
+ * while Energy is worked out; its tooltip has each member's ER and how long the Bursts in view
+ * waited for it.
  */
 function EnergyToggle({
   sim,
@@ -2103,6 +2874,7 @@ function EnergyToggle({
   on,
   onChange,
   untimed,
+  short,
 }: {
   sim: SimulationResult
   energy: TimelineEnergy | undefined
@@ -2110,9 +2882,19 @@ function EnergyToggle({
   on: boolean
   onChange: (on: boolean) => void
   untimed?: string
+  /** A narrow screen: the icon and the switch alone (the word is its label) */
+  short?: boolean
 }) {
   const { t } = useTranslation('page_team')
   const { gender } = useDBMeta()
+  // (a click shows here at once: the timelines follow it in a transition)
+  const [pressed, setPressed] = useState(on)
+  const [given, setGiven] = useState(on)
+  if (on !== given) {
+    setGiven(on)
+    setPressed(on)
+  }
+  const [lit, setLit] = useState(false)
   if (untimed)
     return (
       <Tooltip
@@ -2160,12 +2942,12 @@ function EnergyToggle({
             '& svg': { fontSize: 14 },
           }}
         >
-          <BoltIcon />
+          <EnerRechIcon />
           {t('teamOpt.timeline.energyAverage', 'Energy: average')}
         </Box>
       </Tooltip>
     )
-  const ready = on && !!energy
+  const ready = pressed && on && !!energy
   const waited = ready
     ? (sim.stallSpans ?? [])
         .filter((w) => w.energy)
@@ -2176,11 +2958,12 @@ function EnergyToggle({
     energy.never.some(
       (n) => n.frame >= sim.start && n.frame < sim.start + sim.frames
     )
+  const label = t('teamOpt.timeline.energy', 'Energy')
   return (
     <SuspenseTooltip
       arrow
       title={
-        !on ? (
+        !pressed ? (
           <TipCard
             title={t('teamOpt.timeline.energyShow', 'Show Energy')}
             note={t('teamOpt.timeline.energyShowNote', 'At each build’s ER')}
@@ -2201,64 +2984,132 @@ function EnergyToggle({
                 key: k,
                 label: <CharacterName characterKey={k} gender={gender} />,
                 value: `${erFigure(energy.er[k])}%${need === undefined ? '' : ` / ${need}%`}`,
-                color: need === undefined ? undefined : 'warning.main',
+                color: need === undefined ? undefined : 'error.main',
               }
             })}
-            note={t('teamOpt.timeline.energyHide', 'Click to hide')}
+            note={
+              never
+                ? t(
+                    'teamOpt.timeline.energyNever',
+                    'A Burst never has the Energy'
+                  )
+                : waited
+                  ? t('teamOpt.timeline.energyWaited', {
+                      defaultValue: 'Waits {{seconds}} s for Energy',
+                      seconds: seconds(waited),
+                    })
+                  : t('teamOpt.timeline.energyHide', 'Click to hide')
+            }
           />
         )
       }
     >
       <ButtonBase
-        aria-pressed={on}
-        onClick={() => onChange(!on)}
+        aria-pressed={pressed}
+        aria-label={short ? label : undefined}
+        className={
+          [pressed && 'on', pressed && !ready && 'working', lit && 'lit']
+            .filter(Boolean)
+            .join(' ') || undefined
+        }
+        onClick={() => {
+          setPressed(!pressed)
+          setLit(!pressed)
+          onChange(!pressed)
+        }}
+        onAnimationEnd={(e) => {
+          if (e.animationName === 'energyChipLit') setLit(false)
+        }}
         sx={(theme) => ({
-          gap: 0.375,
-          px: 1,
+          gap: 0.625,
+          pl: 0.875,
+          pr: 0.75,
           minHeight: 26,
+          [coarse]: { minHeight: 34, pl: 1.125, pr: 1 },
           flexShrink: 0,
           borderRadius: 999,
           fontSize: 12,
           fontWeight: 650,
           whiteSpace: 'nowrap',
-          ...numSx,
-          color: !on
-            ? 'text.secondary'
-            : never
-              ? 'error.main'
-              : waited
-                ? 'warning.main'
-                : 'text.primary',
-          border: `1px solid ${on ? alpha(theme.palette.text.primary, 0.28) : tokens.hairlineStrong}`,
-          bgcolor: on ? tokens.raised : 'transparent',
+          color: 'text.secondary',
+          border: `1px solid ${tokens.hairlineStrong}`,
+          bgcolor: 'transparent',
           ...quickSx,
           ...focusSx,
           '&:hover': { bgcolor: tokens.hover },
-          '& svg': { fontSize: 14 },
+          '&.on': {
+            color: 'text.primary',
+            borderColor: alpha(tokens.gold, 0.42),
+            bgcolor: alpha(tokens.gold, 0.08),
+          },
+          '&.on:hover': { bgcolor: alpha(tokens.gold, 0.13) },
+          '& .energy-icon': {
+            display: 'inline-flex',
+            transition: `transform .7s ${ease.spring}, color .2s`,
+            '& svg': { fontSize: 14 },
+          },
+          '&.on .energy-icon': {
+            transform: 'rotate(360deg)',
+            color: tokens.gold,
+          },
+          '&.working .energy-icon svg': {
+            animation: 'energyChipSpin .8s linear infinite',
+          },
+          '@keyframes energyChipSpin': { to: { transform: 'rotate(360deg)' } },
+          '& .energy-switch': {
+            position: 'relative',
+            flexShrink: 0,
+            width: 20,
+            height: 11,
+            borderRadius: 999,
+            bgcolor: alpha(theme.palette.text.primary, 0.16),
+            transition: 'background-color .2s',
+            '&::after': {
+              content: '""',
+              position: 'absolute',
+              top: 2,
+              left: 2,
+              width: 7,
+              height: 7,
+              borderRadius: '50%',
+              bgcolor: theme.palette.text.secondary,
+              transition: `transform .32s ${ease.spring}, background-color .2s`,
+            },
+          },
+          '&.on .energy-switch': {
+            bgcolor: tokens.gold,
+            '&::after': {
+              transform: 'translateX(9px)',
+              bgcolor: theme.palette.contentDark.main,
+            },
+          },
+          '&.lit': { animation: `energyChipLit .6s ${ease.silk}` },
+          '@keyframes energyChipLit': {
+            from: { boxShadow: `0 0 0 0 ${alpha(tokens.gold, 0.45)}` },
+            to: { boxShadow: `0 0 0 7px ${alpha(tokens.gold, 0)}` },
+          },
+          [reducedMotion]: {
+            '& .energy-icon, & .energy-switch, & .energy-switch::after': {
+              transition: 'none',
+            },
+            '&.lit, &.working .energy-icon svg': { animation: 'none' },
+          },
         })}
       >
-        <BoltIcon />
-        {!on
-          ? t('teamOpt.timeline.energy', 'Energy')
-          : !energy
-            ? t('teamOpt.timeline.energyWorking', 'Energy…')
-            : never
-              ? t(
-                  'teamOpt.timeline.energyNever',
-                  'A Burst never has the Energy'
-                )
-              : waited
-                ? t('teamOpt.timeline.energyWaited', {
-                    defaultValue: 'Waits {{seconds}} s for Energy',
-                    seconds: seconds(waited),
-                  })
-                : t('teamOpt.timeline.energyEnough', 'Energy enough')}
+        <Box component="span" className="energy-icon">
+          <EnerRechIcon />
+        </Box>
+        {!short && label}
+        <Box component="span" className="energy-switch" aria-hidden />
       </ButtonBase>
     </SuspenseTooltip>
   )
 }
 
 /* ---------- rows of the detailed view ---------- */
+
+/** A row's name line above it, where the names column has room for avatars only */
+const CAPTION = 15
 
 /** A row under the lanes: its label (and its value at the pointed moment), then its plot */
 function Row({
@@ -2267,6 +3118,7 @@ function Row({
   height: given,
   indent,
   top,
+  accent,
   children,
 }: {
   label: ReactNode
@@ -2276,10 +3128,67 @@ function Row({
   indent?: boolean
   /** A section of its own: a hairline above it */
   top?: boolean
+  /** Part of a member's lane: its colour down the edge */
+  accent?: string
   children: ReactNode
 }) {
   const size = useContext(SizeContext)
   const height = given ?? size.track
+  const edge = accent ? `inset 3px 0 0 ${accent}` : undefined
+  // Avatars only beside the lanes: the row's name and value on a line of their own above it, kept
+  // at the strip's left edge as it scrolls
+  if (narrowNames(size) && label !== null)
+    return (
+      <Box
+        sx={(theme) => ({
+          borderTop: top
+            ? `1px solid ${alpha(theme.palette.text.primary, 0.06)}`
+            : undefined,
+        })}
+      >
+        <Box sx={{ display: 'flex', height: CAPTION }}>
+          <Box sx={[laneLabelSx, { boxShadow: edge }]} />
+          <Box sx={{ flex: 1, mr: 1.5, minWidth: 0 }}>
+            <Box
+              sx={(theme) => ({
+                position: 'sticky',
+                left: 'calc(var(--timeline-names) + 6px)',
+                zIndex: 4,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 0.75,
+                maxWidth: 'calc(100vw - var(--timeline-names) - 56px)',
+                height: CAPTION,
+                pr: 0.75,
+                fontSize: 11,
+                lineHeight: 1,
+                color: 'text.secondary',
+                whiteSpace: 'nowrap',
+                bgcolor: theme.palette.contentDark.main,
+                borderRadius: '0 4px 4px 0',
+                '& > span': { fontSize: 11 },
+              })}
+            >
+              <Box
+                component="span"
+                sx={{
+                  minWidth: 0,
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                }}
+              >
+                {label}
+              </Box>
+              {value}
+            </Box>
+          </Box>
+        </Box>
+        <Box sx={{ display: 'flex', alignItems: 'stretch', height }}>
+          <Box sx={[laneLabelSx, { boxShadow: edge }]} />
+          <Box sx={{ position: 'relative', flex: 1, mr: 1.5 }}>{children}</Box>
+        </Box>
+      </Box>
+    )
   return (
     <Box
       sx={(theme) => ({
@@ -2298,6 +3207,7 @@ function Row({
             pl: indent ? (size === ROOMY ? 5.75 : 4.75) : 1.25,
             gap: 0.5,
             '& > span': { fontSize: size.label },
+            boxShadow: edge,
           },
         ]}
       >
@@ -2350,16 +3260,11 @@ function trackInfo(track: TimelineTrack, teamData: TeamData | undefined) {
     teamData
   )
   // a weapon's or set's effect: named by the item (its condition in the tooltip), as the effect's
-  // own name ("After hitting an opponent with a Skill") does not say whose it is
-  const [sheetKey] = track.path
+  // own name ("After hitting an opponent with a Skill") does not say whose it is; a resonance by its
+  // element ("Geo Resonance": "Enduring Rock" in the tooltip)
+  const resonance = !!resonanceElement(track.path)
   const item =
-    track.group !== 'gear' ? undefined : allArtifactSetKeys.includes(
-        sheetKey as ArtifactSetKey
-      ) ? (
-      <ArtifactSetName setKey={sheetKey as ArtifactSetKey} />
-    ) : allWeaponKeys.includes(sheetKey as WeaponKey) ? (
-      <WeaponName weaponKey={sheetKey as WeaponKey} />
-    ) : undefined
+    track.group === 'gear' || resonance ? itemLabel(track) : undefined
   // (a conditional the members' sheets do not list)
   const unlisted = info.name === track.path.join(' · ')
   return {
@@ -2380,8 +3285,8 @@ function trackInfo(track: TimelineTrack, teamData: TeamData | undefined) {
         ? undefined
         : (info.label ?? info.name)
       : (info.label ?? info.name),
-    /** The talent or team effect it is in, by its name ("Scouring Anchor") */
-    source: item ? undefined : info.title,
+    /** The talent or team effect it is in, by its name ("Scouring Anchor", "Enduring Rock") */
+    source: item && !resonance ? undefined : info.title,
     // (an unlisted conditional is the simulation's own bookkeeping, except a weapon's or set's
     // effect: a KQM build's item that the member's own build does not have, still shown)
     internal:
@@ -2416,6 +3321,8 @@ function TrackGroup({
   tracks,
   ...props
 }: TrackProps & { tracks: TimelineTrack[] }) {
+  const theme = useTheme()
+  const colorOf = useLaneColor()
   const { t } = useTranslation('page_team')
   const TRACK = useContext(SizeContext).track
   const steps = tracks.filter((x) => x.kind === 'steps')
@@ -2429,7 +3336,7 @@ function TrackGroup({
   const tint = (theme: Theme, track: TimelineTrack) =>
     track.group === 'gear'
       ? tokens.gold
-      : (color ?? (characterKey ? laneColor(theme, characterKey) : tokens.gold))
+      : (color ?? (characterKey ? colorOf(theme, characterKey) : tokens.gold))
   return (
     <Box sx={{ pb: 0.5 }}>
       {steps.map((track) => (
@@ -2438,6 +3345,7 @@ function TrackGroup({
       {!!buffs.length && (
         <Row
           indent={!!characterKey}
+          accent={characterKey && colorOf(theme, characterKey)}
           height={Math.max(TRACK, buffs.length * 5 + 9)}
           label={
             // (its lines named, top to bottom: hover the label)
@@ -2576,15 +3484,18 @@ function TrackRow({
   pct,
   span,
 }: TrackProps & { track: TimelineTrack }) {
+  const theme = useTheme()
+  const colorOf = useLaneColor()
   const info = useTrackInfo(track, teamData)
   const TRACK = useContext(SizeContext).track
   const tint = (theme: Theme) =>
     track.group === 'gear'
       ? tokens.gold
-      : (color ?? (characterKey ? laneColor(theme, characterKey) : tokens.gold))
+      : (color ?? (characterKey ? colorOf(theme, characterKey) : tokens.gold))
   return (
     <Row
       indent={!!characterKey}
+      accent={characterKey && colorOf(theme, characterKey)}
       height={track.kind === 'steps' ? TRACK + 4 : TRACK}
       label={
         <Tooltip
@@ -2759,6 +3670,133 @@ function DamageValue({
   )
 }
 
+/* ---------- how to open a hit or block ---------- */
+
+const openLearnedKey = 'timeline_open_learned'
+let openLearned: boolean | undefined
+/** Whether a double click (or tap) has opened a hit or block on this device */
+const readOpenLearned = () => {
+  if (openLearned === undefined)
+    try {
+      openLearned = localStorage.getItem(openLearnedKey) === '1'
+    } catch {
+      openLearned = false
+    }
+  return openLearned
+}
+const learnOpen = () => {
+  if (readOpenLearned()) return
+  openLearned = true
+  try {
+    localStorage.setItem(openLearnedKey, '1')
+  } catch {
+    // (kept for this visit only)
+  }
+}
+/** The hint at most this often a visit, even before a double click */
+const OPEN_HINTS_PER_VISIT = 3
+let openHintsShown = 0
+/** How long the hint stays (ms) */
+const OPEN_HINT_MS = 2200
+
+interface OpenHintAt {
+  /** Where the click was, in the strip (px) */
+  x: number
+  y: number
+  /** The strip's width: the note kept inside it */
+  width: number
+  id: number
+}
+
+/**
+ * At a single click on a hit or block, until a double click has opened one: two rings where it was
+ * clicked, a double click's, and a note above them (below near the top) saying how to open it
+ */
+function OpenHint({ at, touch }: { at: OpenHintAt; touch: boolean }) {
+  const { t } = useTranslation('page_team')
+  const below = at.y < 52
+  const dx = Math.min(Math.max(at.x, 100), at.width - 100) - at.x
+  const y = below ? '14px' : 'calc(-100% - 14px)'
+  const from = below ? '6px' : 'calc(-100% - 6px)'
+  return (
+    <Box
+      aria-hidden
+      sx={{
+        position: 'absolute',
+        left: at.x,
+        top: at.y,
+        width: 0,
+        height: 0,
+        zIndex: 8,
+        pointerEvents: 'none',
+        '& .ring': {
+          position: 'absolute',
+          left: 0,
+          top: 0,
+          width: 26,
+          height: 26,
+          borderRadius: '50%',
+          border: `1.5px solid ${alpha(tokens.gold, 0.85)}`,
+          animation: `openHintRing .55s ${ease.silk} both`,
+        },
+        '& .ring + .ring': { animationDelay: '.17s' },
+        '@keyframes openHintRing': {
+          from: { transform: 'translate(-50%, -50%) scale(.3)', opacity: 0.8 },
+          to: { transform: 'translate(-50%, -50%) scale(1.5)', opacity: 0 },
+        },
+        '& .note': {
+          position: 'absolute',
+          left: 0,
+          top: 0,
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: 0.625,
+          px: 1.125,
+          py: 0.5,
+          borderRadius: 999,
+          whiteSpace: 'nowrap',
+          fontSize: 12,
+          fontWeight: 600,
+          color: 'text.primary',
+          bgcolor: tokens.raised,
+          border: `1px solid ${tokens.hairlineStrong}`,
+          boxShadow: '0 8px 24px rgba(0, 0, 0, .38)',
+          transform: `translate(calc(-50% + ${dx}px), ${y})`,
+          animation: `${below ? 'openHintNoteDown' : 'openHintNoteUp'} ${OPEN_HINT_MS}ms ${ease.silk} both`,
+          '& svg': { fontSize: 15, color: tokens.gold },
+        },
+        [`@keyframes ${below ? 'openHintNoteDown' : 'openHintNoteUp'}`]: {
+          '0%': {
+            opacity: 0,
+            transform: `translate(calc(-50% + ${dx}px), ${from}) scale(.94)`,
+          },
+          '14%, 84%': {
+            opacity: 1,
+            transform: `translate(calc(-50% + ${dx}px), ${y}) scale(1)`,
+          },
+          '100%': {
+            opacity: 0,
+            transform: `translate(calc(-50% + ${dx}px), ${y}) scale(1)`,
+          },
+        },
+        [reducedMotion]: {
+          '& .ring': { display: 'none' },
+          '& .note': { animation: 'none' },
+        },
+      }}
+    >
+      <span className="ring" />
+      <span className="ring" />
+      <span className="note">
+        {touch ? <TouchAppRoundedIcon /> : <MouseRoundedIcon />}
+        {touch
+          ? t('teamOpt.timeline.openHintBubbleTouch', 'Double-tap for details')
+          : t('teamOpt.timeline.openHintBubble', 'Double-click for details')}
+      </span>
+    </Box>
+  )
+}
+
 /* ---------- the moment's readout ---------- */
 
 const readoutLabelSx = {
@@ -2767,80 +3805,61 @@ const readoutLabelSx = {
   whiteSpace: 'nowrap',
 } as const
 
+/** The recent damage the readout rates (seconds) */
+const RECENT_DPS_SECONDS = 3
+
 /**
- * The pointed (else the pinned) moment in one line: its time, who is on the field, the enemy's
- * auras, the team's stacks, the hit there and the damage up to it
+ * Beside the controls, the pointed (else the pinned) moment: its time, the pointed member's
+ * Energy, the hit there with its damage and the element it applies, and the damage per second
+ * over the last 3 s. In the detailed window (`brief`), the Energy and the damage up to the moment
+ * (its panel shows the rest).
  */
 function Readout({
   store,
   pin,
   sim,
-  tracks,
   teamData,
   hitAt,
   damage,
   cumulative,
   total,
   brief,
-  panel,
   energy,
-  onUnpin,
+  narrow,
 }: {
   store: MomentStore
-  /** Each member's Energy: the pointed lane's member's, beside the time */
+  /** Each member's Energy: the pointed lane's member's */
   energy?: TimelineEnergy
-  /**
-   * The moment's panel is open under the strip (the writer, pinned): pointing at nothing else,
-   * the readout leaves the moment to it (its time, hit and enemy) and keeps the damage so far
-   */
-  panel?: boolean
-  /**
-   * In the detailed window, where the moment's panel shows the rest: only whether a moment is
-   * pinned, and the damage so far
-   */
+  /** A narrow screen: a line of its own under the controls */
+  narrow?: boolean
+  /** The detailed window: the pointed member's Energy and the damage so far */
   brief?: boolean
+  /** Where the playhead rests (shown when pointing at nothing) */
   pin: TimelinePin | undefined
   sim: SimulationResult
-  /** The team's own stacks (the Polestar Field's…) */
-  tracks: TimelineTrack[]
   teamData: TeamData | undefined
   hitAt: (moment: Moment) => SimHit | undefined
   damage?: (hit: SimHit) => number | undefined
   cumulative: { t: number; total: number }[]
   total: number
-  onUnpin: () => void
 }) {
+  const colorOf = useLaneColor()
   const { t } = useTranslation('page_team')
-  const { gender } = useDBMeta()
   const pointed = useMoment(store)
-  // (a touch screen has no pointer to hover with)
-  const touch = useMediaQuery('(hover: none)')
   const moment = pointed ?? (pin ? { frame: pin.frame } : undefined)
-  const hint = (
-    <Typography noWrap sx={{ ...readoutLabelSx, ml: 0.5, minWidth: 0 }}>
-      {touch
-        ? t('teamOpt.timeline.hintTouch', 'Tap a moment to pin it')
-        : t(
-            'teamOpt.timeline.hintKeys',
-            'Point at a moment · click to pin it · ← → from hit to hit'
-          )}
-    </Typography>
-  )
-  // (as tall as the readout that replaces it on pointing: the timeline under it never moves)
-  if (!moment)
-    return (
-      <Box
-        sx={{
-          display: 'flex',
-          alignItems: 'center',
-          minWidth: 0,
-          flex: 1,
-          height: 28,
-        }}
-      >
-        {hint}
-      </Box>
-    )
+  // (as tall as the controls: the timeline under it never moves; a narrow screen: a whole line
+  // under the controls, never squeezed beside them)
+  const lineSx = {
+    display: 'flex',
+    alignItems: 'center',
+    columnGap: narrow ? 1 : 1.5,
+    minWidth: 0,
+    flex: 1,
+    height: 28,
+    overflow: 'hidden',
+    ...(narrow && { flexBasis: '100%' }),
+  }
+  if (!moment) return <Box sx={lineSx} />
   const hit = pointed ? hitAt(pointed) : pin?.hit
   const frame = hit && pointed ? hit.t : moment.frame
   const lane = pointed?.lane
@@ -2848,96 +3867,45 @@ function Readout({
   const laneEnergy = lane && gauge && (
     <EnergyReadout characterKey={lane} gauge={gauge} frame={frame} />
   )
-  const soFar = damage && total > 0 && (
-    <Typography noWrap sx={{ ...readoutLabelSx, ...numSx, flexShrink: 0 }}>
-      {t('teamOpt.timeline.soFar', {
-        defaultValue: '{{damage}} so far · {{percent}}%',
-        damage: formatDamage(damageUntil(cumulative, frame)),
-        percent: Math.round((damageUntil(cumulative, frame) / total) * 100),
-      })}
-    </Typography>
-  )
-  const unpin = pin && (
-    <Tooltip title={t('teamOpt.timeline.unpin', 'Unpin')}>
-      <IconButton
-        size="small"
-        onClick={onUnpin}
-        aria-label={t('teamOpt.timeline.unpin', 'Unpin')}
-        sx={{ p: 0.375, color: 'primary.main', ...focusSx }}
-      >
-        <PushPinOutlinedIcon sx={{ fontSize: 16 }} />
-      </IconButton>
-    </Tooltip>
-  )
-  if (panel && !pointed)
-    return (
-      <Box
-        sx={{
-          display: 'flex',
-          alignItems: 'center',
-          columnGap: 1.5,
-          minWidth: 0,
-          flex: 1,
-          height: 28,
-        }}
-      >
-        {hint}
-        <Box sx={{ flexGrow: 1 }} />
-        {soFar}
-      </Box>
-    )
+  const figures = !!damage && total > 0
   if (brief)
     return (
-      <Box
-        sx={{
-          display: 'flex',
-          alignItems: 'center',
-          columnGap: 1.5,
-          minWidth: 0,
-          flex: 1,
-          height: 28,
-        }}
-      >
+      <Box sx={lineSx}>
         {laneEnergy}
-        {pin ? (
-          <Typography noWrap sx={{ ...readoutLabelSx, ml: 0.5 }}>
-            {t('teamOpt.timeline.pinnedAt', {
-              defaultValue: 'Pinned at {{seconds}} s',
-              seconds: seconds(pin.frame - sim.start),
+        <Box sx={{ flexGrow: 1 }} />
+        {figures && (
+          <Typography
+            noWrap
+            sx={{ ...readoutLabelSx, ...numSx, flexShrink: 0 }}
+          >
+            {t('teamOpt.timeline.soFar', {
+              defaultValue: '{{damage}} so far · {{percent}}%',
+              damage: formatDamage(damageUntil(cumulative, frame)),
+              percent: Math.round(
+                (damageUntil(cumulative, frame) / total) * 100
+              ),
             })}
           </Typography>
-        ) : (
-          !laneEnergy && hint
         )}
-        <Box sx={{ flexGrow: 1 }} />
-        {soFar}
-        {unpin}
       </Box>
     )
-  const onField = hit?.onField ?? onFieldAt(sim, frame)
-  const auras = aurasAt(sim, frame)
   const d = hit && damage?.(hit)
+  const element = hit && appliedElement(sim, hit)
+  // (the damage of the hits in the last 3 s, per second; near the start, over the time played)
+  const recentFrames = Math.min(RECENT_DPS_SECONDS * FPS, frame - sim.start)
+  const recent =
+    figures && recentFrames > 0
+      ? (damageUntil(cumulative, frame) -
+          damageUntil(cumulative, frame - recentFrames)) /
+        Math.max(1, recentFrames / FPS)
+      : undefined
   return (
-    <Box
-      aria-live="off"
-      sx={{
-        display: 'flex',
-        alignItems: 'center',
-        // (one line, always as tall as the hint it replaces: the chart under it never moves;
-        // what does not fit is cut, the detailed view has the rest)
-        flexWrap: 'nowrap',
-        columnGap: 1.5,
-        minWidth: 0,
-        flex: 1,
-        height: 28,
-        overflow: 'hidden',
-      }}
-    >
+    <Box aria-live="off" sx={lineSx}>
       <Typography
         sx={{
           fontSize: 14,
           fontWeight: 650,
-          minWidth: 58,
+          flexShrink: 0,
           whiteSpace: 'nowrap',
           color: pointed ? 'text.primary' : 'primary.main',
           ...numSx,
@@ -2946,66 +3914,78 @@ function Readout({
         {seconds(frame - sim.start)} s
       </Typography>
       {laneEnergy}
-      {onField && (
+      {hit && (
         <Box
-          sx={{ display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0 }}
+          sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}
         >
-          <MemberAvatar characterKey={onField} size={18} />
-          <Typography noWrap sx={{ fontSize: 12.5, fontWeight: 600 }}>
-            <CharacterName characterKey={onField} gender={gender} />
-          </Typography>
-        </Box>
-      )}
-      {!!sim.auras && (
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-          <Box component="span" sx={readoutLabelSx}>
-            {t('teamOpt.timeline.enemyShort', 'Enemy')}
+          <Box
+            sx={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 0.75,
+              minWidth: 0,
+            }}
+          >
+            <Box
+              sx={(theme) => ({
+                width: 8,
+                height: 8,
+                borderRadius: 999,
+                flexShrink: 0,
+                bgcolor: colorOf(theme, hit.characterKey),
+              })}
+            />
+            <Typography
+              noWrap
+              sx={{
+                fontSize: 12.5,
+                fontWeight: 600,
+                minWidth: 0,
+                color: (theme) =>
+                  hitColor(theme, teamData?.[hit.characterKey]?.target, hit),
+              }}
+            >
+              {hit.label}
+            </Typography>
           </Box>
-          {auras.length ? (
-            <AuraChips auras={auras} />
-          ) : (
-            <Box component="span" sx={{ ...readoutLabelSx, opacity: 0.6 }}>
-              {t('teamOpt.timeline.noAura', 'no aura')}
+          {d !== undefined && (
+            <Typography
+              sx={{ fontSize: 12.5, fontWeight: 650, flexShrink: 0, ...numSx }}
+            >
+              {formatDamage(d, true)}
+            </Typography>
+          )}
+          {element && (
+            <Box component="span" sx={{ display: 'inline-flex', ml: 0.75 }}>
+              <AppliedElement element={element} short={narrow} />
             </Box>
           )}
         </Box>
       )}
-      {tracks
-        .filter((x) => x.kind === 'steps')
-        .map((track) => (
-          <ReadoutTrack
-            key={track.key}
-            track={track}
-            teamData={teamData}
-            frame={frame}
-          />
-        ))}
-      {hit && (
+      <Box sx={{ flexGrow: 1 }} />
+      {recent !== undefined && (
         <Box
-          sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0 }}
+          sx={{
+            display: 'inline-flex',
+            alignItems: 'baseline',
+            gap: 0.5,
+            flexShrink: 0,
+            ...numSx,
+          }}
         >
           <Box
-            sx={(theme) => ({
-              width: 8,
-              height: 8,
-              borderRadius: 999,
-              flexShrink: 0,
-              bgcolor: laneColor(theme, hit.characterKey),
-            })}
-          />
-          <Typography noWrap sx={{ fontSize: 12.5, fontWeight: 600 }}>
-            {hit.label}
-          </Typography>
-          {d !== undefined && (
-            <Typography sx={{ fontSize: 12.5, fontWeight: 650, ...numSx }}>
-              {formatDamage(d, true)}
-            </Typography>
-          )}
+            component="span"
+            sx={{ fontSize: 13, fontWeight: 700, color: 'text.primary' }}
+          >
+            {formatDamage(recent)}
+          </Box>
+          <Box component="span" sx={readoutLabelSx}>
+            {narrow
+              ? t('teamOpt.timeline.recentDpsShort', 'DPS 3 s')
+              : t('teamOpt.timeline.recentDps', 'DPS, last 3 s')}
+          </Box>
         </Box>
       )}
-      <Box sx={{ flexGrow: 1 }} />
-      {soFar}
-      {unpin}
     </Box>
   )
 }
@@ -3020,6 +4000,7 @@ function EnergyReadout({
   gauge: EnergyGauge
   frame: number
 }) {
+  const colorOf = useLaneColor()
   return (
     <Box
       sx={{ display: 'flex', alignItems: 'center', gap: 0.5, flexShrink: 0 }}
@@ -3027,7 +4008,7 @@ function EnergyReadout({
       <MemberAvatar characterKey={characterKey} size={18} />
       <Box
         sx={(theme) => {
-          const color = laneColor(theme, characterKey)
+          const color = colorOf(theme, characterKey)
           return {
             display: 'inline-flex',
             alignItems: 'center',
@@ -3045,45 +4026,11 @@ function EnergyReadout({
           }
         }}
       >
-        <BoltIcon />
+        <EnerRechIcon />
         {energyFigure(energyAt(gauge, frame))}
         <Box component="span" sx={{ color: 'text.secondary', fontWeight: 600 }}>
           /{gauge.capacity}
         </Box>
-      </Box>
-    </Box>
-  )
-}
-
-function ReadoutTrack({
-  track,
-  teamData,
-  frame,
-}: {
-  track: TimelineTrack
-  teamData: TeamData | undefined
-  frame: number
-}) {
-  const info = useTrackInfo(track, teamData)
-  const shortName = useShortName()
-  const value = trackTextAt(track, frame)
-  return (
-    <Box
-      sx={{ display: 'flex', alignItems: 'baseline', gap: 0.5, minWidth: 0 }}
-    >
-      <Typography noWrap component="span" sx={readoutLabelSx}>
-        <Suspense fallback="…">{shortName(track, info)}</Suspense>
-      </Typography>
-      <Box
-        component="span"
-        sx={{
-          fontSize: 12.5,
-          fontWeight: 650,
-          color: value ? 'text.primary' : 'text.disabled',
-          ...numSx,
-        }}
-      >
-        {value || '–'}
       </Box>
     </Box>
   )
@@ -3108,7 +4055,6 @@ export interface MomentStat {
 function MomentPanel({
   frame,
   hit,
-  pinned,
   roomy,
   members,
   sim,
@@ -3117,14 +4063,12 @@ function MomentPanel({
   stats,
   effects,
   damage,
-  onUnpin,
   children,
 }: {
   /** In the detailed window: more room in each card */
   roomy?: boolean
   frame: number
   hit: SimHit | undefined
-  pinned: boolean
   members: CharacterKey[]
   sim: SimulationResult
   tracks: TimelineTrack[]
@@ -3132,9 +4076,9 @@ function MomentPanel({
   stats?: Partial<Record<CharacterKey, MomentStat[]>>
   effects?: MomentEffects
   damage?: (hit: SimHit) => number | undefined
-  onUnpin: () => void
   children?: ReactNode
 }) {
+  const colorOf = useLaneColor()
   const { t } = useTranslation('page_team')
   const { gender } = useDBMeta()
   const onField = hit?.onField ?? onFieldAt(sim, frame)
@@ -3149,7 +4093,7 @@ function MomentPanel({
     <Box
       sx={(theme) => ({
         borderRadius: 2.5,
-        border: `1px solid ${pinned ? alpha(tokens.gold, 0.35) : theme.palette.divider}`,
+        border: `1px solid ${theme.palette.divider}`,
         bgcolor: tokens.inset,
         overflow: 'hidden',
         transition: 'border-color .16s',
@@ -3174,7 +4118,7 @@ function MomentPanel({
             fontWeight: 650,
             letterSpacing: '-0.01em',
             minWidth: 72,
-            color: pinned ? 'primary.main' : 'text.primary',
+            color: 'text.primary',
             ...numSx,
           }}
         >
@@ -3219,19 +4163,6 @@ function MomentPanel({
               </Box>
             )}
           </Box>
-        )}
-        <Box sx={{ flexGrow: 1 }} />
-        {pinned && (
-          <Tooltip title={t('teamOpt.timeline.unpin', 'Unpin')}>
-            <IconButton
-              size="small"
-              onClick={onUnpin}
-              aria-label={t('teamOpt.timeline.unpin', 'Unpin')}
-              sx={{ p: 0.5, ...quickSx, ...focusSx }}
-            >
-              <CloseIcon sx={{ fontSize: 16 }} />
-            </IconButton>
-          </Tooltip>
         )}
       </Box>
       {/* the team's own stacks and buffs (a resonance, the Polestar Field…): a section of its own */}
@@ -3328,8 +4259,8 @@ function MomentPanel({
                       fontSize: 10.5,
                       fontWeight: 650,
                       lineHeight: '18px',
-                      color: laneColor(theme, characterKey),
-                      bgcolor: alpha(laneColor(theme, characterKey), 0.14),
+                      color: colorOf(theme, characterKey),
+                      bgcolor: alpha(colorOf(theme, characterKey), 0.14),
                     })}
                   >
                     {t('teamOpt.timeline.onField', 'On field')}
@@ -3474,6 +4405,7 @@ function Meter({
   effects?: MomentEffects
   characterKey?: CharacterKey
 }) {
+  const colorOf = useLaneColor()
   const info = useTrackInfo(track, teamData)
   const shortName = useShortName()
   const now = trackValueAt(track, frame)
@@ -3540,9 +4472,7 @@ function Meter({
             height: '100%',
             width: `${(value / track.max) * 100}%`,
             borderRadius: 999,
-            bgcolor: characterKey
-              ? laneColor(theme, characterKey)
-              : tokens.gold,
+            bgcolor: characterKey ? colorOf(theme, characterKey) : tokens.gold,
             transition: `width .18s ${tokens.ease}`,
             '@media (prefers-reduced-motion: reduce)': { transition: 'none' },
           })}
@@ -3701,6 +4631,7 @@ function BuffRow({
   /** On all rotation (folded under its toggle): a fainter mark */
   quiet?: boolean
 }) {
+  const colorOf = useLaneColor()
   const { t } = useTranslation('page_team')
   const [track] = tracks
   const info = useTrackInfo(track, teamData)
@@ -3729,7 +4660,7 @@ function BuffRow({
             track.group === 'gear'
               ? alpha(tokens.gold, quiet ? 0.35 : 0.8)
               : characterKey
-                ? alpha(laneColor(theme, characterKey), quiet ? 0.35 : 0.85)
+                ? alpha(colorOf(theme, characterKey), quiet ? 0.35 : 0.85)
                 : alpha(theme.palette.text.primary, quiet ? 0.18 : 0.35),
         })}
       />
@@ -3925,6 +4856,25 @@ function MomentLabel({ children }: { children: ReactNode }) {
       {children}
     </Typography>
   )
+}
+
+/** A playhead's head: a small triangle on top of its line */
+const playheadHead = (color: string) => ({
+  content: '""',
+  position: 'absolute',
+  top: -4,
+  left: -3.5,
+  width: 8,
+  height: 5,
+  bgcolor: color,
+  clipPath: 'polygon(0 0, 100% 0, 50% 100%)',
+})
+
+/** A group's toggle: past the names column where that is narrow (a phone's, avatars only) */
+const groupLabelSx = {
+  width: 'auto',
+  minWidth: 'var(--timeline-names)',
+  zIndex: 4,
 }
 
 const laneLabelSx = (theme: Theme) => ({

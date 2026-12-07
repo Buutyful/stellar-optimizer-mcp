@@ -63,7 +63,7 @@ export {
 } from './ruleConditionals'
 export { tabStartsWithoutEnergy } from './teamEnemy'
 export { writtenTeamReplay } from './teamReplay'
-export type { TeamOptHit } from './teamRotationHits'
+export type { AttackHitData, TeamOptHit } from './teamRotationHits'
 export {
   attackDamageOutcomes,
   attackHitData,

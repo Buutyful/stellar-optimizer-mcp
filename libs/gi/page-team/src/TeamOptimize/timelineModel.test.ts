@@ -2,6 +2,7 @@ import type { SimHit, SimulationResult } from '@genshin-optimizer/engine/sim'
 import { describe, expect, it } from 'vitest'
 import type { TimelineTrack } from './timelineModel'
 import {
+  appliedElement,
   groupArrivals,
   rotationConditions,
   timelineTracks,
@@ -231,5 +232,27 @@ describe('a member’s Energy gains as marks', () => {
       [160],
       [400],
     ])
+  })
+})
+
+describe('a hit’s marks on the timeline', () => {
+  it('names the element a hit applied, matched by when, whose and which', () => {
+    const sim = {
+      applications: [
+        {
+          t: 12,
+          characterKey: 'Ganyu',
+          label: 'Frostflake',
+          element: 'cryo',
+          durability: 25,
+        },
+      ],
+    } as unknown as SimulationResult
+    expect(
+      appliedElement(sim, { t: 12, characterKey: 'Ganyu', label: 'Frostflake' })
+    ).toBe('cryo')
+    expect(
+      appliedElement(sim, { t: 12, characterKey: 'Ganyu', label: 'Bloom' })
+    ).toBeUndefined()
   })
 })

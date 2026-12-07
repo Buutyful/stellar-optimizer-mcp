@@ -232,6 +232,18 @@ export function onFieldAt(
   return found?.characterKey ?? sim.actions[0]?.characterKey
 }
 
+/** The element a hit applied through its ICD (with the simulation's `auraTimeline`) */
+export const appliedElement = (
+  sim: SimulationResult,
+  hit: Pick<SimHit, 't' | 'characterKey' | 'label'>
+) =>
+  sim.applications?.find(
+    (a) =>
+      a.t === hit.t &&
+      a.characterKey === hit.characterKey &&
+      a.label === hit.label
+  )?.element
+
 /** The rotation's damaging hits (no markers), in time order */
 export const damagingHits = (sim: SimulationResult): SimHit[] =>
   sim.hits.filter(

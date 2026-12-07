@@ -80,15 +80,16 @@ import {
   useSyncExternalStore,
 } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
+import { AttackEditor } from './AttackEditor'
 import { useAttackInfo, variantColor } from './AttackName'
 import type { TeamBuff } from './buffs'
-import { useTeamBuffs } from './buffs'
+import { buffsForAttacker, useTeamBuffs } from './buffs'
 import { useDraftEnergy } from './draftEnergy'
 import { FrameDataPanel } from './FrameDataPanel'
 import { MemberAvatar } from './MemberAvatar'
 import { RotationCode } from './RotationCode'
 import { TemplatesButton } from './RotationTemplates'
-import type { TimelineMoment, TimelinePin } from './RotationTimeline'
+import type { TimelineMoment } from './RotationTimeline'
 import { laneColor, RotationTimeline, SHORT_SCREEN } from './RotationTimeline'
 import type { RotationTimingSettings } from './RotationTiming'
 import {
@@ -140,11 +141,9 @@ import {
 import { starterRotation, templateText } from './rotationText'
 import { teamQuickTokens, teamSyntaxRows } from './rotationWriterHints'
 import { TimelineDetailDialog } from './TimelineDetailDialog'
-import {
-  TimelineHitStats,
-  useMomentFigures,
-  useTimelineFigures,
-} from './TimelineFigures'
+import { useMomentFigures, useTimelineFigures } from './TimelineFigures'
+import type { AuraKey } from './timelineModel'
+import { aurasAt } from './timelineModel'
 import {
   Disclosure,
   focusSx,
@@ -160,7 +159,7 @@ import {
   useEnergyTimeline,
 } from './useEnergyTimeline'
 import type { TeamOptUpdate } from './useTeamOpt'
-import { kqmRotationView } from './useTeamOpt'
+import { kqmRotationView, useTeamOpt } from './useTeamOpt'
 
 /**
  * "Write rotation": the rotation as players write it ("Zibai E N1 E N4 Q …"), turned into each
@@ -690,6 +689,8 @@ export function insertWord(
   })
 }
 
+const noop = () => undefined
+
 function WriterModal({
   teamId,
   members,
@@ -945,8 +946,6 @@ function WriterModal({
     return played
   }, [primed, playArgs, sacHolders])
   const result = sacHolders.length ? sacPreview?.result : basicResult
-  // (the moment pinned: the same in the timeline here and in the detailed window)
-  const [timelinePin, setTimelinePin] = useState<TimelinePin>()
   const [sacView, setSacView] = useState<'used' | 'skipped'>()
   const [sacEnergyOpen, setSacEnergyOpen] = useState(false)
   // The timeline's rotations: the last one counted, or every one played (the opener before them)
@@ -1182,8 +1181,6 @@ function WriterModal({
           aria-label={t('teamOpt.timeline.rotationsShown', 'Rotations shown')}
           value={wholeAsked ? 'all' : 'last'}
           onChange={(value) => {
-            // (a pinned moment is the other play's)
-            setTimelinePin(undefined)
             setWholeAsked(value === 'all')
             if (value !== 'all') setWhole(undefined)
           }}
@@ -1222,7 +1219,7 @@ function WriterModal({
     // (on the KQM tab, the KQM builds' effects: never the members' own)
     buffs: figures ? teamBuffs : kqmBuffs,
     damage: timelineFigures.damage,
-    renderHit,
+    onHit: openHit,
     onSelect: selectStep,
     control: rotationsControl,
     countedFrom:
@@ -1256,32 +1253,57 @@ function WriterModal({
     figures || !!kqmOverrides,
     figures ? undefined : kqmOverrides
   )
-  const renderHit = useCallback(
+  // a hit double-clicked on the timeline: its attack window, read only (as the KQM tab opens one)
+  const [teamOpt] = useTeamOpt(teamId)
+  const [openedHit, setOpenedHit] = useState<{
+    hit: SimHit
+    characterKey: CharacterKey
+    attack: TeamOptAttack
+    moment: { seconds: number; auras: AuraKey[] }
+  }>()
+  const openHit = useCallback(
     (hit: SimHit) => {
-      // (the KQM tab before its first builds: nothing to work a hit's damage out with)
-      if (!figures && !kqmOverrides)
-        return (
-          <Typography sx={type.label}>
-            {t(
-              'teamOpt.writer.hitNeedsBuilds',
-              'Its damage shows once KQM builds are generated.'
-            )}
-          </Typography>
-        )
       const found = timelineFigures.attackOf?.(hit)
-      return (
-        found && (
-          <TimelineHitStats
-            teamId={teamId}
-            characterKey={found.characterKey}
-            attack={found.attack}
-            overrides={figures ? undefined : kqmOverrides}
-          />
-        )
-      )
+      const sim = timelineSim ?? result?.sim
+      if (!found || !sim) return
+      setOpenedHit({
+        hit,
+        characterKey: found.characterKey,
+        attack: found.attack,
+        moment: {
+          seconds: (hit.t - sim.start) / 60,
+          auras: aurasAt(sim, hit.t),
+        },
+      })
     },
-    [figures, kqmOverrides, timelineFigures, teamId, t]
+    [timelineFigures, timelineSim, result]
   )
+  // (the opened member's hits in play order: the window steps through them)
+  const openedMember = openedHit?.characterKey
+  const memberHits = useMemo(() => {
+    const sim = timelineSim ?? result?.sim
+    const attackOf = timelineFigures.attackOf
+    if (!openedMember || !sim || !attackOf) return []
+    return sim.hits
+      .filter((h) => h.characterKey === openedMember && attackOf(h))
+      .sort((a, b) => a.t - b.t)
+  }, [openedMember, timelineSim, result, timelineFigures])
+  const openedIndex = openedHit ? memberHits.indexOf(openedHit.hit) : -1
+  const hitStepper =
+    openedIndex < 0
+      ? undefined
+      : {
+          index: openedIndex,
+          total: memberHits.length,
+          onPrev:
+            openedIndex > 0
+              ? () => openHit(memberHits[openedIndex - 1])
+              : undefined,
+          onNext:
+            openedIndex < memberHits.length - 1
+              ? () => openHit(memberHits[openedIndex + 1])
+              : undefined,
+        }
   // (a step's block: its timing opened; the latest toggle, which reads the panel's state)
   const toggleTimingRef = useRef(toggleTiming)
   toggleTimingRef.current = toggleTiming
@@ -1317,7 +1339,6 @@ function WriterModal({
       next.rotations !== timing.rotations ||
       next.countOpener !== timing.countOpener
     ) {
-      setTimelinePin(undefined)
       setWhole(undefined)
     }
     setTiming(next)
@@ -1946,10 +1967,9 @@ function WriterModal({
                                 ),
                               },
                             ]}
-                            onChange={(value) => {
-                              setTimelinePin(undefined)
+                            onChange={(value) =>
                               setSacView(value as 'used' | 'skipped')
-                            }}
+                            }
                           />
                         )}
                         <Button
@@ -2047,12 +2067,7 @@ function WriterModal({
                       shown?.rotation ?? result.rotation,
                       timelineSim ?? result.sim
                     )}
-                    stats={detailOpen ? undefined : momentStats}
-                    effects={detailOpen ? undefined : momentEffects}
-                    onMoment={momentOn && !detailOpen ? setMoment : undefined}
                     onOpenDetail={openDetail}
-                    pinned={timelinePin}
-                    onPin={setTimelinePin}
                   />
                   {/* the detailed timeline: its own large window */}
                   <TimelineDetailDialog
@@ -2067,16 +2082,41 @@ function WriterModal({
                         timelineSim ?? result.sim
                       )}
                       detail
-                      // (a bar here: its step selected and its moment pinned; the window stays,
-                      // where the simple timeline's bar opens the step's timing)
+                      // (a bar double-clicked here: its step selected; the window stays, where
+                      // the simple timeline's bar opens the step's timing)
                       onSelect={setSelectedStep}
                       stats={momentStats}
                       effects={momentEffects}
                       onMoment={momentOn ? setMoment : undefined}
-                      pinned={timelinePin}
-                      onPin={setTimelinePin}
                     />
                   </TimelineDetailDialog>
+                  {openedHit && (
+                    <AttackEditor
+                      open
+                      readOnly
+                      overrides={figures ? undefined : kqmOverrides}
+                      onClose={() => setOpenedHit(undefined)}
+                      teamId={teamId}
+                      characterKey={openedHit.characterKey}
+                      data={teamData?.[openedHit.characterKey]?.target}
+                      attack={openedHit.attack}
+                      moment={openedHit.moment}
+                      stepper={hitStepper}
+                      buffs={buffsForAttacker(
+                        (figures ? teamBuffs : kqmBuffs) ?? [],
+                        openedHit.characterKey
+                      )}
+                      mainStatAssumptionLevel={teamOpt.assumeMaxMain ? 20 : 0}
+                      members={members}
+                      onField={
+                        (figures ? teamOpt.onField : teamOpt.kqm?.onField) ??
+                        openedHit.characterKey
+                      }
+                      onChange={noop}
+                      onDuplicate={noop}
+                      onRemove={noop}
+                    />
+                  )}
                 </WriterSection>
                 <WriterSection
                   title={t('teamOpt.writer.hitsTitle', 'Hits per rotation')}
