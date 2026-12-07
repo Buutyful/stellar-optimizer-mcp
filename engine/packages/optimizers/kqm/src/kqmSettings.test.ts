@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import { isLimitedFiveStar } from './kqmSettings'
+import { hasFreeConstellation, isLimitedFiveStar } from './kqmSettings'
+
+describe('hasFreeConstellation', () => {
+  it('a 5★ of the free constellation event has one', () => {
+    expect(hasFreeConstellation('YaeMiko')).toBe(true)
+    expect(hasFreeConstellation('HuTao')).toBe(true)
+  })
+  it('another limited 5★, a standard 5★ or a 4★ has none', () => {
+    expect(hasFreeConstellation('Anastasya')).toBe(false)
+    expect(hasFreeConstellation('Qiqi')).toBe(false)
+    expect(hasFreeConstellation('Alyosha')).toBe(false)
+  })
+})
 
 describe('isLimitedFiveStar', () => {
   it('a limited banner 5★ is', () => {

@@ -26,6 +26,7 @@ export {
 export { backgroundKqmReplay, backgroundTeamReplay } from './kqmReplayClient'
 export { kqmTeamSensitivity } from './kqmSensitivity'
 export {
+  hasFreeConstellation,
   isLimitedFiveStar,
   KQM_ER_DEFAULT,
   KQM_TALENT_DEFAULT,
