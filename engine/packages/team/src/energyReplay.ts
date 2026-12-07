@@ -3,13 +3,14 @@ import {
   energyGauges,
   energyTraceFromRotation,
   SHORT_ENERGY,
+  weaponTriggersFromRotation,
 } from '@genshin-optimizer/engine/energy'
 import {
   energyCalcData,
   STEADY_COUNTED,
   STEADY_REPEATS,
 } from '@genshin-optimizer/engine/sim'
-import type { CharacterKey } from '@genshin-optimizer/gi/consts'
+import type { CharacterKey, WeaponKey } from '@genshin-optimizer/gi/consts'
 import type { TeamOptEnergyCalculator } from '@genshin-optimizer/gi/db'
 import { favoniusCritChances, favoniusHolders } from './favoniusCrit'
 import type { WrittenOptions, WrittenRotation } from './writtenRotation'
@@ -38,6 +39,16 @@ export interface EnergyReplay {
   waits: Partial<Record<CharacterKey, number[]>>
   /** Bursts that never had the Energy within 30 s: their member and frame */
   never: { character: CharacterKey; frame: number }[]
+  /**
+   * Its members' energy weapons that would have given Energy but were on cooldown: whose, which,
+   * when (on the gauges' clock) and when it was ready again
+   */
+  skipped: {
+    character: CharacterKey
+    weapon: WeaponKey
+    frame: number
+    ready: number
+  }[]
 }
 
 /**
@@ -158,7 +169,23 @@ export async function replayWithEnergy(
     const next = shortfalls.find(
       (s) => !never.has(id(s)) && s.frame >= heldFrom
     )
-    if (!next || replay >= MAX_REPLAYS)
+    if (!next || replay >= MAX_REPLAYS) {
+      const skipped: EnergyReplay['skipped'] = []
+      weaponTriggersFromRotation(
+        sim,
+        keys,
+        1,
+        undefined,
+        (frame, character, weapon, ready) => {
+          if (loadout.weapons[character] === weapon)
+            skipped.push({
+              character,
+              weapon,
+              frame: frame - sim.start,
+              ready: ready - sim.start,
+            })
+        }
+      )
       return {
         played,
         gauges,
@@ -166,7 +193,9 @@ export async function replayWithEnergy(
         never: shortfalls
           .filter((s) => never.has(id(s)))
           .map(({ character, frame }) => ({ character, frame })),
+        skipped,
       }
+    }
     const again = skills[next.character]?.[next.cast] ?? 0
     if (
       !Number.isFinite(next.wait) &&

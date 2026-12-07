@@ -183,6 +183,13 @@ export function weaponTriggersFromRotation(
     frame: number,
     character: CharacterKey,
     weapon: WeaponKey
+  ) => void,
+  /** A trigger in the counted span its cooldown left out: until when (`ready`, a frame) */
+  onSkip?: (
+    frame: number,
+    character: CharacterKey,
+    weapon: WeaponKey,
+    ready: number
   ) => void
 ): Partial<Record<CharacterKey, Partial<Record<WeaponKey, number>>>> {
   const start = sim.start
@@ -205,22 +212,34 @@ export function weaponTriggersFromRotation(
       NonNullable<(typeof ROTATION_TRIGGERS)[WeaponKey]>,
     ][]) {
       const cooldown = rule.cooldown ?? (energyWeaponCooldown(weapon) ?? 0) * 60
-      const times = sim.hits
+      const matched = sim.hits
         .filter((h) => h.t < end && rule.match(h, key, ctx))
-        .map((h) => h.t)
-        .sort((a, b) => a - b)
+        .sort((a, b) => a.t - b.t)
+      const wields =
+        getWeaponStat(weapon)?.weaponType === getCharStat(key).weaponType
       let ready = Number.NEGATIVE_INFINITY
+      let skipped = Number.NEGATIVE_INFINITY
       let n = 0
-      for (const t of times) {
-        if (t < ready) continue
+      for (const hit of matched) {
+        const t = hit.t
+        if (t < ready) {
+          // (only a trigger the play marks as one: not each hit of a Skill its cooldown covers)
+          if (
+            onSkip &&
+            wields &&
+            t >= start &&
+            t !== skipped &&
+            hit.path[0] === '_marker'
+          ) {
+            skipped = t
+            onSkip(t, key, weapon, ready)
+          }
+          continue
+        }
         ready = t + cooldown
         if (t >= start) {
           n++
-          if (
-            onTrigger &&
-            getWeaponStat(weapon)?.weaponType === getCharStat(key).weaponType
-          )
-            onTrigger(t, key, weapon)
+          if (onTrigger && wields) onTrigger(t, key, weapon)
         }
       }
       if (n)
