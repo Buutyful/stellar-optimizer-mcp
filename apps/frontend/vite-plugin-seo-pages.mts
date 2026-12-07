@@ -973,6 +973,10 @@ function faqPage(opts: Options, all: Character[]) {
       q: 'Does it include teams and buffs?',
       a: 'Yes. Add up to four characters to a team and their buffs, elemental resonance and reactions are included in the damage.',
     },
+    {
+      q: 'Where does the rotation timing come from?',
+      a: 'The rotation simulator uses frame data, hitmarks and ICDs adapted from <a href="https://github.com/genshinsim/gcsim">gcsim</a> and <a href="https://github.com/KQM-git/kqmsim">kqmsim</a>, the open-source Genshin Impact combat simulators, and its results are checked against their simulations. Thanks to their maintainers and contributors.',
+    },
   ]
   const strip = (h: string) => h.replace(/<[^>]+>/g, '')
   const body = `<h1>${esc(opts.siteName)} FAQ</h1>

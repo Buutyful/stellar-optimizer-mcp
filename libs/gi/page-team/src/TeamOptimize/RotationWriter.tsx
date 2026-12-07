@@ -63,6 +63,7 @@ import {
   Checkbox,
   Divider,
   IconButton,
+  Link,
   Tooltip,
   Typography,
 } from '@mui/material'
@@ -78,7 +79,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react'
-import { useTranslation } from 'react-i18next'
+import { Trans, useTranslation } from 'react-i18next'
 import { useAttackInfo, variantColor } from './AttackName'
 import type { TeamBuff } from './buffs'
 import { useTeamBuffs } from './buffs'
@@ -3286,10 +3287,29 @@ function SyntaxSheet({
         </Box>
       </Box>
       <Typography sx={{ fontSize: 12, color: 'text.secondary', opacity: 0.8 }}>
-        {t(
-          'teamOpt.writer.syntax.credit',
-          'Automatic entry skills are included; actions not modelled are listed in the notes. Frame data: gcsim and kqmsim (AGPLv3).'
-        )}
+        <Trans
+          t={t}
+          i18nKey="teamOpt.writer.syntax.credit"
+          defaults="Automatic entry skills are included; actions not modelled are listed in the notes. Frame data: <gcsim>gcsim</gcsim> and <kqmsim>kqmsim</kqmsim> (AGPLv3)."
+          components={{
+            gcsim: (
+              <Link
+                href="https://github.com/genshinsim/gcsim"
+                target="_blank"
+                rel="noopener noreferrer"
+                color="inherit"
+              />
+            ),
+            kqmsim: (
+              <Link
+                href="https://github.com/KQM-git/kqmsim"
+                target="_blank"
+                rel="noopener noreferrer"
+                color="inherit"
+              />
+            ),
+          }}
+        />
       </Typography>
     </Box>
   )
