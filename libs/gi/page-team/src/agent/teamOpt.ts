@@ -3,6 +3,7 @@ import type {
   TeamOptStatus,
 } from '@genshin-optimizer/engine/optimizers/team'
 import type { ArtCharDatabase, TeamOpt } from '@genshin-optimizer/gi/db'
+import { loadAgentRuns } from '@genshin-optimizer/gi/ui'
 import {
   consKey,
   readStored,
@@ -20,6 +21,7 @@ import {
   requireTeam,
 } from './common'
 import { labelNextRun, recordRun } from './runHistory'
+import { setPlacementReview } from './setPlacement'
 import { teamOptions } from './teamOptions'
 import { agentTeamOptPage, untilAgentTeamOpt } from './teamOptPage'
 import type { Detail } from './teamOptResult'
@@ -50,7 +52,14 @@ function doneSummary(
     teamOpt,
     found.savedAt
   )
-  return { runId, ...summary }
+  const { runs } = loadAgentRuns()
+  const run = runs.find((kept) => kept.runId === runId)
+  const setPlacement = run ? setPlacementReview(run, runs) : []
+  return {
+    runId,
+    ...summary,
+    ...(setPlacement.length ? { setPlacement } : {}),
+  }
 }
 
 function stateSummary(

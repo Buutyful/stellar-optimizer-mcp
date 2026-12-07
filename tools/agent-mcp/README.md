@@ -72,6 +72,8 @@ A result gives the team's damage and DPS before and after, and per member its sh
 artifact sets and main stats (`movedFrom`: the pieces it takes from another character or the
 inventory), final stats and unmet requirements, with notes that say what anything unusual means
 (`ownWeaponNotAllowed`: its weapon was left out for it, so the run had to replace it...).
+`setPlacement` flags a damage dealer wearing a team-buff set that a member dealing less could hold,
+and whether a Full run of the team has tried it out of that set (`untested`, `beaten`, `held`).
 `detail: "full"` adds every piece's substats. Nothing is equipped: the result is on the page,
 with its Equip button.
 
