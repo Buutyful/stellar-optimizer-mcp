@@ -46,6 +46,8 @@ export interface AgentRun {
   talents?: Partial<Record<CharacterKey, [number, number, number]>>
   /** The written rotation it played, when the team's page uses one */
   rotation?: string
+  /** The first rotation, when the team's page writes one apart from the loop; kept since December 2026 */
+  opener?: string
   dps: number | null
   damage: number
   rotationSeconds: number | null

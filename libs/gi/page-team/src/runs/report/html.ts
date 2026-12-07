@@ -130,14 +130,63 @@ export interface PageOptions {
   body: string
   /** The pictures' styles (IconSheet.css), written once */
   iconCss: string
+  /** Styles only this report uses */
+  css?: string
   /** The other reports beside this file, linked from the top bar */
   siblings?: ReportLink[]
+  /** What the sheet is about, for pages that list sheets (`<meta name="sheetman:…">`) */
+  meta?: Record<string, string | undefined>
+}
+
+/** What a sheet's numbers rest on, said on the sheet */
+export interface SheetBasis {
+  /** The standard the artifacts follow, shown under the title ("KQM Standards roll values") */
+  artifacts?: string
+  /** The character's role in these teams ("DPS", "Support"): a sheet per role */
+  role?: string
+}
+
+/** The sheet's character with its role: "Anastasya DPS" */
+export const focusName = (name: string, basis: SheetBasis) =>
+  basis.role ? `${name} ${basis.role}` : name
+
+/** The conditions every number on the sheet shares, under its title */
+export function basisTags(basis: SheetBasis) {
+  const tags = [
+    basis.artifacts &&
+      `<span class="tag"><b>Artifacts</b>${esc(basis.artifacts)}</span>`,
+    '<span class="tag"><b>Talents</b>10/10/10</span>',
+  ].filter(Boolean)
+  return `<div class="tags">${tags.join('')}</div>`
+}
+
+/** "How these numbers are made": one line per thing a reader may ask, then the date and brand */
+export function methodSection(
+  lines: [string, string | undefined][],
+  exportedAt: string | undefined
+) {
+  return `<footer class="method"><h2>How these numbers are made</h2>
+<dl>${lines
+    .filter((line): line is [string, string] => !!line[1])
+    .map(([term, text]) => `<div><dt>${esc(term)}</dt><dd>${text}</dd></div>`)
+    .join('')}</dl>
+<div class="by-line">${exportedAt ? `<span>Measured ${esc(dayText(exportedAt))}</span>` : ''}<span class="by">${BRAND}</span></div>
+</footer>`
+}
+
+/** The artifacts and weapons line: their standard, and that every team draws on the same pieces */
+export function gearText(basis: SheetBasis) {
+  const from =
+    'Each member wears the best weapon and artifacts found for it, from the same pieces for every team'
+  return basis.artifacts
+    ? `Artifacts at ${esc(basis.artifacts)}. ${from}`
+    : from
 }
 
 const LOGO = `<svg class="logo" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2.5h9.5L19 7v14.5H5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M14.5 2.5V7H19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><rect x="8" y="14" width="2.2" height="4.5" rx=".6" fill="var(--s1)"/><rect x="11" y="11.5" width="2.2" height="7" rx=".6" fill="var(--s1)"/><rect x="14" y="9" width="2.2" height="9.5" rx=".6" fill="var(--s2)"/></svg>`
 
 /** The sheets in the order the top bar lists them */
-const TABS = ['Team DPS', 'Pull priority']
+const TABS = ['Team DPS', 'Pull priority', 'Takeaways']
 const tabOrder = (label: string) => {
   const i = TABS.indexOf(label)
   return i < 0 ? TABS.length : i
@@ -148,8 +197,17 @@ export function page({
   kind,
   body,
   iconCss,
+  css = '',
   siblings = [],
+  meta = {},
 }: PageOptions) {
+  const metaTags = Object.entries(meta)
+    .filter((entry): entry is [string, string] => !!entry[1])
+    .map(
+      ([name, content]) =>
+        `\n<meta name="sheetman:${esc(name)}" content="${esc(content)}">`
+    )
+    .join('')
   const tabs = `<nav class="tabs" aria-label="Sheets">${[
     { href: '', label: kind },
     ...siblings,
@@ -166,9 +224,9 @@ export function page({
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="generator" content="${BRAND}">
+<meta name="generator" content="${BRAND}">${metaTags}
 <title>${esc(title)}</title>
-<style>${STYLES}
+<style>${STYLES}${css}
 ${iconCss}</style>
 </head>
 <body>
@@ -229,6 +287,9 @@ main{max-width:1120px;margin:0 auto;padding:8px 20px 56px}
 h1{font-size:30px;line-height:1.15;margin:4px 0 0;font-weight:720;letter-spacing:-.02em}
 h2{font-size:15px;margin:0;font-weight:650}
 .sub{color:var(--text-2);font-size:12.5px}
+.tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.tag{display:inline-flex;gap:7px;align-items:baseline;border:1px solid var(--line-strong);border-radius:999px;padding:3px 11px;font-size:12.5px;color:var(--text)}
+.tag b{font-size:11px;font-weight:650;letter-spacing:.06em;text-transform:uppercase;color:var(--text-2)}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:18px 20px;margin-top:14px;box-shadow:var(--shadow)}
 .card-head{display:flex;gap:12px;align-items:baseline;flex-wrap:wrap;margin-bottom:14px}
 .card-head .sub{margin-left:auto}
@@ -262,6 +323,19 @@ tr.link:focus-visible{outline:none}
 td.rank{width:36px;font-weight:700;color:var(--text-2);font-variant-numeric:tabular-nums}
 td.teamcell{width:1%;white-space:nowrap}
 td.dps{font-size:16px;font-weight:680}
+td.bar{width:100%}
+.card-head .more{margin-left:auto;font-size:13px;font-weight:650;text-decoration:none;color:var(--s1)}.card-head .more:hover{text-decoration:underline}
+/* every team tested */
+table.tested td.bar{width:22%}
+td.what{min-width:240px}
+.holders{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center}
+.holder{display:inline-flex;align-items:center;gap:2px}.holder .gi.set{width:22px;height:22px}
+.rline{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin-top:5px}.rline .act{font-size:11px;padding:0 4px}.rline .sep{color:var(--text-3);font-size:12px}
+.rline .rstep{display:inline-flex;gap:4px;align-items:center}.rline .acts{display:inline-flex;flex-wrap:wrap;gap:2px}
+.vs{display:block;margin-top:4px;font-size:12px;color:var(--text-2)}
+.copies{font-weight:650}
+.tests{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(60px,1fr) auto;gap:12px 14px;align-items:center}
+.tests a{display:contents;text-decoration:none}.tests .here>.num{font-weight:750}.tests .num small{color:var(--text-2);font-weight:550}
 .pulls{display:inline-grid;place-items:center;min-width:28px;height:24px;padding:0 7px;border-radius:12px;background:var(--raised);font-weight:650;font-size:12.5px;font-variant-numeric:tabular-nums}
 .table-wrap{overflow-x:auto;margin:0 -10px}
 /* filters */
@@ -307,11 +381,15 @@ td.dps{font-size:16px;font-weight:680}
 .act{display:inline-flex;align-items:baseline;gap:2px;font:650 12px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;padding:0 6px;border-radius:6px;background:var(--attack);white-space:nowrap}
 .act.skill{background:var(--skill)}.act.burst{background:var(--burst)}.act.move{background:none;box-shadow:inset 0 0 0 1px var(--line-strong)}
 .act.opt{box-shadow:inset 0 0 0 1px var(--text-3);background-image:none;border:1px dashed var(--text-3)}
+.act.auto{background:none;box-shadow:inset 0 0 0 1.5px var(--skill);font-style:italic}
 .act sup,.grp sup{font-size:10px;color:var(--text-2)}
 .grp{display:inline-flex;gap:3px;align-items:baseline;padding:1px 4px;border-radius:8px;box-shadow:inset 0 0 0 1px var(--line-strong)}
 .grp.opt{border:1px dashed var(--text-3);box-shadow:none}
 .arrow{color:var(--text-3);font-size:13px}
 .loop{display:inline-flex;align-items:center;gap:6px;color:var(--text-2);font-size:12.5px}
+.rot-open{display:flex;flex-wrap:wrap;gap:8px 6px;align-items:center;margin-bottom:10px}
+.rot-open .tag{font-size:12px;color:var(--text-2)}
+.rot-notes{margin:10px 0 0;padding-left:18px;font-size:12.5px;color:var(--text-2)}
 .rot-key{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:12px;font-size:12px;color:var(--text-2)}
 .rot-key .act{font-size:11px}
 /* member cards */
@@ -355,6 +433,17 @@ td.dps{font-size:16px;font-weight:680}
 .order .gain{font-size:24px;font-weight:760;text-align:right;font-variant-numeric:tabular-nums}
 .order .gain small{display:block;font-size:12px;font-weight:550;color:var(--text-2)}
 .order .icons{display:inline-flex;gap:6px;align-items:center}
+.path .what .team{margin-top:6px}
+.path .start .n{background:var(--muted-mark);color:var(--text)}
+.path-alts{grid-column:2/-1;font-size:12.5px}
+.path-alts summary{cursor:pointer;color:var(--text-2)}
+.path-alts ul{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:6px}
+.path-alts li{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:10px;align-items:center}
+.path-alts .what{font-weight:650}
+.path-alts .what small,.path-alts .g small{display:block;font-weight:500;color:var(--text-2);font-size:11.5px}
+.path-alts .g{text-align:right;font-weight:700;font-variant-numeric:tabular-nums}
+.path-end{margin-top:12px}
+.part{margin:28px 0 10px;font-size:13px;font-weight:720;letter-spacing:.04em;text-transform:uppercase;color:var(--text-2)}
 .cols-wrap{display:flex;gap:28px;flex-wrap:wrap;margin-top:6px}
 .cols-group{flex:1 1 300px;min-width:0}
 .cols-title{display:flex;gap:8px;align-items:center;font-size:13px;font-weight:650;margin-bottom:8px}
@@ -384,11 +473,16 @@ td.dps{font-size:16px;font-weight:680}
 /* tooltip, footer */
 .tip{position:fixed;z-index:20;pointer-events:none;background:var(--raised);color:var(--text);border:1px solid var(--line-strong);border-radius:8px;padding:7px 10px;font-size:12px;line-height:1.45;max-width:300px;box-shadow:0 6px 24px rgba(0,0,0,.25)}
 .tip b{font-size:12.5px}
-footer.method{margin-top:28px;color:var(--text-3);font-size:12px;border-top:1px solid var(--line);padding-top:14px;display:flex;flex-wrap:wrap;gap:4px 18px}
-footer.method span{white-space:nowrap}
+footer.method{margin-top:28px;border-top:1px solid var(--line);padding-top:18px;color:var(--text-2);font-size:13px}
+footer.method h2{font-size:13px;color:var(--text);margin-bottom:12px}
+footer.method dl{margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:10px 32px}
+footer.method dl>div{display:grid;grid-template-columns:92px minmax(0,1fr);gap:12px}
+footer.method dt{font-size:11.5px;font-weight:650;letter-spacing:.06em;text-transform:uppercase;color:var(--text-3);padding-top:1px}
+footer.method dd{margin:0;line-height:1.5}
+footer.method .by-line{display:flex;gap:12px;align-items:center;margin-top:18px;font-size:12px;color:var(--text-3)}
 footer.method .by{margin-left:auto;font-weight:650;color:var(--text-2)}
 @media (max-width:900px){.grid4{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media (max-width:620px){.grid4{grid-template-columns:1fr}.figure{font-size:40px}.tabs{padding-left:8px}.brand span{display:none}.order li{grid-template-columns:32px minmax(0,1fr) auto}.order .icons{display:none}td.bar{display:none}.ladder{grid-template-columns:auto auto minmax(0,1fr)}.ladder .hbar{display:none}}
+@media (max-width:620px){footer.method dl>div{grid-template-columns:1fr;gap:2px}.grid4{grid-template-columns:1fr}.figure{font-size:40px}.tabs{padding-left:8px}.brand span{display:none}.order li{grid-template-columns:32px minmax(0,1fr) auto}.order .icons{display:none}th.bar,td.bar{display:none}td.what{min-width:0}table.tested thead{display:none}table.tested tr{display:grid;grid-template-columns:24px minmax(0,1fr) auto auto;align-items:center;column-gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}table.tested td{border:0;padding:2px 4px}table.tested td.what{grid-column:1/-1;grid-row:2}.tests{grid-template-columns:minmax(0,1fr) auto}.tests .hbar{display:none}.ladder{grid-template-columns:auto auto minmax(0,1fr)}.ladder .hbar{display:none}}
 @media print{.top,.theme{display:none}.js .view{display:block!important;break-before:page}.card,.mcard{break-inside:avoid}}
 `
 
@@ -417,9 +511,10 @@ document.addEventListener('focusin',function(e){var el=e.target.closest('[data-t
 document.addEventListener('focusout',function(){tip.hidden=true});
 [].slice.call(document.querySelectorAll('[data-filters]')).forEach(function(box){
 var table=document.getElementById(box.getAttribute('data-filters'));var rows=[].slice.call(table.querySelectorAll('tbody tr[data-members]'));var empty=table.querySelector('[data-empty]');var count=box.querySelector('[data-count]');
-var picked=[],cost='';
-function apply(){var n=0;rows.forEach(function(r){var members=' '+r.getAttribute('data-members')+' ';var ok=picked.every(function(k){return members.indexOf(' '+k+' ')>=0})&&(cost===''||Number(r.getAttribute('data-cost'))<=Number(cost));r.hidden=!ok;if(ok)n++});if(empty)empty.hidden=n>0;if(count)count.textContent=n+(n===1?' team':' teams')}
+var picked=[],cost='',source='';
+function apply(){var n=0;rows.forEach(function(r){var members=' '+r.getAttribute('data-members')+' ';var ok=picked.every(function(k){return members.indexOf(' '+k+' ')>=0})&&(cost===''||Number(r.getAttribute('data-cost'))<=Number(cost))&&(source===''||r.getAttribute('data-source')===source);r.hidden=!ok;if(ok)n++});if(empty)empty.hidden=n>0;if(count)count.textContent=n+(n===1?' team':' teams')}
 [].slice.call(box.querySelectorAll('[data-pick]')).forEach(function(b){b.addEventListener('click',function(){var k=b.getAttribute('data-pick');var i=picked.indexOf(k);if(i>=0)picked.splice(i,1);else picked.push(k);b.setAttribute('aria-pressed',String(i<0));apply()})});
 var c=box.querySelector('[data-cost]');if(c)c.addEventListener('change',function(){cost=c.value;apply()});
+var s=box.querySelector('[data-source-pick]');if(s)s.addEventListener('change',function(){source=s.value;apply()});
 apply()});
 })();`

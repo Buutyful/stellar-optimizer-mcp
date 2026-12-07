@@ -94,6 +94,12 @@ function rotationOf(database: ArtCharDatabase, teamId: string) {
   return writtenRotationOf(database, teamId).text.trim() || undefined
 }
 
+/** The first rotation the team's page writes apart from its loop, with the written rotation */
+function openerOf(database: ArtCharDatabase, teamId: string) {
+  if (!rotationOf(database, teamId)) return undefined
+  return writtenRotationOf(database, teamId).opener.trim() || undefined
+}
+
 /**
  * The Energy Recharge each member must reach: the ER calculator's targets for the weapons given
  * (as a run works them out for each build), or the minimums typed by hand
@@ -120,7 +126,8 @@ const neededValue = (value: number | undefined) =>
 
 /**
  * A kept run with what runs before December 2026 did not keep, read from its team as it is now:
- * the written rotation, and each member's Energy Recharge target for the weapon the run gave it.
+ * the written rotation and its opener, and each member's Energy Recharge target for the weapon the
+ * run gave it.
  * The team may have changed since: nothing is taken from a rotation of another length than the
  * run's, and no target the run's member did not reach (a run always reaches its own). Runs that
  * kept them, and runs of a team no longer there, come back as they are.
@@ -138,7 +145,14 @@ export function withTeamRecord(
     Math.abs(teamOpt.rotationTime - run.rotationSeconds) >= 0.05
   )
     return run
-  const rotation = run.rotation ?? rotationOf(database, run.teamId)
+  const teamRotation = rotationOf(database, run.teamId)
+  const rotation = run.rotation ?? teamRotation
+  // (the team's opener only goes with the loop it was written for)
+  const opener =
+    run.opener ??
+    (rotation && rotation === teamRotation
+      ? openerOf(database, run.teamId)
+      : undefined)
   const needed = run.members.some((m) => m.energyNeeded === undefined)
     ? energyNeededOf(
         database,
@@ -155,6 +169,7 @@ export function withTeamRecord(
   return {
     ...run,
     ...(rotation ? { rotation } : {}),
+    ...(opener ? { opener } : {}),
     members: run.members.map((member) => {
       const value = neededValue(needed[member.key])
       const reached =
@@ -195,6 +210,7 @@ export function recordRun(
   }
   labels.delete(teamId)
   const rotation = rotationOf(database, teamId)
+  const opener = openerOf(database, teamId)
   const needed = energyNeededOf(
     database,
     teamId,
@@ -223,6 +239,7 @@ export function recordRun(
     ),
     talents: talentsOf(database, summary),
     ...(rotation ? { rotation } : {}),
+    ...(opener ? { opener } : {}),
     dps: summary.team.dps,
     damage: summary.team.damage,
     rotationSeconds: summary.rotationSeconds,

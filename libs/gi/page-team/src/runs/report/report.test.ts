@@ -6,11 +6,20 @@ import type {
 import { describe, expect, it } from 'vitest'
 import { reportCatalog } from './catalog'
 import { IconSheet } from './icons'
-import { qualityOf, runIssues, teamReportModel } from './model'
+import {
+  modelComparisons,
+  qualityOf,
+  roleOf,
+  runIssues,
+  teamReportModel,
+} from './model'
+import { comparedTeams, pullPath } from './path'
 import { pullPlans } from './plans'
 import { pullPriorities } from './priority'
 import { pullPriorityReport } from './pullPriorityReport'
-import { rotationView } from './rotation'
+import { burstsLeftOut, openerView, rotationView } from './rotation'
+import { LEVEL_PERCENT, takeaways } from './takeaways'
+import { takeawaysReport } from './takeawaysReport'
 import { teamDpsReport } from './teamDpsReport'
 
 const member = (
@@ -159,6 +168,48 @@ describe('teamReportModel', () => {
     r.members[3].damage = 9e9
     expect(teamReportModel([r]).builds[0].keys[0]).toBe('Sucrose')
   })
+
+  it('keeps a character’s role: DPS where it deals the most damage, Support where another does', () => {
+    const carry = run(ana, 100_000, { teamId: 'dps' })
+    const support = run(['Sucrose', 'Anastasya', 'Alyosha', 'Diona'], 90_000, {
+      teamId: 'support',
+    })
+    expect(roleOf(carry, 'Anastasya')).toBe('DPS')
+    expect(roleOf(support, 'Anastasya')).toBe('Support')
+    expect(roleOf(support, 'Qiqi')).toBeUndefined()
+    const runs = [carry, support]
+    const asSupport = teamReportModel(runs, {
+      character: 'Anastasya',
+      role: 'Support',
+    })
+    expect(asSupport.runs).toEqual([support])
+    expect(asSupport.role).toBe('Support')
+    const asDps = teamReportModel(runs, { character: 'Anastasya', role: 'dps' })
+    expect(asDps.runs).toEqual([carry])
+    expect(asDps.role).toBe('DPS')
+    // (other text only names the sheet, and a role needs a character)
+    for (const options of [
+      { character: 'Anastasya', role: 'Hypercarry' },
+      { role: 'Support' },
+    ]) {
+      const all = teamReportModel(runs, options)
+      expect(all.runs).toEqual(runs)
+      expect(all.role).toBeUndefined()
+    }
+    // (an Investment comparison counts for the role of the run it started from)
+    const from = (r: AgentRun, id: string) =>
+      comparison(id, '2026-12-05T10:00:00Z', {
+        teamId: r.teamId,
+        resultSavedAt: r.savedAt,
+      })
+    const comparisons = [from(carry, 'i1'), from(support, 'i2')]
+    expect(modelComparisons(asSupport, comparisons).map((c) => c.id)).toEqual([
+      'i2',
+    ])
+    expect(
+      modelComparisons(teamReportModel(runs), comparisons).map((c) => c.id)
+    ).toEqual(['i1', 'i2'])
+  })
 })
 
 const comparison = (
@@ -294,7 +345,283 @@ describe('rotationView', () => {
   })
 })
 
+describe('the rotation drawn', () => {
+  const members = ['Odette', 'Anastasya', 'YaeMiko', 'Danica'].map((key) => ({
+    key,
+    name: key,
+  }))
+  const body =
+    'Odette E E -> YaeMiko E E E -> Danica Q -> Tsaritsa hE Q 2[N3 D] 2[N3 E] 2[N3 D] N2'
+  const loop = `${body} -> Odette`
+
+  it('puts in what a kit plays by itself: Danica’s Entry Skill at her swap-in', () => {
+    const danica = rotationView(loop, members).steps.find(
+      (s) => s.key === 'Danica'
+    )
+    expect(danica?.actions.map((a) => [a.text, !!a.automatic])).toEqual([
+      ['E', true],
+      ['Q', false],
+    ])
+    // (written, the Skill is hers to press)
+    const [pressed] = rotationView(
+      'Danica E Q -> Odette E -> Danica',
+      members
+    ).steps
+    expect(pressed.actions.map((a) => [a.text, !!a.automatic])).toEqual([
+      ['E', false],
+      ['Q', false],
+    ])
+  })
+
+  it('puts in Anastasya’s Triumph when a support loop leaves right after her Burst', () => {
+    const support = 'Odette E E -> Tsaritsa tE Q -> Danica Q -> Odette'
+    const ana = (view: ReturnType<typeof rotationView>) =>
+      view.steps
+        .find((s) => s.key === 'Anastasya')
+        ?.actions.map((a) => [a.text, !!a.automatic])
+    expect(ana(rotationView(support, members))).toEqual([
+      ['E', true],
+      ['tE', false],
+      ['Q', false],
+    ])
+    // (a loop that stays on the field after her Burst spends it on a written Skill)
+    expect(ana(rotationView(loop, members))?.some(([, auto]) => auto)).toBe(
+      false
+    )
+    // (the first rotation has no Love Sealing before it)
+    const opener = openerView(
+      'Tsaritsa tE Q -> Odette E E -> Danica Q',
+      support,
+      members
+    )
+    expect(opener?.whole).toBe(true)
+    expect(ana(opener as ReturnType<typeof rotationView>)).toEqual([
+      ['tE', false],
+      ['Q', false],
+    ])
+  })
+
+  it('shows what the first rotation plays before the loop', () => {
+    expect(openerView(`Danica E -> ${body}`, loop, members)).toMatchObject({
+      whole: false,
+      steps: [{ key: 'Danica', actions: [{ text: 'E' }] }],
+    })
+    expect(openerView('Odette E -> Danica Q', loop, members)?.whole).toBe(true)
+    expect(openerView(body, loop, members)).toBeUndefined()
+  })
+
+  it('names the Bursts the loop leaves out, with the sources’ reason', () => {
+    const left = burstsLeftOut(rotationView(loop, members))
+    expect(left.map((l) => l.key)).toEqual(['Odette', 'YaeMiko'])
+    expect(left[0].why).toContain('KQM')
+  })
+})
+
+/** The free team, then Odette, Danica, and Anastasya's C1 and C2 measured from their team */
+function pathData() {
+  const runs = [
+    run(['Anastasya', 'Alyosha', 'Beidou', 'Qiqi'], 100_000, {
+      teamId: 't0',
+      cons: { Alyosha: 6, Beidou: 6, Qiqi: 2 },
+    }),
+    run(['Anastasya', 'Odette', 'Alyosha', 'Qiqi'], 130_000, { teamId: 't1' }),
+    run(['Anastasya', 'YaeMiko', 'Alyosha', 'Qiqi'], 125_000, {
+      teamId: 't2',
+      cons: { YaeMiko: 1 },
+    }),
+    run(['Anastasya', 'Odette', 'Danica', 'Alyosha'], 170_000, {
+      teamId: 't3',
+    }),
+  ]
+  const model = teamReportModel(runs, { character: 'Anastasya' })
+  const comparisons = [
+    comparison('i1', '2026-12-05T10:00:00Z', {
+      teamId: 't3',
+      keys: ['Anastasya', 'Odette', 'Danica'] as AgentComparison['keys'],
+      signatures: ['Silverdawn', null, null],
+      base: { cons: [0, 0, 0], sig: [0, 0, 0], dps: 170_000 },
+      byBudget: [
+        {
+          pulls: 2,
+          paths: [{ cons: [2, 0, 0], sig: [0, 0, 0], cost: 2, dps: 250_000 }],
+        },
+      ],
+      singles: [
+        { cons: { 1: { dps: 185_000 } }, sig: {} },
+        { cons: {}, sig: {} },
+        { cons: {}, sig: {} },
+      ],
+    }),
+    // (a standard 5★'s constellation is no pull: it never makes a team free)
+    comparison('i2', '2026-12-05T11:00:00Z', {
+      teamId: 't0',
+      keys: ['Anastasya', 'Qiqi'] as AgentComparison['keys'],
+      signatures: ['Silverdawn', null],
+      base: { cons: [0, 2], sig: [0, 0], dps: 100_000 },
+      byBudget: [],
+      singles: [
+        { cons: {}, sig: {} },
+        { cons: { 3: { dps: 101_000 } }, sig: {} },
+      ],
+    }),
+  ]
+  return { model, comparisons }
+}
+
+describe('pullPath', () => {
+  it('ranks new characters and copies together, the most per pull first', () => {
+    const { model, comparisons } = pathData()
+    const path = pullPath(model, comparisons)
+    expect(path?.start.team.dps).toBe(100_000)
+    expect(path?.start.pulls).toBe(1)
+    expect(
+      path?.steps.map((s) => [s.key, s.from, s.to, s.pulls, s.total])
+    ).toEqual([
+      ['Odette', -1, 0, 1, 2],
+      ['Danica', -1, 0, 1, 3],
+      // (C2 adds 47% for two pulls, more per pull than C1's 8.8%)
+      ['Anastasya', 0, 2, 2, 5],
+    ])
+    expect(Math.round(path?.steps[2].perPull ?? 0)).toBe(24)
+    // (Yae Miko C1 is one pull: the event's constellation is free)
+    expect(
+      path?.steps[0].alternatives.find((a) => a.key === 'YaeMiko')
+    ).toMatchObject({ to: 1, pulls: 1 })
+    expect(path?.end).toBe('measured')
+  })
+
+  it('takes a new 5★ straight to C2 in one step, three pulls', () => {
+    // (Mitya C0 adds nothing to the free team: only C2 is worth pulling)
+    const runs = [
+      run(['Anastasya', 'Alyosha', 'Qiqi'], 100_000, { teamId: 'f' }),
+      run(['Anastasya', 'Mitya', 'Alyosha', 'Qiqi'], 100_500, {
+        teamId: 'm',
+      }),
+      run(['Anastasya', 'Mitya', 'Alyosha', 'Qiqi'], 160_000, {
+        teamId: 'm',
+        constellations: { Anastasya: 0, Mitya: 2, Alyosha: 6, Qiqi: 2 },
+      }),
+    ]
+    const path = pullPath(teamReportModel(runs, { character: 'Anastasya' }), [])
+    expect(path?.steps.map((s) => [s.key, s.from, s.to, s.pulls])).toEqual([
+      ['Mitya', -1, 2, 3],
+    ])
+  })
+
+  it('counts the copies of a team whose free member holds its signature from the start', () => {
+    // (the Traveler's Exaiphanes Blade is free: R5 in the team and in every path)
+    const traveler = comparison('i3', '2026-12-05T12:00:00Z', {
+      teamId: 't4',
+      keys: ['Anastasya', 'TravelerCryo'] as AgentComparison['keys'],
+      signatures: ['Silverdawn', 'ExaiphanesBlade'],
+      base: { cons: [0, 6], sig: [0, 5], dps: 150_000 },
+      byBudget: [
+        {
+          pulls: 2,
+          paths: [{ cons: [2, 6], sig: [0, 5], cost: 2, dps: 190_000 }],
+        },
+      ],
+      singles: [
+        { cons: { 1: { dps: 160_000 } }, sig: {} },
+        { cons: {}, sig: {} },
+      ],
+    })
+    const teams = comparedTeams({ runs: [], db: 1, character: 'Anastasya' }, [
+      traveler,
+    ])
+    expect(
+      teams.map((t) => [t.constellations['Anastasya'], t.dps]).sort()
+    ).toEqual([
+      [1, 160_000],
+      [2, 190_000],
+    ])
+    expect(teams.every((t) => !t.needs.has('w:ExaiphanesBlade'))).toBe(true)
+  })
+})
+
 describe('the pages', () => {
+  it('lead a character’s pull priority with its pull path, then its own copies', () => {
+    const { model, comparisons } = pathData()
+    const html = pullPriorityReport(comparisons, model, catalog)
+    expect(html).toContain('<h2>Pull path</h2>')
+    expect(html).toContain('Other pulls at this step')
+    expect(html.indexOf('<h2>Pull path</h2>')).toBeLessThan(
+      html.indexOf('own copies')
+    )
+  })
+
+  it('draw the opener, what plays by itself and the Bursts left out', () => {
+    const r = run(['Anastasya', 'Odette', 'YaeMiko', 'Danica'], 300_000, {
+      rotation:
+        'Odette E E -> YaeMiko E E E -> Danica Q -> Tsaritsa hE Q 2[N3 D] 2[N3 E] 2[N3 D] N2 -> Odette',
+      opener:
+        'Danica E -> Odette E E -> YaeMiko E E E -> Danica Q -> Tsaritsa hE Q 2[N3 D] 2[N3 E] 2[N3 D] N2',
+    })
+    const html = teamDpsReport(teamReportModel([r]), catalog)
+    expect(html).toContain('First rotation only')
+    expect(html).toContain('act skill auto')
+    expect(html).toContain('Entry Skill: plays by itself')
+    expect(html).toContain('Odette: no Burst, a long animation')
+  })
+
+  it('say what the numbers rest on: the role, the artifacts, the rotations', () => {
+    const basis = {
+      role: 'DPS',
+      artifacts: 'KQM Standards roll values',
+    }
+    const model = teamReportModel(
+      [run(['Anastasya', 'Odette', 'YaeMiko', 'Danica'], 300_000)],
+      { character: 'Anastasya' }
+    )
+    const html = teamDpsReport(model, catalog, basis)
+    expect(html).toContain('<h1>Anastasya DPS teams</h1>')
+    expect(html).toContain(
+      '<span class="tag"><b>Artifacts</b>KQM Standards roll values</span>'
+    )
+    expect(html).toContain('How these numbers are made')
+    expect(html).toContain(
+      '<dt>Gear</dt><dd>Artifacts at KQM Standards roll values. Each member wears the best weapon and artifacts found for it, from the same pieces for every team</dd>'
+    )
+    expect(html).toContain(
+      "<dt>Rotations</dt><dd>Each team's sheet draws the rotation it plays</dd>"
+    )
+    expect(html).not.toContain('inventory')
+    expect(html).toContain('<meta name="sheetman:role" content="DPS">')
+    expect(html).toContain(
+      '<meta name="sheetman:character" content="Anastasya">'
+    )
+    const { model: pathModel, comparisons } = pathData()
+    const pulls = pullPriorityReport(comparisons, pathModel, catalog, basis)
+    expect(pulls).toContain('<h1>Anastasya DPS</h1>')
+    expect(pulls).toContain('<b>Artifacts</b>KQM Standards roll values')
+    expect(pulls).toContain(
+      '<meta name="sheetman:sheet" content="pull-priority">'
+    )
+  })
+
+  it('list every team tested: each run of a team, and the copies only comparisons measured', () => {
+    const { model, comparisons } = pathData()
+    const other = run(['Anastasya', 'Odette', 'Danica', 'Alyosha'], 160_000, {
+      teamId: 't3',
+      rotation: 'Odette E -> Danica Q -> Tsaritsa hE Q',
+    })
+    const tested = teamReportModel([...model.runs, other], {
+      character: 'Anastasya',
+    })
+    const html = teamDpsReport(tested, catalog, { comparisons })
+    expect(html).toContain('<h1>Every team tested</h1>')
+    // (4 teams, a second run of one, and Anastasya C1 and C2 measured from it: Qiqi C3 is no pull)
+    expect(html).toContain('Every team tested · 7 →')
+    expect(html.match(/data-source="run"/g)).toHaveLength(5)
+    expect(html.match(/data-source="copies"/g)).toHaveLength(2)
+    expect(html).toContain('<span class="copies">Anastasya C2</span>')
+    expect(html).toContain('id="alyosha0-anastasya0-danica0-odette0-v2"')
+    expect(html).toContain('<h2>Tested on this team</h2>')
+    expect(html).toContain('−5.9% vs this team&#39;s best')
+    // (without comparisons or other runs, there is nothing more to list)
+    expect(teamDpsReport(model, catalog)).not.toContain('Every team tested')
+  })
+
   it('escape what the runs say and give every team its own view', () => {
     const r = run(['<img src=x onerror=alert(1)>', ...ana.slice(1)], 200_000, {
       label: 'Bench P7: Furnace on Alyosha',
@@ -346,5 +673,226 @@ describe('the pages', () => {
     expect(sheet.cls('character', 'Anastasya')).toBe('i0')
     expect(sheet.cls('character', 'Alyosha')).toBeUndefined()
     expect(sheet.css()).toBe(`.i0{background-image:url("${png}")}`)
+  })
+})
+
+describe('takeaways', () => {
+  const at = (minute: number) =>
+    new Date(Date.UTC(2026, 11, 7, 12, minute)).toISOString()
+  /** Each member's set as worn and as asked for (DIDS for the ones not named) */
+  const withSets = (r: AgentRun, sets: Record<string, string>) => {
+    const worn = (key: string) => sets[key] ?? '4pc DisenchantmentInDeepShadow'
+    r.members = r.members.map((m) => ({ ...m, sets: worn(m.key) }))
+    r.settings = {
+      ...r.settings,
+      sets: Object.fromEntries(r.members.map((m) => [m.key, worn(m.key)])),
+    }
+    return r
+  }
+  const needing = (r: AgentRun, needed: number) => {
+    r.members = r.members.map((m) =>
+      m.key === 'Anastasya' ? { ...m, energyNeeded: needed } : m
+    )
+    return r
+  }
+  const measured = () => {
+    const base = run(ana, 100, {
+      teamId: 'team_c',
+      foundAt: at(1),
+      savedAt: 5001,
+    })
+    base.members[0].sharePercent = 80
+    const compared = comparison('i1', at(2), {
+      resultSavedAt: 5001,
+      singles: [
+        {
+          cons: { 1: { dps: 120 }, 2: { dps: 145 } },
+          sig: { 1: { dps: 103 }, 2: { dps: 98, unmet: true } },
+        },
+        { cons: {}, sig: {} },
+      ],
+    })
+    return { base, compared }
+  }
+
+  it('reads each copy in every team, with the character’s share and the ones that miss a minimum', () => {
+    const { base, compared } = measured()
+    const data = takeaways([base], [compared], {
+      db: 1,
+      character: 'Anastasya',
+    })
+    const row = (kind: 'cons' | 'sig', level: number) =>
+      data.copies.find(
+        (r) => r.key === 'Anastasya' && r.kind === kind && r.level === level
+      )
+    expect(row('cons', 1)?.points[0]).toMatchObject({
+      role: 'DPS',
+      share: 80,
+      unmet: false,
+    })
+    expect(row('cons', 2)?.pulls).toBe(2)
+    expect(row('cons', 2)?.points[0].gainPercent).toBeCloseTo(45)
+    expect(row('sig', 1)?.weapon).toBe('Silverdawn')
+    expect(row('sig', 2)?.points[0].unmet).toBe(true)
+  })
+
+  it('pairs line-ups that differ in one member, the one that adds more first', () => {
+    const sucrose = run(ana, 100, { teamId: 't1' })
+    const bennett = run(['Anastasya', 'Alyosha', 'Diona', 'Bennett'], 110, {
+      teamId: 't2',
+    })
+    // (another constellation of Anastasya: not the same three members)
+    const c2 = run(['Anastasya', 'Alyosha', 'Diona', 'Bennett'], 120, {
+      teamId: 't3',
+      cons: { Anastasya: 2 },
+    })
+    const data = takeaways([sucrose, bennett, c2], [], {
+      db: 1,
+      character: 'Anastasya',
+    })
+    expect(data.swaps).toHaveLength(1)
+    const [swap] = data.swaps
+    expect([swap.add.key, swap.drop.key]).toEqual(['Bennett', 'Sucrose'])
+    expect(swap.contexts[0].gainPercent).toBeCloseTo(10)
+    expect(swap.contexts[0].shared).toEqual(['Anastasya', 'Alyosha', 'Diona'])
+    expect(swap.contexts[0]).toMatchObject({ role: 'DPS', withoutRole: 'DPS' })
+  })
+
+  it('keeps a swap that changes the character’s role, with the role on each side', () => {
+    const sucrose = run(ana, 100, { teamId: 'x1' })
+    // Xiangling deals the most damage: Anastasya supports
+    const xiangling = run(['Xiangling', 'Anastasya', 'Alyosha', 'Diona'], 110, {
+      teamId: 'x2',
+    })
+    const data = takeaways([sucrose, xiangling], [], {
+      db: 1,
+      character: 'Anastasya',
+    })
+    expect(data.swaps).toHaveLength(1)
+    const [swap] = data.swaps
+    expect([swap.add.key, swap.drop.key]).toEqual(['Xiangling', 'Sucrose'])
+    expect(swap.contexts[0]).toMatchObject({
+      role: 'Support',
+      withoutRole: 'DPS',
+    })
+  })
+
+  it('names the weapon the character holds most in each role, and each line-up’s rotation length', () => {
+    const jade = (r: AgentRun) => {
+      r.members[0] = { ...r.members[0], weapon: 'JadeVista R5 (hypothetical)' }
+      return r
+    }
+    const data = takeaways(
+      [
+        jade(run(ana, 100, { teamId: 'w1' })),
+        jade(
+          run(['Anastasya', 'Alyosha', 'Diona', 'Bennett'], 110, {
+            teamId: 'w2',
+            rotationSeconds: 22,
+          })
+        ),
+        run(['Anastasya', 'Alyosha', 'Qiqi', 'Bennett'], 90, { teamId: 'w3' }),
+      ],
+      [],
+      { db: 1, character: 'Anastasya' }
+    )
+    expect(data.weapons).toEqual([
+      {
+        role: 'DPS',
+        key: 'JadeVista',
+        refinement: 5,
+        hypothetical: true,
+        teams: 2,
+        of: 3,
+      },
+    ])
+    expect(data.rotations.map((r) => r.seconds).sort()).toEqual([20, 20, 22])
+  })
+
+  it('compares who holds a team-buff set in the same line-up and rotation, a small gap level', () => {
+    const furnace = '4pc HeartOfTheFurnace'
+    const data = takeaways(
+      [
+        withSets(run(ana, 100), { Diona: furnace }),
+        withSets(run(ana, 104), { Alyosha: furnace }),
+        withSets(run(ana, 104.2), { Sucrose: furnace }),
+      ],
+      [],
+      { db: 1, character: 'Anastasya' }
+    )
+    const tests = data.holders.filter((t) => t.set === 'HeartOfTheFurnace')
+    expect(tests.map((t) => [t.winner.key, t.loser.key])).toEqual([
+      ['Sucrose', 'Diona'],
+      ['Sucrose', 'Alyosha'],
+    ])
+    expect(tests[0].marginPercent).toBeCloseTo(4.2)
+    expect(tests[1].marginPercent).toBeLessThan(LEVEL_PERCENT)
+  })
+
+  it('splits the Energy Recharge needs by the teammate that changes them the most', () => {
+    const team = (keys: string[], needed: number, teamId: string) =>
+      needing(run(keys, 100, { teamId }), needed)
+    const data = takeaways(
+      [
+        team(['Anastasya', 'Alyosha', 'Diona', 'Sucrose'], 100, 'e1'),
+        team(['Anastasya', 'Alyosha', 'Diona', 'Bennett'], 105, 'e2'),
+        team(['Anastasya', 'Xiangling', 'Diona', 'Sucrose'], 130, 'e3'),
+        team(['Anastasya', 'Xiangling', 'Diona', 'Bennett'], 140, 'e4'),
+      ],
+      [],
+      { db: 1, character: 'Anastasya' }
+    )
+    expect(
+      data.energy.map((row) => [
+        row.role,
+        row.teammate,
+        row.points.map((p) => p.needed).sort(),
+      ])
+    ).toEqual([
+      ['DPS', { key: 'Alyosha', present: true }, [100, 105]],
+      ['DPS', { key: 'Alyosha', present: false }, [130, 140]],
+    ])
+  })
+
+  it('keeps only what was found since the date given', () => {
+    const old = run(ana, 100, { foundAt: '2026-12-01T00:00:00Z', teamId: 's1' })
+    const fresh = run(['Anastasya', 'Alyosha', 'Diona', 'Bennett'], 110, {
+      foundAt: '2026-12-07T00:00:00Z',
+      teamId: 's2',
+    })
+    const data = takeaways([old, fresh], [], {
+      db: 1,
+      character: 'Anastasya',
+      since: '2026-12-06T00:00:00Z',
+    })
+    expect(data.counts.lineups).toBe(1)
+    expect(data.swaps).toHaveLength(0)
+  })
+
+  it('draw the findings and their charts, with the Takeaways tab beside the other sheets', () => {
+    const { base, compared } = measured()
+    const data = takeaways(
+      [base, run(['Anastasya', 'Alyosha', 'Diona', 'Bennett'], 110)],
+      [compared],
+      { db: 1, character: 'Anastasya', exportedAt: at(3) }
+    )
+    const html = takeawaysReport(data, catalog, {
+      artifacts: 'KQM Standards roll values',
+      siblings: [{ href: 'team-dps.html', label: 'Team DPS' }],
+    })
+    expect(html).toContain(
+      '<a class="tab" href="team-dps.html">Team DPS</a><span class="tab on" aria-current="page">Takeaways</span>'
+    )
+    expect(html).toContain('<ol class="flist"')
+    expect(html).toContain('<h3>Constellations before the signature</h3>')
+    expect(html).not.toContain('tk-cards')
+    expect(html).toContain('What the numbers assume')
+    expect(html).toContain('The rotations last <b>20.0 s</b> as DPS')
+    // the weapon each signature refinement replaced
+    expect(html).toMatch(/in place of Dull ?Blade R1/)
+    expect(html).toContain('What each copy adds, team by team')
+    expect(html).toContain('class="dot dps miss"')
+    expect(html).toContain('Which teammate')
+    expect(html).not.toMatch(/undefined|NaN|Infinity/)
   })
 })

@@ -1,9 +1,13 @@
 /**
  * Renders TheSheetMan's Team DPS and Pull priority sheets from an exported Run history
- * (Run history page › Export JSON):
+ * (Run history page › Export JSON), and with a character its Takeaways sheet (both roles):
  *
  *   npx vite-node --config tools/report/vite.config.mts tools/report/render.ts -- \
- *     stellar-run-history-2026-12-06.json --out reports [--db 1] [--character Anastasya] [--account "…"]
+ *     stellar-run-history-2026-12-06.json --out reports [--db 1] [--character Anastasya] [--role DPS] \
+ *     [--artifacts "KQM Standards roll values"] [--since 2026-12-06T17:00:00Z]
+ *
+ * --since keeps the Takeaways to the runs and comparisons found from then (the same weapons and
+ * rules).
  *
  * Names come from the English localization files and pictures from the site's game assets; the
  * Run history page's sheet buttons render the same pages from the site's own data.
@@ -13,9 +17,12 @@ import { join, resolve } from 'node:path'
 import {
   type IconKind,
   iconKeys,
+  modelComparisons,
   pullPriorityReport,
   type ReportIcons,
   reportCatalog,
+  takeaways,
+  takeawaysReport,
   teamDpsReport,
   teamReportModel,
 } from '@genshin-optimizer/gi/page-team/report'
@@ -36,12 +43,19 @@ const option = (flag: string) => {
 }
 const out = resolve(option('--out') ?? 'reports')
 const db = option('--db')
-const account = option('--account')
 const character = option('--character')
+const artifacts = option('--artifacts')
+const role = option('--role')
+const since = option('--since')
+if (since && Number.isNaN(Date.parse(since))) {
+  console.error(`--since ${since}: not a date`)
+  process.exit(1)
+}
+const basis = { artifacts, role }
 const file = args[0]
 if (!file) {
   console.error(
-    'Usage: render.ts <stellar-run-history.json> [--out dir] [--db n] [--character key] [--account text]'
+    'Usage: render.ts <stellar-run-history.json> [--out dir] [--db n] [--character key] [--role text] [--artifacts text] [--since iso-date]'
   )
   process.exit(1)
 }
@@ -113,30 +127,58 @@ const model = teamReportModel(stored.runs, {
   db: db === undefined ? undefined : Number(db),
   exportedAt: stored.exportedAt,
   character,
+  role,
 })
-const comparisons = (stored.comparisons ?? []).filter(
-  (comparison) => comparison.db === model.db
+const comparisons = modelComparisons(model, stored.comparisons ?? [])
+const found = character
+  ? takeaways(stored.runs, stored.comparisons ?? [], {
+      db: model.db,
+      character,
+      exportedAt: stored.exportedAt,
+      since,
+    })
+  : undefined
+const icons = loadIcons(
+  iconKeys(
+    [...model.runs, ...(found?.roles.flatMap((r) => r.model.runs) ?? [])],
+    [...comparisons, ...(found?.roles.flatMap((r) => r.comparisons) ?? [])]
+  )
 )
-const icons = loadIcons(iconKeys(model.runs, comparisons))
 mkdirSync(out, { recursive: true })
-const written = [
+const sheets = [
+  { href: 'team-dps.html', label: 'Team DPS' },
+  { href: 'pull-priority.html', label: 'Pull priority' },
+  ...(found ? [{ href: 'takeaways.html', label: 'Takeaways' }] : []),
+]
+const siblings = (href: string) => sheets.filter((s) => s.href !== href)
+const written: [string, string][] = [
   [
     'team-dps.html',
     teamDpsReport(model, catalog, {
-      account,
+      ...basis,
       icons,
-      siblings: [{ href: 'pull-priority.html', label: 'Pull priority' }],
+      comparisons,
+      siblings: siblings('team-dps.html'),
     }),
   ],
   [
     'pull-priority.html',
     pullPriorityReport(comparisons, model, catalog, {
-      account,
+      ...basis,
       icons,
-      siblings: [{ href: 'team-dps.html', label: 'Team DPS' }],
+      siblings: siblings('pull-priority.html'),
     }),
   ],
-] as const
+]
+if (found)
+  written.push([
+    'takeaways.html',
+    takeawaysReport(found, catalog, {
+      artifacts,
+      icons,
+      siblings: siblings('takeaways.html'),
+    }),
+  ])
 for (const [name, html] of written) {
   writeFileSync(join(out, name), html)
   console.log(`${join(out, name)} (${Math.round(html.length / 1024)} KB)`)

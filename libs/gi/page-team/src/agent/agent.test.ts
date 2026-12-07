@@ -267,11 +267,11 @@ describe('the runs the agent has seen', () => {
     ).toMatchObject({ Bennett: [auto, skill, burst] })
   })
 
-  it('keeps the rotation and Energy Recharge a run asked for, and fills older runs from their team', () => {
+  it('keeps the rotation, its opener and the Energy Recharge a run asked for, and fills older runs from their team', () => {
     const { context, database, teamId, spareSword, result } = setup()
     setWrittenRotation(database, teamId, {
       text: 'Bennett E Q -> Sucrose E',
-      opener: '',
+      opener: 'Sucrose Q -> Bennett E Q -> Sucrose E',
     })
     teamOptions(context, { teamId, minEnergyRecharge: { Bennett: 160 } })
     const teamOpt = database.teams.get(teamId)!.teamOpt!
@@ -293,12 +293,14 @@ describe('the runs the agent has seen', () => {
     const bennett = (r: typeof run) =>
       r.members.find((m) => m.key === 'Bennett')
     expect(run.rotation).toBe('Bennett E Q -> Sucrose E')
+    expect(run.opener).toBe('Sucrose Q -> Bennett E Q -> Sucrose E')
     expect(bennett(run)?.energyNeeded).toBe(160)
 
     // (a run kept before runs recorded them: filled from the team as it is now)
     const older = (energyRecharge: number) => ({
       ...run,
       rotation: undefined,
+      opener: undefined,
       members: run.members.map((m) => ({
         ...m,
         energyNeeded: undefined,
@@ -307,6 +309,11 @@ describe('the runs the agent has seen', () => {
     })
     const filled = withTeamRecord(database, older(170))
     expect(filled.rotation).toBe('Bennett E Q -> Sucrose E')
+    expect(filled.opener).toBe('Sucrose Q -> Bennett E Q -> Sucrose E')
+    // (the team's opener goes only with the loop it was written for)
+    expect(
+      withTeamRecord(database, { ...older(170), rotation: 'Bennett Q' }).opener
+    ).toBe(undefined)
     expect(bennett(filled)?.energyNeeded).toBe(160)
     // (but never with a target the run did not reach: the team changed since)
     expect(bennett(withTeamRecord(database, older(120)))?.energyNeeded).toBe(

@@ -15,6 +15,7 @@ import TimelineIcon from '@mui/icons-material/Timeline'
 import { Alert, alpha, Box, Button } from '@mui/material'
 import { type ChangeEvent, type ReactNode, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { withTeamRecord } from '../agent/runHistory'
 import { transferBtnSx } from '../TeamOptimize/RotationTransfer'
 import { clearRunCache } from '../TeamOptimize/runCache/runCache'
 import { tokens } from '../TeamOptimize/ui'
@@ -82,11 +83,17 @@ export function HistoryTransfer() {
     text: string
   }>()
 
-  const exportFile = () =>
+  // (with what the shown database's teams know of their older runs, as the sheets read them)
+  const exportFile = () => {
+    const stored = loadAgentRuns()
     downloadJson(
       `stellar-run-history-${new Date().toISOString().slice(0, 10)}.json`,
-      exportAgentRuns(loadAgentRuns())
+      exportAgentRuns({
+        ...stored,
+        runs: stored.runs.map((run) => withTeamRecord(database, run)),
+      })
     )
+  }
 
   const importFile = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]

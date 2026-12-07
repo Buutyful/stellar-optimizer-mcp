@@ -1,4 +1,5 @@
 import {
+  type AgentComparison,
   type AgentRun,
   readRunMainStats,
   readRunSets,
@@ -99,6 +100,8 @@ export interface TeamReportModel {
   exportedAt?: string
   /** Only the teams with this character (a theme: every team of Anastasya) */
   character?: string
+  /** Only the runs where the character plays this role (see `roleOf`) */
+  role?: Role
   runs: AgentRun[]
   scenarios: Scenario[]
   /** Best first */
@@ -180,6 +183,22 @@ const slug = (text: string) =>
     .replace(/^-|-$/g, '')
     .toLowerCase()
 
+/** A character's role in a run: the damage dealer (the most damage) or a support */
+export type Role = 'DPS' | 'Support'
+
+export function roleOf(run: AgentRun, character: string): Role | undefined {
+  if (!run.members.some((member) => member.key === character)) return undefined
+  return run.members[membersByDamage(run)[0]].key === character
+    ? 'DPS'
+    : 'Support'
+}
+
+/** The role a sheet's role text names ("dps", "Support"), if it is one: other text only labels */
+export const roleNamed = (text: string | undefined): Role | undefined =>
+  (['DPS', 'Support'] as const).find(
+    (role) => role.toLowerCase() === text?.trim().toLowerCase()
+  )
+
 /** The database with the most runs, when none is asked for */
 export function mainDatabase(runs: readonly AgentRun[]) {
   const counts = new Map<number, number>()
@@ -189,14 +208,22 @@ export function mainDatabase(runs: readonly AgentRun[]) {
 
 export function teamReportModel(
   allRuns: readonly AgentRun[],
-  options: { db?: number; exportedAt?: string; character?: string } = {}
+  options: {
+    db?: number
+    exportedAt?: string
+    character?: string
+    /** With a character: keep only the runs where it plays this role (other text keeps all) */
+    role?: string
+  } = {}
 ): TeamReportModel {
   const db = options.db ?? mainDatabase(allRuns)
   const { character } = options
+  const role = character ? roleNamed(options.role) : undefined
   const runs = allRuns.filter(
     (run) =>
       run.db === db &&
-      (!character || run.members.some((member) => member.key === character))
+      (!character || run.members.some((member) => member.key === character)) &&
+      (!role || roleOf(run, character as string) === role)
   )
 
   const byQuestion = new Map<string, AgentRun[]>()
@@ -265,12 +292,33 @@ export function teamReportModel(
     db,
     exportedAt: options.exportedAt,
     ...(character ? { character } : {}),
+    ...(role ? { role } : {}),
     runs,
     scenarios,
     builds,
     frontier,
     repeats: runs.length - scenarios.length,
   }
+}
+
+/**
+ * The comparisons of the model's database; with a role, only those made from its runs (a
+ * comparison from a run of the other role measures the other sheet's teams)
+ */
+export function modelComparisons(
+  model: Pick<TeamReportModel, 'db' | 'runs' | 'role'>,
+  comparisons: readonly AgentComparison[]
+): AgentComparison[] {
+  return comparisons.filter(
+    (comparison) =>
+      comparison.db === model.db &&
+      (!model.role ||
+        model.runs.some(
+          (run) =>
+            run.teamId === comparison.teamId &&
+            run.savedAt === comparison.resultSavedAt
+        ))
+  )
 }
 
 /** A member of a run, read back from its compact text */

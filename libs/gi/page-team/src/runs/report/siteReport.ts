@@ -129,7 +129,7 @@ export async function renderReport(
     database.gender
   )
   return kind === 'team'
-    ? teamDpsReport(model, catalog, { icons })
+    ? teamDpsReport(model, catalog, { icons, comparisons })
     : pullPriorityReport(comparisons, model, catalog, { icons })
 }
 
