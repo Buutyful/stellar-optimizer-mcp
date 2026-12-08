@@ -1,5 +1,16 @@
 [
   {
+    "version": "1.74.0",
+    "date": "2026-12-08",
+    "new": [
+      "Drag across the rotation timeline (hold, then drag on a phone) for the damage per second of any stretch: each member's and the team's. Near a rotation's line the edge snaps onto it, and a whole rotation is named.",
+      "The home screen's first steps in French, Spanish, Portuguese and Italian, with a home page in each of those languages (/fr/, /es/, /pt/ and /it/)."
+    ],
+    "improved": [
+      "Hovering the rotation timeline shows the damage per second from the start up to that moment, instead of over the last 3 s."
+    ]
+  },
+  {
     "version": "1.73.2",
     "date": "2026-12-08",
     "improved": [
