@@ -98,6 +98,8 @@ import {
 import type {
   AuraKey,
   EnergyArrival,
+  MeasuredPlay,
+  MeasuredPoint,
   MomentEffects,
   TimelineTrack,
 } from './timelineModel'
@@ -107,6 +109,8 @@ import {
   aurasAt,
   damagingHits,
   groupArrivals,
+  measuredPlay,
+  measuredRange,
   momentBuffKey,
   coveredRotations,
   onFieldAt,
@@ -246,6 +250,12 @@ interface RotationMark {
   label: 'opener' | number
   counted: boolean
 }
+/** The counted play as the strip measures it (`measuredPlay`), with each moment's point in it */
+interface MeasuredStrip {
+  play: MeasuredPlay
+  fold: boolean
+  pointAt: (frame: number) => MeasuredPoint | undefined
+}
 /** A stretch's edge: its frame, and whether it caught on a rotation's line */
 interface StretchEdge {
   frame: number
@@ -286,6 +296,9 @@ const DRAG_PX = 4
 const HOLD_MS = 350
 /** A drag over less than this (frames) measures nothing */
 const MIN_STRETCH = 6
+/** Where a pointer is through a strip `width` px wide: its first and last pixels are its ends */
+const edgeOf = (x: number, width: number) =>
+  x <= 1.5 / width ? 0 : x >= 1 - 1.5 / width ? 1 : x
 /** A stretch's edge this close (px; a finger: wider) to a rotation's line catches on it */
 const SNAP_PX = 10
 const SNAP_PX_TOUCH = 16
@@ -334,6 +347,7 @@ export const RotationTimeline = memo(function RotationTimeline({
   teamData,
   buffs,
   damage,
+  measure,
   stats,
   onMoment,
   effects,
@@ -395,6 +409,14 @@ export const RotationTimeline = memo(function RotationTimeline({
   buffs?: TeamBuff[]
   /** A hit's damage (absent: no figures are shown) */
   damage?: (hit: SimHit) => number | undefined
+  /**
+   * The play the result counts (every sample of it, its hits' damage): what the readout's DPS
+   * figures measure, so they are the result's (absent: the hits shown)
+   */
+  measure?: {
+    sim: SimulationResult
+    damage: (hit: SimHit) => number | undefined
+  }
   /** The members' stats at the moment last given to `onMoment` (absent: none are shown) */
   stats?: Partial<Record<CharacterKey, MomentStat[]>>
   /** The moment the panel shows, with the buff states up and off then (undefined: none) */
@@ -619,6 +641,28 @@ export const RotationTimeline = memo(function RotationTimeline({
     return { byMember, hues, top, total, cumulative }
   }, [hits, damage, theme, teamData])
   const figures = !!damage && total > 0
+  // where each moment of the strip is in the counted play: its rotation shown there (a single
+  // rotation shown of several counted: every one, folded), else before them (a warm-up shown)
+  const measured = useMemo((): MeasuredStrip | undefined => {
+    if (!measure) return undefined
+    const play = measuredPlay(measure.sim, measure.damage)
+    const starts = sim.rotationStarts?.length ? sim.rotationStarts : [start]
+    const fold = starts.length === 1 && play.rotations > 1
+    const offset = fold ? 0 : starts.length - play.rotations
+    if (!play.rotations || offset < 0) return undefined
+    const end = start + length
+    return {
+      play,
+      fold,
+      pointAt: (frame) => {
+        let i = starts.length - 1
+        while (i > 0 && frame < starts[i]) i--
+        const span = Math.max(1, (starts[i + 1] ?? end) - starts[i])
+        const through = Math.min(1, Math.max(0, (frame - starts[i]) / span))
+        return i < offset ? undefined : { rotation: i - offset, through }
+      },
+    }
+  }, [measure, sim, start, length])
   // the frames a member's hits applied an element at, in its colour
   const applied = useMemo(() => {
     const byMember = new Map<CharacterKey, Map<number, string>>()
@@ -824,6 +868,8 @@ export const RotationTimeline = memo(function RotationTimeline({
   /** The hit at a moment: the nearest within a few pixels, on the pointed member's lane first */
   const hitAt = useCallback(
     (moment: Moment) => {
+      // (the strip's very end is its end, not the hit just before it)
+      if (moment.frame >= start + length) return undefined
       const width = plotRef.current?.getBoundingClientRect().width ?? 800
       // (a mark is 2 px wide: a click a little beside it still finds it)
       const reach = Math.max(2, (8 / width) * length)
@@ -844,7 +890,7 @@ export const RotationTimeline = memo(function RotationTimeline({
       }
       return found
     },
-    [hits, length, damage]
+    [hits, start, length, damage]
   )
   const momentOf = (e: { clientX: number; target: EventTarget }) => {
     const rect = plotRef.current?.getBoundingClientRect()
@@ -855,7 +901,7 @@ export const RotationTimeline = memo(function RotationTimeline({
       '[data-lane]'
     ) as HTMLElement | null
     return {
-      frame: Math.round(start + x * length),
+      frame: Math.round(start + edgeOf(x, rect.width) * length),
       lane: (lane?.dataset['lane'] as CharacterKey | undefined) || undefined,
     }
   }
@@ -883,7 +929,7 @@ export const RotationTimeline = memo(function RotationTimeline({
       const rect = plotRef.current?.getBoundingClientRect()
       if (!rect?.width) return { frame: start, snap: false }
       const x = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width))
-      const frame = Math.round(start + x * length)
+      const frame = Math.round(start + edgeOf(x, rect.width) * length)
       if (free) return { frame, snap: false }
       const reach = ((touch ? SNAP_PX_TOUCH : SNAP_PX) / rect.width) * length
       let line: number | undefined
@@ -1465,6 +1511,7 @@ export const RotationTimeline = memo(function RotationTimeline({
             store={store}
             stretchStore={stretchStore}
             rotationMarks={rotationMarks}
+            measured={measured}
             hits={hits}
             touch={touch}
             pin={pin}
@@ -4222,6 +4269,7 @@ function Readout({
   store,
   stretchStore,
   rotationMarks,
+  measured,
   hits,
   touch,
   pin,
@@ -4240,6 +4288,8 @@ function Readout({
   stretchStore: StretchStore
   /** With several rotations shown, where each starts: a stretch over whole ones names them */
   rotationMarks: readonly RotationMark[]
+  /** The counted play the DPS figures measure (absent: the hits shown) */
+  measured?: MeasuredStrip
   /** The rotation's damaging hits (`damagingHits`): a stretch's damage */
   hits: readonly SimHit[]
   /** A touch screen: a stretch is held, then dragged */
@@ -4283,6 +4333,7 @@ function Readout({
       <StretchReadout
         stretch={stretch}
         rotationMarks={rotationMarks}
+        measured={measured}
         sim={sim}
         hits={hits}
         damage={damage}
@@ -4373,13 +4424,26 @@ function Readout({
     )
   const d = hit && damage?.(hit)
   const element = hit && appliedElement(sim, hit)
-  // (the damage from the start up to the moment, per second of it)
+  // (the damage from the start up to the moment, per second of it: of the counted play, as its
+  // result counts it, else of the hits shown, a warm-up's before the counted rotations)
+  const point = figures ? measured?.pointAt(frame) : undefined
+  const counted =
+    measured &&
+    point &&
+    measuredRange(
+      measured.play,
+      { rotation: 0, through: 0 },
+      point,
+      measured.fold
+    )
   const played = frame - sim.start
-  const soFar =
-    figures && played > 0
+  const soFar = counted
+    ? counted.total / Math.max(SO_FAR_MIN_SECONDS, counted.frames / FPS)
+    : figures && played > 0
       ? damageUntil(cumulative, frame) /
         Math.max(SO_FAR_MIN_SECONDS, played / FPS)
       : undefined
+  const warmUp = !!measured && !point
   return (
     <Box aria-live="off" sx={lineSx}>
       <Typography
@@ -4461,7 +4525,9 @@ function Readout({
             {formatDamage(soFar)}
           </Box>
           <Box component="span" sx={readoutLabelSx}>
-            {t('teamOpt.timeline.dpsSoFar', 'DPS so far')}
+            {warmUp
+              ? t('teamOpt.timeline.dpsSoFarWarmUp', 'DPS so far · not counted')
+              : t('teamOpt.timeline.dpsSoFar', 'DPS so far')}
           </Box>
         </Box>
       )}
@@ -4525,6 +4591,7 @@ function StretchBand({
 function StretchReadout({
   stretch,
   rotationMarks,
+  measured,
   sim,
   hits,
   damage,
@@ -4536,6 +4603,7 @@ function StretchReadout({
 }: {
   stretch: Stretch
   rotationMarks: readonly RotationMark[]
+  measured?: MeasuredStrip
   sim: SimulationResult
   hits: readonly SimHit[]
   damage: (hit: SimHit) => number | undefined
@@ -4546,10 +4614,18 @@ function StretchReadout({
   onClear: () => void
 }) {
   const { t } = useTranslation('page_team')
-  const s = useMemo(
-    () => stretchDamage(hits, damage, stretch.from, stretch.to),
-    [hits, damage, stretch.from, stretch.to]
-  )
+  // (of the counted play, as its result counts it, unless the stretch starts in a warm-up shown)
+  const s = useMemo(() => {
+    const a = measured?.pointAt(stretch.from)
+    const b = measured?.pointAt(stretch.to)
+    if (measured && a && b) {
+      const m = measuredRange(measured.play, a, b, measured.fold)
+      const seconds = Math.max(1, m.frames) / FPS
+      return { ...m, seconds, dps: m.total / seconds }
+    }
+    const shown = stretchDamage(hits, damage, stretch.from, stretch.to)
+    return { ...shown, share: shown.total / total }
+  }, [measured, hits, damage, stretch.from, stretch.to, total])
   const covered =
     stretch.fromSnap && stretch.toSnap
       ? coveredRotations(
@@ -4648,7 +4724,7 @@ function StretchReadout({
             : t('teamOpt.timeline.stretchDps', {
                 defaultValue: 'DPS · {{damage}} · {{percent}}% of the damage',
                 damage: formatDamage(s.total),
-                percent: Math.round((s.total / total) * 100),
+                percent: Math.round(s.share * 100),
               })}
         </Box>
       </Box>

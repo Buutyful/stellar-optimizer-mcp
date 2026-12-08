@@ -275,6 +275,96 @@ export function stretchDamage(
   return { total, members, seconds, dps: total / seconds }
 }
 
+/** A counted rotation as the readout measures it: where it is and its hits' damage */
+interface MeasuredRotation {
+  start: number
+  frames: number
+  hits: { t: number; characterKey: CharacterKey; damage: number }[]
+}
+/**
+ * The play the result counts, as the readout measures it: every sample (by its probability) and
+ * its counted rotations, so the figures are the result's (its average over the samples)
+ */
+export interface MeasuredPlay {
+  samples: { probability: number; rotations: MeasuredRotation[] }[]
+  rotations: number
+}
+export function measuredPlay(
+  sim: SimulationResult,
+  damage: (hit: SimHit) => number | undefined
+): MeasuredPlay {
+  const samples = (
+    sim.samples?.length ? sim.samples : [{ probability: 1, result: sim }]
+  ).map(({ probability, result }) => {
+    const end = result.start + result.frames
+    const starts = result.rotationStarts?.length
+      ? result.rotationStarts
+      : [result.start]
+    const hits = result.hits.filter((h) => !h.path[0]?.startsWith('_'))
+    return {
+      probability,
+      rotations: starts.map((from, i) => {
+        const to = starts[i + 1] ?? end
+        return {
+          start: from,
+          frames: Math.max(1, to - from),
+          hits: hits
+            .filter((h) => h.t >= from && h.t < to)
+            .map((h) => ({
+              t: h.t,
+              characterKey: h.characterKey,
+              damage: damage(h) ?? 0,
+            })),
+        }
+      }),
+    }
+  })
+  return { samples, rotations: samples[0]?.rotations.length ?? 0 }
+}
+
+/** A point of a measured play: one of its rotations and how far through it (0 to 1) */
+export interface MeasuredPoint {
+  rotation: number
+  through: number
+}
+/**
+ * What a measured play deals from `a` to `b` (both included), per sample by its probability: in
+ * all and each member's, the time it takes (frames) and its share of all the play deals. With
+ * `fold`, every rotation from `a.through` to `b.through` (the average rotation's stretch).
+ */
+export function measuredRange(
+  play: MeasuredPlay,
+  a: MeasuredPoint,
+  b: MeasuredPoint,
+  fold = false
+) {
+  const members = new Map<CharacterKey, number>()
+  let total = 0
+  let all = 0
+  let frames = 0
+  for (const { probability, rotations } of play.samples)
+    rotations.forEach((r, j) => {
+      const weight = fold ? probability / rotations.length : probability
+      for (const h of r.hits) all += weight * h.damage
+      if (!fold && (j < a.rotation || j > b.rotation)) return
+      const from = fold || j === a.rotation ? a.through : 0
+      const to = fold || j === b.rotation ? b.through : 1
+      if (to <= from) return
+      const lo = r.start + from * r.frames
+      const hi = r.start + to * r.frames
+      frames += weight * (hi - lo)
+      for (const h of r.hits) {
+        if (h.t < lo || (to < 1 && h.t > hi)) continue
+        total += weight * h.damage
+        members.set(
+          h.characterKey,
+          (members.get(h.characterKey) ?? 0) + weight * h.damage
+        )
+      }
+    })
+  return { total, members, frames, share: all > 0 ? total / all : 0 }
+}
+
 /**
  * The rotations a stretch covers exactly, from one's start to another's (or the strip's `end`):
  * the first and the last of them, by their marks' labels (the opener's, or a rotation's number)

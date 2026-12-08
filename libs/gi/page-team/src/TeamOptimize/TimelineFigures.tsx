@@ -9,7 +9,7 @@ import type {
   SimHit,
   SimulationResult,
 } from '@genshin-optimizer/engine/sim'
-import { rotationAttacks } from '@genshin-optimizer/engine/sim'
+import { rotationAttacks, sampledAttacks } from '@genshin-optimizer/engine/sim'
 import type { TeamDataOverrides } from '@genshin-optimizer/engine/team'
 import {
   getTeamDataWith,
@@ -53,7 +53,9 @@ export function useTimelineFigures(
     | ((owner: SimBuffOwner, path: string[]) => string | undefined)
     | undefined,
   enabled: boolean,
-  overrides?: TeamDataOverrides
+  overrides?: TeamDataOverrides,
+  /** Every sample's hits, by the samples' attacks (a figure as the result averages it) */
+  { samples = false }: { samples?: boolean } = {}
 ) {
   const database = useDatabase()
   const { gender } = useDBMeta()
@@ -64,8 +66,14 @@ export function useTimelineFigures(
   const known = useRef<{
     basis: unknown[]
     mapped: WeakMap<SimulationResult, Mapped>
+    sampled: WeakMap<SimulationResult, Mapped>
     evaluations: WeakMap<Mapped, TeamOptEvaluation>
-  }>({ basis: [], mapped: new WeakMap(), evaluations: new WeakMap() })
+  }>({
+    basis: [],
+    mapped: new WeakMap(),
+    sampled: new WeakMap(),
+    evaluations: new WeakMap(),
+  })
   const assumeMaxMain = !!teamOpt.assumeMaxMain
   const { onField, bonusStats } = teamOpt
   const kqmOnField = teamOpt.kqm?.onField
@@ -85,13 +93,20 @@ export function useTimelineFigures(
     known.current = {
       basis,
       mapped: new WeakMap(),
+      sampled: new WeakMap(),
       evaluations: new WeakMap(),
     }
   const cache = known.current
   const mapped = useMemo<Mapped | undefined>(() => {
     if (!sim || !enabled) return undefined
-    const seen = cache.mapped.get(sim)
+    const mappings = samples ? cache.sampled : cache.mapped
+    const seen = mappings.get(sim)
     if (seen) return seen
+    if (samples) {
+      const made = sampledAttacks(sim, own, explicitGear)
+      mappings.set(sim, made)
+      return made
+    }
     const hitAttacks: HitAttacks = new Map()
     // (the hits shown are the first sample's: its own attacks, not the samples' average)
     const attacks = rotationAttacks(
@@ -104,7 +119,7 @@ export function useTimelineFigures(
     const made = { attacks, hitAttacks }
     cache.mapped.set(sim, made)
     return made
-  }, [sim, own, enabled, explicitGear, cache])
+  }, [sim, own, enabled, explicitGear, cache, samples])
   const [evaluated, setEvaluated] = useState<{
     mapped: Mapped
     evaluation: TeamOptEvaluation

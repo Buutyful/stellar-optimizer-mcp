@@ -481,6 +481,7 @@ function prepareWritten({
         rotation,
         sim,
         own,
+        explicitGear,
         attacks: attacksOf(),
         counted: undefined,
         countedRotations,
@@ -493,6 +494,8 @@ function prepareWritten({
       // (what the timeline shows: the last of the two counted; the first few, all of them)
       sim: first ? sim : lastRotation(sim),
       own,
+      // (how its attacks carry gear states: a timeline reading a hit's attack keeps them so too)
+      explicitGear,
       // per rotation: the hits of those counted, averaged
       attacks: perRotation(attacksOf(), counted),
       counted: { sim, rotations: counted, openerCounted },
@@ -509,6 +512,7 @@ interface UnplayedRotation {
   rotation: ReturnType<typeof parseRotation>
   sim?: never
   own?: never
+  explicitGear?: never
   attacks?: never
   counted?: never
   countedRotations?: never

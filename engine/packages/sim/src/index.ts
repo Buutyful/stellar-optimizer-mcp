@@ -35,6 +35,7 @@ export {
   REACTION_NAMES,
   rotationAttacks,
   rotationBuffDefaults,
+  sampledAttacks,
 } from './rotationAttacks'
 export { needsRotationCalculation } from './rotationCalculation'
 export {

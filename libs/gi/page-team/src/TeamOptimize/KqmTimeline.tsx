@@ -5,7 +5,11 @@ import type {
   SimHit,
   SimulationResult,
 } from '@genshin-optimizer/engine/sim'
-import { GEAR_KEYS, rotationAttacks } from '@genshin-optimizer/engine/sim'
+import {
+  GEAR_KEYS,
+  rotationAttacks,
+  sampledAttacks,
+} from '@genshin-optimizer/engine/sim'
 import type {
   TeamDataOverrides,
   TeamOptMember,
@@ -422,12 +426,18 @@ export function KqmTimeline({
   )
   // each hit of a play, its attack (its first sample): the run's play's, and the one shown's
   const mapping = useMemo(
-    () => (result?.sim ? hitAttacksOf(result.sim, result.own) : undefined),
+    () =>
+      result?.sim
+        ? hitAttacksOf(result.sim, result.own, result.explicitGear)
+        : undefined,
     [result]
   )
   const shownSim = energySim ?? result?.sim
   const shownMapping = useMemo(
-    () => (energySim && result ? hitAttacksOf(energySim, result.own) : mapping),
+    () =>
+      energySim && result
+        ? hitAttacksOf(energySim, result.own, result.explicitGear)
+        : mapping,
     [energySim, result, mapping]
   )
   // the attack a bar opened: among the run's, the one it is (else the first of its talent)
@@ -584,9 +594,11 @@ export function KqmTimeline({
           })
         )
       }
+      // (an attack counts its hits by weight: a hit's damage is its weight's)
       return (hit: SimHit) => {
         const at = of.hitAttacks.get(hit)
-        return at && damage.get(at.characterKey)?.[at.index]
+        const perHit = at && damage.get(at.characterKey)?.[at.index]
+        return perHit === undefined ? undefined : perHit * (hit.weight ?? 1)
       }
     }
   }, [kqmAttacks, kqmDamage, heldGear])
@@ -599,6 +611,15 @@ export function KqmTimeline({
     () => shownMapping && hitDamageOf?.(shownMapping),
     [shownMapping, hitDamageOf]
   )
+  // the play the result counts, every sample's hits with their damage: what the readout's DPS
+  // figures measure
+  const measure = useMemo(() => {
+    const counted = result?.counted?.sim
+    const damage =
+      counted &&
+      hitDamageOf?.(sampledAttacks(counted, result.own, result.explicitGear))
+    return counted && damage ? { sim: counted, damage } : undefined
+  }, [result, hitDamageOf])
   // (the rotation's Cryo Resonance and Polestar Field, for Damage share beside it)
   const conditions = useMemo(
     () =>
@@ -721,6 +742,7 @@ export function KqmTimeline({
         teamData={teamData}
         buffs={kqmBuffs}
         damage={shownHitDamage}
+        measure={measure}
       />
       <TimelineDetailDialog
         open={detailOpen}
@@ -741,6 +763,7 @@ export function KqmTimeline({
           teamData={teamData}
           buffs={kqmBuffs}
           damage={shownHitDamage}
+          measure={measure}
           detail
           stats={stats}
           effects={effects}
@@ -806,7 +829,11 @@ export function KqmTimeline({
 }
 
 /** Each hit of a play (its first sample), its attack among the play's own */
-function hitAttacksOf(sim: SimulationResult, own: WrittenRotation['own']) {
+function hitAttacksOf(
+  sim: SimulationResult,
+  own: WrittenRotation['own'],
+  explicitGear = false
+) {
   const hitAttacks = new Map<
     SimHit,
     { characterKey: CharacterKey; index: number }
@@ -815,7 +842,8 @@ function hitAttacksOf(sim: SimulationResult, own: WrittenRotation['own']) {
     { ...sim, samples: undefined },
     own,
     [],
-    hitAttacks
+    hitAttacks,
+    explicitGear
   )
   return { attacks, hitAttacks }
 }

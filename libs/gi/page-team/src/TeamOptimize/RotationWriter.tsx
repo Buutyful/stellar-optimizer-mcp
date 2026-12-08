@@ -1219,6 +1219,7 @@ function WriterModal({
     // (on the KQM tab, the KQM builds' effects: never the members' own)
     buffs: figures ? teamBuffs : kqmBuffs,
     damage: timelineFigures.damage,
+    measure,
     onHit: openHit,
     onSelect: selectStep,
     control: rotationsControl,
@@ -1252,6 +1253,25 @@ function WriterModal({
     shown?.own,
     figures || !!kqmOverrides,
     figures ? undefined : kqmOverrides
+  )
+  // the play the result counts, every sample's hits with their damage: what the readout's DPS
+  // figures measure
+  const countedFigures = useTimelineFigures(
+    teamId,
+    result?.counted?.sim,
+    result?.own,
+    figures || !!kqmOverrides,
+    figures ? undefined : kqmOverrides,
+    { samples: true }
+  )
+  const countedPlay = result?.counted?.sim
+  const countedDamage = countedFigures.damage
+  const measure = useMemo(
+    () =>
+      countedPlay && countedDamage
+        ? { sim: countedPlay, damage: countedDamage }
+        : undefined,
+    [countedPlay, countedDamage]
   )
   // a hit double-clicked on the timeline: its attack window, read only (as the KQM tab opens one)
   const [teamOpt] = useTeamOpt(teamId)

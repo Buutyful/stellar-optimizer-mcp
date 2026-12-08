@@ -5,6 +5,8 @@ import {
   appliedElement,
   coveredRotations,
   groupArrivals,
+  measuredPlay,
+  measuredRange,
   rotationConditions,
   stretchDamage,
   timelineTracks,
@@ -318,5 +320,80 @@ describe('coveredRotations', () => {
     expect(coveredRotations(marks, 101, 220, 460)).toBeUndefined()
     expect(coveredRotations(marks, 100, 300, 460)).toBeUndefined()
     expect(coveredRotations(marks, 220, 220, 460)).toBeUndefined()
+  })
+})
+
+describe('measuredPlay and measuredRange', () => {
+  const at = (t: number, characterKey: string, d: number) =>
+    ({ t, characterKey, path: ['skill', 'dmg'], d }) as unknown as SimHit
+  const damage = (h: SimHit) => (h as unknown as { d: number }).d
+  // two rotations of 120 frames; a second sample whose rotations are 180 frames and deal more
+  const fast = {
+    start: 0,
+    frames: 240,
+    rotationStarts: [0, 120],
+    hits: [at(10, 'Ganyu', 100), at(130, 'Ganyu', 300), at(200, 'Bennett', 50)],
+  } as unknown as SimulationResult
+  const slow = {
+    start: 0,
+    frames: 360,
+    rotationStarts: [0, 180],
+    hits: [at(10, 'Ganyu', 200), at(300, 'Ganyu', 600)],
+  } as unknown as SimulationResult
+  const sim = {
+    ...fast,
+    frames: 300,
+    samples: [
+      { probability: 0.5, result: fast },
+      { probability: 0.5, result: slow },
+    ],
+  } as unknown as SimulationResult
+  const play = measuredPlay(sim, damage)
+
+  it('measures the whole play as the samples average it', () => {
+    expect(play.rotations).toBe(2)
+    const m = measuredRange(
+      play,
+      { rotation: 0, through: 0 },
+      { rotation: 1, through: 1 }
+    )
+    // (0.5 × 450 + 0.5 × 800) over (0.5 × 240 + 0.5 × 360) frames
+    expect(m.total).toBeCloseTo(625)
+    expect(m.frames).toBeCloseTo(300)
+    expect(m.share).toBeCloseTo(1)
+    expect(m.members.get('Bennett')).toBeCloseTo(25)
+  })
+
+  it('folds every rotation onto one: the average rotation', () => {
+    const m = measuredRange(
+      play,
+      { rotation: 0, through: 0 },
+      { rotation: 0, through: 1 },
+      true
+    )
+    // per rotation: half of the whole play's damage and time
+    expect(m.total).toBeCloseTo(312.5)
+    expect(m.frames).toBeCloseTo(150)
+    const half = measuredRange(
+      play,
+      { rotation: 0, through: 0 },
+      { rotation: 0, through: 0.5 },
+      true
+    )
+    // the first half of each rotation: the hits at 10 (both samples) and 130 (fast's 2nd)
+    expect(half.total).toBeCloseTo((0.5 * (100 + 300) + 0.5 * 200) / 2)
+    expect(half.frames).toBeCloseTo(75)
+  })
+
+  it('measures from a rotation to a point in a later one', () => {
+    const m = measuredRange(
+      play,
+      { rotation: 1, through: 0 },
+      { rotation: 1, through: 0.5 }
+    )
+    // fast: 120 to 180 (the hit at 130); slow: 180 to 270 (nothing)
+    expect(m.total).toBeCloseTo(150)
+    expect(m.frames).toBeCloseTo(0.5 * 60 + 0.5 * 90)
+    expect(m.share).toBeCloseTo(150 / 625)
   })
 })
