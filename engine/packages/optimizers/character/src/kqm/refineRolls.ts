@@ -124,7 +124,9 @@ export function refineTierCrossPiece(
   wanted: readonly boolean[],
   startScore: KqmScore,
   /** Each stat's least and most wanted rolls (Custom's set ones): moves keep within them */
-  limits?: { lo: ArrayLike<number>; hi: ArrayLike<number> }
+  limits?: { lo: ArrayLike<number>; hi: ArrayLike<number> },
+  /** Set `false` for fast single-piece warm starts in exact mode (skips O(P^2 * |neigh|^2) pairs). */
+  pairwise = true
 ): KqmScore {
   const n = allSubstatKeys.length
   const P = layout.length
@@ -257,6 +259,7 @@ export function refineTierCrossPiece(
       score = bestSingle.score
       continue
     }
+    if (!pairwise) break
 
     let bestPair:
       | { i: number; pi: KqmPiece; j: number; pj: KqmPiece; score: KqmScore }

@@ -18,7 +18,7 @@ import {
   slotMains,
 } from './pieces.js'
 import type { KqmProblem, KqmScore } from './problem.js'
-import { betterScore, scoreAt } from './problem.js'
+import { betterScore, compareScores, DEFICIT_TOL, scoreAt } from './problem.js'
 import { refineRollVector, refineTierCrossPiece } from './refineRolls.js'
 import type { KqmStandard, KqmTier } from './standards.js'
 import {
@@ -88,14 +88,38 @@ export function placeRollsWithCutoff(
   mainValues: KqmMainValues,
   refine = true,
   exact = false,
-  cutoff?: KqmScore
+  cutoff?: KqmScore,
+  quickScore?: KqmScore
 ): PlacedRolls | undefined {
   const rarity = kqmRarity(sets, mainValues)
   // four 4★ pieces: each slot tried as the one 5★ off-piece, the best kept
   if (rarity.four >= 4 && !given.off) {
+    // In exact mode, order 5★ off-slots best-first only when no tight cutoff eliminates this main
+    // (avoids wasting 5 greedy screens on non-competitive main stats whose exact root UB prunes).
+    const shouldSortOffs =
+      exact &&
+      (!cutoff ||
+        cutoff.deficit > DEFICIT_TOL ||
+        !quickScore ||
+        (quickScore.deficit <= cutoff.deficit + DEFICIT_TOL &&
+          quickScore.total >= cutoff.total - Math.abs(cutoff.total) * 0.02))
+    const slots = shouldSortOffs
+      ? OFF_SLOTS.map((off) => ({
+          off,
+          score:
+            placeRollsWithCutoff(
+              problem,
+              sets,
+              { ...given, off },
+              mainValues,
+              false,
+              false
+            )?.score ?? UNMADE,
+        })).sort((a, b) => compareScores(a.score, b.score))
+      : OFF_SLOTS.map((off) => ({ off, score: quickScore }))
     let best: PlacedRolls | undefined
     let runningCutoff = cutoff
-    for (const off of OFF_SLOTS) {
+    for (const { off, score: slotQuick } of slots) {
       const found = placeRollsWithCutoff(
         problem,
         sets,
@@ -103,7 +127,8 @@ export function placeRollsWithCutoff(
         mainValues,
         refine,
         exact,
-        runningCutoff
+        runningCutoff,
+        slotQuick
       )
       if (found && (!best || betterScore(found.score, best.score))) {
         best = found
@@ -116,7 +141,7 @@ export function placeRollsWithCutoff(
   if (tier?.own) return placeOwnRolls(problem, sets, given, mainValues, tier)
   if (tier) {
     if (exact) {
-      // Only pay for a refined warm start when no cutoff exists (first main stat) or root UB passes
+      // Only pay for a refined warm start when no cutoff exists (first main stat) or competitive
       return solveTierExact(
         problem,
         sets,
@@ -130,11 +155,13 @@ export function placeRollsWithCutoff(
             given,
             mainValues,
             tier,
-            true
+            true,
+            false
           )
           return warm.feasible ? warm : undefined
         },
-        cutoff
+        cutoff,
+        quickScore
       )
     }
     const placed = placeTierRolls(
@@ -333,7 +360,8 @@ function placeTierRolls(
   mains: KqmMains,
   mainValues: KqmMainValues,
   tier: KqmTier,
-  refine: boolean
+  refine: boolean,
+  pairwise = true
 ): {
   rolls: KqmRolls
   score: KqmScore
@@ -539,7 +567,8 @@ function placeTierRolls(
         value,
         wanted,
         score,
-        tierWanted.limitedMask ? { lo, hi } : undefined
+        tierWanted.limitedMask ? { lo, hi } : undefined,
+        pairwise
       )
     }
   }

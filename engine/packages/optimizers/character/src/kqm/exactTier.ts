@@ -3,11 +3,11 @@ import type { KqmFormulaAnalysis } from './analyze.js'
 import { analyzeKqmFormula } from './analyze.js'
 import type { CritOptim } from './exactShared.js'
 import {
-  bestCritSplit,
   buildGroupSubsetCaps,
+  buildMixedErFrontier,
   buildTierGroups,
   canBeat,
-  critBoxUpperBound,
+  critCanBeat,
   enumNonMonoMixed,
   enumNonMonoUniform,
   finishTierLayout,
@@ -16,7 +16,10 @@ import {
   NEG_INF,
   solveSpillTierExact,
   tightenCoupledBox,
+  tightenMixedErFrontier,
 } from './exactShared.js'
+import type { MixedLeafCtx, UniformLeafCtx } from './exactTierLeaf.js'
+import { expandMixedLeaf, expandUniformLeaf } from './exactTierLeaf.js'
 import type {
   KqmMains,
   KqmMainValues,
@@ -62,7 +65,8 @@ function solveNonSpillTierExact(
   analysis: KqmFormulaAnalysis | undefined,
   getWarm: () => { layout: KqmPiece[]; score: KqmScore } | undefined,
   limits: ReturnType<typeof tierStats>,
-  cutoff?: KqmScore
+  cutoff?: KqmScore,
+  quickScore?: KqmScore
 ): KqmPiece[] | undefined {
   const m = wantedIndices.length
   const { limitedMask } = limits
@@ -251,29 +255,6 @@ function solveNonSpillTierExact(
     ? buildGroupSubsetCaps(packer5, groups, false, erPos, 0)
     : []
 
-  const tightenBox = (
-    loR: Int32Array,
-    hiR: Int32Array,
-    lo5?: Int32Array,
-    hi5?: Int32Array
-  ) =>
-    tightenCoupledBox(
-      groups,
-      capsAll,
-      caps5,
-      minOuterSum,
-      maxOuterSum,
-      minOuter5,
-      maxOuter5,
-      minOuter4,
-      W4,
-      mixed,
-      loR,
-      hiR,
-      lo5,
-      hi5
-    )
-
   const workBase = new Float64Array(baseStats)
   if (erFixed && fixedEr > 0 && cols[erPos] >= 0)
     workBase[cols[erPos]] += fixedEr * steps[erPos]
@@ -283,35 +264,99 @@ function solveNonSpillTierExact(
   const curR4 = new Int32Array(m)
   if (erFixed) curCounts[erPos] = fixedEr
 
-  const setGroupUpper = (idx: number, r: number, r5: number) => {
-    const grp = groups[idx]
-    const cP = cols[grp.pctPos]
-    if (cP >= 0) {
-      const eff = mixed ? r5 * scaleHi + (r - r5) * scaleLo : r * scaleHi
-      evalStats[cP] = workBase[cP] + eff * rVals[grp.pctPos]
-    }
-    if (grp.flatPos >= 0 && cols[grp.flatPos] >= 0)
-      evalStats[cols[grp.flatPos]] = workBase[cols[grp.flatPos]]
-  }
-  const setUniformPos = (pos: number, r: number) => {
-    curCounts[pos] = r
-    const c = cols[pos]
-    if (c >= 0) evalStats[c] = workBase[c] + r * steps[pos]
-  }
-  const setMixedPos = (pos: number, r5: number, r4: number) => {
-    curR5[pos] = r5
-    curR4[pos] = r4
-    const c = cols[pos]
-    if (c >= 0)
-      evalStats[c] = workBase[c] + (r5 * scaleHi + r4 * scaleLo) * rVals[pos]
-  }
+  // Exact lower bound on `R[ER]` when ER is the sole constraint stat and monotone↑
+  const erGrpIdx =
+    !erFixed && erMono && constraintMask === ER_BIT && erPos >= 0
+      ? groups.findIndex((grp) => grp.pctPos === erPos && grp.flatPos < 0)
+      : -1
+  // Minimal `(r5, total)` frontier on mixed tiers when every active non-ER stat is monotone↑
+  const mixedErFrontier =
+    mixed &&
+    erGrpIdx >= 0 &&
+    crMono &&
+    dmgFillsAllLines &&
+    !allPacker.hasSingleLinePiece &&
+    !(limitedMask & ER_BIT) &&
+    !(damageMask & ER_BIT)
+      ? buildMixedErFrontier(
+          problem,
+          workBase,
+          cols[erPos],
+          rVals[erPos],
+          groups[erGrpIdx].max5Group,
+          groups[erGrpIdx].max4Group,
+          scaleHi,
+          scaleLo
+        )
+      : undefined
 
-  const boxUpperBound = (
+  const tightenBox = (
     loR: Int32Array,
     hiR: Int32Array,
     lo5?: Int32Array,
     hi5?: Int32Array
-  ): KqmScore => {
+  ) => {
+    if (
+      mixedErFrontier &&
+      lo5 &&
+      hi5 &&
+      !tightenMixedErFrontier(mixedErFrontier, erGrpIdx, loR, hiR, lo5, hi5)
+    )
+      return false
+    if (
+      !tightenCoupledBox(
+        groups,
+        capsAll,
+        caps5,
+        minOuterSum,
+        maxOuterSum,
+        minOuter5,
+        maxOuter5,
+        minOuter4,
+        W4,
+        mixed,
+        loR,
+        hiR,
+        lo5,
+        hi5
+      )
+    )
+      return false
+    if (
+      mixedErFrontier &&
+      lo5 &&
+      hi5 &&
+      !tightenMixedErFrontier(mixedErFrontier, erGrpIdx, loR, hiR, lo5, hi5)
+    )
+      return false
+    return true
+  }
+
+  const setGroupUpper = (idx: number, r: number, r5: number) => {
+    const grp = groups[idx]
+    const cP = cols[grp.pctPos]
+    const cF = grp.flatPos >= 0 ? cols[grp.flatPos] : -1
+    if (!mixed && grp.flatPos >= 0 && r > grp.maxPct) {
+      const rPct = grp.maxPct
+      const rFlat = r - rPct
+      if (cP >= 0) evalStats[cP] = workBase[cP] + rPct * steps[grp.pctPos]
+      if (cF >= 0) evalStats[cF] = workBase[cF] + rFlat * steps[grp.flatPos]
+      return
+    }
+    if (cP >= 0) {
+      const eff = mixed ? r5 * scaleHi + (r - r5) * scaleLo : r * scaleHi
+      evalStats[cP] = workBase[cP] + eff * rVals[grp.pctPos]
+    }
+    if (cF >= 0) evalStats[cF] = workBase[cF]
+  }
+
+  const boxCanBeat = (
+    loR: Int32Array,
+    hiR: Int32Array,
+    target: KqmScore,
+    lo5?: Int32Array,
+    hi5?: Int32Array
+  ): boolean => {
     let sumLoR = 0
     let sumLo5 = 0
     let sumLo4 = 0
@@ -326,36 +371,33 @@ function solveNonSpillTierExact(
         setGroupUpper(i, hiR[i], hiR[i])
       }
     }
-    if (!critOpt) return scoreAt(problem, evalStats)
+    if (!critOpt) return canBeat(scoreAt(problem, evalStats), target)
     const cBudget = Wrem - sumLoR
     if (mixed && critOptMixed) {
       const maxC5 = Math.min(cBudget, W5 - sumLo5, max5Crit)
       const maxC4 = Math.min(cBudget - maxC5, W4 - sumLo4, max4Crit)
-      if (maxC5 < 0 || maxC4 < 0) return NEG_INF
-      return critBoxUpperBound(
+      if (maxC5 < 0 || maxC4 < 0) return false
+      return critCanBeat(
         problem,
         workBase,
         evalStats,
         critOptMixed,
         5 * maxC5 + 4 * maxC4,
-        crMono
+        crMono,
+        target
       )
     }
-    return critBoxUpperBound(
+    return critCanBeat(
       problem,
       workBase,
       evalStats,
       critOpt,
       cBudget,
-      crMono
+      crMono,
+      target
     )
   }
 
-  // Exact lower bound on `R[ER]` when ER is the sole constraint stat and monotone↑
-  const erGrpIdx =
-    !erFixed && erMono && constraintMask === ER_BIT && erPos >= 0
-      ? groups.findIndex((grp) => grp.pctPos === erPos && grp.flatPos < 0)
-      : -1
   const minErFor = (targetDeficit: number) =>
     erGrpIdx < 0
       ? 0
@@ -385,19 +427,24 @@ function solveNonSpillTierExact(
       if (hi50) hi50[i] = groups[i].max5Group
       if (groups[i].flatPos < 0) loR0[i] = placed.lo[groups[i].pctPos]
     }
-    if (erGrpIdx >= 0) {
+    if (erGrpIdx >= 0 && !mixedErFrontier) {
       const minEr = minErFor(cutoff.deficit)
       if (minEr > hiR0[erGrpIdx]) return undefined
       loR0[erGrpIdx] = Math.max(loR0[erGrpIdx], minEr)
     }
     if (g > 0 && !tightenBox(loR0, hiR0, lo50, hi50)) return undefined
-    if (!canBeat(boxUpperBound(loR0, hiR0, lo50, hi50), cutoff))
-      return undefined
+    if (!boxCanBeat(loR0, hiR0, cutoff, lo50, hi50)) return undefined
   }
 
   let incumbent: KqmScore = cutoff ?? NEG_INF
   let bestLayout: KqmPiece[] | undefined
-  if (!cutoff || cutoff.deficit > DEFICIT_TOL) {
+  const needWarm =
+    !cutoff ||
+    cutoff.deficit > DEFICIT_TOL ||
+    !quickScore ||
+    (quickScore.deficit <= cutoff.deficit + DEFICIT_TOL &&
+      quickScore.total >= cutoff.total - Math.abs(cutoff.total) * 0.015)
+  if (needWarm) {
     const warm = getWarm()
     if (warm && (!cutoff || betterScore(warm.score, cutoff))) {
       incumbent = warm.score
@@ -409,159 +456,88 @@ function solveNonSpillTierExact(
   const bestR4 = new Int32Array(m)
   let foundBetter = false
 
-  const isPackableAtCr = (rCr: number, cRem: number): boolean => {
-    curCounts[crPos] = rCr
-    curCounts[cdPos] = cRem - rCr
-    return allPacker.isPackable(curCounts)
-  }
-
   const leafR = new Int32Array(g)
   const leaf5 = new Int32Array(g)
-
-  const expandUniformSplits = (idx: number, sumOuter: number) => {
-    if (idx === g) {
-      const cRem = Wrem - sumOuter
-      if (cRem < 0 || cRem > maxCrit) return
-      if (critOpt) {
-        if (critOpt.concave) {
-          const ub = bestCritSplit(problem, workBase, evalStats, critOpt, cRem)
-          if (!ub || !canBeat(ub.score, incumbent)) return
-        }
-        const found = bestCritSplit(
+  const uniformCtx: UniformLeafCtx | undefined = !mixed
+    ? {
+        problem,
+        workBase,
+        evalStats,
+        cols,
+        steps,
+        groups,
+        allPacker,
+        Wrem,
+        maxCrit,
+        crPos,
+        cdPos,
+        crMono,
+        critOpt,
+        curCounts,
+        bestCounts,
+        leafR,
+        packCr: new Int32Array((critOpt ? critOpt.maxCr : 0) + 1),
+        incumbent,
+        foundBetter: false,
+      }
+    : undefined
+  const mixedCtx: MixedLeafCtx | undefined =
+    mixed && packer4
+      ? {
           problem,
           workBase,
           evalStats,
+          cols,
+          rVals,
+          scaleHi,
+          scaleLo,
+          groups,
+          packer5,
+          packer4,
+          W5,
+          W4,
+          max5,
+          max4,
+          max5Crit,
+          max4Crit,
+          crPos,
+          cdPos,
+          crMono,
           critOpt,
-          cRem,
-          (rCr) => isPackableAtCr(rCr, cRem)
-        )
-        if (found && betterScore(found.score, incumbent)) {
-          curCounts[crPos] = found.rCr
-          curCounts[cdPos] = cRem - found.rCr
-          incumbent = found.score
-          bestCounts.set(curCounts)
-          foundBetter = true
-        }
-      } else if (cRem === 0 && allPacker.isPackable(curCounts)) {
-        const s = scoreAt(problem, evalStats)
-        if (betterScore(s, incumbent)) {
-          incumbent = s
-          bestCounts.set(curCounts)
-          foundBetter = true
-        }
-      }
-      return
-    }
-    const grp = groups[idx]
-    const t = leafR[idx]
-    if (grp.flatPos < 0) {
-      if (t > grp.maxPct) return
-      setUniformPos(grp.pctPos, t)
-      expandUniformSplits(idx + 1, sumOuter)
-      return
-    }
-    const loF = Math.max(0, t - grp.maxPct)
-    const hiF = grp.pctCoversFlat
-      ? Math.min(grp.maxFlat, t >> 1)
-      : Math.min(grp.maxFlat, t)
-    for (let rF = loF; rF <= hiF; rF++) {
-      setUniformPos(grp.pctPos, t - rF)
-      setUniformPos(grp.flatPos, rF)
-      expandUniformSplits(idx + 1, sumOuter)
-    }
-  }
-
-  const expandMixedSplits = (idx: number, sumR: number, sum5: number) => {
-    if (idx === g) {
-      if (!packer4) return
-      if (limitedMask && !placed.fits(curR5, curR4)) return
-      const c5 = W5 - sum5
-      const c4 = W4 - (sumR - sum5)
-      if (c5 < 0 || c4 < 0 || c5 > max5Crit || c4 > max4Crit) return
-      if (critOpt && critOptMixed) {
-        const cUnits = 5 * c5 + 4 * c4
-        const ub = bestCritSplit(
-          problem,
-          workBase,
-          evalStats,
           critOptMixed,
-          cUnits
-        )
-        if (!ub || !canBeat(ub.score, incumbent)) return
-        const loCr5 = Math.max(0, c5 - max5[cdPos])
-        const hiCr5 = Math.min(c5, max5[crPos])
-        const loCr4 = Math.max(0, c4 - max4[cdPos])
-        const hiCr4 = Math.min(c4, max4[crPos])
-        for (let rCr5 = loCr5; rCr5 <= hiCr5; rCr5++) {
-          curR5[crPos] = rCr5
-          curR5[cdPos] = c5 - rCr5
-          if (!packer5.isPackable(curR5)) continue
-          for (let rCr4 = loCr4; rCr4 <= hiCr4; rCr4++) {
-            curR4[crPos] = rCr4
-            curR4[cdPos] = c4 - rCr4
-            if (!packer4.isPackable(curR4)) continue
-            if (cols[crPos] >= 0)
-              evalStats[cols[crPos]] =
-                workBase[cols[crPos]] +
-                (rCr5 * scaleHi + rCr4 * scaleLo) * rVals[crPos]
-            if (cols[cdPos] >= 0)
-              evalStats[cols[cdPos]] =
-                workBase[cols[cdPos]] +
-                ((c5 - rCr5) * scaleHi + (c4 - rCr4) * scaleLo) * rVals[cdPos]
-            const s = scoreAt(problem, evalStats)
-            if (betterScore(s, incumbent)) {
-              incumbent = s
-              bestR5.set(curR5)
-              bestR4.set(curR4)
-              foundBetter = true
-            }
-          }
+          limitedMask,
+          fitsPlaced: placed.fits,
+          curR5,
+          curR4,
+          bestR5,
+          bestR4,
+          leafR,
+          leaf5,
+          packCr5: new Int32Array((crPos >= 0 ? max5[crPos] : 0) + 1),
+          packCr4: new Int32Array((crPos >= 0 ? max4[crPos] : 0) + 1),
+          incumbent,
+          foundBetter: false,
         }
-      } else if (
-        c5 === 0 &&
-        c4 === 0 &&
-        packer5.isPackable(curR5) &&
-        packer4.isPackable(curR4)
-      ) {
-        const s = scoreAt(problem, evalStats)
-        if (betterScore(s, incumbent)) {
-          incumbent = s
-          bestR5.set(curR5)
-          bestR4.set(curR4)
-          foundBetter = true
-        }
-      }
-      return
-    }
-    const grp = groups[idx]
-    const t5 = leaf5[idx]
-    const t4 = leafR[idx] - t5
-    if (grp.flatPos < 0) {
-      if (t5 > grp.max5Pct || t4 > grp.max4Pct) return
-      setMixedPos(grp.pctPos, t5, t4)
-      expandMixedSplits(idx + 1, sumR, sum5)
-      return
-    }
-    const lo5F = Math.max(0, t5 - grp.max5Pct)
-    const hi5F = grp.pctCoversFlat5
-      ? Math.min(grp.max5Flat, t5 >> 1)
-      : Math.min(grp.max5Flat, t5)
-    const lo4F = Math.max(0, t4 - grp.max4Pct)
-    const hi4F = grp.pctCoversFlat4
-      ? Math.min(grp.max4Flat, t4 >> 1)
-      : Math.min(grp.max4Flat, t4)
-    for (let r5F = lo5F; r5F <= hi5F; r5F++) {
-      for (let r4F = lo4F; r4F <= hi4F; r4F++) {
-        setMixedPos(grp.pctPos, t5 - r5F, t4 - r4F)
-        setMixedPos(grp.flatPos, r5F, r4F)
-        expandMixedSplits(idx + 1, sumR, sum5)
-      }
-    }
+      : undefined
+
+  const runUniformLeaf = (sumOuter: number) => {
+    if (!uniformCtx) return
+    uniformCtx.incumbent = incumbent
+    expandUniformLeaf(uniformCtx, 0, sumOuter)
+    incumbent = uniformCtx.incumbent
+    if (uniformCtx.foundBetter) foundBetter = true
+  }
+  const runMixedLeaf = (sumR: number, sum5: number) => {
+    if (!mixedCtx) return
+    mixedCtx.incumbent = incumbent
+    expandMixedLeaf(mixedCtx, 0, sumR, sum5)
+    incumbent = mixedCtx.incumbent
+    if (mixedCtx.foundBetter) foundBetter = true
   }
 
   if (g === 0) {
-    if (mixed) expandMixedSplits(0, 0, 0)
-    else expandUniformSplits(0, 0)
+    if (mixed) runMixedLeaf(0, 0)
+    else runUniformLeaf(0)
   } else if (canBranch) {
     const loR0 = new Int32Array(g)
     const hiR0 = new Int32Array(g)
@@ -572,7 +548,11 @@ function solveNonSpillTierExact(
       if (hi50) hi50[i] = groups[i].max5Group
       if (groups[i].flatPos < 0) loR0[i] = placed.lo[groups[i].pctPos]
     }
-    if (erGrpIdx >= 0 && Number.isFinite(incumbent.deficit)) {
+    if (
+      erGrpIdx >= 0 &&
+      !mixedErFrontier &&
+      Number.isFinite(incumbent.deficit)
+    ) {
       const minEr = minErFor(incumbent.deficit)
       if (minEr <= hiR0[erGrpIdx])
         loR0[erGrpIdx] = Math.max(loR0[erGrpIdx], minEr)
@@ -619,34 +599,17 @@ function solveNonSpillTierExact(
           const c5 = W5 - sumLo5
           const c4 = W4 - (sumLoR - sumLo5)
           if (c5 < 0 || c4 < 0 || c5 > max5Crit || c4 > max4Crit) return
-          for (let i = 0; i < g; i++) setGroupUpper(i, loR[i], lo5[i])
-          const ub = critOptMixed
-            ? (bestCritSplit(
-                problem,
-                workBase,
-                evalStats,
-                critOptMixed,
-                5 * c5 + 4 * c4
-              )?.score ?? NEG_INF)
-            : scoreAt(problem, evalStats)
-          if (!canBeat(ub, incumbent)) return
           leafR.set(loR)
           leaf5.set(lo5)
-          expandMixedSplits(0, sumLoR, sumLo5)
+          runMixedLeaf(sumLoR, sumLo5)
         } else {
-          for (let i = 0; i < g; i++) setGroupUpper(i, loR[i], loR[i])
-          const ub = critOpt
-            ? (bestCritSplit(problem, workBase, evalStats, critOpt, cRem)
-                ?.score ?? NEG_INF)
-            : scoreAt(problem, evalStats)
-          if (!canBeat(ub, incumbent)) return
           leafR.set(loR)
-          expandUniformSplits(0, sumLoR)
+          runUniformLeaf(sumLoR)
         }
         return
       }
 
-      if (!canBeat(boxUpperBound(loR, hiR, lo5, hi5), incumbent)) return
+      if (!boxCanBeat(loR, hiR, incumbent, lo5, hi5)) return
 
       if (splitIs5 && lo5 && hi5) {
         const mid = (lo5[splitIdx] + hi5[splitIdx]) >> 1
@@ -741,7 +704,8 @@ export function solveTierExact(
   mainValues: KqmMainValues,
   tier: KqmTier,
   getWarm: () => { layout: KqmPiece[]; score: KqmScore } | undefined,
-  cutoff?: KqmScore
+  cutoff?: KqmScore,
+  quickScore?: KqmScore
 ):
   | { rolls: KqmRolls; score: KqmScore; mains: KqmMains; layout: KqmPiece[] }
   | undefined {
@@ -779,7 +743,8 @@ export function solveTierExact(
           analysis,
           getWarm,
           limits,
-          cutoff
+          cutoff,
+          quickScore
         )
       : solveSpillTierExact(
           problem,

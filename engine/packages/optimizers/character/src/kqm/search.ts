@@ -6,8 +6,9 @@ import type {
   KqmRolls,
   KqmSets,
 } from './pieces.js'
+import { kqmRarity } from './pieces.js'
 import type { KqmProblem, KqmScore } from './problem.js'
-import { betterScore, compareScores } from './problem.js'
+import { betterScore, compareScores, DEFICIT_TOL } from './problem.js'
 import { placeRolls, placeRollsWithCutoff } from './rolls.js'
 import { kqmTier, MAINS_SEARCHED } from './standards.js'
 
@@ -74,16 +75,39 @@ export function searchSet(
 ): KqmSetSearch | undefined {
   const choices = distinctMains(problem, mains)
   const limit = mainsSearched ?? (exact ? choices.length : MAINS_SEARCHED)
+  const fourStar =
+    exact && limit >= choices.length && kqmRarity(sets, mainValues).four >= 4
+  const screenScore = (m: KqmMains): KqmScore => {
+    if (fourStar && !m.off) {
+      const repOff = m.sands === 'enerRech_' ? 'sands' : 'circlet'
+      const s = placeRolls(
+        problem,
+        sets,
+        { ...m, off: repOff },
+        mainValues,
+        false
+      ).score
+      if (s.deficit <= DEFICIT_TOL || repOff === 'sands') return s
+      return placeRolls(
+        problem,
+        sets,
+        { ...m, off: 'sands' },
+        mainValues,
+        false
+      ).score
+    }
+    return placeRolls(problem, sets, m, mainValues, false).score
+  }
   const kept = choices
     // Allocate the roll budget before screening: an ATK sands can satisfy ER via substats.
     .map((m) => ({
       mains: m,
-      score: placeRolls(problem, sets, m, mainValues, false).score,
+      score: screenScore(m),
     }))
     .sort((a, b) => compareScores(a.score, b.score))
     .slice(0, limit)
   let best: KqmSetSearch | undefined
-  for (const { mains: m } of kept) {
+  for (const { mains: m, score: quickScore } of kept) {
     // (with four 4★ pieces, its main stats come back with the 5★ off-piece's slot)
     // (none: main stats no layout of Custom's set wanted rolls fits, or none better in `exact`)
     const found = placeRollsWithCutoff(
@@ -93,7 +117,8 @@ export function searchSet(
       mainValues,
       true,
       exact,
-      exact ? best?.score : undefined
+      exact ? best?.score : undefined,
+      exact ? quickScore : undefined
     )
     if (!found) continue
     const { rolls, score, mains: placed, layout } = found

@@ -1,6 +1,7 @@
 import type { SubstatKey } from '@genshin-optimizer/gi/consts'
 import { allSubstatKeys } from '@genshin-optimizer/gi/consts'
 import type { KqmFormulaAnalysis } from './analyze.js'
+import { canBeat, NEG_INF } from './exactCrit.js'
 import type { KqmMains, KqmPiece, KqmRolls } from './pieces.js'
 import type { KqmProblem, KqmScore } from './problem.js'
 import { betterScore, DEFICIT_TOL, scoreAt } from './problem.js'
@@ -13,128 +14,16 @@ import {
   withRandomRolls,
 } from './tierPacking.js'
 
-export const NEG_INF: KqmScore = {
-  total: Number.NEGATIVE_INFINITY,
-  deficit: Number.POSITIVE_INFINITY,
-}
-
-/** Strict upper-bound test with tighter total margin than `betterScore` so ULP drift never prunes. */
-export const canBeat = (ub: KqmScore, inc: KqmScore) =>
-  ub.deficit < inc.deficit - DEFICIT_TOL ||
-  (ub.deficit <= inc.deficit + DEFICIT_TOL &&
-    ub.total > inc.total + Math.abs(inc.total) * 1e-13)
-
-/** Strict score comparison without `betterScore`'s 1e-12 tie tolerance, for discrete concave search. */
-const strictlyBetter = (a: KqmScore, b: KqmScore) =>
-  a.deficit < b.deficit - DEFICIT_TOL ||
-  (a.deficit <= b.deficit + DEFICIT_TOL && a.total > b.total)
-
-export interface CritOptim {
-  crCol: number
-  cdCol: number
-  crStep: number
-  cdStep: number
-  maxCr: number
-  maxCd: number
-  concave: boolean
-}
-
-/**
- * Finds the exact optimal `(rCr, rCd)` split with `rCr + rCd = total` (within `[loCr, hiCr]`).
- * When `isCrOk` is provided, returns the best feasible `rCr` (using concave outward scan when
- * `crit.concave` is proven, which is exact even if feasible `rCr` has gaps).
- */
-export function bestCritSplit(
-  problem: KqmProblem,
-  baseStats: Float64Array,
-  stats: Float64Array,
-  crit: CritOptim,
-  total: number,
-  isCrOk?: (rCr: number) => boolean
-): { rCr: number; score: KqmScore } | undefined {
-  const loCr = Math.max(0, total - crit.maxCd)
-  const hiCr = Math.min(total, crit.maxCr)
-  if (loCr > hiCr) return undefined
-
-  const evalAt = (rCr: number): KqmScore => {
-    const rCd = total - rCr
-    if (crit.crCol >= 0)
-      stats[crit.crCol] = baseStats[crit.crCol] + rCr * crit.crStep
-    if (crit.cdCol >= 0)
-      stats[crit.cdCol] = baseStats[crit.cdCol] + rCd * crit.cdStep
-    return scoreAt(problem, stats)
-  }
-
-  if (crit.concave) {
-    let lo = loCr
-    let hi = hiCr
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1
-      const s1 = evalAt(mid)
-      const s2 = evalAt(mid + 1)
-      if (strictlyBetter(s2, s1)) lo = mid + 1
-      else hi = mid
-    }
-    const peak = lo
-    if (!isCrOk || isCrOk(peak)) return { rCr: peak, score: evalAt(peak) }
-    let best: { rCr: number; score: KqmScore } | undefined
-    for (let r = peak - 1; r >= loCr; r--) {
-      if (isCrOk(r)) {
-        best = { rCr: r, score: evalAt(r) }
-        break
-      }
-    }
-    for (let r = peak + 1; r <= hiCr; r++) {
-      if (isCrOk(r)) {
-        const s = evalAt(r)
-        if (!best || betterScore(s, best.score)) best = { rCr: r, score: s }
-        break
-      }
-    }
-    return best
-  }
-
-  let best: { rCr: number; score: KqmScore } | undefined
-  for (let r = loCr; r <= hiCr; r++) {
-    if (isCrOk && !isCrOk(r)) continue
-    const s = evalAt(r)
-    if (!best || betterScore(s, best.score)) best = { rCr: r, score: s }
-  }
-  return best
-}
-
-/**
- * Exact upper bound over `(rCr, rCd)` with `rCr + rCd <= cBudget` when `CD` is proven monotone
- * non-decreasing. When `crMono` is false (e.g. shared Lunar/Stellar `(1 - p) * A + p * B`), keeps
- * `rCr` exact over `[0..min(maxCr, cBudget)]` and raises `rCd` to `min(maxCd, cBudget - rCr)`.
- */
-export function critBoxUpperBound(
-  problem: KqmProblem,
-  baseStats: Float64Array,
-  stats: Float64Array,
-  crit: CritOptim,
-  cBudget: number,
-  crMono: boolean
-): KqmScore {
-  if (cBudget < 0) return NEG_INF
-  if (crMono) {
-    const cMax = Math.min(crit.maxCr + crit.maxCd, cBudget)
-    const res = bestCritSplit(problem, baseStats, stats, crit, cMax)
-    return res ? res.score : NEG_INF
-  }
-  const hiCr = Math.min(crit.maxCr, cBudget)
-  let best = NEG_INF
-  for (let rCr = 0; rCr <= hiCr; rCr++) {
-    const rCd = Math.min(crit.maxCd, cBudget - rCr)
-    if (crit.crCol >= 0)
-      stats[crit.crCol] = baseStats[crit.crCol] + rCr * crit.crStep
-    if (crit.cdCol >= 0)
-      stats[crit.cdCol] = baseStats[crit.cdCol] + rCd * crit.cdStep
-    const s = scoreAt(problem, stats)
-    if (betterScore(s, best)) best = s
-  }
-  return best
-}
+export type { CritOptim, MixedErPair } from './exactCrit.js'
+export {
+  bestCritSplit,
+  buildMixedErFrontier,
+  canBeat,
+  critBoxUpperBound,
+  critCanBeat,
+  NEG_INF,
+  tightenMixedErFrontier,
+} from './exactCrit.js'
 
 /** Exact minimum ER rolls in `[0..maxEr]` that minimizes constraint deficit (monotone ER-only). */
 export function minErRollsForConstraint(

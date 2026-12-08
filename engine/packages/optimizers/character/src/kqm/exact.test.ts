@@ -277,46 +277,65 @@ describe('analyzeKqmFormula proofs', () => {
     expect(an.constraintMask).toBe(1 << SUBSTAT_INDEX.enerRech_)
   })
 
-  it('detects non-monotone CR in shared Lunar/Stellar (1 - cr)*A + cr*B while keeping other stats monotone', () => {
-    const source = makeSource(
-      [
-        `x1=${val('eleMas')}`,
-        `x2=${val('critRate_')}`,
-        `x3=${val('critDMG_')}`,
-        `x4=${val('atk_')}`,
-        `x5=${val('atk')}`,
-        'x6=x4*(900)',
-        'x7=x6+x5+900',
-        'x8=x2+0.2',
-        'x9=Math.min(x8,1)',
-        'x10=Math.max(x9,0)',
-        'x11=x10*(-1)',
-        'x12=x11+1',
-        'x13=x3+0.5',
-        'x14=x13+1',
-        'x15=x10*x14',
-        'x16=x12*(1.4)',
-        'x17=x15+x16',
-        'x18=x1+100',
-        'x19=x18*x17',
-        'x20=x19+x7',
-      ],
-      ['x20']
-    )
-    const prob = kqmProblem({
-      source,
-      nTerms: 1,
-      mins: [],
-      scales: ['eleMas', 'critRate_', 'critDMG_', 'atk_', 'atk'],
-    })
-    expect(prob.dag?.()).toBeDefined()
-    const base = prob.statsOf({})
+  it('proves monotone CR in shared Lunar/Stellar (1 - cr)*B + cr*A when A >= B, and detects non-monotone CR when B > A', () => {
+    const buildShared = (nonCritFactor: number) =>
+      kqmProblem({
+        source: makeSource(
+          [
+            `x1=${val('eleMas')}`,
+            `x2=${val('critRate_')}`,
+            `x3=${val('critDMG_')}`,
+            `x4=${val('atk_')}`,
+            `x5=${val('atk')}`,
+            'x6=x4*(900)',
+            'x7=x6+x5+900',
+            'x8=x2+0.2',
+            'x9=Math.min(x8,1)',
+            'x10=Math.max(x9,0)',
+            'x11=x10*(-1)',
+            'x12=x11+1',
+            'x13=x3+0.5',
+            'x14=x13+1',
+            'x15=x10*x14',
+            `x16=x12*(${nonCritFactor})`,
+            'x17=x15+x16',
+            'x18=x1+100',
+            'x19=x18*x17',
+            'x20=x19+x7',
+          ],
+          ['x20']
+        ),
+        nTerms: 1,
+        mins: [],
+        scales: ['eleMas', 'critRate_', 'critDMG_', 'atk_', 'atk'],
+      })
     const rollVals = allSubstatKeys.map((k) => KQM_SUBSTAT_ROLLS[k])
-    const an = analyzeKqmFormula(prob.dag!()!, base, rollVals)
-    expect(an.monotone).toBe(false)
-    expect(an.nonMonoMask).toBe(1 << SUBSTAT_INDEX.critRate_)
-    expect(an.critConcave).toBe(false)
-    expect(an.flatDominatedBy).toEqual({ atk: 'atk_' })
+
+    // A = 1.5 + critDMG_ >= 1.4 = B everywhere -> proven monotone in CR (still non-concave)
+    const monoProb = buildShared(1.4)
+    expect(monoProb.dag?.()).toBeDefined()
+    const anMono = analyzeKqmFormula(
+      monoProb.dag!()!,
+      monoProb.statsOf({}),
+      rollVals
+    )
+    expect(anMono.monotone).toBe(true)
+    expect(anMono.nonMonoMask).toBe(0)
+    expect(anMono.critConcave).toBe(false)
+    expect(anMono.flatDominatedBy).toEqual({ atk: 'atk_' })
+
+    // B = 1.6 can exceed A = 1.5 + critDMG_ at low CD -> must remain non-monotone in CR
+    const nonMonoProb = buildShared(1.6)
+    expect(nonMonoProb.dag?.()).toBeDefined()
+    const anNonMono = analyzeKqmFormula(
+      nonMonoProb.dag!()!,
+      nonMonoProb.statsOf({}),
+      rollVals
+    )
+    expect(anNonMono.monotone).toBe(false)
+    expect(anNonMono.nonMonoMask).toBe(1 << SUBSTAT_INDEX.critRate_)
+    expect(anNonMono.critConcave).toBe(false)
+    expect(anNonMono.flatDominatedBy).toEqual({ atk: 'atk_' })
   })
 
   it('disables critConcave when base critRate_ is negative (Kokomi-style)', () => {

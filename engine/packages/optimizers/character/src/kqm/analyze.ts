@@ -1,5 +1,7 @@
 import type { SubstatKey } from '@genshin-optimizer/gi/consts'
 import { allSubstatKeys } from '@genshin-optimizer/gi/consts'
+import type { DagArg, DagStmt, FoldedNode } from './analyzeConvex.js'
+import { createDominanceProver, resolveConvexAdd } from './analyzeConvex.js'
 
 const START = 'const x0=0'
 const RETURN = /;\nreturn \[([^\]]*)\]\s*$/
@@ -12,17 +14,9 @@ const CD_IDX = allSubstatKeys.indexOf('critDMG_')
 const CR_BIT = 1 << CR_IDX
 const CD_BIT = 1 << CD_IDX
 
-type Arg = { kind: 'const'; value: number } | { kind: 'ref'; id: number }
-
-type Stmt =
-  | { op: 'read'; col: number }
-  | { op: 'add'; args: Arg[] }
-  | { op: 'mul'; args: Arg[] }
-  | { op: 'min'; args: Arg[] }
-  | { op: 'max'; args: Arg[] }
-  | { op: 'threshold'; val: Arg; thr: Arg; pass: Arg; fail: Arg }
-  | { op: 'res'; arg: Arg }
-  | { op: 'sum_frac'; a: Arg; b: Arg }
+type Arg = DagArg
+type Stmt = DagStmt
+type Folded = FoldedNode
 
 export interface KqmFormulaDag {
   stmts: Stmt[]
@@ -185,28 +179,6 @@ export interface KqmFormulaAnalysis {
   critConcave: boolean
 }
 
-type Folded =
-  | { kind: 'const'; value: number }
-  | {
-      kind: 'lin'
-      c: number
-      /** term id (negative = substat bit index `-(subIdx + 1)`, non-negative = stmt id) -> weight */
-      terms: Map<number, number>
-      mask: number
-      nonMonoMask: number
-      lo: number
-      hi: number
-    }
-  | {
-      kind: 'op'
-      mask: number
-      nonMonoMask: number
-      lo: number
-      hi: number
-      /** Exact crit shape when `mask & (CR_BIT | CD_BIT)` is non-zero */
-      critKind: 'none' | 'crClamp' | 'critFactor' | 'bad'
-    }
-
 const FLAT_PAIRS: readonly [SubstatKey, SubstatKey][] = [
   ['atk', 'atk_'],
   ['hp', 'hp_'],
@@ -219,11 +191,58 @@ const rangeOf = (f: Folded): [number, number] =>
 const mulRange = (w: number, lo: number, hi: number): [number, number] =>
   w >= 0 ? [w * lo, w * hi] : [w * hi, w * lo]
 
+const analysisCache = new WeakMap<
+  KqmFormulaDag,
+  Map<string, KqmFormulaAnalysis>
+>()
+
 /**
  * Constant-folds all non-substat columns (`baseStats` for fixed sets/main-stats, with substats
  * kept symbolic over `[baseStats[col], +inf)`) and proves exact structural properties.
+ *
+ * When every substat base value is non-negative, caches the analysis proven over `[0, +inf)` per
+ * `(dag, non-substat base values, rollValue)`: any monotonicity / dominance property proven over
+ * `[0, +inf)` holds identically over every tighter `[baseStats[col], +inf)`.
  */
 export function analyzeKqmFormula(
+  dag: KqmFormulaDag,
+  baseStats: Float64Array,
+  rollValue: readonly number[]
+): KqmFormulaAnalysis {
+  const { colSubBit } = dag
+  let allSubNonNeg = true
+  for (let j = 0; j < colSubBit.length; j++) {
+    if (colSubBit[j] && baseStats[j] < 0) {
+      allSubNonNeg = false
+      break
+    }
+  }
+  if (allSubNonNeg) {
+    let byNonSub = analysisCache.get(dag)
+    if (!byNonSub) {
+      byNonSub = new Map()
+      analysisCache.set(dag, byNonSub)
+    }
+    const parts: number[] = []
+    for (let j = 0; j < colSubBit.length; j++)
+      if (!colSubBit[j]) parts.push(baseStats[j])
+    for (let i = 0; i < rollValue.length; i++) parts.push(rollValue[i])
+    const key = parts.join(',')
+    let cached = byNonSub.get(key)
+    if (!cached) {
+      const zeroSubBase = new Float64Array(baseStats.length)
+      for (let j = 0; j < colSubBit.length; j++)
+        if (!colSubBit[j]) zeroSubBase[j] = baseStats[j]
+      cached = analyzeKqmFormulaCore(dag, zeroSubBase, rollValue)
+      if (byNonSub.size >= 64) byNonSub.clear()
+      byNonSub.set(key, cached)
+    }
+    if (cached.monotone) return cached
+  }
+  return analyzeKqmFormulaCore(dag, baseStats, rollValue)
+}
+
+function analyzeKqmFormulaCore(
   dag: KqmFormulaDag,
   baseStats: Float64Array,
   rollValue: readonly number[]
@@ -251,6 +270,7 @@ export function analyzeKqmFormula(
   const liveDeps: number[][] = new Array(n)
   const boundaryLinByStmt: number[][] = new Array(n)
   const directNonLinMaskByStmt = new Int32Array(n)
+  const dominanceProver = createDominanceProver(stmts, folded, subMin)
 
   const addLinTerm = (
     terms: Map<number, number>,
@@ -400,6 +420,20 @@ export function analyzeKqmFormula(
           } else if (a.kind === 'ref') {
             addLinTerm(terms, a.id, 1)
           }
+        }
+        const convex = resolveConvexAdd(
+          c,
+          terms,
+          stmts,
+          folded,
+          subMin,
+          dominanceProver
+        )
+        if (convex) {
+          folded[i] = convex.node
+          liveDeps[i] = convex.deps
+          directNonLinMaskByStmt[i] |= convex.directNonLinMask
+          break
         }
         const lin = finalizeLin(c, terms)
         folded[i] = lin
