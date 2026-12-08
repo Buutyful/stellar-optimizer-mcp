@@ -4,6 +4,12 @@ Every release of [Stellar Optimizer](https://gi-beta73.github.io/). The app show
 (home page, and the version in the footer). Generated from
 `libs/gi/ui/src/changelog/changelog.json` by `tools/site/release.mjs`: edit that file, not this one.
 
+## [v1.74.1](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.74.1) (2026-12-08)
+
+### Fixed
+
+- The rotation timeline's DPS so far, and the DPS of a stretch dragged across it, now count the rotation as its result does: every way the rotation can play out, and both counted rotations under Steady DPS. At the end of the timeline it read up to a few percent lower than the result.
+
 ## [v1.74.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.74.0) (2026-12-08)
 
 ### New

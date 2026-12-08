@@ -1,5 +1,12 @@
 [
   {
+    "version": "1.74.1",
+    "date": "2026-12-08",
+    "fixed": [
+      "The rotation timeline's DPS so far, and the DPS of a stretch dragged across it, now count the rotation as its result does: every way the rotation can play out, and both counted rotations under Steady DPS. At the end of the timeline it read up to a few percent lower than the result."
+    ]
+  },
+  {
     "version": "1.74.0",
     "date": "2026-12-08",
     "new": [
