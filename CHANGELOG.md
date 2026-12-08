@@ -4,6 +4,16 @@ Every release of [Stellar Optimizer](https://gi-beta73.github.io/). The app show
 (home page, and the version in the footer). Generated from
 `libs/gi/ui/src/changelog/changelog.json` by `tools/site/release.mjs`: edit that file, not this one.
 
+## [v1.73.2](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.73.2) (2026-12-08)
+
+### Improved
+
+- KQM's Full search no longer sits on “searching artifacts” for a minute with 4★ sets like Instructor: big teams now finish in a few minutes.
+
+### Fixed
+
+- KQM runs on heavy teams use much less memory, so the tab no longer crashes partway through.
+
 ## [v1.73.1](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.73.1) (2026-12-07)
 
 ### New

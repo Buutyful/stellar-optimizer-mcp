@@ -1,5 +1,15 @@
 [
   {
+    "version": "1.73.2",
+    "date": "2026-12-08",
+    "improved": [
+      "KQM's Full search no longer sits on “searching artifacts” for a minute with 4★ sets like Instructor: big teams now finish in a few minutes."
+    ],
+    "fixed": [
+      "KQM runs on heavy teams use much less memory, so the tab no longer crashes partway through."
+    ]
+  },
+  {
     "version": "1.73.1",
     "date": "2026-12-07",
     "new": [
