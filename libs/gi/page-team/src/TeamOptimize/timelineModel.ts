@@ -254,6 +254,45 @@ export const damagingHits = (sim: SimulationResult): SimHit[] =>
   )
 
 /**
+ * The damage of the hits in a stretch of the timeline (frames `from` to `to`, both included): in
+ * all, each member's, and per second of the stretch
+ */
+export function stretchDamage(
+  hits: readonly SimHit[],
+  damage: (hit: SimHit) => number | undefined,
+  from: number,
+  to: number
+) {
+  const members = new Map<CharacterKey, number>()
+  let total = 0
+  for (const h of hits) {
+    if (h.t < from || h.t > to) continue
+    const d = damage(h) ?? 0
+    total += d
+    members.set(h.characterKey, (members.get(h.characterKey) ?? 0) + d)
+  }
+  const seconds = Math.max(1, to - from) / 60
+  return { total, members, seconds, dps: total / seconds }
+}
+
+/**
+ * The rotations a stretch covers exactly, from one's start to another's (or the strip's `end`):
+ * the first and the last of them, by their marks' labels (the opener's, or a rotation's number)
+ */
+export function coveredRotations<Label>(
+  marks: readonly { t: number; label: Label }[],
+  from: number,
+  to: number,
+  end: number
+): { first: Label; last: Label } | undefined {
+  const lines = [...marks.map((m) => m.t), end]
+  const a = lines.indexOf(from)
+  const b = lines.indexOf(to, a + 1)
+  if (a < 0 || b <= a || !marks[a] || !marks[b - 1]) return undefined
+  return { first: marks[a].label, last: marks[b - 1].label }
+}
+
+/**
  * What the team plays under over the rotation, by time and by damage: Cryo Resonance (two Cryo
  * members in a team of four: +15% CRIT Rate against an enemy affected by Cryo or Frozen) and the
  * Polestar Field (Stellar-Conduct)

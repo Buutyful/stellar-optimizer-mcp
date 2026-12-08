@@ -3,8 +3,10 @@ import { describe, expect, it } from 'vitest'
 import type { TimelineTrack } from './timelineModel'
 import {
   appliedElement,
+  coveredRotations,
   groupArrivals,
   rotationConditions,
+  stretchDamage,
   timelineTracks,
   trackTextAt,
   trackValueAt,
@@ -254,5 +256,67 @@ describe('a hit’s marks on the timeline', () => {
     expect(
       appliedElement(sim, { t: 12, characterKey: 'Ganyu', label: 'Bloom' })
     ).toBeUndefined()
+  })
+})
+
+describe('stretchDamage', () => {
+  const at = (t: number, characterKey: string, d: number) =>
+    ({ t, characterKey, path: ['skill', 'dmg'], d }) as unknown as SimHit
+  const hits = [
+    at(0, 'Ganyu', 100),
+    at(60, 'Ganyu', 200),
+    at(90, 'Bennett', 50),
+    at(120, 'Ganyu', 400),
+    at(200, 'Bennett', 1000),
+  ]
+  const damage = (h: SimHit) => (h as unknown as { d: number }).d
+
+  it('adds the hits from its start to its end, both included, per second of it', () => {
+    const s = stretchDamage(hits, damage, 60, 120)
+    expect(s.total).toBe(650)
+    expect(s.seconds).toBe(1)
+    expect(s.dps).toBe(650)
+    expect(s.members.get('Ganyu')).toBe(600)
+    expect(s.members.get('Bennett')).toBe(50)
+  })
+
+  it('leaves out the hits outside it', () => {
+    const s = stretchDamage(hits, damage, 61, 119)
+    expect(s.total).toBe(50)
+    expect(s.members.has('Ganyu')).toBe(false)
+  })
+
+  it('counts a hit with no damage as none', () => {
+    const s = stretchDamage(hits, () => undefined, 0, 200)
+    expect(s.total).toBe(0)
+    expect(s.dps).toBe(0)
+  })
+})
+
+describe('coveredRotations', () => {
+  const marks = [
+    { t: 0, label: 'opener' as const },
+    { t: 100, label: 1 },
+    { t: 220, label: 2 },
+    { t: 340, label: 3 },
+  ]
+  it('names the rotations from one line to another, or to the end', () => {
+    expect(coveredRotations(marks, 100, 220, 460)).toEqual({
+      first: 1,
+      last: 1,
+    })
+    expect(coveredRotations(marks, 100, 460, 460)).toEqual({
+      first: 1,
+      last: 3,
+    })
+    expect(coveredRotations(marks, 0, 220, 460)).toEqual({
+      first: 'opener',
+      last: 1,
+    })
+  })
+  it('names none off the lines', () => {
+    expect(coveredRotations(marks, 101, 220, 460)).toBeUndefined()
+    expect(coveredRotations(marks, 100, 300, 460)).toBeUndefined()
+    expect(coveredRotations(marks, 220, 220, 460)).toBeUndefined()
   })
 })

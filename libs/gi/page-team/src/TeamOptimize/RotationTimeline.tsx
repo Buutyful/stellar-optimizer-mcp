@@ -15,6 +15,7 @@ import { useDBMeta } from '@genshin-optimizer/gi/db-ui'
 import { EnerRechIcon } from '@genshin-optimizer/gi/svgicons'
 import type { TeamData } from '@genshin-optimizer/gi/ui'
 import { CharacterName } from '@genshin-optimizer/gi/ui'
+import CloseRoundedIcon from '@mui/icons-material/CloseRounded'
 import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded'
 import GroupsRoundedIcon from '@mui/icons-material/GroupsRounded'
 import MouseRoundedIcon from '@mui/icons-material/MouseRounded'
@@ -107,7 +108,9 @@ import {
   damagingHits,
   groupArrivals,
   momentBuffKey,
+  coveredRotations,
   onFieldAt,
+  stretchDamage,
   timelineTracks,
   trackTextAt,
   trackValueAt,
@@ -224,6 +227,68 @@ function createMomentStore() {
 type MomentStore = ReturnType<typeof createMomentStore>
 const useMoment = (store: MomentStore) =>
   useSyncExternalStore(store.subscribe, store.get)
+
+/* ---------- a stretch dragged across ---------- */
+
+/** A stretch of the timeline dragged across (frames, `from` before `to`) */
+interface Stretch {
+  from: number
+  to: number
+  /** still being dragged */
+  live?: boolean
+  /** an edge caught on a rotation's line (where it starts, or the strip's end) */
+  fromSnap?: boolean
+  toSnap?: boolean
+}
+/** Where a rotation starts, with several shown: the opener's (played before them) or a numbered one */
+interface RotationMark {
+  t: number
+  label: 'opener' | number
+  counted: boolean
+}
+/** A stretch's edge: its frame, and whether it caught on a rotation's line */
+interface StretchEdge {
+  frame: number
+  snap: boolean
+}
+/** Holds the stretch outside React, as the pointed moment is held */
+function createStretchStore() {
+  let stretch: Stretch | undefined
+  const subscribers = new Set<() => void>()
+  return {
+    get: () => stretch,
+    set(next: Stretch | undefined) {
+      if (
+        next?.from === stretch?.from &&
+        next?.to === stretch?.to &&
+        next?.live === stretch?.live &&
+        next?.fromSnap === stretch?.fromSnap &&
+        next?.toSnap === stretch?.toSnap
+      )
+        return
+      stretch = next
+      for (const s of subscribers) s()
+    },
+    subscribe(callback: () => void) {
+      subscribers.add(callback)
+      return () => {
+        subscribers.delete(callback)
+      }
+    },
+  }
+}
+type StretchStore = ReturnType<typeof createStretchStore>
+const useStretch = (store: StretchStore) =>
+  useSyncExternalStore(store.subscribe, store.get)
+/** Moved this far (px) with the button held, a press is a drag across */
+const DRAG_PX = 4
+/** A touch held still this long (ms), then dragged, drags a stretch across */
+const HOLD_MS = 350
+/** A drag over less than this (frames) measures nothing */
+const MIN_STRETCH = 6
+/** A stretch's edge this close (px; a finger: wider) to a rotation's line catches on it */
+const SNAP_PX = 10
+const SNAP_PX_TOUCH = 16
 
 /** A moment as the simulation has it: who is on the field, each timed buff's state or that it is off */
 export interface TimelineMoment {
@@ -363,7 +428,7 @@ export const RotationTimeline = memo(function RotationTimeline({
   const opener = useMemo(() => openerActions(rotation), [rotation])
   const totalSeconds = length / FPS
   // with several rotations shown: where each starts (the opener played before them, its own)
-  const rotationMarks = useMemo(() => {
+  const rotationMarks = useMemo((): RotationMark[] => {
     const starts = sim.rotationStarts ?? []
     if (starts.length < 2) return []
     return [
@@ -709,6 +774,7 @@ export const RotationTimeline = memo(function RotationTimeline({
 
   // ---- the pointed and the pinned moment ----
   const store = useMemo(createMomentStore, [])
+  const stretchStore = useMemo(createStretchStore, [])
   const plotRef = useRef<HTMLDivElement>(null)
   const lineRef = useRef<HTMLDivElement>(null)
   const areaRef = useRef<HTMLDivElement>(null)
@@ -753,7 +819,8 @@ export const RotationTimeline = memo(function RotationTimeline({
     shownSim.current = sim
     setPin(undefined)
     store.set(undefined)
-  }, [sim, store])
+    stretchStore.set(undefined)
+  }, [sim, store, stretchStore])
   /** The hit at a moment: the nearest within a few pixels, on the pointed member's lane first */
   const hitAt = useCallback(
     (moment: Moment) => {
@@ -792,8 +859,100 @@ export const RotationTimeline = memo(function RotationTimeline({
       lane: (lane?.dataset['lane'] as CharacterKey | undefined) || undefined,
     }
   }
+  // ---- a stretch dragged across: its damage per second (as a stock chart measures a range) ----
+  const drag = useRef<{
+    id: number
+    x: number
+    anchor: StretchEdge
+    on: boolean
+  }>()
+  // (the click a drag ends with is no click: it neither moves the playhead nor clears the stretch)
+  const dragged = useRef(false)
+  // (with several rotations shown, an edge catches on the line where one starts, or the strip's
+  // end: a whole rotation is easy to take)
+  const snapLines = useMemo(
+    () =>
+      rotationMarks.length
+        ? [...rotationMarks.map((m) => m.t), start + length]
+        : [],
+    [rotationMarks, start, length]
+  )
+  /** The edge at a pointer: on a rotation's line when that close to it (unless `free`) */
+  const edgeAt = useCallback(
+    (clientX: number, { touch = false, free = false } = {}): StretchEdge => {
+      const rect = plotRef.current?.getBoundingClientRect()
+      if (!rect?.width) return { frame: start, snap: false }
+      const x = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width))
+      const frame = Math.round(start + x * length)
+      if (free) return { frame, snap: false }
+      const reach = ((touch ? SNAP_PX_TOUCH : SNAP_PX) / rect.width) * length
+      let line: number | undefined
+      for (const t of snapLines)
+        if (
+          Math.abs(t - frame) <= reach &&
+          (line === undefined || Math.abs(t - frame) < Math.abs(line - frame))
+        )
+          line = t
+      return line === undefined
+        ? { frame, snap: false }
+        : { frame: line, snap: true }
+    },
+    [start, length, snapLines]
+  )
+  const stretchTo = useCallback(
+    (a: StretchEdge, b: StretchEdge) => {
+      const [from, to] = a.frame <= b.frame ? [a, b] : [b, a]
+      stretchStore.set({
+        from: from.frame,
+        to: to.frame,
+        live: true,
+        fromSnap: from.snap,
+        toSnap: to.snap,
+      })
+    },
+    [stretchStore]
+  )
+  /** The drag let go: the stretch stays, unless it is too short to measure */
+  const settleStretch = useCallback(() => {
+    const s = stretchStore.get()
+    if (!s?.live) return
+    stretchStore.set(
+      s.to - s.from >= MIN_STRETCH ? { ...s, live: undefined } : undefined
+    )
+  }, [stretchStore])
+  const onPointerDown = (e: React.PointerEvent) => {
+    tap.onPointerDown(e)
+    drag.current = undefined
+    dragged.current = false
+    // (a touch scrolls the strip: it drags a stretch from a hold, below)
+    if (!figures || e.pointerType === 'touch' || e.button !== 0) return
+    if (momentOf(e))
+      drag.current = {
+        id: e.pointerId,
+        x: e.clientX,
+        anchor: edgeAt(e.clientX, { free: e.altKey }),
+        on: false,
+      }
+  }
+  const onPointerUp = (e: React.PointerEvent) => {
+    const d = drag.current
+    drag.current = undefined
+    if (!d?.on || d.id !== e.pointerId) return
+    dragged.current = true
+    settleStretch()
+  }
   const raf = useRef(0)
   const onPointerMove = (e: React.PointerEvent) => {
+    const d = drag.current
+    if (d && d.id === e.pointerId && (e.buttons & 1) === 1) {
+      if (!d.on && Math.abs(e.clientX - d.x) >= DRAG_PX) {
+        d.on = true
+        e.currentTarget.setPointerCapture(e.pointerId)
+        if (playingRef.current) setPlaying(false)
+      }
+      // (Alt held: no catching on the rotations' lines)
+      if (d.on) stretchTo(d.anchor, edgeAt(e.clientX, { free: e.altKey }))
+    }
     if (playingRef.current) return
     const moment = momentOf(e)
     cancelAnimationFrame(raf.current)
@@ -876,7 +1035,11 @@ export const RotationTimeline = memo(function RotationTimeline({
       e.preventDefault()
       return togglePlay()
     }
-    // (Escape takes the playhead away first; the detailed window closes on the next one)
+    // (Escape takes the stretch away, then the playhead; the detailed window closes on the next)
+    if (e.key === 'Escape' && stretchStore.get()) {
+      e.stopPropagation()
+      return stretchStore.set(undefined)
+    }
     if (e.key === 'Escape' && pin) {
       e.stopPropagation()
       return setPin(undefined)
@@ -996,14 +1159,69 @@ export const RotationTimeline = memo(function RotationTimeline({
         touches[0].clientX - touches[1].clientX,
         touches[0].clientY - touches[1].clientY
       )
+    // (one finger held still, then dragged: a stretch, as a mouse drags one; moved at once, it
+    // scrolls the strip)
+    let hold:
+      | {
+          timer: ReturnType<typeof setTimeout>
+          x: number
+          y: number
+          anchor?: StretchEdge
+          /** the moving edge on a rotation's line: a tick when it catches one */
+          snapped?: number
+        }
+      | undefined
+    const letGo = () => {
+      if (!hold) return
+      clearTimeout(hold.timer)
+      if (hold.anchor && stretchStore.get()?.live) stretchStore.set(undefined)
+      hold = undefined
+    }
     const onTouchStart = (e: TouchEvent) => {
+      letGo()
       if (e.touches.length === 2)
         pinch = {
           distance: Math.max(1, fingers(e.touches)),
           zoom: zoomRef.current,
         }
+      const touch = e.touches[0]
+      const rect = plotRef.current?.getBoundingClientRect()
+      if (
+        e.touches.length !== 1 ||
+        !figures ||
+        !rect ||
+        touch.clientX < rect.left ||
+        touch.clientX > rect.right
+      )
+        return
+      const at = { x: touch.clientX, y: touch.clientY }
+      const held: NonNullable<typeof hold> = {
+        ...at,
+        timer: setTimeout(() => {
+          if (hold !== held) return
+          held.anchor = edgeAt(at.x, { touch: true })
+          stretchTo(held.anchor, held.anchor)
+        }, HOLD_MS),
+      }
+      hold = held
     }
     const onTouchMove = (e: TouchEvent) => {
+      if (hold) {
+        const touch = e.touches[0]
+        if (hold.anchor && e.touches.length === 1) {
+          e.preventDefault()
+          const edge = edgeAt(touch.clientX, { touch: true })
+          if (edge.snap && edge.frame !== hold.snapped) navigator.vibrate?.(8)
+          hold.snapped = edge.snap ? edge.frame : undefined
+          stretchTo(hold.anchor, edge)
+          return
+        }
+        if (
+          e.touches.length !== 1 ||
+          Math.hypot(touch.clientX - hold.x, touch.clientY - hold.y) > 8
+        )
+          letGo()
+      }
       if (!pinch || e.touches.length !== 2) return
       e.preventDefault()
       latest = e.touches
@@ -1020,6 +1238,12 @@ export const RotationTimeline = memo(function RotationTimeline({
       })
     }
     const onTouchEnd = (e: TouchEvent) => {
+      if (hold?.anchor) {
+        dragged.current = true
+        settleStretch()
+        clearTimeout(hold.timer)
+        hold = undefined
+      } else letGo()
       if (e.touches.length < 2) pinch = undefined
     }
     el.addEventListener('wheel', onWheel, { passive: false })
@@ -1029,13 +1253,24 @@ export const RotationTimeline = memo(function RotationTimeline({
     el.addEventListener('touchcancel', onTouchEnd)
     return () => {
       cancelAnimationFrame(raf)
+      if (hold) clearTimeout(hold.timer)
       el.removeEventListener('wheel', onWheel)
       el.removeEventListener('touchstart', onTouchStart)
       el.removeEventListener('touchmove', onTouchMove)
       el.removeEventListener('touchend', onTouchEnd)
       el.removeEventListener('touchcancel', onTouchEnd)
     }
-  }, [start, length, nameColumn, zoomTo])
+  }, [
+    start,
+    length,
+    nameColumn,
+    zoomTo,
+    figures,
+    edgeAt,
+    stretchTo,
+    stretchStore,
+    settleStretch,
+  ])
   const [playing, setPlaying] = useState(false)
   const playingRef = useRef(false)
   playingRef.current = playing
@@ -1228,6 +1463,10 @@ export const RotationTimeline = memo(function RotationTimeline({
           )}
           <Readout
             store={store}
+            stretchStore={stretchStore}
+            rotationMarks={rotationMarks}
+            hits={hits}
+            touch={touch}
             pin={pin}
             sim={sim}
             members={members}
@@ -1287,9 +1526,23 @@ export const RotationTimeline = memo(function RotationTimeline({
               role="application"
               tabIndex={0}
               aria-label={t('teamOpt.timeline.label', 'Rotation timeline')}
-              onPointerDown={tap.onPointerDown}
+              onPointerDown={onPointerDown}
               onPointerMove={onPointerMove}
+              onPointerUp={onPointerUp}
+              onPointerCancel={onPointerUp}
               onPointerLeave={onPointerLeave}
+              onClickCapture={(e) => {
+                if (dragged.current) {
+                  dragged.current = false
+                  e.stopPropagation()
+                  return
+                }
+                // (a click anywhere lets the stretch go)
+                stretchStore.set(undefined)
+              }}
+              onContextMenu={(e) => {
+                if (stretchStore.get()?.live) e.preventDefault()
+              }}
               onClick={(e) => {
                 if (playingRef.current) setPlaying(false)
                 // (a block's strip moves the playhead itself)
@@ -1319,6 +1572,7 @@ export const RotationTimeline = memo(function RotationTimeline({
                 cursor: 'crosshair',
                 outline: 'none',
                 userSelect: 'none',
+                WebkitTouchCallout: 'none',
                 touchAction: 'manipulation',
                 '&:focus-visible': {
                   boxShadow: `inset 0 0 0 2px ${alpha(tokens.gold, 0.6)}`,
@@ -2198,6 +2452,12 @@ export const RotationTimeline = memo(function RotationTimeline({
                       />
                     )
                 )}
+                <StretchBand
+                  store={stretchStore}
+                  start={start}
+                  length={length}
+                  top={lineTop}
+                />
                 {pin && (
                   <Box
                     sx={{
@@ -3949,17 +4209,21 @@ const readoutLabelSx = {
   whiteSpace: 'nowrap',
 } as const
 
-/** The recent damage the readout rates (seconds) */
-const RECENT_DPS_SECONDS = 3
+/** The readout's DPS so far is over at least this long (seconds): the first hits read as no spike */
+const SO_FAR_MIN_SECONDS = 1
 
 /**
  * Beside the controls, the pointed (else the pinned) moment: its time, the pointed member's
  * Energy, the hit there with its damage and the element it applies, and the damage per second
- * over the last 3 s. In the detailed window (`brief`), the Energy and the damage up to the moment
- * (its panel shows the rest).
+ * from the start up to it. In the detailed window (`brief`), the Energy and the damage up to the moment
+ * (its panel shows the rest). A stretch dragged across: its damage per second instead.
  */
 function Readout({
   store,
+  stretchStore,
+  rotationMarks,
+  hits,
+  touch,
   pin,
   sim,
   members,
@@ -3973,6 +4237,13 @@ function Readout({
   narrow,
 }: {
   store: MomentStore
+  stretchStore: StretchStore
+  /** With several rotations shown, where each starts: a stretch over whole ones names them */
+  rotationMarks: readonly RotationMark[]
+  /** The rotation's damaging hits (`damagingHits`): a stretch's damage */
+  hits: readonly SimHit[]
+  /** A touch screen: a stretch is held, then dragged */
+  touch: boolean
   /** Each member's Energy: the pointed lane's member's */
   energy?: TimelineEnergy
   /** A narrow screen: a line of its own under the controls */
@@ -3993,6 +4264,7 @@ function Readout({
   const colorOf = useLaneColor()
   const { t } = useTranslation('page_team')
   const pointed = useMoment(store)
+  const stretch = useStretch(stretchStore)
   const moment = pointed ?? (pin ? { frame: pin.frame } : undefined)
   // (as tall as the controls: the timeline under it never moves; a narrow screen: a whole line
   // under the controls, never squeezed beside them)
@@ -4006,7 +4278,49 @@ function Readout({
     overflow: 'hidden',
     ...(narrow && { flexBasis: '100%' }),
   }
-  if (!moment) return <Box sx={lineSx} />
+  if (stretch && damage && total > 0)
+    return (
+      <StretchReadout
+        stretch={stretch}
+        rotationMarks={rotationMarks}
+        sim={sim}
+        hits={hits}
+        damage={damage}
+        total={total}
+        members={members}
+        narrow={narrow}
+        lineSx={lineSx}
+        onClear={() => stretchStore.set(undefined)}
+      />
+    )
+  if (!moment)
+    return (
+      <Box sx={lineSx}>
+        {!!damage && total > 0 && (
+          <Typography noWrap sx={{ ...readoutLabelSx, color: 'text.disabled' }}>
+            {touch
+              ? narrow
+                ? t(
+                    'teamOpt.timeline.stretchHintTouchShort',
+                    'Hold, then drag: the DPS of a stretch'
+                  )
+                : t(
+                    'teamOpt.timeline.stretchHintTouch',
+                    'Hold, then drag across the timeline for the DPS of any stretch'
+                  )
+              : narrow
+                ? t(
+                    'teamOpt.timeline.stretchHintShort',
+                    'Drag across: the DPS of a stretch'
+                  )
+                : t(
+                    'teamOpt.timeline.stretchHint',
+                    'Drag across the timeline for the DPS of any stretch'
+                  )}
+          </Typography>
+        )}
+      </Box>
+    )
   const hit = pointed ? hitAt(pointed) : pin?.hit
   const frame = hit && pointed ? hit.t : moment.frame
   const lane = pointed ? pointed.lane : pin?.lane
@@ -4059,13 +4373,12 @@ function Readout({
     )
   const d = hit && damage?.(hit)
   const element = hit && appliedElement(sim, hit)
-  // (the damage of the hits in the last 3 s, per second; near the start, over the time played)
-  const recentFrames = Math.min(RECENT_DPS_SECONDS * FPS, frame - sim.start)
-  const recent =
-    figures && recentFrames > 0
-      ? (damageUntil(cumulative, frame) -
-          damageUntil(cumulative, frame - recentFrames)) /
-        Math.max(1, recentFrames / FPS)
+  // (the damage from the start up to the moment, per second of it)
+  const played = frame - sim.start
+  const soFar =
+    figures && played > 0
+      ? damageUntil(cumulative, frame) /
+        Math.max(SO_FAR_MIN_SECONDS, played / FPS)
       : undefined
   return (
     <Box aria-live="off" sx={lineSx}>
@@ -4131,7 +4444,7 @@ function Readout({
         </Box>
       )}
       <Box sx={{ flexGrow: 1 }} />
-      {recent !== undefined && (
+      {soFar !== undefined && (
         <Box
           sx={{
             display: 'inline-flex',
@@ -4145,15 +4458,218 @@ function Readout({
             component="span"
             sx={{ fontSize: 13, fontWeight: 700, color: 'text.primary' }}
           >
-            {formatDamage(recent)}
+            {formatDamage(soFar)}
           </Box>
           <Box component="span" sx={readoutLabelSx}>
-            {narrow
-              ? t('teamOpt.timeline.recentDpsShort', 'DPS 3 s')
-              : t('teamOpt.timeline.recentDps', 'DPS, last 3 s')}
+            {t('teamOpt.timeline.dpsSoFar', 'DPS so far')}
           </Box>
         </Box>
       )}
+    </Box>
+  )
+}
+
+/** The stretch dragged across, shaded through every row */
+function StretchBand({
+  store,
+  start,
+  length,
+  top,
+}: {
+  store: StretchStore
+  start: number
+  length: number
+  top: number
+}) {
+  const stretch = useStretch(store)
+  if (!stretch) return null
+  const at = (frame: number) =>
+    Math.min(100, Math.max(0, ((frame - start) / length) * 100))
+  const left = at(stretch.from)
+  // (an edge caught on a rotation's line: drawn firmly on it, the catch seen)
+  const edge = (frame: number, snap: boolean | undefined) => (
+    <Box
+      sx={{
+        position: 'absolute',
+        top,
+        bottom: 4,
+        left: `${at(frame)}%`,
+        width: snap ? '2px' : '1px',
+        transform: 'translateX(-50%)',
+        bgcolor: snap ? tokens.gold : alpha(tokens.gold, 0.75),
+      }}
+    />
+  )
+  return (
+    <Box aria-hidden>
+      <Box
+        sx={{
+          position: 'absolute',
+          top,
+          bottom: 4,
+          left: `${left}%`,
+          width: `max(1px, ${at(stretch.to) - left}%)`,
+          bgcolor: alpha(tokens.gold, 0.1),
+        }}
+      />
+      {edge(stretch.from, stretch.fromSnap)}
+      {edge(stretch.to, stretch.toSnap)}
+    </Box>
+  )
+}
+
+/**
+ * The stretch dragged across: from when to when and how long, each member's damage per second in
+ * it, the team's, and its damage with its share of the whole
+ */
+function StretchReadout({
+  stretch,
+  rotationMarks,
+  sim,
+  hits,
+  damage,
+  total,
+  members,
+  narrow,
+  lineSx,
+  onClear,
+}: {
+  stretch: Stretch
+  rotationMarks: readonly RotationMark[]
+  sim: SimulationResult
+  hits: readonly SimHit[]
+  damage: (hit: SimHit) => number | undefined
+  total: number
+  members: readonly CharacterKey[]
+  narrow?: boolean
+  lineSx: object
+  onClear: () => void
+}) {
+  const { t } = useTranslation('page_team')
+  const s = useMemo(
+    () => stretchDamage(hits, damage, stretch.from, stretch.to),
+    [hits, damage, stretch.from, stretch.to]
+  )
+  const covered =
+    stretch.fromSnap && stretch.toSnap
+      ? coveredRotations(
+          rotationMarks,
+          stretch.from,
+          stretch.to,
+          sim.start + Math.max(1, sim.frames)
+        )
+      : undefined
+  return (
+    <Box aria-live="off" sx={lineSx}>
+      <Typography
+        sx={{
+          fontSize: 14,
+          fontWeight: 650,
+          flexShrink: 0,
+          whiteSpace: 'nowrap',
+          color: tokens.gold,
+          ...numSx,
+        }}
+      >
+        {!covered
+          ? `${seconds(stretch.from - sim.start)}–${seconds(stretch.to - sim.start)} s`
+          : covered.first === covered.last
+            ? covered.first === 'opener'
+              ? t('teamOpt.timeline.stretchOpener', 'Opener')
+              : t('teamOpt.timeline.stretchRotation', {
+                  defaultValue: 'Rotation {{n}}',
+                  n: covered.first,
+                })
+            : covered.first === 'opener'
+              ? t('teamOpt.timeline.stretchOpenerTo', {
+                  defaultValue: 'Opener to rotation {{to}}',
+                  to: covered.last,
+                })
+              : t('teamOpt.timeline.stretchRotations', {
+                  defaultValue: 'Rotations {{from}}–{{to}}',
+                  from: covered.first,
+                  to: covered.last,
+                })}
+      </Typography>
+      <Typography sx={{ ...readoutLabelSx, flexShrink: 0, ...numSx }}>
+        {t('teamOpt.timeline.stretchLength', {
+          defaultValue: '{{seconds}} s',
+          seconds: seconds(stretch.to - stretch.from),
+        })}
+      </Typography>
+      {!narrow && (
+        <Box
+          sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}
+        >
+          {members.map((k) => {
+            const d = s.members.get(k) ?? 0
+            return (
+              <Box
+                key={k}
+                sx={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 0.5,
+                  flexShrink: 0,
+                  opacity: d > 0 ? 1 : 0.45,
+                }}
+              >
+                <MemberAvatar characterKey={k} size={18} />
+                <Typography
+                  component="span"
+                  sx={{ fontSize: 12.5, fontWeight: 650, ...numSx }}
+                >
+                  {formatDamage(d / s.seconds)}
+                </Typography>
+              </Box>
+            )
+          })}
+        </Box>
+      )}
+      <Box sx={{ flexGrow: 1 }} />
+      <Box
+        sx={{
+          display: 'inline-flex',
+          alignItems: 'baseline',
+          gap: 0.5,
+          flexShrink: 0,
+          ...numSx,
+        }}
+      >
+        <Box
+          component="span"
+          sx={{ fontSize: 13, fontWeight: 700, color: 'text.primary' }}
+        >
+          {formatDamage(s.dps)}
+        </Box>
+        <Box component="span" sx={readoutLabelSx}>
+          {narrow
+            ? t('teamOpt.timeline.stretchDpsShort', 'DPS')
+            : t('teamOpt.timeline.stretchDps', {
+                defaultValue: 'DPS · {{damage}} · {{percent}}% of the damage',
+                damage: formatDamage(s.total),
+                percent: Math.round((s.total / total) * 100),
+              })}
+        </Box>
+      </Box>
+      <ButtonBase
+        onClick={onClear}
+        aria-label={t('teamOpt.timeline.stretchClear', 'Clear the stretch')}
+        sx={{
+          width: 22,
+          height: 22,
+          [coarse]: { width: 32, height: 32 },
+          flexShrink: 0,
+          borderRadius: 999,
+          color: 'text.secondary',
+          ...quickSx,
+          ...focusSx,
+          '&:hover': { bgcolor: tokens.hover, color: 'text.primary' },
+          '& svg': { fontSize: 15 },
+        }}
+      >
+        <CloseRoundedIcon />
+      </ButtonBase>
     </Box>
   )
 }
