@@ -1,9 +1,17 @@
 {
   "pageTitle": "Stellar Optimizer",
   "tabs": {
-    "artifacts": "Artefatti",
+    "weapons": "Armi",
+    "artifacts": "Manufatti",
     "characters": "Personaggi",
-    "tools": "Strumenti"
+    "teams": "Squadre",
+    "tools": "Strumenti",
+    "optimize": "Ottimizza",
+    "setting": "Impostazioni",
+    "scanner": "Scanner",
+    "archive": "Archivio",
+    "loadouts": "Loadout",
+    "builds": "Build"
   },
   "social": {
     "paypal": "PayPal",
