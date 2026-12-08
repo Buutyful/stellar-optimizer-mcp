@@ -470,6 +470,7 @@ td.what{min-width:240px}
 .heat td.cell{font-size:12.5px;font-weight:600;font-variant-numeric:tabular-nums;border-radius:8px;border:3px solid var(--surface);background:color-mix(in srgb,var(--s1) calc(var(--h)*100%),var(--raised));color:var(--text)}
 .heat td.cell.hi{color:#fff}
 .heat td.cell.none{background:none;color:var(--text-3);font-weight:400}
+.heat td.cell.unmet{background:repeating-linear-gradient(135deg,var(--muted-mark) 0 3px,var(--raised) 3px 6px);color:var(--text-2)}
 /* tooltip, footer */
 .tip{position:fixed;z-index:20;pointer-events:none;background:var(--raised);color:var(--text);border:1px solid var(--line-strong);border-radius:8px;padding:7px 10px;font-size:12px;line-height:1.45;max-width:300px;box-shadow:0 6px 24px rgba(0,0,0,.25)}
 .tip b{font-size:12.5px}

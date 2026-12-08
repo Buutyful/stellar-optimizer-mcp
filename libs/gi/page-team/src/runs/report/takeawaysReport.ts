@@ -29,6 +29,7 @@ import {
   heldWeapon,
   LEVEL_PERCENT,
   median,
+  type OwnEnergyPoint,
   ROLES,
   type SwapContext,
   type SwapRow,
@@ -285,6 +286,28 @@ const firstRefinement = (data: Takeaways) =>
       row.level === 1
   )
 
+/**
+ * The signature's first refinement beside the character's next constellation, both measured by
+ * the same comparison (so both the same way)
+ */
+function sigPairs(data: Takeaways, sig: CopyRow) {
+  return sig.points.flatMap((point) => {
+    const comparison = point.comparison
+    const i = comparison?.keys.indexOf(data.character as never) ?? -1
+    if (!comparison || i < 0 || !comparison.base.dps) return []
+    const level = (comparison.base.cons[i] ?? 0) + 1
+    const single = comparison.singles[i]?.cons[level]
+    if (!single || single.unmet) return []
+    return [
+      {
+        point,
+        level,
+        consGain: (single.dps / comparison.base.dps - 1) * 100,
+      },
+    ]
+  })
+}
+
 /** The role with the most measurements of a row */
 function mainRole(row: CopyRow): Role {
   const points = met(row.points)
@@ -393,22 +416,40 @@ function findings(ctx: Ctx, data: Takeaways): Finding[] {
   const own = ownConstellations(ctx, data)
   if (own) out.push(own)
 
-  if (stop && sig) {
-    const role = mainRole(stop)
-    const c = perPull(stop, role)
-    const r = perPull(sig, role)
-    const instead = replacedList(
-      ctx,
-      sig,
-      sig.points.filter((p) => p.role === role)
-    )[0]
-    const over = instead ? ` over ${esc(instead)}` : ''
-    if (c !== undefined && r !== undefined)
+  if (sig) {
+    const role = mainRole(sig)
+    const pairs = sigPairs(data, sig).filter((p) => p.point.role === role)
+    const kept = pairs.filter((p) => !p.point.unmet)
+    const missed = pairs.length - kept.length
+    if (kept.length) {
+      const c = median(kept.map((p) => p.consGain))
+      const r = median(kept.map((p) => p.point.gainPercent))
+      const levels = [...new Set(kept.map((p) => p.level))].sort()
+      const next = `${name} ${levels.map((level) => `C${level}`).join(' / ')}`
+      const instead = replacedList(
+        ctx,
+        sig,
+        kept.map((p) => p.point)
+      )[0]
+      const over = instead ? ` over ${esc(instead)}` : ''
       out.push({
-        head: 'Constellations before the signature',
-        figure: r > 0.5 && c > r ? `${Math.round(c / r)}×` : signed(c),
-        text: `Per pull, as ${esc(role)}: ${esc(copyName(ctx, stop))} adds <b>${signed(c)}</b>, ${esc(copyName(ctx, sig))} ${r > 0 ? `<b>${signed(r)}</b>` : 'nothing'}${over} (medians over the teams measured).`,
+        head:
+          c >= r
+            ? 'Constellations before the signature'
+            : 'The signature before the next constellation',
+        figure:
+          r > 0.5 && c > r
+            ? `${Math.round(c / r)}×`
+            : c > 0.5 && r > c
+              ? `${Math.round(r / c)}×`
+              : signed(c),
+        text: `Side by side in the same ${plural(kept.length, 'team')}, every other member unchanged, as ${esc(role)}: ${esc(next)} adds <b>${signed(c)}</b>, ${esc(copyName(ctx, sig))} ${r > 0 ? `<b>${signed(r)}</b>` : 'nothing'}${over} (medians, one pull each).${
+          missed
+            ? ` In ${plural(missed, 'more team')} the signature misses the Energy Recharge the rotation needs.`
+            : ''
+        }`,
       })
+    }
   }
 
   if (stop) {
@@ -447,6 +488,9 @@ function findings(ctx: Ctx, data: Takeaways): Finding[] {
       })
     }
   }
+
+  const energy = ownEnergyFinding(ctx, data)
+  if (energy) out.push(energy)
 
   const mate = data.copies
     .filter(
@@ -542,6 +586,47 @@ function ownConstellations(ctx: Ctx, data: Takeaways): Finding | undefined {
     head: `${consName(ctx, data.character, top.level)} adds ${roundSigned(figure)} as ${role === 'DPS' ? 'DPS' : 'support'}`,
     figure: roundSigned(figure),
     text: `${esc(name)}'s own constellations, each over the same team at C0. ${parts.join('. ')}.`,
+  }
+}
+
+/** A constellation moves the character's own Energy Recharge needs by at least this many points (median) */
+const OWN_ENERGY_POINTS = 10
+
+/** The first of the character's own constellations that changes its Energy Recharge needs */
+function ownEnergyFinding(ctx: Ctx, data: Takeaways): Finding | undefined {
+  const groups = new Map<string, OwnEnergyPoint[]>()
+  for (const point of data.ownEnergy) {
+    const id = `${point.role}:${point.from}:${point.level}`
+    groups.set(id, [...(groups.get(id) ?? []), point])
+  }
+  const change = (points: readonly OwnEnergyPoint[]) =>
+    median(points.map((p) => p.after - p.before))
+  const [points] = [...groups.values()]
+    .filter((list) => Math.abs(change(list)) >= OWN_ENERGY_POINTS)
+    .sort(
+      (a, b) =>
+        a[0].from - b[0].from || a[0].level - b[0].level || b.length - a.length
+    )
+  if (!points) return undefined
+  const { role, from, level } = points[0]
+  const name = charName(ctx, data.character)
+  const short = (value: number) => `${Math.round(value)}%`
+  const sorted = [...points].sort((a, b) => b.before - a.before)
+  return {
+    head: `At C${level}, ${name} needs ${change(points) < 0 ? 'less' : 'more'} Energy Recharge`,
+    figure: `${short(median(points.map((p) => p.before)))} → ${short(median(points.map((p) => p.after)))}`,
+    text: `The same line-up, rotation and weapons at C${from} and at C${level}, as ${role === 'DPS' ? 'DPS' : 'support'}: ${sorted
+      .map(
+        (p) =>
+          `<b>${short(p.before)} → ${short(p.after)}</b> beside ${esc(
+            teamText(
+              ctx,
+              p.build.keys.filter((key) => key !== data.character),
+              p.build.constellations
+            )
+          )}`
+      )
+      .join('; ')}.`,
   }
 }
 
@@ -700,7 +785,7 @@ function copiesSection(ctx: Ctx, data: Takeaways) {
   return section(
     'What each copy adds, team by team',
     `${plural(data.counts.comparisons, 'team')} measured`,
-    `Each dot is one team: the copy added to the team as it started, every other member unchanged.${sigs ? ' A signature refinement takes the place of the weapon the member held there, named under it.' : ''}${roles.length > 1 ? ` Blue: ${esc(name)} deals the most damage. Orange: ${esc(name)} supports.` : ''}${misses ? ' A hollow dot misses the Energy Recharge its rotation needs, so its number is left out of the range.' : ''}`,
+    `Each dot is one team: the copy added to the team as it started, every other member at the same constellation.${sigs ? ' A signature refinement takes the place of the weapon the member held there, named under it.' : ''}${roles.length > 1 ? ` Blue: ${esc(name)} deals the most damage. Orange: ${esc(name)} supports.` : ''}${misses ? ' A hollow dot misses the Energy Recharge its rotation needs, so its number is left out of the range.' : ''}`,
     `${roleKey(ctx, data.character, roles, { misses })}${chart}${table}`
   )
 }

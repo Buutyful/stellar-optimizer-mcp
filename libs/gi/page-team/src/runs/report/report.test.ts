@@ -688,6 +688,29 @@ describe('the pages', () => {
     expect(html).toContain('C1 to C2 · 2 pulls')
   })
 
+  it('mark a copy in another team that misses its Energy Recharge, with no heat', () => {
+    const missing = comparison('i9', '2026-12-05T12:00:00Z', {
+      teamId: 'team_d',
+      keys: ['Anastasya', 'Diona'] as AgentComparison['keys'],
+      singles: [
+        { cons: { 1: { dps: 110 } }, sig: { 1: { dps: 160, unmet: true } } },
+        { cons: {}, sig: {} },
+      ],
+    })
+    const html = pullPriorityReport(
+      [comparison('i1', '2026-12-05T10:00:00Z'), missing],
+      { runs: [], db: 1, character: 'Anastasya' },
+      catalog
+    )
+    expect(html).toContain('<h2>In other teams</h2>')
+    expect(html).toMatch(
+      /<td class="cell unmet" style="--h:0\.00" data-tip="R1\n\+60\.0% · 160 DPS\nMisses its Energy Recharge target">\+60\.0<\/td>/
+    )
+    expect(html).toContain(
+      '</table></div><div class="legend"><span><i style="--c:repeating-linear-gradient'
+    )
+  })
+
   it('write each picture once, and only pictures', () => {
     const png = 'data:image/png;base64,iVBORw0KGgo='
     const sheet = new IconSheet({
@@ -758,6 +781,149 @@ describe('takeaways', () => {
     expect(row('cons', 2)?.points[0].gainPercent).toBeCloseTo(45)
     expect(row('sig', 1)?.weapon).toBe('Silverdawn')
     expect(row('sig', 2)?.points[0].unmet).toBe(true)
+  })
+
+  it('leaves out a teammate’s signature: that question belongs on the teammate’s sheet', () => {
+    const { base } = measured()
+    const compared = comparison('i2', at(2), {
+      resultSavedAt: 5001,
+      signatures: ['Silverdawn', 'WhitelakeFrostfeather'],
+      base: { cons: [0, 0], sig: [0, 0], dps: 100 },
+      singles: [
+        { cons: { 1: { dps: 120 } }, sig: { 1: { dps: 103 } } },
+        { cons: { 1: { dps: 108 } }, sig: { 1: { dps: 104 } } },
+      ],
+    } as Partial<AgentComparison>)
+    const data = takeaways([base], [compared], {
+      db: 1,
+      character: 'Anastasya',
+    })
+    const rows = data.copies.map((r) => `${r.key} ${r.kind}${r.level}`)
+    expect(rows).toContain('Anastasya sig1')
+    expect(rows).toContain('Alyosha cons1')
+    expect(rows).not.toContain('Alyosha sig1')
+  })
+
+  it('sets the signature beside the next constellation of the same comparison, and keeps two Full runs over a comparison', () => {
+    const team = ['Anastasya', 'Alyosha', 'Diona', 'Sucrose']
+    const mates = { Alyosha: 6, Diona: 6, Sucrose: 6 }
+    const low = run(team, 100, { teamId: 'team_c', savedAt: 7001, cons: mates })
+    const high = run(team, 150, {
+      teamId: 'team_c1',
+      cons: { ...mates, Anastasya: 1 },
+    })
+    const compared = comparison('i3', at(2), {
+      keys: team as AgentComparison['keys'],
+      signatures: ['Silverdawn', null, null, null],
+      resultSavedAt: 7001,
+      base: { cons: [0, 6, 6, 6], sig: [0, 0, 0, 0], dps: 100 },
+      singles: [
+        { cons: { 1: { dps: 120 } }, sig: { 1: { dps: 104 } } },
+        { cons: {}, sig: {} },
+        { cons: {}, sig: {} },
+        { cons: {}, sig: {} },
+      ],
+    })
+    const data = takeaways([low, high], [compared], {
+      db: 1,
+      character: 'Anastasya',
+    })
+    const c1 = data.copies.find((r) => r.kind === 'cons' && r.level === 1)
+    // (the Full runs' +50%, not the comparison's refit +20%)
+    expect(c1?.points.map((p) => Math.round(p.gainPercent))).toEqual([50])
+    const html = takeawaysReport(data, catalog, {})
+    expect(html).toContain('<h3>Constellations before the signature</h3>')
+    expect(html).toContain(
+      'Side by side in the same 1 team, every other member unchanged, as DPS: Anastasya C1 adds <b>+20.0%</b>'
+    )
+    expect(html).not.toMatch(/undefined|NaN|Infinity/)
+  })
+
+  it('reads what the character’s own constellation does to its Energy Recharge needs', () => {
+    const sucrose = ['Anastasya', 'Alyosha', 'Diona', 'Sucrose']
+    const bennett = ['Anastasya', 'Alyosha', 'Diona', 'Bennett']
+    const data = takeaways(
+      [
+        needing(run(sucrose, 100, { teamId: 'n0' }), 160),
+        needing(
+          run(sucrose, 130, { teamId: 'n1', cons: { Anastasya: 1 } }),
+          120
+        ),
+        needing(run(bennett, 100, { teamId: 'm0' }), 140),
+        needing(
+          run(bennett, 125, { teamId: 'm1', cons: { Anastasya: 1 } }),
+          125
+        ),
+      ],
+      [],
+      { db: 1, character: 'Anastasya' }
+    )
+    expect(
+      data.ownEnergy
+        .map((p) => [p.from, p.level, p.before, p.after])
+        .sort((a, b) => b[2] - a[2])
+    ).toEqual([
+      [0, 1, 160, 120],
+      [0, 1, 140, 125],
+    ])
+    const html = takeawaysReport(data, catalog, {})
+    expect(html).toContain(
+      '<h3>At C1, Anastasya needs less Energy Recharge</h3>'
+    )
+    expect(html).toContain('150% → 123%')
+    expect(html).toMatch(
+      /<b>160% → 120%<\/b> beside Alyosha C0 · Diona C0 · Sucrose C0; <b>140% → 125%<\/b>/
+    )
+    expect(html).not.toMatch(/undefined|NaN|Infinity/)
+  })
+
+  it('reads the Energy Recharge change from runs with the same weapons, not from the best runs alone', () => {
+    const keys = ['Anastasya', 'Alyosha', 'Diona', 'Sucrose']
+    const holding = (r: AgentRun, needed: number, dionaWeapon: string) => {
+      r.members = r.members.map((m) =>
+        m.key === 'Anastasya'
+          ? { ...m, energyNeeded: needed }
+          : m.key === 'Diona'
+            ? { ...m, weapon: dionaWeapon }
+            : m
+      )
+      return r
+    }
+    const lowRuns = [
+      // (the best C0 run: Diona on Favonius)
+      holding(run(keys, 100, { teamId: 'f0' }), 170, 'FavoniusWarbow R5'),
+      // (the same question asked again with Diona's weapon held by hand: a sample, not its answer)
+      holding(run(keys, 98, { teamId: 'f0' }), 186, 'BreezeborneRefrain R5'),
+    ]
+    const best = holding(
+      run(keys, 140, { teamId: 'b1', cons: { Anastasya: 1 } }),
+      150,
+      'BreezeborneRefrain R5'
+    )
+    // (another rotation, same weapons: not the same play)
+    const other = holding(
+      run(keys, 120, {
+        teamId: 'o0',
+        rotation: 'Anastasya E Q',
+      }),
+      140,
+      'BreezeborneRefrain R5'
+    )
+    const data = takeaways([...lowRuns, best, other], [], {
+      db: 1,
+      character: 'Anastasya',
+    })
+    expect(data.ownEnergy.map((p) => [p.before, p.after])).toEqual([[186, 150]])
+    const html = takeawaysReport(data, catalog, {})
+    expect(html).toContain(
+      'The same line-up, rotation and weapons at C0 and at C1, as DPS: <b>186% → 150%</b>'
+    )
+    // (no pair with the same weapons: left out)
+    const unpaired = takeaways([lowRuns[0], best], [], {
+      db: 1,
+      character: 'Anastasya',
+    })
+    expect(unpaired.ownEnergy).toEqual([])
   })
 
   it('pairs line-ups that differ in one member, the one that adds more first', () => {

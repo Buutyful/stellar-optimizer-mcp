@@ -178,14 +178,20 @@ function othersCard(ctx: Ctx, priority: CharacterPriority) {
   const sigLevels = [
     ...new Set(lineups.flatMap((l) => l.sig.map((v) => v.level))),
   ].sort((a, b) => a - b)
+  const values = lineups.flatMap((l) => [...l.cons, ...l.sig])
+  // (a copy that misses a minimum is no house-standard number: no heat, and it sets no scale)
   const top = Math.max(
     0.1,
-    ...lineups.flatMap((l) => [...l.cons, ...l.sig].map((v) => v.gainPercent))
+    ...values.filter((v) => !v.unmet).map((v) => v.gainPercent)
   )
+  const misses = values.some((v) => v.unmet)
   const cell = (value: CopyValue | undefined) => {
     if (!value) return '<td class="cell none">·</td>'
-    const h = Math.max(0, Math.min(1, value.gainPercent / top))
-    return `<td class="cell${h > 0.55 ? ' hi' : ''}" style="--h:${h.toFixed(2)}" data-tip="${esc(`${value.kind === 'cons' ? 'C' : 'R'}${value.level}\n${signed(value.gainPercent)} · ${num(value.dps)} DPS`)}">${signed(value.gainPercent).replace('%', '')}</td>`
+    const h = value.unmet
+      ? 0
+      : Math.max(0, Math.min(1, value.gainPercent / top))
+    const tip = `${value.kind === 'cons' ? 'C' : 'R'}${value.level}\n${signed(value.gainPercent)} · ${num(value.dps)} DPS${value.unmet ? '\nMisses its Energy Recharge target' : ''}`
+    return `<td class="cell${h > 0.55 ? ' hi' : ''}${value.unmet ? ' unmet' : ''}" style="--h:${h.toFixed(2)}" data-tip="${esc(tip)}">${signed(value.gainPercent).replace('%', '')}</td>`
   }
   const rows = lineups
     .map(
@@ -194,7 +200,11 @@ function othersCard(ctx: Ctx, priority: CharacterPriority) {
     )
     .join('')
   return `<section class="card"><div class="card-head"><h2>In other teams</h2><span class="sub">Team DPS gain in %, each copy on its own</span></div>
-<div class="table-wrap"><table class="heat"><thead><tr><th>With</th>${consLevels.map((l) => `<th>C${l}</th>`).join('')}${sigLevels.map((l) => `<th>R${l}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div></section>`
+<div class="table-wrap"><table class="heat"><thead><tr><th>With</th>${consLevels.map((l) => `<th>C${l}</th>`).join('')}${sigLevels.map((l) => `<th>R${l}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>${
+    misses
+      ? '<div class="legend"><span><i style="--c:repeating-linear-gradient(135deg,var(--muted-mark) 0 3px,transparent 3px 5px)"></i>Misses its Energy Recharge target</span></div>'
+      : ''
+  }</section>`
 }
 
 function pullIcon(ctx: Ctx, pull: PathPull, size: 'sm' | 'md' = 'md') {

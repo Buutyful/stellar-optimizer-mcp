@@ -114,6 +114,18 @@ export interface EnergyRow {
   points: EnergyPoint[]
 }
 
+/** The character's own Energy Recharge need in one line-up, before and after its own constellation */
+export interface OwnEnergyPoint {
+  role: Role
+  from: number
+  level: number
+  /** The line-up at the lower constellation */
+  build: Build
+  high: Build
+  before: number
+  after: number
+}
+
 /** The weapon the character holds most often, in the best run of each line-up of a role */
 export interface UsualWeapon {
   role: Role
@@ -143,6 +155,7 @@ export interface Takeaways {
   swaps: SwapRow[]
   holders: HolderTest[]
   energy: EnergyRow[]
+  ownEnergy: OwnEnergyPoint[]
   weapons: UsualWeapon[]
   rotations: RotationLength[]
   /** Comparisons and house-standard line-ups the page draws on */
@@ -195,6 +208,8 @@ function copyRows(
       )
       comparison.keys.forEach((key, i) =>
         (['cons', 'sig'] as const).forEach((kind) => {
+          // (a teammate's signature is that teammate's question, for its own sheet)
+          if (kind === 'sig' && key !== character) return
           const from = comparison.base[kind][i]
           for (const [text, single] of Object.entries(
             comparison.singles[i]?.[kind] ?? {}
@@ -251,7 +266,11 @@ function copyRows(
       low.keys.every(
         (key) => (point.cons[key] ?? 0) === (low.constellations[key] ?? 0)
       )
-    if (row.points.some(same)) continue
+    // (two Full runs re-search every member, as the Team DPS sheet does: they stand for the
+    // line-up over a comparison, which refits only the member raised)
+    const known = row.points.findIndex(same)
+    if (known >= 0 && !row.points[known].comparison) continue
+    if (known >= 0) row.points.splice(known, 1)
     row.points.push({
       role,
       keys: low.keys,
@@ -445,9 +464,7 @@ function energyRows(
     const points = standardBuilds(roles)
       .filter((entry) => entry.role === role)
       .flatMap(({ build }): EnergyPoint[] => {
-        const needed = build.best.run.members.find(
-          (member) => member.key === character
-        )?.energyNeeded
+        const needed = energyNeeded(build, character)
         return needed === undefined ? [] : [{ role, build, needed }]
       })
     if (!points.length) return []
@@ -479,6 +496,72 @@ function energyRows(
       points: points.filter((p) => p.build.keys.includes(key) === present),
     }))
   })
+}
+
+const energyNeeded = (build: Build, character: string) =>
+  build.best.run.members.find((member) => member.key === character)
+    ?.energyNeeded
+
+const neededBy = (run: AgentRun, character: string) =>
+  run.members.find((member) => member.key === character)?.energyNeeded
+
+/** Each member's weapon in a run, keyed by member */
+const weaponsOf = (run: AgentRun) =>
+  JSON.stringify(
+    [...run.members]
+      .sort((a, b) => a.key.localeCompare(b.key))
+      .map((member) => [member.key, member.weapon ?? ''])
+  )
+
+/**
+ * What the character's own constellations do to its Energy Recharge needs, line-up by line-up: two
+ * house-standard runs of the line-up with the same rotation and every member holding the same
+ * weapon, so the constellation is the only change (a teammate's Favonius or another weapon moves
+ * the need too). The pair whose higher constellation is the line-up's best run first, else the
+ * best pair; a line-up with no such pair is left out.
+ */
+function ownEnergy(
+  roles: readonly RoleModel[],
+  character: string
+): OwnEnergyPoint[] {
+  // (every run of a house-standard question: one with a weapon held by hand asks the same one)
+  const standardRuns = (build: Build) =>
+    build.scenarios
+      .filter((scenario) => scenario.quality === 'standard')
+      .flatMap((scenario) => scenario.samples)
+      .filter((run) => neededBy(run, character) !== undefined)
+  return ownConstellationPairs(roles, character).flatMap(
+    ({ role, build, high }): OwnEnergyPoint[] => {
+      const pairs = standardRuns(build).flatMap((low) =>
+        standardRuns(high)
+          .filter(
+            (run) =>
+              (run.rotation ?? '') === (low.rotation ?? '') &&
+              weaponsOf(run) === weaponsOf(low)
+          )
+          .map((run) => ({ low, high: run }))
+      )
+      const [pair] = pairs.sort(
+        (a, b) =>
+          Number(b.high === high.best.run) - Number(a.high === high.best.run) ||
+          Number(b.low === build.best.run) - Number(a.low === build.best.run) ||
+          runDps(b.high) - runDps(a.high) ||
+          runDps(b.low) - runDps(a.low)
+      )
+      if (!pair) return []
+      return [
+        {
+          role,
+          from: build.constellations[character] ?? 0,
+          level: high.constellations[character] ?? 0,
+          build,
+          high,
+          before: neededBy(pair.low, character)!,
+          after: neededBy(pair.high, character)!,
+        },
+      ]
+    }
+  )
 }
 
 function usualWeapons(
@@ -560,6 +643,7 @@ export function takeaways(
     swaps: swapRows(roles),
     holders: holderTests(roles),
     energy: energyRows(roles, character),
+    ownEnergy: ownEnergy(roles, character),
     weapons: usualWeapons(roles, character),
     rotations: rotationLengths(roles),
     counts: {
