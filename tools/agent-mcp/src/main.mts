@@ -1,4 +1,4 @@
-import { readFile, stat } from 'node:fs/promises'
+import { readFile, stat, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
@@ -594,6 +594,75 @@ server.registerTool(
     annotations: { destructiveHint: true },
   },
   async () => run('clear_cache', {})
+)
+
+server.registerTool(
+  'export_runs',
+  {
+    title: 'Export the Run history to a file',
+    description:
+      "Writes the Run history to a JSON file on this machine, as Run history › Export JSON does (every run and comparison the site keeps, with the shown database's team records): the file TheSheetMan's sheets are rendered from. Only a summary comes back (path, size, the run and comparison ids), not the file's content. The file holds the user's account data: keep it out of git.",
+    inputSchema: {
+      path: z
+        .string()
+        .describe(
+          'Where to write it, a .json path (relative paths start from the folder the server runs in)'
+        ),
+      overwrite: z
+        .boolean()
+        .optional()
+        .describe('Replace a file already there (default false)'),
+    },
+  },
+  async ({ path, overwrite }) => {
+    const target = resolve(path)
+    if (!/\.json$/i.test(target))
+      return {
+        content: [{ type: 'text', text: 'path: a .json file' }],
+        isError: true,
+      }
+    if (!overwrite && (await stat(target).catch(() => undefined)))
+      return {
+        content: [
+          {
+            type: 'text',
+            text: `${target} already exists: pass overwrite: true to replace it`,
+          },
+        ],
+        isError: true,
+      }
+    try {
+      const text = String(await bridge.call('export_runs', {}, 60_000))
+      const data = JSON.parse(text) as {
+        runs?: { runId: string }[]
+        comparisons?: { id: string }[]
+      }
+      await writeFile(target, text, 'utf8')
+      const ids = (list: { id: string }[] = []) =>
+        list.length ? `${list[0].id}–${list[list.length - 1].id}` : 'none'
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify({
+              path: target,
+              bytes: Buffer.byteLength(text),
+              runs: data.runs?.length ?? 0,
+              runIds: ids(data.runs?.map((run) => ({ id: run.runId }))),
+              comparisons: data.comparisons?.length ?? 0,
+              comparisonIds: ids(data.comparisons),
+            }),
+          },
+        ],
+      }
+    } catch (error) {
+      const text =
+        error instanceof BridgeError
+          ? error.message
+          : `Unexpected error: ${error instanceof Error ? error.message : String(error)}`
+      return { content: [{ type: 'text', text }], isError: true }
+    }
+  }
 )
 
 server.registerTool(

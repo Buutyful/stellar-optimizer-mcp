@@ -21,6 +21,8 @@ import type {
   TeamLinkTeamJson,
 } from '@genshin-optimizer/gi/ui'
 import {
+  exportAgentRuns,
+  loadAgentRuns,
   readTeamLink,
   TEAM_LINK_FORMAT,
   TEAM_LINK_LIMITS,
@@ -41,7 +43,7 @@ import {
 } from './common'
 import { investmentResults, runInvestment } from './investment'
 import { checkRotation, rotationParts } from './rotationCheck'
-import { compareRuns } from './runHistory'
+import { compareRuns, withTeamRecord } from './runHistory'
 import { runTeamOptimize, teamOptions, teamResults } from './teamOpt'
 import { addWeapon, agentWeaponIds, listWeapons, removeWeapon } from './weapons'
 
@@ -419,6 +421,18 @@ const clearCache: Command = async () => {
   }
 }
 
+/**
+ * The Run history as Run history › Export JSON writes it: every run and comparison kept, with what
+ * the shown database's teams know of their older runs
+ */
+const exportRuns: Command = ({ database }) => {
+  const stored = loadAgentRuns()
+  return exportAgentRuns({
+    ...stored,
+    runs: stored.runs.map((run) => withTeamRecord(database, run)),
+  })
+}
+
 const commands = new Map<string, Command>([
   ['status', status],
   ['import_database', importDatabase],
@@ -439,6 +453,7 @@ const commands = new Map<string, Command>([
   ['run_investment', runInvestment],
   ['investment_results', investmentResults],
   ['clear_cache', clearCache],
+  ['export_runs', exportRuns],
 ])
 
 export async function runAgentCommand(
