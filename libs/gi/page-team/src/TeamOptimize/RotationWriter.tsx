@@ -948,15 +948,14 @@ function WriterModal({
   const result = sacHolders.length ? sacPreview?.result : basicResult
   const [sacView, setSacView] = useState<'used' | 'skipped'>()
   const [sacEnergyOpen, setSacEnergyOpen] = useState(false)
-  // The timeline's rotations: the last one counted, or every one played (the opener before them)
-  // so that waits show where they happen. The whole play is played when asked for, in a task of
-  // its own after the preview's (never both in one), and is never counted (a single sample: what
-  // the timeline shows of the others too)
-  const [wholeAsked, setWholeAsked] = useState(false)
+  // The steady pace's timeline: every rotation played (the opener before them), the counted ones
+  // marked, so that waits show where they happen. The whole play is played in a task of its own
+  // after the preview's (never both in one), and is never counted (a single sample: what the
+  // timeline shows of the others too)
   const [whole, setWhole] = useState<ReturnType<typeof simulateWritten>>()
   const repeating = !!result?.counted && result.fromStart === undefined
   useEffect(() => {
-    if (!wholeAsked || !repeating || !primed) return undefined
+    if (!repeating || !primed) return undefined
     const id = setTimeout(() => {
       if (closing.current) return
       const played = simulateWritten({
@@ -969,8 +968,8 @@ function WriterModal({
       startTransition(() => setWhole(played))
     }, 0)
     return () => clearTimeout(id)
-  }, [wholeAsked, repeating, primed, playArgs])
-  const wholeShown = wholeAsked && repeating && !!whole?.sim
+  }, [repeating, primed, playArgs])
+  const wholeShown = repeating && !!whole?.sim
   const shown = wholeShown ? whole : result
   const countedSim = result?.counted?.sim ?? result?.sim
   const sacSummary = useMemo(() => {
@@ -1029,8 +1028,8 @@ function WriterModal({
     draft: draftEnergy.outOfDate ? 'stale' : draftEnergy.energy,
   })
   const energySim = useMemo(
-    () => energyShownSim(energy, repeating, wholeAsked),
-    [energy, repeating, wholeAsked]
+    () => energyShownSim(energy, repeating, true),
+    [energy, repeating]
   )
   const energyToggle = useMemo(
     () =>
@@ -1039,10 +1038,9 @@ function WriterModal({
         : undefined,
     [energyAvailable, energyOn, setEnergyOn, energyUntimed]
   )
-  const timelineSim =
-    (!wholeShown && sacView ? examples[sacView] : undefined) ??
-    energySim ??
-    shown?.sim
+  // (a Sacrificial example asked for: that sample's play, its last rotation)
+  const sacExample = sacView ? examples[sacView] : undefined
+  const timelineSim = sacExample ?? energySim ?? shown?.sim
   const [sacEnergyPreview, setSacEnergyPreview] = useState<{
     args: typeof playArgs
     noReset?: Partial<Record<CharacterKey, number>>
@@ -1173,35 +1171,6 @@ function WriterModal({
     team,
     result,
   ])
-  const rotationsControl = useMemo(
-    () =>
-      repeating ? (
-        <Segmented
-          size="small"
-          aria-label={t('teamOpt.timeline.rotationsShown', 'Rotations shown')}
-          value={wholeAsked ? 'all' : 'last'}
-          onChange={(value) => {
-            setWholeAsked(value === 'all')
-            if (value !== 'all') setWhole(undefined)
-          }}
-          options={[
-            {
-              value: 'last',
-              label: t('teamOpt.timeline.lastRotation', 'Last rotation'),
-            },
-            {
-              value: 'all',
-              label: t('teamOpt.timeline.allRotations', 'All rotations'),
-              tip: t(
-                'teamOpt.timeline.allRotationsTip',
-                'Every rotation played, the opener first: waits show where they happen. The ones counted are marked.'
-              ),
-            },
-          ]}
-        />
-      ) : undefined,
-    [repeating, wholeAsked, t]
-  )
   // the detailed timeline's window
   const [detailOpen, setDetailOpen] = useState(false)
   // (what both timelines, the writer's and the detailed window's, are given)
@@ -1222,9 +1191,8 @@ function WriterModal({
     measure,
     onHit: openHit,
     onSelect: selectStep,
-    control: rotationsControl,
     countedFrom:
-      wholeShown || (energySim && wholeAsked && repeating)
+      !sacExample && (wholeShown || (energySim && repeating))
         ? STEADY_REPEATS - STEADY_COUNTED
         : undefined,
     energy: energySim ? energy : undefined,
@@ -1958,7 +1926,7 @@ function WriterModal({
                         </Typography>
                       ))}
                       <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5 }}>
-                        {!wholeShown && examples.used && examples.skipped && (
+                        {examples.used && examples.skipped && (
                           <Segmented
                             size="small"
                             value={
@@ -2003,16 +1971,14 @@ function WriterModal({
                           )}
                         </Button>
                       </Box>
-                      {!wholeShown &&
-                        sacView === 'skipped' &&
-                        examples.skipped && (
-                          <Typography sx={type.label}>
-                            {t(
-                              'teamOpt.writer.sacSkipReason',
-                              'The Skill was still on cooldown at E?.'
-                            )}
-                          </Typography>
-                        )}
+                      {sacView === 'skipped' && examples.skipped && (
+                        <Typography sx={type.label}>
+                          {t(
+                            'teamOpt.writer.sacSkipReason',
+                            'The Skill was still on cooldown at E?.'
+                          )}
+                        </Typography>
+                      )}
                       {sacEnergyOpen && !sacEnergy && (
                         <Typography role="status" sx={type.label}>
                           {t(
@@ -2369,7 +2335,7 @@ function WaitsWarning({
         <InfoTooltipInline
           title={t(
             'teamOpt.writer.waitsTip',
-            'Played back to back, an action can still be on cooldown when the rotation reaches it again (a Burst used late in one rotation and early in the next): the team stands idle until it is ready. The time per rotation includes the waits, so they lower DPS. Use it later in the rotation, make the rotation longer, or write E? / Q? (or Q?/N4) to skip or replace it when not ready. The timeline shows each wait hatched; All rotations shows them where they happen.'
+            'Played back to back, an action can still be on cooldown when the rotation reaches it again (a Burst used late in one rotation and early in the next): the team stands idle until it is ready. The time per rotation includes the waits, so they lower DPS. Use it later in the rotation, make the rotation longer, or write E? / Q? (or Q?/N4) to skip or replace it when not ready. The timeline shows each wait hatched, where it happens.'
           )}
         />
       </Typography>
