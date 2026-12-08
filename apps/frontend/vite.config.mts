@@ -86,8 +86,9 @@ const CF_WEB_ANALYTICS_TOKENS: Record<string, string> = {
   'gi-beta73.github.io': 'ec971696b247424ca782ce28157bc5af',
   'stellaroptimizer.com': 'cb9d851f67d541428fdf3ef910d61702',
 }
-/** The site search engines treat as the original (canonical links, sitemap): the beta site */
-const CANONICAL_HOST = 'gi-beta73.github.io'
+/** The site search engines show (canonical links, sitemap): the released one, not the beta */
+const PUBLIC_HOST = 'stellaroptimizer.com'
+const BETA_HOST = 'gi-beta73.github.io'
 // the beacon finds its config by the data-cf-beacon attribute when inserted this way
 const CF_BEACON_INLINE = `(() => {
   try {
@@ -201,7 +202,8 @@ export default defineConfig(({ command }) => ({
     cloudflareWebAnalyticsPlugin(),
     // static landing pages (/<name>-optimizer/, /optimizers/), sitemap.xml and robots.txt
     seoPagesPlugin({
-      siteUrl: `https://${CANONICAL_HOST}/`,
+      siteUrl: `https://${released ? PUBLIC_HOST : BETA_HOST}/`,
+      publicSiteUrl: `https://${PUBLIC_HOST}/`,
       siteName: 'Stellar Optimizer',
       bodyEndHtml: `<script>${CF_BEACON_INLINE}</script>`,
       upcoming: new Set(beta.characters),
