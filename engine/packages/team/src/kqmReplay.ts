@@ -147,13 +147,15 @@ export function writtenKqmReplay({
     // the attacks entered for them)
     const counted = played.fromStart ?? played.countedRotations ?? KQM_COUNTED
     onPlay?.(played.sim, counted)
-    const attacks = { ...teamOpt.attacks }
+    // Keep only current team members' attacks (drops stale ex-members carried from imported teams).
+    const attacks: TeamOpt['attacks'] = {}
     for (const k of keys)
-      if (!played.sim.unsupported.includes(k))
-        attacks[k] = (played.attacks[k] ?? []).map((a) => ({
-          ...a,
-          hits: a.hits / counted,
-        }))
+      attacks[k] = played.sim.unsupported.includes(k)
+        ? (teamOpt.attacks[k] ?? [])
+        : (played.attacks[k] ?? []).map((a) => ({
+            ...a,
+            hits: a.hits / counted,
+          }))
     const stalls = Object.entries(played.sim.stalls ?? {})
       .map(([label, frames]) => ({ label, seconds: frames / 60 / counted }))
       .filter((s) => s.seconds >= 0.3)

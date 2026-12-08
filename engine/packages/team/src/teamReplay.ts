@@ -103,9 +103,12 @@ export function writtenTeamReplay({
     const sim = played.counted?.sim ?? played.sim
     const rotations = played.counted?.rotations ?? 1
     onPlay?.(sim, rotations)
-    const attacks = { ...teamOpt.attacks }
+    // Keep only current team members' attacks (drops stale ex-members carried from imported teams).
+    const attacks: TeamOpt['attacks'] = {}
     for (const k of own.members)
-      if (!sim.unsupported.includes(k)) attacks[k] = played.attacks[k] ?? []
+      attacks[k] = sim.unsupported.includes(k)
+        ? (teamOpt.attacks[k] ?? [])
+        : (played.attacks[k] ?? [])
     const stalls = Object.entries(sim.stalls ?? {})
       .map(([label, frames]) => ({ label, seconds: frames / 60 / rotations }))
       .filter((s) => s.seconds >= 0.3)

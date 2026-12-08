@@ -229,7 +229,11 @@ export function kqmProblemBuilder(
       if (!workersUsable())
         return inlineBuild(database, teamId, gender, settings, isCancelled)
       if (!copy || copyTeamId !== teamId) {
-        copy = databaseSnapshot(database, { teamId, artifacts: 'team' })
+        copy = databaseSnapshot(database, {
+          teamId,
+          artifacts: 'team',
+          omitTeamAttacks: true,
+        })
         copyTeamId = teamId
       }
       const snapshot = copy
@@ -273,7 +277,7 @@ export function runInvestmentInPool(
   if (!workersUsable()) return inlineInvest(database, job, isCancelled)
   const scope: SnapshotScope =
     job.mode === 'kqm'
-      ? { teamId: job.teamId, artifacts: 'team' }
+      ? { teamId: job.teamId, artifacts: 'team', omitTeamAttacks: true }
       : {
           teamId: job.teamId,
           artifacts: 'team',

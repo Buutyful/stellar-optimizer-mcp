@@ -171,6 +171,10 @@ export function contextSource(
   }
 }
 
+// (simplified, not put in one canonical order: what takes the formulas does its own sharing; kept
+// at module scope so calling `finish` never retains `sharedSource`'s folder caches in a closure)
+const finishShared = (all: OptNode[]) => optimizeFolded(all, {}, false)
+
 /**
  * One team calculation for every buff context (`getTeamDataSelect`: a conditional that differs
  * between contexts is a switch), folded with one memory, so what the contexts and the attacks
@@ -249,9 +253,7 @@ export function sharedSource(
     group: (context, active) => view(context, active, context),
     captured: (states, active) =>
       view({ states, excluded: [] }, active, states),
-    // (simplified, not put in one canonical order: what takes the formulas does its own
-    // sharing: KQM's `mergeIdentical`, Team optimize's `optimize` of their sum)
-    finish: (all) => optimizeFolded(all, {}, false),
+    finish: finishShared,
   }
 }
 
@@ -545,6 +547,22 @@ export function snapshotReader(teams: TeamSource) {
     const data = view?.team[member]?.target.data[0]
     return view && data ? { view, data } : undefined
   }
+  const foldedCache = new WeakMap<
+    TeamView,
+    WeakMap<Data, Map<NumNode, NumNode>>
+  >()
+  const foldOne = (view: TeamView, data: Data, node: NumNode): NumNode => {
+    let byData = foldedCache.get(view)
+    if (!byData) foldedCache.set(view, (byData = new WeakMap()))
+    let byNode = byData.get(data)
+    if (!byNode) byData.set(data, (byNode = new Map()))
+    let hit = byNode.get(node)
+    if (!hit) {
+      hit = view.fold([node], data)[0]
+      byNode.set(node, hit)
+    }
+    return hit
+  }
   return (
     characterKey: CharacterKey,
     attack: TeamOptAttack,
@@ -594,8 +612,8 @@ export function snapshotReader(teams: TeamSource) {
         !currentSource
       )
         continue
-      const before = currentSource.view.fold([original], currentSource.data)[0]
-      const after = captured.view.fold([replacement], captured.data)[0]
+      const before = foldOne(currentSource.view, currentSource.data, original)
+      const after = foldOne(captured.view, captured.data, replacement)
       const level = adjustments[snapshot.level ?? 'premod']
       level[snapshot.stat] = sum(
         level[snapshot.stat] ?? constant(0),

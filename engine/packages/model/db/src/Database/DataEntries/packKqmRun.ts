@@ -113,7 +113,8 @@ export function packKqmRun(run: Record<string, unknown>): PackedKqmRun {
   if (
     played !== undefined &&
     isObject(settings) &&
-    JSON.stringify(settings['attacks']) === JSON.stringify(played)
+    (settings['attacks'] === played ||
+      JSON.stringify(settings['attacks']) === JSON.stringify(played))
   )
     source = { ...run, runTeamOpt: { ...settings, attacks: PLAYED } }
   return { $packed: 1, refs, values, lists, data: walk(source) }

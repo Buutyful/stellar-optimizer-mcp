@@ -561,8 +561,8 @@ export function createKqmRunRounds(
         team?: Partial<Record<CharacterKey, KqmBuild>>
       }
       // Rank weapons with bounded concurrency per member (all 4 members run in parallel) so
-      // workers stay busy without materializing 100+ `problemSettings.attacks` payloads at once.
-      const RANK_WEAPON_CONCURRENCY = 4
+      // builders stay busy without queueing dozens of cloned attack payloads at once.
+      const RANK_WEAPON_CONCURRENCY = 2
       const byWeaponResults: (WeaponFound | undefined)[] = new Array(
         weapons.length
       )

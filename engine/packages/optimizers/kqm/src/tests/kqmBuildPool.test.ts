@@ -12,8 +12,11 @@ vi.mock('@genshin-optimizer/gi/solver', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@genshin-optimizer/gi/solver')>()),
   kqmWorkersBusy: () => searches.busy,
 }))
+const snapshotSpy = vi.hoisted(() =>
+  vi.fn(() => ({ key: 'snapshot', dbIndex: 1, entries: {} }))
+)
 vi.mock('@genshin-optimizer/engine/team', () => ({
-  databaseSnapshot: () => ({ key: 'snapshot', dbIndex: 1, entries: {} }),
+  databaseSnapshot: snapshotSpy,
 }))
 vi.mock('../investment', () => ({ runInvestmentJob: vi.fn() }))
 vi.mock('../kqmBuild', () => ({ buildKqmProblem: vi.fn() }))
@@ -52,6 +55,7 @@ describe("a KQM run's builders", () => {
     vi.stubGlobal('Worker', FakeWorker)
     vi.stubGlobal('navigator', { hardwareConcurrency: 16, deviceMemory: 8 })
     FakeWorker.made = []
+    snapshotSpy.mockClear()
     searches.busy = false
   })
   afterEach(() => {
@@ -64,6 +68,11 @@ describe("a KQM run's builders", () => {
     const builder = kqmProblemBuilder({} as never, () => false)
     const first = builder.build('team', 'F', settings)
     expect(live()).toHaveLength(1)
+    expect(snapshotSpy).toHaveBeenCalledWith(expect.anything(), {
+      teamId: 'team',
+      artifacts: 'team',
+      omitTeamAttacks: true,
+    })
     live()[0].built()
     await first
     const many = [0, 1, 2, 3, 4, 5].map(() =>

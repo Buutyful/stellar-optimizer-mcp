@@ -72,6 +72,32 @@ const intoOut = (source: string) =>
         .join('')}return o`
   )
 
+/** Lazy formula DAG parser in its own closure so raw source is freed once parsed and `spec` is not retained. */
+function lazyDag(
+  rawSource: string,
+  index: Map<string, number>,
+  columns: readonly string[],
+  nTerms: number
+): () => KqmFormulaDag | undefined {
+  let source: string | undefined = rawSource
+  let parsed: KqmFormulaDag | null | undefined
+  return () => {
+    if (parsed === undefined) {
+      parsed =
+        parseFormulaDag(
+          source!.replace(
+            STAT_READ,
+            (_, key: string) => `V[${index.get(key)}]`
+          ),
+          columns,
+          nTerms
+        ) ?? null
+      source = undefined
+    }
+    return parsed ?? undefined
+  }
+}
+
 /**
  * `inParts`: the formulas run in parts that run again only where the stats changed
  * (`splitFormulas`: the same values), for a search's millions of evaluations; the page scores
@@ -81,9 +107,6 @@ export function kqmProblem(
   spec: Omit<KqmProblemSpec, 'id'>,
   inParts = false
 ): KqmProblem {
-  // The optimizer's compiled formulas, as `precompute` makes them, but writing their values into
-  // one array (`o`) instead of returning a new one each call
-  const source = intoOut(spec.source)
   const { nTerms, mins } = spec
   const out = new Float64Array(nTerms + mins.length)
   // ...and reading the stats from an array, one entry per stat read (`V[j]`), instead of by name
@@ -115,7 +138,7 @@ export function kqmProblem(
     // (a read in another form: by name, as `precompute` wrote them, the array's stats included)
     for (const key of spec.scales)
       if (!index.has(key)) index.set(key, columns.push(key) - 1)
-    const compute = new Function('b', 'o', source) as (
+    const compute = new Function('b', 'o', intoOut(spec.source)) as (
       b: { values: Record<string, number> }[],
       o: Float64Array
     ) => Float64Array
@@ -127,21 +150,7 @@ export function kqmProblem(
     valuesAt = (stats) =>
       values(Object.fromEntries(columns.map((k, j) => [k, stats[j]])))
   } else {
-    let parsed: KqmFormulaDag | null | undefined
-    // (the reads written again from the spec's source, not kept: the page holds ~100 problems)
-    dag = () => {
-      if (parsed === undefined)
-        parsed =
-          parseFormulaDag(
-            spec.source.replace(
-              STAT_READ,
-              (_, key: string) => `V[${index.get(key)}]`
-            ),
-            columns,
-            nTerms
-          ) ?? null
-      return parsed ?? undefined
-    }
+    dag = lazyDag(spec.source, index, columns, nTerms)
     const split =
       inParts &&
       splitFormulas(
