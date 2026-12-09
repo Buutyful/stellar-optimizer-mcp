@@ -81,12 +81,18 @@ describe('a Lunar team’s optional Bursts in the energy timeline', () => {
   }
   const replayAt = async (
     text: string,
-    cadence: Partial<Record<CharacterKey, number>> = {}
+    cadence: Partial<Record<CharacterKey, number>> = {},
+    er: Partial<Record<CharacterKey, number>> = ER,
+    timing: {
+      edits: Record<string, never>
+      rotations?: number
+    } = playArgs.timing
   ) => {
     const replay = teamRotationEnergy({
       ...playArgs,
+      timing,
       text,
-      saved: { opener: '', timing: playArgs.timing, frameData: {} },
+      saved: { opener: '', timing, frameData: {} },
     })!
     const settings = withRotationEnergy(
       {
@@ -103,8 +109,8 @@ describe('a Lunar team’s optional Bursts in the energy timeline', () => {
       ...cadence,
     }
     const played = (await replayWithEnergy(
-      { ...playArgs, text, opener: '', burstEvery },
-      { settings, er: ER, empty: false },
+      { ...playArgs, timing, text, opener: '', burstEvery },
+      { settings, er: er as typeof ER, empty: false },
       () => false
     ))!
     const texts = (k: CharacterKey) =>
@@ -146,5 +152,22 @@ describe('a Lunar team’s optional Bursts in the energy timeline', () => {
     )
     expect((played.waits.Zibai ?? []).some((w) => w > 0)).toBe(true)
     expect(played.skips.Zibai).toBeUndefined()
+  }, 120_000)
+
+  it('a "[Q? N1:N4]" with Energy for it plays the Burst every rotation, the first 6 counted (a player report)', async () => {
+    // (it was counted every 2nd by default, so every other copy played N4 on a full gauge)
+    const text =
+      'Columbina E Q? -> Linnea tE/Q -> Illuga QE -> Zibai E 2[N4E] [Q? N1:N4] E N4E'
+    const { played, texts } = await replayAt(
+      text,
+      {},
+      { ...ER, Zibai: 1.7 },
+      { edits: {}, rotations: 6 }
+    )
+    expect(played.skips.Zibai ?? []).toEqual([])
+    const zibai = texts('Zibai')
+    expect(zibai.filter((t) => t === 'Q?')).toHaveLength(
+      played.played.sim!.rotationStarts!.length
+    )
   }, 120_000)
 })

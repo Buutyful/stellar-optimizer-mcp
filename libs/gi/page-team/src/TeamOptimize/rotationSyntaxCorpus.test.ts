@@ -37,6 +37,8 @@ const CORPUS = [
   'Bennett E [Q N1]?/[E? N2 : N3] -> Xiangling [E? N1 : Q] -> Sucrose E Q',
   'Bennett Q? -> Xiangling Q? -> Sucrose Q?',
   'Bennett E -> Xiangling [Q E]?/[Q?/N2] -> Sucrose E',
+  'Bennett E [Q [E N1]?/[N2]]?/[N3] -> Xiangling [Q N1]?/[E N2]?/[N3] -> Sucrose E',
+  'Bennett E [E? Q/N3 : N2] -> Xiangling EQ/EN4 -> Sucrose (Q / N2 CA)',
 ]
 const OPENER = 'Bennett E Q -> Xiangling E Q -> Sucrose E Q'
 const MODES: [string, Record<string, unknown>][] = [
@@ -230,4 +232,50 @@ describe.each(CORPUS)('%s', (text) => {
       sim.warnings.filter((w) => /could not become ready/.test(w))
     ).toEqual([])
   })
+})
+
+describe('without Bursts and in the replay, a group keeps its own (parser audit)', () => {
+  it("a Burst's fallback in a Skill's group plays only with the Skill (RP-06)", () => {
+    const played = simulateWritten({
+      ...base,
+      text: 'Bennett E [E? Q/N3 : N2] -> Xiangling E -> Bennett',
+      opener: '',
+      withoutBursts: true,
+    } as never)!
+    const sim = played.counted?.sim ?? played.sim!
+    const bennett = sim.actions
+      .filter((a) => a.characterKey === 'Bennett')
+      .map((a) => a.text)
+    // (its E is on cooldown at the group every rotation: N2, never N3)
+    expect(bennett).toContain('N2')
+    expect(bennett).not.toContain('N3')
+  })
+  it('a Burst that can never fill, after a "Q?" left out, is reported and the replay ends (RP-43)', async () => {
+    database.teams.set(teamId, { fightSettings: { fullEnergy: false } })
+    // (one rotation: its Q? left out is attempt 0, the Q that never fills attempt 1)
+    const text = 'Bennett Q? Q -> Xiangling N1 -> Sucrose N1 -> Bennett'
+    const timing = { edits: {}, rotations: 1 }
+    const replay = teamRotationEnergy({
+      ...base,
+      text,
+      timing,
+      saved: { opener: '', timing, frameData: {} },
+    } as never)!
+    const settings = withRotationEnergy(
+      {
+        ...defaultEnergyCalculator(MEMBERS, replay.rotationTime),
+        enemyParticles: 0,
+        method: 'timed',
+      },
+      MEMBERS,
+      replay.energy
+    )
+    const played = (await replayWithEnergy(
+      { ...base, text, timing, opener: '' } as never,
+      { settings, er: { Bennett: 1, Xiangling: 1, Sucrose: 1 }, empty: true },
+      () => false
+    ))!
+    expect(played.skips.Bennett).toContain(0)
+    expect(played.never.some((n) => n.character === 'Bennett')).toBe(true)
+  }, 120_000)
 })

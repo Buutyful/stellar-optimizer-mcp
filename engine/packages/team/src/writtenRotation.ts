@@ -96,7 +96,8 @@ export interface KqmReplayInput {
 /**
  * Automatic ER's Burst cadence (`energySource === 'calculator'`): members whose Burst plays only
  * every Nth rotation, as the calculator measured the rotation (`measuredEnergy`: an optional "Q?"
- * it counts every 2nd rotation plays every 2nd); undefined when every member bursts every rotation.
+ * its cooldown leaves out every other rotation plays every 2nd), or as set by hand; undefined when
+ * every member bursts every rotation.
  * One past `MAX_LOOPS` rotations does not: that "Q?" is one its cooldown skips as played already
  * (once in 12.2 rotations), and played as "every 12th" the rotation would be repeated 12 times.
  */
@@ -208,14 +209,21 @@ export type SimTeam = {
 /** Automatic opener when only a repeat was written. */
 function withoutOpeningBursts(steps: RotationStep[]): RotationStep[] {
   const strip = (actions: RotationAction[]): RotationAction[] => {
-    const omittedGroups = new Set(
-      actions
-        .filter((a) => a.kind === 'burst' && a.group !== undefined)
-        .map((a) => a.group)
-    )
+    const omittedGroups = new Set<number>()
     return actions.flatMap((a) => {
-      if (a.inGroup !== undefined && omittedGroups.has(a.inGroup)) return []
-      if (a.kind === 'burst') return strip(a.otherwise ?? [])
+      if (a.inGroup !== undefined && omittedGroups.has(a.inGroup)) {
+        if (a.group !== undefined) omittedGroups.add(a.group)
+        return []
+      }
+      if (a.kind === 'burst') {
+        if (a.group !== undefined) omittedGroups.add(a.group)
+        // (its fallback in its place, in the group the Burst was in: "[E? Q/N3 : N2]")
+        return strip(a.otherwise ?? []).map((x) =>
+          a.inGroup !== undefined && x.inGroup === undefined
+            ? { ...x, inGroup: a.inGroup }
+            : x
+        )
+      }
       // (a Burst in a Skill's fallback, "tE/Q", "[E? N1 : Q]", is left out too)
       const otherwise = a.otherwise && strip(a.otherwise)
       const alone = !!a.otherwise && !otherwise?.length && !a.leadText

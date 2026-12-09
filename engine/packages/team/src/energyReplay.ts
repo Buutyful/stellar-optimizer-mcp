@@ -167,7 +167,8 @@ export async function replayWithEnergy(
         list[cast] = Math.max(1, Math.ceil(full.frame - from))
         continue
       }
-      if (!full && waited >= LONGEST) never.add(id({ character, cast }))
+      // (`cast` is the Burst's attempt already: `id` would map it again)
+      if (!full && waited >= LONGEST) never.add(`${character}:${cast}`)
     }
     // (a warm-up Burst before the counted rotations plays short: waiting would move the counted
     // ones, at an ER the calculator found enough for them)

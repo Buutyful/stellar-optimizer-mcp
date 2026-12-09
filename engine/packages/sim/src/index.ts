@@ -28,6 +28,7 @@ export {
   memberSteps,
   parseRotation,
   swapRotationMembers,
+  writtenParts,
   writtenStepTexts,
 } from './parse'
 export { actionVariants } from './parseActions'
@@ -50,6 +51,8 @@ export {
 } from './rotationSamples'
 export type { RotationSpan } from './rotationSpans'
 export { rotationSpans } from './rotationSpans'
+export type { SyntaxNode } from './rotationSyntax'
+export { compactText, nodeWord, stepSyntax } from './rotationSyntax'
 export type { RotationWordStep } from './rotationWords'
 export { rotationWords, wordsRotationText } from './rotationWords'
 export { isSacrificialWeapon } from './sacrificial'

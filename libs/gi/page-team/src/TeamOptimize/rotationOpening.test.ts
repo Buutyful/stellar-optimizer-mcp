@@ -421,9 +421,11 @@ describe('the first rotation from no energy', () => {
     const text = 'Bennett E Q? W16 -> Sucrose E Q'
     const opener = 'Bennett E W16 -> Sucrose E'
     const timing = { edits: {}, rotations: 4, countOpener: true }
+    // (its cooldown allows it every rotation: every 2nd is set, as on its Burst chip)
     const replay = teamRotationEnergy({
       ...playArgs,
       text,
+      burstEvery: { Bennett: 2, Sucrose: 1 },
       saved: { opener, timing, frameData: {} },
     })!
     const every = replay.energy!.members.Bennett!.burstEvery!
@@ -543,7 +545,8 @@ describe('the first rotation from no energy', () => {
     ).toBe(Number.POSITIVE_INFINITY)
   })
 
-  it('waits for an optional Burst’s inferred cadence and tracks it played so', () => {
+  it('counts an optional Burst as the rotation plays it, decided at once, and a cadence set for it so', () => {
+    // (a player report: a "Q?" was counted every 2nd by the ER calculator, not as the rotation plays)
     database.teams.set(teamId, { fightSettings: { fullEnergy: true } })
     const options = {
       ...playArgs,
@@ -561,18 +564,21 @@ describe('the first rotation from no energy', () => {
         replay.energy
       )
     }
-    const pending = estimate({})
-    expect(pending.members.Bennett?.burstEvery).toBe(2)
-    expect(timedEnergyStatus(MEMBERS, pending)).toBe('pendingCadence')
-    const played = estimate({ Bennett: 2 })
-    expect(timedEnergyStatus(MEMBERS, played)).toBe('ready')
-    // (none given: played at the cadence it measures)
+    // (its cooldown allows it every rotation: counted every rotation, nothing pending)
+    const written = estimate({})
+    expect(written.members.Bennett?.burstEvery).toBe(1)
+    expect(timedEnergyStatus(MEMBERS, written)).toBe('ready')
     const measured = estimate()
-    expect(measured.members.Bennett?.burstEvery).toBe(2)
+    expect(measured.members.Bennett?.burstEvery).toBe(1)
     expect(timedEnergyStatus(MEMBERS, measured)).toBe('ready')
-    expect(
-      calculateEnergyRecharge(MEMBERS, played).tracked?.Bennett?.required
-    ).toBeGreaterThan(100)
+    // (every 2nd set for it: played and counted so, for less Energy)
+    const every2nd = estimate({ Bennett: 2 })
+    expect(every2nd.members.Bennett?.burstEvery).toBe(2)
+    expect(timedEnergyStatus(MEMBERS, every2nd)).toBe('ready')
+    const required = (settings: typeof written) =>
+      calculateEnergyRecharge(MEMBERS, settings).tracked?.Bennett?.required ?? 0
+    expect(required(written)).toBeGreaterThan(100)
+    expect(required(every2nd)).toBeLessThan(required(written))
   })
 
   describe("a Burst short of Energy at the build's ER", () => {
