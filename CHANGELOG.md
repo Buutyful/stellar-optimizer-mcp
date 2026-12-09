@@ -4,6 +4,21 @@ Every release of [Stellar Optimizer](https://gi-beta73.github.io/). The app show
 (home page, and the version in the footer). Generated from
 `libs/gi/ui/src/changelog/changelog.json` by `tools/site/release.mjs`: edit that file, not this one.
 
+## [v1.75.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.75.0) (2026-12-09)
+
+### New
+
+- Team optimize tells you when a member's own build (entered stats, an Enka import or a team link) has another constellation or other talent levels than their character page. The build's are the ones played; one click moves it to the page's, with its entered stats kept.
+
+### Improved
+
+- The ER calculator's Opponent settings (clear time, enemy particles and particle RNG) are now at the top, and you can change them in Automatic mode too.
+- The rotation writer says when Danica's Burst comes with no Storm Anchor out: without her Skill once, she has no Maid form and gives no party ATK.
+
+### Fixed
+
+- With Bennett's C6, Navia's Geo Normal Attacks and her later Pyro ones are listed in separate rows, each in its own colour. They were listed together as Pyro; the damage was already right.
+
 ## [v1.74.1](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.74.1) (2026-12-08)
 
 ### Fixed
