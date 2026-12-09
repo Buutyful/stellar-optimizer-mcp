@@ -17,6 +17,8 @@ export interface RotationReactions {
   onHit(ctx: SimContext, hit: SimHit): void
   radianceAt?: (t: number) => 'conduct' | 'swirl' | undefined
   stellarSwirlAt?: (t: number) => boolean
+  /** Keeps a Polestar Field up until `until`, starting one when none is */
+  holdPolestarField?: (ctx: SimContext, until: number) => void
   absorbAt?: (
     t: number,
     priority?: readonly HitElement[]
