@@ -23,7 +23,6 @@ import {
   writtenSeconds,
 } from '@genshin-optimizer/engine/team'
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
-import { allArtifactSetKeys, allWeaponKeys } from '@genshin-optimizer/gi/consts'
 import type { TeamOptAttack, TeamOptKqm } from '@genshin-optimizer/gi/db'
 import { useDatabase, useDBMeta, useTeam } from '@genshin-optimizer/gi/db-ui'
 import type { TeamData } from '@genshin-optimizer/gi/ui'
@@ -56,7 +55,12 @@ import {
 import { TimelineDetailDialog } from './TimelineDetailDialog'
 import { useMomentFigures } from './TimelineFigures'
 import type { AuraKey } from './timelineModel'
-import { aurasAt, rotationConditions, timelineTracks } from './timelineModel'
+import {
+  attackKey,
+  aurasAt,
+  rotationConditions,
+  timelineTracks,
+} from './timelineModel'
 import {
   focusSx,
   numSx,
@@ -85,61 +89,6 @@ function talentOf(text: string) {
   if (action.startsWith('P')) return 'plunging'
   return undefined
 }
-const WEAPON_KEYS: ReadonlySet<string> = new Set(allWeaponKeys)
-const SET_KEYS: ReadonlySet<string> = new Set(allArtifactSetKeys)
-
-/**
- * Keep only kit/team entries and entries for gear the shown builds actually hold: `kqmAttacks`
- * includes states/limits for candidate gear from the replay, while the timeline plays only the
- * shown builds.
- */
-function filterHeldRefs<T extends { owner: string; path: string[] }>(
-  list: readonly T[] | undefined,
-  held: Partial<Record<CharacterKey, SimGear>> | undefined
-) {
-  if (!list?.length) return []
-  return list.filter((entry) => {
-    if (entry.owner === 'team') return true
-    const gear = held?.[entry.owner as CharacterKey]
-    const key = entry.path[0]
-    if (!gear || !key) return true
-    if (WEAPON_KEYS.has(key)) return gear.weapon === key
-    if (SET_KEYS.has(key)) return !!gear.sets?.[key]
-    return true
-  })
-}
-
-const isGearRef = (entry: { owner: string; path: string[] }) =>
-  entry.owner !== 'team' &&
-  (WEAPON_KEYS.has(entry.path[0]) || SET_KEYS.has(entry.path[0]))
-
-/** An attack's key, including its buff states and limits for the held gear. */
-const attackKey = (
-  attack: TeamOptAttack,
-  held?: Partial<Record<CharacterKey, SimGear>>,
-  anyGear = false
-) => {
-  const refs = <T extends { owner: string; path: string[] }>(
-    list: readonly T[] | undefined
-  ) =>
-    anyGear
-      ? (list ?? []).filter((entry) => !isGearRef(entry))
-      : filterHeldRefs(list, held)
-  const { hits, limits, states, ...rest } = attack
-  return JSON.stringify({
-    ...rest,
-    states: refs(states)
-      .map((s) => `${s.owner}|${s.path.join('.')}=${s.value}`)
-      .sort(),
-    limits: refs(limits)
-      .map(
-        (l) =>
-          `${l.owner}|${l.path.join('.')}=${l.hits <= 0 ? '0' : (l.hits / (hits || 1)).toFixed(3)}`
-      )
-      .sort(),
-  })
-}
-
 /**
  * The written rotation as these builds play it, under the results: the simple timeline (each
  * member's actions, swaps and the buffs that matter). KQM's: at its constellations with the shown
