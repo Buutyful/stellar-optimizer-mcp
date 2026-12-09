@@ -22,6 +22,7 @@ import {
   ArtifactSetName,
   BuildCard,
   StatWithUnit,
+  useBuildDelete,
   WeaponCardNanoObj,
 } from '@genshin-optimizer/gi/ui'
 import { artDisplayValue } from '@genshin-optimizer/gi/util'
@@ -36,6 +37,7 @@ import {
   IconButton,
   Typography,
 } from '@mui/material'
+import type { ReactNode } from 'react'
 import { useContext, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -45,10 +47,12 @@ export default function BuildTc({
   buildTcId,
   active = false,
   onChangeBuild,
+  badges,
 }: {
   buildTcId: string
   active?: boolean
   onChangeBuild?: () => void
+  badges?: ReactNode
 }) {
   const { t } = useTranslation('build')
   const [open, onOpen, onClose] = useBoolState()
@@ -67,10 +71,8 @@ export default function BuildTc({
       onChangeBuild?.()
     }
   }, [active, database, teamId, teamCharId, buildTcId, onChangeBuild])
-  const onRemove = () => {
-    //TODO: prompt user for removal
-    database.buildTcs.remove(buildTcId)
-  }
+  const { request: requestDelete, dialog: deleteDialog } = useBuildDelete()
+  const onRemove = () => requestDelete({ kind: 'buildTc', id: buildTcId }, name)
   const onDupe = () =>
     database.buildTcs.new({
       ...structuredClone(buildTc),
@@ -78,6 +80,7 @@ export default function BuildTc({
     })
   return (
     <>
+      {deleteDialog}
       <ModalWrapper open={open} onClose={onClose}>
         <BuildTcEditor
           key={buildTcId}
@@ -89,6 +92,7 @@ export default function BuildTc({
         name={name}
         description={description}
         source={source}
+        badges={badges}
         active={active}
         onActive={onActive}
         onEdit={onOpen}

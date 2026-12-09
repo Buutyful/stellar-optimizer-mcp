@@ -7,7 +7,12 @@ import { ArtCharDatabase } from '@genshin-optimizer/gi/db'
 import { DatabaseContext } from '@genshin-optimizer/gi/db-ui'
 import { preloadNamespaces } from '@genshin-optimizer/gi/i18n' // also initializes translations
 import { theme } from '@genshin-optimizer/gi/theme'
-import { BusySignal, SnowContext, useSnow } from '@genshin-optimizer/gi/ui'
+import {
+  BusySignal,
+  SnowContext,
+  UndoToastHost,
+  useSnow,
+} from '@genshin-optimizer/gi/ui'
 import {
   Box,
   Container,
@@ -243,6 +248,7 @@ function App() {
                 <FeedbackButton />
               </HashRouter>
               <SaveErrorNotice />
+              <UndoToastHost />
             </ErrorBoundary>
           </DatabaseContext.Provider>
         </SnowContext.Provider>
