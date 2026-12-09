@@ -7,6 +7,7 @@ import type {
 import {
   isSacrificialWeapon,
   parseRotation,
+  writtenStepTexts,
 } from '@genshin-optimizer/engine/sim'
 import type { TeamOptMember } from '@genshin-optimizer/engine/team'
 import {
@@ -621,6 +622,12 @@ export function RotationReadout({
     () => (opener.trim() ? parseRotation(opener, names).steps : []),
     [opener, names]
   )
+  // (each step's actions as written, as the writer has them: a group or a repeat stays one)
+  const written = useMemo(() => writtenStepTexts(text, names), [text, names])
+  const openerWritten = useMemo(
+    () => (opener.trim() ? writtenStepTexts(opener, names) : []),
+    [opener, names]
+  )
   const nameOf = (ck: CharacterKey) =>
     names.find((n) => n.characterKey === ck)?.name ?? ck
   // only fall back to plain text when no steps could be parsed at all
@@ -671,6 +678,7 @@ export function RotationReadout({
                 {i > 0 && <Arrow />}
                 <Step
                   step={step}
+                  written={openerWritten[i]}
                   name={nameOf(step.characterKey)}
                   muted={!counted}
                 />
@@ -689,6 +697,7 @@ export function RotationReadout({
           {i > 0 && <Arrow />}
           <Step
             step={step}
+            written={written[i]}
             name={nameOf(step.characterKey)}
             muted={first === 1 && counted && !!openerSteps.length}
           />
@@ -753,15 +762,38 @@ export function Arrow() {
 }
 
 /** One step: the member, then their actions in the writer's codes */
+/** A step's written actions, word by word: a bracketed group ("[Q? N1 : N2]", "2[N4E]") is one */
+function writtenWords(written: string) {
+  const words: string[] = []
+  let depth = 0
+  let word = ''
+  for (const c of written) {
+    if (c === '[' || c === '(') depth++
+    else if (c === ']' || c === ')') depth = Math.max(0, depth - 1)
+    if (/\s/.test(c) && !depth) {
+      if (word) words.push(word)
+      word = ''
+    } else word += c
+  }
+  if (word) words.push(word)
+  return words
+}
+
 function Step({
   step,
+  written,
   name,
   muted,
 }: {
   step: RotationStep
+  /** Its actions as written (`writtenStepTexts`); absent: as parsed */
+  written?: string
   name: string
   muted?: boolean
 }) {
+  const codes = written
+    ? writtenWords(written).map((w) => w.replace(/\s+/g, ' '))
+    : step.actions.map(actionCode)
   return (
     <Box
       component="span"
@@ -800,7 +832,7 @@ function Step({
         >
           {name}
         </Box>
-        {step.actions.map((a, j) => (
+        {codes.map((code, j) => (
           <Box
             key={j}
             component="span"
@@ -812,7 +844,7 @@ function Step({
               letterSpacing: '0.01em',
             }}
           >
-            {actionCode(a)}
+            {code}
           </Box>
         ))}
       </Box>

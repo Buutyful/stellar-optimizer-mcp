@@ -155,6 +155,17 @@ export interface RotationMember {
   name: string
 }
 
+/**
+ * An action as its play shows it: a group's first action as itself ("Q?" in "[Q EEE]?"), one
+ * with an alternative ("Q/N3") as what was played ("Q")
+ */
+export const playedText = (action: RotationAction) =>
+  action.leadText !== undefined
+    ? `${action.leadText.replace(/\?$/, '')}?`
+    : action.otherwise?.length
+      ? action.text.slice(0, action.text.indexOf('/')).replace(/\?$/, '')
+      : action.text
+
 /** Between steps: `->`, `→`, `=>`, `>`, `–`, `—`, ` - `, `,`, `;` (or their full-width forms) or a new line */
 export const SEPARATOR =
   /->|→|=>|>|(?<!\d)[–—](?!\d)|(?<=\s)-(?=\s)|,|;|，|；|\n/
@@ -205,6 +216,27 @@ export function parseRotation(
     )
   }
   return { steps, loopsTo, warnings }
+}
+
+/**
+ * Each of `parseRotation`'s steps as written, without its member ("E 2[N4E] [Q? N1 E : N4 E]";
+ * "swap" for a name alone mid-rotation), in its order: what a readout shows
+ */
+export function writtenStepTexts(
+  text: string,
+  members: readonly RotationMember[]
+): string[] {
+  const texts: string[] = []
+  const parts = writtenSteps(text, members)
+  parts.forEach((part, index) => {
+    const head = stepHead(part, members)
+    if (!head) return
+    const empty = !parseActions(head.rest, [], head.name, head.characterKey)
+      .length
+    if (empty && index === parts.length - 1) return
+    texts.push(empty ? 'swap' : head.rest.trim())
+  })
+  return texts
 }
 
 /** A written step's member and the rest of its text, named as `parseRotation` reads it */

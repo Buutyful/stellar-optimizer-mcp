@@ -86,6 +86,72 @@ export function cleanAlternative(instead: string): string {
   return instead.trim().replace(/\s+/g, ' ')
 }
 
+/** The index of the "]" closing the "[" at `open` (-1: none) */
+function closingBracket(text: string, open: number) {
+  let depth = 0
+  for (let i = open; i < text.length; i++) {
+    if (text[i] === '[') depth++
+    else if (text[i] === ']' && --depth === 0) return i
+  }
+  return -1
+}
+
+/**
+ * A group word as the parser reads it ("[Q N1]?/[N2]", "[Q N1]?/N2", "[Q N1]?", "[Q? N1 : N2]",
+ * "[E? N1]"): its first action without "?", the rest, and its fallback (undefined: not a group)
+ */
+function groupWord(word: string) {
+  if (!word.startsWith('[')) return undefined
+  const close = closingBracket(word, 0)
+  if (close < 0) return undefined
+  const inner = word.slice(1, close).trim()
+  const after = word.slice(close + 1)
+  let then = inner
+  let alt: string | undefined
+  let ternary = false
+  if (after.startsWith('?')) {
+    const rest = after.slice(1)
+    if (rest.startsWith('/['))
+      alt = rest.slice(2, closingBracket(rest, 1)).trim()
+    else if (rest.startsWith('/')) alt = rest.slice(1)
+    else if (rest) return undefined
+  } else if (!after && /^[ht]?e\?|^q\?/i.test(inner)) {
+    ternary = true
+    let depth = 0
+    for (let i = 0; i < inner.length; i++) {
+      const c = inner[i]
+      if (c === '[' || c === '(') depth++
+      else if (c === ']' || c === ')') depth--
+      else if (c === ':' && !depth) {
+        then = inner.slice(0, i).trim()
+        alt = inner.slice(i + 1).trim()
+        break
+      }
+    }
+  } else return undefined
+  const [first, ...rest] = then.split(/\s+/).filter(Boolean)
+  if (!first) return undefined
+  return {
+    lead: first.replace(/\?$/, ''),
+    rest,
+    alt: alt || undefined,
+    ternary,
+  }
+}
+const isBurstWord = (word: string) => /^q$/i.test(word)
+
+/** A group written back, in the form it was written ("[Q N1]?/[N2]" or "[Q? N1 : N2]") */
+function groupText(
+  group: NonNullable<ReturnType<typeof groupWord>>,
+  then: string[],
+  alt: string[]
+) {
+  const [lead, ...rest] = then
+  if (group.ternary)
+    return `[${[`${lead}?`, ...rest].join(' ')}${alt.length ? ` : ${alt.join(' ')}` : ''}]`
+  return `[${then.join(' ')}]?${alt.length ? `/[${alt.join(' ')}]` : ''}`
+}
+
 /** Extract any `/alt` fallback written on a member's Burst tokens (e.g. `Q/N4` -> `N4`). */
 function burstAltInWord(word: string): {
   isBurst: boolean
@@ -107,12 +173,23 @@ function burstAltInWord(word: string): {
   return { isBurst: false, optional: false }
 }
 
-/** Split a group word (`2[N4 Q]`) or return single words. */
-function inspectWords(words: readonly string[], visit: (word: string) => void) {
+/**
+ * Split a repeat (`2[N4 Q]`) or a group (`[E Q]?/[N2]`: the Bursts in it) into words, or return
+ * single words; a group led by its Burst (`[Q N1]?/[N2]`, `[Q? N1 : N2]`) is that Burst, optional,
+ * its fallback the group's
+ */
+function inspectWords(
+  words: readonly string[],
+  visit: (info: ReturnType<typeof burstAltInWord>) => void
+) {
   for (const w of words) {
     const g = GROUP_WORD.exec(w)
+    const group = groupWord(w)
     if (g) inspectWords(g[2].split(/\s+/).filter(Boolean), visit)
-    else visit(w)
+    else if (group && isBurstWord(group.lead))
+      visit({ isBurst: true, optional: true, alt: group.alt })
+    else if (group) inspectWords([group.lead, ...group.rest], visit)
+    else visit(burstAltInWord(w))
   }
 }
 
@@ -142,8 +219,7 @@ export function detectBurstMembers(
     let foundBurst = false
     let optionalInText = false
     let foundAlt = ''
-    inspectWords(step.words, (w) => {
-      const info = burstAltInWord(w)
+    inspectWords(step.words, (info) => {
       if (!info.isBurst) return
       foundBurst = true
       if (info.optional) optionalInText = true
@@ -213,6 +289,27 @@ function rewriteWord(word: string, choice: ScenarioMemberChoice): string[] {
       .filter(Boolean)
       .flatMap((w) => rewriteWord(w, choice))
     return inner.length ? [`${group[1]}[${inner.join(' ')}]`] : []
+  }
+  const written = groupWord(word)
+  if (written && isBurstWord(written.lead)) {
+    // (a group led by the Burst: every rotation, all of it; every Nth, the group with the
+    // fallback chosen (its own by default); skipped, the fallback in its place)
+    const alt = cleanAlternative(choice.instead ?? '')
+    const altWords = alt ? alt.split(' ') : []
+    if (choice.cadence === 1) return ['Q', ...written.rest]
+    if (choice.cadence === 2 || choice.cadence === 3)
+      return [groupText(written, ['Q', ...written.rest], altWords)]
+    return altWords
+  }
+  if (written) {
+    // (a Skill's group: the Bursts in it and in its fallback rewritten, the group kept)
+    const then = [written.lead, ...written.rest].flatMap((w) =>
+      rewriteWord(w, choice)
+    )
+    const alt = (written.alt?.split(/\s+/).filter(Boolean) ?? []).flatMap((w) =>
+      rewriteWord(w, choice)
+    )
+    return then.length ? [groupText(written, then, alt)] : alt
   }
 
   const eq = EQ_ALT_WORD.exec(word)

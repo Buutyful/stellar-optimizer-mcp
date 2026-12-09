@@ -450,6 +450,9 @@ export function energyFromRotation(
             ? Math.max(0, -data.skills[shortOption].flatEnergy)
             : cost,
           ...(drainDelay && { drainDelay }),
+          ...((action.optional ||
+            action.fallback ||
+            /\?$/.test(action.text)) && { optional: true as const }),
         })
       }
     }

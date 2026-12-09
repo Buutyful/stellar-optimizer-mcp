@@ -113,6 +113,19 @@ describe('the first rotation from no energy', () => {
       ).length
     ).toBe(2)
   })
+  it.each([
+    'Bennett E E?/Q -> Sucrose N1',
+    'Bennett E tE/Q -> Sucrose N1',
+    'Bennett E [E? N1 : Q] -> Sucrose N1',
+    'Bennett E [E? N1]?/[Q N2] -> Sucrose N1',
+  ])('leaves out a Burst in a Skill’s fallback too, without its Bursts: %s', (text) => {
+    const opening = play(text, true)
+    expect(
+      opening.sim!.actions.some((a) => a.frameKey?.startsWith('burst'))
+    ).toBe(false)
+    expect(opening.sim!.actions.some((a) => a.text.includes('/'))).toBe(false)
+    expect(opening.sim!.warnings).toEqual([])
+  })
   it('plays a Burst’s alternative ("Q/N1") in its place', () => {
     const opening = play('Bennett E Q/N1 -> Sucrose N1', true)
     expect(
@@ -560,5 +573,75 @@ describe('the first rotation from no energy', () => {
     expect(
       calculateEnergyRecharge(MEMBERS, played).tracked?.Bennett?.required
     ).toBeGreaterThan(100)
+  })
+
+  describe("a Burst short of Energy at the build's ER", () => {
+    // (a player report: the timeline waited 13.8 s for a "Q?", and a warm-up one cast at 27/60;
+    // the writer's tip: "Q?" casts only when ready, skipping instead of waiting)
+    const replayAt = async (text: string) => {
+      database.teams.set(teamId, { fightSettings: { fullEnergy: true } })
+      const burstEvery = { Bennett: 1, Sucrose: 1 }
+      const replay = teamRotationEnergy({
+        ...playArgs,
+        text,
+        burstEvery,
+        saved: { opener: '', timing: playArgs.timing, frameData: {} },
+      })!
+      const settings = withRotationEnergy(
+        {
+          ...defaultEnergyCalculator(MEMBERS, replay.rotationTime),
+          enemyParticles: 0,
+          method: 'timed',
+        },
+        MEMBERS,
+        replay.energy
+      )
+      const played = (await replayWithEnergy(
+        { ...playArgs, text, opener: '', burstEvery },
+        { settings, er: { Bennett: 1, Sucrose: 5 }, empty: false },
+        () => false
+      ))!
+      const bennett = played.played.sim!.actions.filter(
+        (a) => a.characterKey === 'Bennett'
+      )
+      return {
+        played,
+        texts: bennett.map((a) => a.text),
+        waits: (played.waits.Bennett ?? []).filter((w) => w > 0),
+        casts: played.gauges.Bennett?.casts ?? [],
+      }
+    }
+    it.each([
+      ['Bennett E Q? W4 -> Sucrose E Q W4', undefined],
+      ['Bennett E Q?/N2 W4 -> Sucrose E Q W4', 'N2'],
+      ['Bennett E [Q N1]?/[N2] W4 -> Sucrose E Q W4', 'N2'],
+      ['Bennett E [Q? N1 : N2] W4 -> Sucrose E Q W4', 'N2'],
+      ['Bennett EQ/E W4 -> Sucrose E Q W4', undefined],
+    ])('%s: left out, its fallback played, never waited for', async (text, fallback) => {
+      const { played, texts, waits, casts } = await replayAt(text)
+      expect(waits).toEqual([])
+      expect(played.skips.Bennett?.length).toBeGreaterThan(0)
+      // (every Burst cast has its Energy: none plays short, warm-up ones included)
+      expect(casts.length).toBeGreaterThan(0)
+      expect(casts.every((c) => c.short < 0.05)).toBe(true)
+      // (a warm-up one too: the 2nd rotation's, before the counted ones)
+      expect(played.skips.Bennett).toContain(1)
+      if (fallback) expect(texts).toContain(fallback)
+    })
+    it('a Burst played as a fallback ("E?/Q") is left out too: nothing in its place', async () => {
+      const { played, waits, casts } = await replayAt(
+        'Bennett E E?/Q W4 -> Sucrose E Q W4'
+      )
+      expect(waits).toEqual([])
+      expect(played.skips.Bennett?.length).toBeGreaterThan(0)
+      expect(casts.every((c) => c.short < 0.05)).toBe(true)
+    })
+    it('a written Burst still waits for its Energy (in the counted rotations)', async () => {
+      const { played, waits } = await replayAt(
+        'Bennett E Q W4 -> Sucrose E Q W4'
+      )
+      expect(waits.length).toBeGreaterThan(0)
+      expect(played.skips).toEqual({})
+    })
   })
 })

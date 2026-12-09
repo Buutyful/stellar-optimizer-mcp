@@ -216,7 +216,17 @@ function withoutOpeningBursts(steps: RotationStep[]): RotationStep[] {
     return actions.flatMap((a) => {
       if (a.inGroup !== undefined && omittedGroups.has(a.inGroup)) return []
       if (a.kind === 'burst') return strip(a.otherwise ?? [])
-      return [{ ...a, optional: true }]
+      // (a Burst in a Skill's fallback, "tE/Q", "[E? N1 : Q]", is left out too)
+      const otherwise = a.otherwise && strip(a.otherwise)
+      const alone = !!a.otherwise && !otherwise?.length && !a.leadText
+      return [
+        {
+          ...a,
+          optional: true,
+          otherwise: otherwise?.length ? otherwise : undefined,
+          ...(alone && { text: a.text.slice(0, a.text.indexOf('/')) }),
+        },
+      ]
     })
   }
   return steps.flatMap((step) => {
@@ -259,6 +269,7 @@ function prepareWritten({
   sacrificial = true,
   energyWaits,
   energySkills,
+  energySkips,
 }: {
   /** The KQM tab's: its own switches are the states where no attack sets one (`current` absent) */
   kqm?: boolean
@@ -274,6 +285,8 @@ function prepareWritten({
   energyWaits?: Partial<Record<CharacterKey, number[]>>
   /** Skills used again before Bursts with no Energy on its way (`SimulationRequest.energySkills`) */
   energySkills?: Partial<Record<CharacterKey, number[]>>
+  /** Optional Bursts left out short of Energy (`SimulationRequest.energySkips`) */
+  energySkips?: Partial<Record<CharacterKey, number[]>>
   /** Record the enemy's auras over time (the writer's timeline; never KQM's many replays) */
   auraTimeline?: boolean
   /** The enemy can't be frozen (default: as the tab's enemy is, `tabEnemyFreezeImmune`) */
@@ -439,6 +452,7 @@ function prepareWritten({
     sacrificial,
     ...(energyWaits && { energyWaits }),
     ...(energySkills && { energySkills }),
+    ...(energySkips && { energySkips }),
     freezeImmune: freezeImmune ?? tabEnemyFreezeImmune(database, teamId, kqm),
     innateAura:
       innateAura === undefined

@@ -64,7 +64,9 @@ const MAX_REPEAT = 20
 export function expandRepeats(
   text: string,
   warnings: string[] = [],
-  who = ''
+  who = '',
+  /** Also the number glued to a word ("4N5CD"); not in a group's text, "[Q 3E]?/[N3]" */
+  glued = true
 ): string {
   const repeat = (
     match: string,
@@ -106,7 +108,8 @@ export function expandRepeats(
     }
     return out + s.slice(at)
   }
-  return bracketed(text).replace(/(^|\s)(\d+)([a-z]\S*)/gi, repeat)
+  const expanded = bracketed(text)
+  return glued ? expanded.replace(/(^|\s)(\d+)([a-z]\S*)/gi, repeat) : expanded
 }
 
 /** A Skill or Burst with an alternative after "/" ("Q?/N3", "Q/N3", "hE/N2CA"): the alternative is played when it is not ready */
@@ -234,7 +237,11 @@ function parseGroup(
     return [...before, ...(lead ? [lead] : []), ...rest, ...after]
   }
   const id = ++groupIds
-  const otherwise = group.alt === undefined ? undefined : parse(group.alt)
+  // (a fallback that is a ternary itself, "[Q N1]?/[E? N2 : N3]")
+  const otherwise =
+    group.alt === undefined
+      ? undefined
+      : parse(ternaryGroup(group.alt) ? `[${group.alt}]` : group.alt)
   return [
     ...before,
     {
@@ -290,7 +297,17 @@ export function parseActions(
   who: string,
   characterKey?: CharacterKey
 ): RotationAction[] {
-  text = normalizeParentheses(text, characterKey)
+  // ("Q? /N3" as "Q?/N3", "[Q N1] ?" as "[Q N1]?"; a repeated group, "2[[Q N1]?/[N2]]", as
+  // its copies, each a group)
+  text = expandRepeats(
+    normalizeParentheses(
+      text.replace(/\s*\/\s*/g, '/').replace(/\]\s+\?/g, ']?'),
+      characterKey
+    ),
+    warnings,
+    who,
+    false
+  )
   // a group played only when its first action is ready ("[Q EEE]?/[N3 N3 N3]")
   const group = findGroup(text)
   if (group) return parseGroup(text, group, warnings, who, characterKey)

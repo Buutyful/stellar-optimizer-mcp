@@ -129,7 +129,7 @@ export function memberHead(
 ) {
   const names: string[] = []
   for (const word of words.slice(0, 3)) {
-    if (/[()]/.test(word)) break
+    if (/[()[\]]/.test(word)) break
     names.push(names.length ? `${names[names.length - 1]} ${word}` : word)
   }
   const match = exactOnly ? exactMember : matchMember

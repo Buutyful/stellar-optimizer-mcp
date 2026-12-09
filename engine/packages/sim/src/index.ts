@@ -24,7 +24,12 @@ export type {
   RotationMember,
   RotationStep,
 } from './parse'
-export { memberSteps, parseRotation, swapRotationMembers } from './parse'
+export {
+  memberSteps,
+  parseRotation,
+  swapRotationMembers,
+  writtenStepTexts,
+} from './parse'
 export { actionVariants } from './parseActions'
 export { icdTracker } from './reactionIcd'
 export type { AuraTrace } from './reactionTables'

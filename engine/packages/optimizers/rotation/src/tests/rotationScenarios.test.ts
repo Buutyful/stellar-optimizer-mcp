@@ -102,6 +102,41 @@ describe('rotationScenarios', () => {
     ).toBe('Columbina E Q -> Zibai E N1 Q N4 E')
   })
 
+  it('reads a Burst leading a group or a ternary, and rewrites it in the form it was written', () => {
+    const text =
+      'Columbina E [Q N1]?/[N2] -> Illuga [Q? N1 E : N4 E] -> Linnea E [E Q]?/[N2] -> Zibai E N4'
+    const detected = detectBurstMembers(text, names)
+    expect(
+      detected.map((m) => [m.characterKey, m.optionalInText, m.defaultInstead])
+    ).toEqual([
+      ['Columbina', true, 'N2'],
+      ['Illuga', true, 'N4 E'],
+      ['Linnea', false, ''],
+    ])
+    const rewrite = (cadence: 0 | 1 | 2) =>
+      rewriteBurstRotation(
+        text,
+        names,
+        Object.fromEntries(
+          detected.map((m) => [
+            m.characterKey,
+            { cadence, instead: m.defaultInstead },
+          ])
+        )
+      )
+    expect(rewrite(1)).toBe(
+      'Columbina E Q N1 -> Illuga Q N1 E -> Linnea E [E Q]?/[N2] -> Zibai E N4'
+    )
+    expect(rewrite(2)).toBe(
+      'Columbina E [Q N1]?/[N2] -> Illuga [Q? N1 E : N4 E] -> Linnea E [E Q]?/[N2] -> Zibai E N4'
+    )
+    expect(rewrite(0)).toBe(
+      'Columbina E N2 -> Illuga N4 E -> Linnea E [E]?/[N2] -> Zibai E N4'
+    )
+    for (const cadence of [0, 1, 2] as const)
+      expect(parseRotation(rewrite(cadence), names).warnings).toEqual([])
+  })
+
   it('validates fallback actions accurately', () => {
     expect(validateInsteadAction('Zibai', 'Zibai', '').valid).toBe(true)
     expect(validateInsteadAction('Zibai', 'Zibai', 'N4').valid).toBe(true)

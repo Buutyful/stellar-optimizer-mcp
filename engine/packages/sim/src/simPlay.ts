@@ -1,7 +1,7 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
-import { isSkillAgain, skillsBeforeBurst, waitForEnergy } from './energyWait'
+import { type createEnergyPlan, isSkillAgain } from './energyWait'
 import { kitFramesInto } from './kits'
-import type { RotationAction } from './parse'
+import { playedText, type RotationAction } from './parse'
 import type { SimCore } from './simCore'
 import type { SimTimeline } from './simTimeline'
 import type { SimulationRequest } from './simulate'
@@ -21,8 +21,7 @@ export function createSimPlay(
   timeline: SimTimeline,
   core: SimCore,
   {
-    energySkills,
-    energyWaits,
+    energy,
     frameData,
     frameOverrides,
     keep,
@@ -34,8 +33,7 @@ export function createSimPlay(
     skipOptionalBursts,
     swapFrames,
   }: {
-    energySkills: SimulationRequest['energySkills']
-    energyWaits: SimulationRequest['energyWaits']
+    energy: ReturnType<typeof createEnergyPlan>
     frameData: NonNullable<SimulationRequest['frameData']>
     frameOverrides: NonNullable<SimulationRequest['frameOverrides']>
     keep: NonNullable<SimulationRequest['keep']>
@@ -396,9 +394,13 @@ export function createSimPlay(
     // Cooldowns and resource gates both wait, as native ActionReady does. A queued
     // reaction can fill a resource, expire a mode, or change the cooldown being checked.
     const waitStart = live.now
-    const decided =
+    const notReady =
       decidedNotReady === action ||
       (skipOptionalBursts(opener) && action.kind === 'burst' && action.optional)
+    // (only a Burst that would play takes the replay's skip: its attempts count only those)
+    const short =
+      !notReady && energy.skips(characterKey, action, actions, !!alternative)
+    const decided = notReady || short
     decidedNotReady = undefined
     for (;;) {
       const readyAt = decided
@@ -419,8 +421,9 @@ export function createSimPlay(
               : `${characterKey}'s ${action.text}: the Sacrificial weapon's own cooldown was not over, so it plays as E?.`
           )
       }
-      // an optional action ("E?"): used when ready, else left out (as a sim's "if .skill.ready")
-      if (action.optional) {
+      // an optional action ("E?"), or a Burst short of Energy (`energySkips`): used when ready,
+      // else left out (as a sim's "if .skill.ready")
+      if (action.optional || short) {
         recordOptionalSkill(false)
         if (action.kind === 'burst') {
           const short = kit.shortBurstVariant
@@ -484,14 +487,14 @@ export function createSimPlay(
         if (why) notes.add(why)
       }
     }
-    const again = skillsBeforeBurst(energySkills, characterKey, action, actions)
+    const again = energy.skillsBefore(characterKey, action, actions)
     if (again.length)
       notes.add(
         `${characterKey} used E again while ${action.text} waited for Energy.`
       )
     for (const j of again.keys())
       play(again, j, r, opener, { next: again[j + 1] ?? list[i] })
-    waitForEnergy(timeline, energyWaits, characterKey, action, actions, stalled)
+    energy.waitFor(timeline, characterKey, action, actions, stalled)
     if (action.group !== undefined) groupsPlayed.set(action.group, true)
     const actCtx = ctxAt(live.now, characterKey)
     // a mode or stance's version of the action has its own frame data and edits
@@ -705,14 +708,7 @@ export function createSimPlay(
       frames = Math.max(1, Math.round(edited))
     actions.push({
       characterKey,
-      // (a group's first action as itself, "Q?" in "[Q EEE]?"; an action with an alternative,
-      // "Q/N3", as what was played, "Q")
-      text:
-        action.leadText !== undefined
-          ? `${action.leadText.replace(/\?$/, '')}?`
-          : action.otherwise?.length
-            ? action.text.slice(0, action.text.indexOf('/')).replace(/\?$/, '')
-            : action.text,
+      text: playedText(action),
       start: live.now,
       frames,
       index: own ? i : undefined,
@@ -721,6 +717,7 @@ export function createSimPlay(
       frameKey,
       ...(variant && { variant }),
       ...(action.optional && { optional: true }),
+      ...(alternative && action.kind === 'burst' && { fallback: true }),
       ...(isSkillAgain(action) && { energySkill: true }),
     })
     recordOptionalSkill(true)
