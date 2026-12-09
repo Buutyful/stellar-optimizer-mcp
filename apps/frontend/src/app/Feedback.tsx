@@ -1,7 +1,6 @@
 import { aboveBottomBar } from '@genshin-optimizer/common/ui'
 import { useDatabase, useDBMeta } from '@genshin-optimizer/gi/db-ui'
 import { giCtaSx, giTokens } from '@genshin-optimizer/gi/theme'
-import { currentRelease } from '@genshin-optimizer/gi/ui'
 import AddPhotoAlternateOutlinedIcon from '@mui/icons-material/AddPhotoAlternateOutlined'
 import CheckCircleRoundedIcon from '@mui/icons-material/CheckCircleRounded'
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded'
@@ -26,29 +25,17 @@ import type { Theme } from '@mui/material/styles'
 import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocation } from 'react-router-dom'
-import { feedbackContext, installErrorLog } from './feedbackContext'
+import { installFeedbackLog, pageView } from './feedbackContext'
+import { type FeedbackKind, sendFeedback } from './feedbackSend'
 
-// (from the start: the details a message carries include the last errors the page hit)
-installErrorLog()
+// (from the start: the details a message carries include the last errors and steps on the page)
+installFeedbackLog()
 
-declare const __GO_BUILD_ID__: string
-
-/**
- * Where feedback goes: the stellar-feedback Worker (tools/feedback-worker), which keeps it where only
- * the site's owner can read it (tools/site/feedback.mjs), served at stellaroptimizer.com/api/feedback.
- * On a local page, the local Worker
- * (`npx wrangler@4 dev` there).
- */
-const FEEDBACK_URL = /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(
-  globalThis.location?.host ?? ''
-)
-  ? 'http://127.0.0.1:8787/feedback'
-  : 'https://stellaroptimizer.com/api/feedback'
 /** Screenshots a message can carry, and the most each one may be once made small (a data URL) */
 const MAX_SHOTS = 4
 const MAX_SHOT_CHARS = 2_900_000
 
-type Kind = 'bug' | 'idea' | 'other'
+type Kind = FeedbackKind
 interface Shot {
   id: string
   url: string
@@ -103,7 +90,6 @@ export function FeedbackButton() {
   const [message, setMessage] = useState('')
   const [contact, setContact] = useState('')
   const [details, setDetails] = useState(true)
-  const onTeam = /^\/teams\/[^/]+/.test(pathname)
   const [shots, setShots] = useState<Shot[]>([])
   const [dragging, setDragging] = useState(false)
   const [status, setStatus] = useState<
@@ -116,7 +102,10 @@ export function FeedbackButton() {
     const id = setTimeout(() => setOpen(false), 2400)
     return () => clearTimeout(id)
   }, [status])
+  // (what the page had open before the panel covered it)
+  const view = useRef<ReturnType<typeof pageView>>()
   const opened = () => {
+    view.current = pageView()
     if (status === 'sent') {
       setStatus('idle')
       setMessage('')
@@ -171,36 +160,20 @@ export function FeedbackButton() {
   const send = async () => {
     if (message.trim().length < 3 || status === 'sending') return
     setStatus('sending')
-    try {
-      const response = await fetch(FEEDBACK_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          kind,
-          message: message.trim(),
-          contact: contact.trim() || undefined,
-          page: pathname,
-          version: currentRelease.version,
-          build: typeof __GO_BUILD_ID__ === 'string' ? __GO_BUILD_ID__ : 'dev',
-          site: globalThis.location?.host,
-          images: shots.map((s) => s.url),
-          // (what the page shows and how it is set up, for finding the problem)
-          context: details
-            ? feedbackContext(database, pathname, {
-                language: i18n.language,
-                gender,
-              })
-            : undefined,
-          // (left empty: a field only bots fill in)
-          website: '',
-        }),
+    setStatus(
+      await sendFeedback({
+        kind,
+        message: message.trim(),
+        contact: contact.trim() || undefined,
+        images: shots.map((s) => s.url),
+        details,
+        database,
+        pathname,
+        language: i18n.language,
+        gender,
+        view: view.current,
       })
-      if (response.status === 429) return setStatus('limited')
-      if (!response.ok) throw new Error(String(response.status))
-      setStatus('sent')
-    } catch {
-      setStatus('error')
-    }
+    )
   }
 
   const placeholder = {
@@ -288,6 +261,8 @@ export function FeedbackButton() {
           paper: {
             role: 'dialog',
             'aria-labelledby': titleId,
+            // (its own clicks are not the sender's steps)
+            ...{ 'data-feedback-panel': '' },
             sx: {
               mt: -1.25,
               width: { xs: 'calc(100vw - 16px)', sm: 380 },
@@ -601,33 +576,19 @@ export function FeedbackButton() {
                     }}
                   />
                   <Typography sx={{ fontSize: 12.5, fontWeight: 550 }}>
-                    {onTeam
-                      ? t(
-                          'feedback.detailsTeam',
-                          'Include page and team details'
-                        )
-                      : t('feedback.details', 'Include page details')}
+                    {t('feedback.detailsData', 'Include my data and this page')}
                   </Typography>
                   <Tooltip
                     placement="top"
                     title={
                       <Box sx={{ fontSize: 12.5, lineHeight: 1.5, p: 0.25 }}>
                         {t(
-                          'feedback.detailsHelp',
-                          'Helps find the problem: the page, window size, language, app version and any recent errors.'
-                        )}
-                        {onTeam && (
-                          <>
-                            {' '}
-                            {t(
-                              'feedback.detailsHelpTeam',
-                              'On a team: each member’s level, constellation, talents, weapon and artifact sets, the team’s optimizer and KQM settings, and its written rotations.'
-                            )}
-                          </>
+                          'feedback.detailsDataHelp',
+                          'So the problem can be seen again exactly as you see it: a copy of your saved data (characters, weapons, artifacts, builds, teams and rotations), this page and what is open on it, your last few clicks, your device and browser, and any recent errors.'
                         )}{' '}
                         {t(
-                          'feedback.detailsHelpPrivate',
-                          'No other teams, no artifact stats.'
+                          'feedback.detailsDataPrivate',
+                          'Only the site’s developer can read it. Untick to send just your message.'
                         )}
                       </Box>
                     }
