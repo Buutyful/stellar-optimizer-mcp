@@ -45,6 +45,7 @@ import type { TeamBuff } from './buffs'
 import { buffsForAttacker } from './buffs'
 import type { TimelineMoment } from './RotationTimeline'
 import { RotationTimeline } from './RotationTimeline'
+import { STEADY_COUNTED, STEADY_REPEATS } from './RotationTiming'
 import { conditionsKey, publishConditions } from './rotationConditionsStore'
 import { useMemberNames, useSimTeam } from './rotationReplay'
 import {
@@ -374,7 +375,7 @@ export function KqmTimeline({
   const result = played?.result
   const heldGear = played?.gear ?? team.gear
   // with the ER calculator's timed method, Energy shown: the same play from the start at each of
-  // these builds' ER, its Bursts waiting for their Energy (its last rotation shown)
+  // these builds' ER, its Bursts waiting for their Energy (all of it shown, as the writer does)
   const [energyOn, setEnergyOn] = useEnergyShown()
   // biome-ignore lint/correctness/useExhaustiveDependencies: `simKey` stands for the play's inputs
   const energyArgs = useMemo(() => {
@@ -398,6 +399,37 @@ export function KqmTimeline({
       ...(burstEvery && { burstEvery }),
     }
   }, [simKey, isKqm, applied, opener, database, teamId, gender, current])
+  // Steady DPS: every rotation played (the opener before them) and the counted ones marked, as the
+  // writer shows them; a single sample, never counted
+  const repeating = !!result?.counted && result.fromStart === undefined
+  const [whole, setWhole] = useState<WrittenRotation>()
+  useEffect(() => {
+    if (!repeating || !energyArgs) {
+      setWhole(undefined)
+      return undefined
+    }
+    let cancelled = false
+    void simulateWrittenAsync(
+      {
+        ...energyArgs,
+        repeats: STEADY_REPEATS,
+        keep: 'play',
+        samples: 1,
+        timelineOnly: true,
+      },
+      () => cancelled
+    )
+      .then((next) => {
+        if (!cancelled) startTransition(() => setWhole(next))
+      })
+      .catch(() => {
+        if (!cancelled) setWhole(undefined)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [repeating, energyArgs])
+  const wholeSim = repeating ? whole?.sim : undefined
   const {
     energy,
     available: energyAvailable,
@@ -409,13 +441,8 @@ export function KqmTimeline({
     shown: energyOn,
   })
   const energySim = useMemo(
-    () =>
-      energyShownSim(
-        energy,
-        !!result?.counted && result.fromStart === undefined,
-        false
-      ),
-    [energy, result]
+    () => energyShownSim(energy, repeating, true),
+    [energy, repeating]
   )
   const energyToggle = useMemo(
     () =>
@@ -432,14 +459,13 @@ export function KqmTimeline({
         : undefined,
     [result]
   )
-  const shownSim = energySim ?? result?.sim
-  const shownMapping = useMemo(
-    () =>
-      energySim && result
-        ? hitAttacksOf(energySim, result.own, result.explicitGear)
-        : mapping,
-    [energySim, result, mapping]
-  )
+  const shownSim = energySim ?? wholeSim ?? result?.sim
+  const shownMapping = useMemo(() => {
+    const sim = energySim ?? wholeSim
+    return sim && result
+      ? hitAttacksOf(sim, result.own, result.explicitGear)
+      : mapping
+  }, [energySim, wholeSim, result, mapping])
   // the attack a bar opened: among the run's, the one it is (else the first of its talent)
   // the action a bar opened: its hits' attacks (among the run's, else the play's own), one shown
   type Part = {
@@ -676,6 +702,11 @@ export function KqmTimeline({
   const length =
     writtenSeconds(result as NonNullable<typeof result>) ??
     result.sim.frames / 60
+  const shownRotation = wholeSim && whole ? whole.rotation : result.rotation
+  const countedFrom =
+    repeating && (energySim || wholeSim)
+      ? STEADY_REPEATS - STEADY_COUNTED
+      : undefined
   return (
     <Box component="section" sx={{ ...subsectionSx, minWidth: 0 }}>
       <SubsectionTitle
@@ -731,8 +762,9 @@ export function KqmTimeline({
       </SubsectionTitle>
       <RotationTimeline
         members={members.map((m) => m.characterKey)}
-        rotation={result.rotation}
-        sim={energySim ?? result.sim}
+        rotation={shownRotation}
+        sim={shownSim ?? result.sim}
+        countedFrom={countedFrom}
         energy={energySim ? energy : undefined}
         energyToggle={energyToggle}
         edited={NONE}
@@ -752,8 +784,9 @@ export function KqmTimeline({
       >
         <RotationTimeline
           members={members.map((m) => m.characterKey)}
-          rotation={result.rotation}
-          sim={energySim ?? result.sim}
+          rotation={shownRotation}
+          sim={shownSim ?? result.sim}
+          countedFrom={countedFrom}
           energy={energySim ? energy : undefined}
           energyToggle={energyToggle}
           edited={NONE}
