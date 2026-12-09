@@ -119,6 +119,7 @@ import {
   kqmChooserCounts,
 } from './KqmChoosers'
 import { KqmCompare, setKqmPicks } from './KqmComparison'
+import type { EnergyFight } from './KqmEnergyCalculator'
 import { KqmEnergyCalculator } from './KqmEnergyCalculator'
 import { KqmMemberLock } from './KqmMemberLock'
 import { KqmShareMenu } from './KqmShareMenu'
@@ -540,6 +541,15 @@ export function KqmSettings({
     })
     setCalculatorDirty(false)
   }
+  /** Automatic ER's fight settings, kept on the team: the sync works the targets out again */
+  const setFight = (fight: EnergyFight) =>
+    setTeamOpt((o) => {
+      const settings = (o.kqm ??= { ...defaultTeamOptKqm })
+      settings.energyCalculator = {
+        ...(settings.energyCalculator ?? structuredClone(automaticCalculator)),
+        ...fight,
+      }
+    })
   /** Manual ER: the targets typed below (they start from the calculator's) */
   const toManual = () =>
     setTeamOpt((o) => {
@@ -1354,6 +1364,7 @@ export function KqmSettings({
                 automatic,
                 onChange: (on) => (on ? toAuto() : toManual()),
               }}
+              setFight={automatic ? setFight : undefined}
               settings={shownCalculator}
               setSettings={(update) => {
                 setCalculatorDraft((previous) =>

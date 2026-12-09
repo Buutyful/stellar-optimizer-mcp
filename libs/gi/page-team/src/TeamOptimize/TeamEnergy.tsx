@@ -39,6 +39,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { EnergyGear } from './energyEstimate'
 import { energyEstimate } from './energyEstimate'
+import type { EnergyFight } from './KqmEnergyCalculator'
 import { calculatorDrawerZ, KqmEnergyCalculator } from './KqmEnergyCalculator'
 import {
   teamRotationEnergyAsync,
@@ -603,6 +604,14 @@ export function useTeamEnergy(
       o.energyCalculator = structuredClone(automatic)
       o.energyRotation = written
     })
+  /** Automatic ER's fight settings, kept on the team: its calculator follows them */
+  const setFight = (fight: EnergyFight) =>
+    setTeamOpt((o) => {
+      o.energyCalculator = {
+        ...(o.energyCalculator ?? structuredClone(automatic)),
+        ...fight,
+      }
+    })
   /** Manual ER: each member's own minimum, and what energy weapons save them (as set on each) */
   const toManual = () =>
     setTeamOpt((o) => {
@@ -624,6 +633,7 @@ export function useTeamEnergy(
     applyCalculator,
     toAuto,
     toManual,
+    setFight,
   }
 }
 
@@ -715,6 +725,7 @@ export function TeamEnergyDrawer({
               automatic: energy.calculated,
               onChange: (on) => (on ? energy.toAuto() : energy.toManual()),
             }}
+            setFight={energy.calculated ? energy.setFight : undefined}
             settings={settings}
             setSettings={updateDraft}
           />

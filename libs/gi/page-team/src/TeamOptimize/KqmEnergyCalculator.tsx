@@ -84,13 +84,19 @@ const menuProps = {
 /** Automatic ER: the calculator shows what the rotation gives, nothing in it can be changed */
 const ReadOnly = createContext(false)
 
+/** The fight's settings: kept on the team in Automatic ER too (the rest is the rotation's) */
+export type EnergyFight = Pick<
+  TeamOptEnergyCalculator,
+  'clearTime' | 'enemyParticles' | 'rng'
+>
+
 /**
- * The ER calculator shared by Inventory and KQM. After the calculation method come the member
- * tabs, each with the ER it needs, then the chosen
+ * The ER calculator shared by Inventory and KQM. After the calculation method and the opponent
+ * the whole team faces come the member tabs, each with the ER it needs, then the chosen
  * member's energy, nothing folded away: where its energy comes from against what its Bursts spend
  * (why it needs that much), its skills and Burst, its time on the field and who catches its
- * particles, and the extra energy (Favonius, energy weapons, bonus); then the opponent the whole
- * team faces, and last a tip for filling it in for that character. The numbers follow ERC 7.3.
+ * particles, and the extra energy (Favonius, energy weapons, bonus); last a tip for filling it in
+ * for that character. The numbers follow ERC 7.3.
  */
 export function KqmEnergyCalculator({
   members,
@@ -101,6 +107,7 @@ export function KqmEnergyCalculator({
   fromRotation = false,
   readOnly = false,
   mode,
+  setFight,
 }: {
   members: TeamOptMember[]
   /** KQM's settings: the members' constellations and the weapons they may use */
@@ -117,6 +124,8 @@ export function KqmEnergyCalculator({
   readOnly?: boolean
   /** Automatic or Manual, switched here too (absent: only `readOnly`'s note) */
   mode?: { automatic: boolean; onChange: (automatic: boolean) => void }
+  /** Automatic ER: the fight's settings changed here all the same (absent: they follow `readOnly`) */
+  setFight?: (fight: EnergyFight) => void
 }) {
   const { t } = useTranslation(['page_team', 'charNames_gen'])
   const keys = members.map((m) => m.characterKey)
@@ -126,6 +135,12 @@ export function KqmEnergyCalculator({
   const [chosen, setChosen] = useState<CharacterKey | undefined>(keys[0])
   const [explainerOpen, setExplainerOpen] = useState(false)
   const shown = chosen && keys.includes(chosen) ? chosen : keys[0]
+  const fightOnly = readOnly && !!setFight
+  const setOpponent: typeof setSettingsProp = (update) => {
+    if (!fightOnly) return setSettings(update)
+    const { clearTime, enemyParticles, rng } = update(settings)
+    setFight({ clearTime, enemyParticles, rng })
+  }
   const method = energyMethod(settings)
   const methodStatus = timedEnergyStatus(keys, settings)
   const methodLabel = t('teamOpt.kqm.calc.method', 'Calculation method')
@@ -256,15 +271,25 @@ export function KqmEnergyCalculator({
                     'teamOpt.kqm.calc.manualNote',
                     'Manual: the inputs below are yours to set.'
                   )
-                : mode
-                  ? t(
-                      'teamOpt.kqm.calc.readOnlyShort',
-                      'Everything here is worked out from the rotation as it is now.'
-                    )
-                  : t(
-                      'teamOpt.kqm.calc.readOnly',
-                      'Automatic: everything here is worked out from the rotation as it is now. Choose Manual to change it.'
-                    )}
+                : fightOnly
+                  ? mode
+                    ? t(
+                        'teamOpt.kqm.calc.fightShort',
+                        'The members’ energy is worked out from the rotation as it is now. The opponent is yours to set.'
+                      )
+                    : t(
+                        'teamOpt.kqm.calc.fight',
+                        'Automatic: the members’ energy is worked out from the rotation as it is now (choose Manual to change it). The opponent is yours to set.'
+                      )
+                  : mode
+                    ? t(
+                        'teamOpt.kqm.calc.readOnlyShort',
+                        'Everything here is worked out from the rotation as it is now.'
+                      )
+                    : t(
+                        'teamOpt.kqm.calc.readOnly',
+                        'Automatic: everything here is worked out from the rotation as it is now. Choose Manual to change it.'
+                      )}
             </Typography>
           </Box>
         )}
@@ -368,6 +393,13 @@ export function KqmEnergyCalculator({
               )}
           </Box>
         </Box>
+        <ReadOnly.Provider value={readOnly && !fightOnly}>
+          <Opponent
+            settings={settings}
+            setSettings={setOpponent}
+            fightOnly={fightOnly}
+          />
+        </ReadOnly.Provider>
         <Box
           role="tablist"
           aria-label={t('teamOpt.kqm.calc.members', 'Members')}
@@ -415,8 +447,6 @@ export function KqmEnergyCalculator({
             }
           />
         )}
-
-        <Opponent settings={settings} setSettings={setSettings} />
 
         {/* the chosen member's tip, last */}
         {shown && <CharacterTip characterKey={shown} />}
@@ -639,11 +669,14 @@ function CharacterTip({ characterKey }: { characterKey: CharacterKey }) {
 function Opponent({
   settings,
   setSettings,
+  fightOnly = false,
 }: {
   settings: TeamOptEnergyCalculator
   setSettings: (
     update: (previous: TeamOptEnergyCalculator) => TeamOptEnergyCalculator
   ) => void
+  /** Automatic ER: all but the Electro interval (the rotation's) set here */
+  fightOnly?: boolean
 }) {
   const { t } = useTranslation('page_team')
   const readOnly = useContext(ReadOnly)
@@ -748,29 +781,38 @@ function Opponent({
             ))}
           </Select>
         </Box>
-        <Box>
-          <Label
-            tip={t(
-              'teamOpt.kqm.calc.electroTip',
-              'Electro resonance particles (two Electro members): one every this many seconds, at least 5. 0: none.'
-            )}
-          >
-            {t('teamOpt.kqm.calc.electro', 'Electro interval')}
-          </Label>
-          <NumberField
-            value={settings.electroInterval}
-            unit="s"
-            ariaLabel={t('teamOpt.kqm.calc.electro', 'Electro interval')}
-            onChange={(electroInterval) =>
-              setSettings((s) => ({
-                ...s,
-                electroInterval,
-                // (set by hand: the written rotation no longer fills it in)
-                edited: ['electroInterval'],
-              }))
-            }
-          />
-        </Box>
+        <ReadOnly.Provider value={readOnly || fightOnly}>
+          <Box>
+            <Label
+              tip={
+                fightOnly
+                  ? t(
+                      'teamOpt.kqm.calc.electroTipAuto',
+                      'Electro resonance particles (two Electro members): Automatic ER takes them from the rotation.'
+                    )
+                  : t(
+                      'teamOpt.kqm.calc.electroTip',
+                      'Electro resonance particles (two Electro members): one every this many seconds, at least 5. 0: none.'
+                    )
+              }
+            >
+              {t('teamOpt.kqm.calc.electro', 'Electro interval')}
+            </Label>
+            <NumberField
+              value={settings.electroInterval}
+              unit="s"
+              ariaLabel={t('teamOpt.kqm.calc.electro', 'Electro interval')}
+              onChange={(electroInterval) =>
+                setSettings((s) => ({
+                  ...s,
+                  electroInterval,
+                  // (set by hand: the written rotation no longer fills it in)
+                  edited: ['electroInterval'],
+                }))
+              }
+            />
+          </Box>
+        </ReadOnly.Provider>
       </Box>
     </Section>
   )
