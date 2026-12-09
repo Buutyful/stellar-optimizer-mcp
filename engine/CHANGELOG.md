@@ -3,6 +3,7 @@
 Newest first. One line per change: `- <local time with offset> · <commit> · <scope>: <summary>`.
 See AGENTS.md for the rules.
 
+- 2026-12-09 07:35 +05:30 · pending · team: Navia's A1 Geo normals under Bennett C6 are dealt as played (Geo in her window, Pyro after it), checked hit by hit (player report: her normals read Pyro); rotationNavia.test.ts
 - 2026-12-09 07:35 +05:30 · pending · sim: a Danica Burst with no Storm Anchor ever out (none on its way from her E, no C2 combat-entry Will to Protect to summon one) adds a note once: no Maid form, so no Royal Guard party ATK and no Cleaner bonus, and one E is enough (player report: C0 "Danica Q" with no E read the C2 gain as +50%); rotationDanica.test's no-Anchor note
 - 2026-12-08 19:05 +05:30 · 1a78a7ad · team: a played written rotation carries `explicitGear` (how its attacks carry gear states, `writtenAttackReader`'s), so a timeline maps its hits to the attacks its result counted: Team optimize's results timeline read its hits with the gear states left implicit, missing ~0.2% of the counted damage in its DPS figures
 - 2026-12-08 18:40 +05:30 · 1a78a7ad · sim: `sampledAttacks` lists a play's attacks as `rotationAttacks` does, samples merged, and maps every sample's hits to their attack among them (`rotationAttacks` maps hits only for a play without samples), so a timeline's DPS figures can measure the whole sampled play as its result averages it; `rotationAttacks`' sample merge is the shared `mergedSamples`, its output unchanged; sampledAttacks.test.ts

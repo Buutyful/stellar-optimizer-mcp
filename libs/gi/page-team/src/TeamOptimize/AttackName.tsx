@@ -28,12 +28,29 @@ export function useAttackInfo(
       name,
       textSuffix,
       variant,
-      // (for the color only: a Stellar hit takes no amp or additive reaction)
-      element: hitColorKey(variant ?? playedElement, subVariant),
+      // (for the color only: a Stellar hit takes no amp or additive reaction; a plain element is
+      // the one the rotation played, whose own states can infuse it otherwise than the display's)
+      element: hitColorKey(
+        playedElement && PLAIN_ELEMENTS.has(variant ?? '')
+          ? playedElement
+          : (variant ?? playedElement),
+        subVariant
+      ),
       header,
     }
   }, [data, path, database, playedElement])
 }
+
+const PLAIN_ELEMENTS: ReadonlySet<string> = new Set([
+  'anemo',
+  'geo',
+  'electro',
+  'hydro',
+  'pyro',
+  'cryo',
+  'dendro',
+  'physical',
+])
 
 /**
  * The palette color a hit is shown in: its element, or for a Stellar or Lunar hit that reaction's
