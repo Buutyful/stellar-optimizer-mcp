@@ -368,6 +368,10 @@ function teamContext(database: ArtCharDatabase, teamId: string) {
       constellation: char?.constellation,
       talent: char?.talent,
       build: m.isTc ? 'tc' : m.loadoutDatum.buildType,
+      // (the levels the team plays: a build of its own keeps its own)
+      buildCharacter: m.isTc
+        ? database.buildTcs.get(m.loadoutDatum.buildTcId)?.character
+        : undefined,
       weapon: weapon && {
         key: weapon.key,
         level: weapon.level,
@@ -481,11 +485,22 @@ function essentials(team: Record<string, unknown> | undefined) {
     id: team.id,
     name: team.name,
     members: (team.members as Record<string, unknown>[] | undefined)?.map(
-      ({ key, level, constellation, talent, weapon, sets }) => ({
+      ({
         key,
         level,
         constellation,
         talent,
+        build,
+        buildCharacter,
+        weapon,
+        sets,
+      }) => ({
+        key,
+        level,
+        constellation,
+        talent,
+        build,
+        buildCharacter,
         weapon,
         sets,
       })

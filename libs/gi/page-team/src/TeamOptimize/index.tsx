@@ -92,6 +92,7 @@ import { useNavigate } from 'react-router-dom'
 import { EnemySetup } from '../Enemy/EnemySetup'
 import { kqmEnemyTeam } from '../Enemy/enemyScope'
 import { kqmTheorycraftingEnabled } from '../featureFlags'
+import { BuildCharacterNotice } from './BuildCharacterNotice'
 import {
   buffsForAttacker,
   useKqmSwitchBuffs,
@@ -1394,6 +1395,9 @@ export default function TeamBuildWorkspace({
               </Typography>
             )}
           </Box>
+        )}
+        {mode === 'inventory' && (
+          <BuildCharacterNotice members={members} disabled={running} />
         )}
         {writer.element}
         {mode === 'kqm' && showStart && (
