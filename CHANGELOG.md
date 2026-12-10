@@ -8,13 +8,13 @@ Every release of [Stellar Optimizer](https://gi-beta73.github.io/). The app show
 
 ### Fixed
 
-- KQM: a teammate on a Favonius weapon no longer makes better weapons look unmet on Energy Recharge. Anastasya now gets Amos instead of Favonius Warbow when Alyosha holds Favonius Lance: KQM now gives Alyosha the ER sands she needs.
+- KQM: more accurate weapon picks for teams with a Favonius weapon.
 
 ## [v1.76.9](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.76.9) (2026-12-10)
 
 ### Fixed
 
-- KQM: a Full search no longer gets stuck while searching artifacts (Sucrose on the Good tier stayed at "Round 1 · Artifacts"). It now finishes in seconds, with the same builds.
+- KQM: Full searches no longer get stuck on some teams.
 
 ## [v1.76.4](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.76.4) (2026-12-10)
 
