@@ -4,6 +4,16 @@ Every release of [Stellar Optimizer](https://gi-beta73.github.io/). The app show
 (home page, and the version in the footer). Generated from
 `libs/gi/ui/src/changelog/changelog.json` by `tools/site/release.mjs`: edit that file, not this one.
 
+## [v1.77.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.77.0) (2026-12-10)
+
+### Improved
+
+- KQM: the Versions picture lists the settings its results were run under, such as Stygian Onslaught, the enemy and extra buffs.
+
+### Fixed
+
+- Rotation writer: the Burst chips show the right cadence when the first rotation is counted.
+
 ## [v1.76.10](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.76.10) (2026-12-10)
 
 ### Fixed
