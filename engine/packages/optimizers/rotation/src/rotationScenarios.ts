@@ -119,7 +119,11 @@ export function detectBurstMembers(
         ? 0
         : rawCurrent === 2 || rawCurrent === 3
           ? rawCurrent
-          : 1
+          : rawCurrent === 1
+            ? 1
+            : optionalInText
+              ? 2
+              : 1
     seen.set(step.characterKey, {
       characterKey: step.characterKey,
       name: nameByKey.get(step.characterKey) ?? step.characterKey,
