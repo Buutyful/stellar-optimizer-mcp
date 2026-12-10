@@ -4,6 +4,12 @@ Every release of [Stellar Optimizer](https://gi-beta73.github.io/). The app show
 (home page, and the version in the footer). Generated from
 `libs/gi/ui/src/changelog/changelog.json` by `tools/site/release.mjs`: edit that file, not this one.
 
+## [v1.76.10](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.76.10) (2026-12-10)
+
+### Fixed
+
+- KQM: a teammate on a Favonius weapon no longer makes better weapons look unmet on Energy Recharge. Anastasya now gets Amos instead of Favonius Warbow when Alyosha holds Favonius Lance: KQM now gives Alyosha the ER sands she needs.
+
 ## [v1.76.9](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.76.9) (2026-12-10)
 
 ### Fixed

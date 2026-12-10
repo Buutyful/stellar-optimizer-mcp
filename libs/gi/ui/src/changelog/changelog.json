@@ -1,5 +1,12 @@
 [
   {
+    "version": "1.76.10",
+    "date": "2026-12-10",
+    "fixed": [
+      "KQM: a teammate on a Favonius weapon no longer makes better weapons look unmet on Energy Recharge. Anastasya now gets Amos instead of Favonius Warbow when Alyosha holds Favonius Lance: KQM now gives Alyosha the ER sands she needs."
+    ]
+  },
+  {
     "version": "1.76.9",
     "date": "2026-12-10",
     "fixed": [
