@@ -4,6 +4,12 @@ Every release of [Stellar Optimizer](https://gi-beta73.github.io/). The app show
 (home page, and the version in the footer). Generated from
 `libs/gi/ui/src/changelog/changelog.json` by `tools/site/release.mjs`: edit that file, not this one.
 
+## [v1.76.9](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.76.9) (2026-12-10)
+
+### Fixed
+
+- KQM: a Full search no longer gets stuck while searching artifacts (Sucrose on the Good tier stayed at "Round 1 · Artifacts"). It now finishes in seconds, with the same builds.
+
 ## [v1.76.4](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.76.4) (2026-12-10)
 
 ### Fixed

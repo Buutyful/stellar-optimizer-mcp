@@ -1,5 +1,12 @@
 [
   {
+    "version": "1.76.9",
+    "date": "2026-12-10",
+    "fixed": [
+      "KQM: a Full search no longer gets stuck while searching artifacts (Sucrose on the Good tier stayed at \"Round 1 · Artifacts\"). It now finishes in seconds, with the same builds."
+    ]
+  },
+  {
     "version": "1.76.8",
     "date": "2026-12-10"
   },
