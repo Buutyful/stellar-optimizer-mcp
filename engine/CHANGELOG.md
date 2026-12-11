@@ -3,8 +3,8 @@
 Newest first. One line per change: `- <local time with offset> · <commit> · <scope>: <summary>`.
 See AGENTS.md for the rules.
 
-- 2026-12-11 15:20 +05:30 · pending · energy: `critContexts` gives a zero-damage hit (`damage: false`) its own CRIT context again, so a Favonius holder's trigger chance on it is the build's CRIT, not the assumed one (since v1.78.1 for Zibai's Lunar Phase Shift and Lohen's Strategem cast hits); favoniusCrit.test
-- 2026-12-11 15:20 +05:30 · pending · sim: `rotationAttacks` takes `noDamage` to give zero-damage hits attacks too (unsampled plays), for CRIT readers
+- 2026-12-11 15:20 +05:30 · d2269932 · energy: `critContexts` gives a zero-damage hit (`damage: false`) its own CRIT context again, so a Favonius holder's trigger chance on it is the build's CRIT, not the assumed one (since v1.78.1 for Zibai's Lunar Phase Shift and Lohen's Strategem cast hits); favoniusCrit.test
+- 2026-12-11 15:20 +05:30 · d2269932 · sim: `rotationAttacks` takes `noDamage` to give zero-damage hits attacks too (unsampled plays), for CRIT readers
 - 2026-12-11 13:10 +05:30 · 7b414815 · sim: a hit can be marked `damage: false` (gcsim's zero-damage hits, kept for what triggers on a hit), and `rotationAttacks` makes no attack of it: Zibai's Lunar Phase Shift and Lohen's Strategem cast hits were a nameless 0 DMG row first in their attack lists; geo.test
 - 2026-12-11 12:07 +05:30 · 7b414815 · energy: a steady Timed ER also counts the Burst-to-Burst refills before the counted rotations (the rotation 2 Burst), where Columbina's Gravity Ripple, which carries over, left her Burst there 57 of 60 at the target (Steady 193.4% against First 4's 208.8%); the counted rotations still decide the fallback to the repeated span; energyTimeline.test
 - 2026-12-11 12:07 +05:30 · 7b414815 · sim: the ERC preset for Zibai's Skill gives 6 particles, what her hits drop over a rotation as the KQM combo plays them, where 4.7 made Manual ER (and the timeline's ER estimate) count fewer than Automatic; geo.test
