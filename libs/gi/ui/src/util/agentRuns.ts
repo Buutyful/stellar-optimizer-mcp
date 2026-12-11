@@ -67,12 +67,16 @@ export interface AgentComparisonPath {
   /** The rotation it was played with, when not the team's own */
   rotation?: string
   seconds?: number
+  /** Members whose Energy Recharge target these copies lower: `[from, to]` in % */
+  energyLowered?: Partial<Record<CharacterKey, [number, number]>>
 }
 
 /** One constellation or refinement on its own */
 export interface AgentComparisonSingle {
   dps: number
   unmet?: boolean
+  /** Members whose Energy Recharge target this copy lowers: `[from, to]` in % */
+  energyLowered?: Partial<Record<CharacterKey, [number, number]>>
 }
 
 /** An Investment comparison: the best ways to spend each number of pulls, from a result */
@@ -97,6 +101,8 @@ export interface AgentComparison {
     cons: Record<number, AgentComparisonSingle>
     sig: Record<number, AgentComparisonSingle>
   }[]
+  /** Every set of copies up to `pulls`, each one played, when the comparison was asked for all */
+  points?: AgentComparisonPath[]
 }
 
 export interface StoredAgentRuns {

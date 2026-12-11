@@ -123,6 +123,12 @@ The house standard for numbers reported to the user:
 - **Investment (which pulls to buy):** `run_investment` comes after a Full run on the base team.
   - A pull is one constellation or one signature refinement. The 50/50 and pity are not counted.
   - Report each budget's best path, and say when a path is marked `requirementsUnmet`.
+  - Every member keeps the artifacts and weapon the base run found, so a gain is what the copies
+    add with that gear. It is within 0.5% of a Full run at those copies, except where a copy
+    lowers a member's Energy Recharge target: the path or copy then carries
+    `energyRechargeLowered` (`from% → to%`), and the kept gear still carries the old target.
+    Confirm those with `run_team_optimize` at those constellations before ranking them (Mitya
+    C1: +25% compared, +43% Full).
 
 ## 5. Leave things as you found them
 

@@ -542,7 +542,7 @@ server.registerTool(
   {
     title: 'Run Investment comparison',
     description:
-      "Runs the Investment comparison under a team's Team optimize result in the user's tab (call run_team_optimize first) and waits for it: which extra pulls raise the team's DPS most. A pull is one constellation or one signature-weapon refinement. For each budget from 1 pull up, the best ways to spend exactly that many (upgrade, team DPS, gain in percent and per pull, rotation adapted to the new constellation, requirementsUnmet when the path misses an Energy Recharge minimum), plus bestPerPull. The options are shown on the page. It cannot run in the Claude app's browser pane. A long comparison comes back as \"running\": call investment_results later.",
+      "Runs the Investment comparison under a team's Team optimize result in the user's tab (call run_team_optimize first) and waits for it: which extra pulls raise the team's DPS most. A pull is one constellation or one signature-weapon refinement. For each budget from 1 pull up, the best ways to spend exactly that many (upgrade, team DPS, gain in percent and per pull, rotation adapted to the new constellation, requirementsUnmet when the path misses an Energy Recharge minimum, energyRechargeLowered when it lowers a member's Energy Recharge target), plus bestPerPull. Every member keeps the artifacts and weapon the Team optimize result found: a path with energyRechargeLowered can gain much more in a Full run at those constellations (the kept artifacts still carry the old target), so confirm it with run_team_optimize before ranking it. The options are shown on the page. It cannot run in the Claude app's browser pane. A long comparison comes back as \"running\": call investment_results later.",
     inputSchema: {
       teamId,
       budget: z
@@ -572,6 +572,12 @@ server.registerTool(
         .optional()
         .describe(
           'Let the rotation adapt to a new constellation (default true)'
+        ),
+      every: z
+        .boolean()
+        .optional()
+        .describe(
+          'Work out every set of copies up to the budget, none skipped, and keep them all in the Run history (the Team builder sheet reads them). Each set is the damage formulas on the hits already played (tens of milliseconds); only a copy that changes the rotation itself (more Bursts from its Energy, an extra hit) is played, once, and reused in every set with it (two members with signatures at budget 4: 70 sets)'
         ),
       ...investmentView,
       waitSeconds: z
