@@ -6,8 +6,14 @@ import {
 import { ArtCharDatabase } from '@genshin-optimizer/gi/db'
 import { DatabaseContext } from '@genshin-optimizer/gi/db-ui'
 import { preloadNamespaces } from '@genshin-optimizer/gi/i18n' // also initializes translations
+import PageHome from '@genshin-optimizer/gi/page-home'
 import { theme } from '@genshin-optimizer/gi/theme'
-import { BusySignal, SnowContext, useSnow } from '@genshin-optimizer/gi/ui'
+import {
+  BusySignal,
+  SnowContext,
+  UndoToastHost,
+  useSnow,
+} from '@genshin-optimizer/gi/ui'
 import {
   Box,
   Container,
@@ -16,7 +22,7 @@ import {
   StyledEngineProvider,
   ThemeProvider,
 } from '@mui/material'
-import type { ComponentType } from 'react'
+import type { ComponentType, ReactNode } from 'react'
 import {
   lazy,
   Suspense,
@@ -25,6 +31,7 @@ import {
   useLayoutEffect,
   useMemo,
 } from 'react'
+import { useTranslation } from 'react-i18next'
 import { HashRouter, Route, Routes, useLocation } from 'react-router-dom'
 import './App.scss'
 import {
@@ -71,7 +78,6 @@ function lazyPage(load: () => Promise<unknown>) {
   return Object.assign(Page, { preload })
 }
 
-const PageHome = lazyPage(() => import('@genshin-optimizer/gi/page-home'))
 const PageArtifacts = lazyPage(
   () => import('@genshin-optimizer/gi/page-artifacts')
 )
@@ -97,6 +103,48 @@ const PageRunHistory = lazyPage(
   () => import('@genshin-optimizer/gi/page-team/runs')
 )
 
+/**
+ * Start loading the current hash route's chunk and translations right away (in parallel with
+ * opening IndexedDB), so deep links like `#/teams/...` or `#/characters` don't wait for React to
+ * mount before beginning their download.
+ */
+export function preloadInitialRoute() {
+  if (typeof location === 'undefined') return
+  const path = location.hash.replace(/^#/, '').replace(/\?.*$/, '') || '/'
+  if (path.startsWith('/teams/import')) {
+    void PageTeamImport.preload()
+    preloadNamespaces(['page_team', 'charNames_gen', 'keymap'])
+  } else if (/^\/teams\/[^/]+/.test(path)) {
+    void PageTeam.preload()
+    preloadNamespaces(['page_team', 'charNames_gen', 'keymap'])
+  } else if (path.startsWith('/teams')) {
+    void PageTeams.preload()
+    preloadNamespaces(['page_teams', 'page_team', 'charNames_gen'])
+  } else if (path.startsWith('/characters')) {
+    void PageCharacters.preload()
+    preloadNamespaces(['page_character', 'charNames_gen', 'keymap'])
+  } else if (path.startsWith('/artifacts')) {
+    void PageArtifacts.preload()
+    preloadNamespaces(['artifact', 'artifactNames_gen', 'keymap'])
+  } else if (path.startsWith('/weapons')) {
+    void PageWeapons.preload()
+    preloadNamespaces(['page_weapon', 'weaponNames_gen', 'keymap'])
+  } else if (path.startsWith('/archive')) {
+    void PageArchive.preload()
+    preloadNamespaces(['charNames_gen', 'keymap'])
+  } else if (path.startsWith('/setting')) {
+    void PageSettings.preload()
+    preloadNamespaces(['settings', 'languages'])
+  } else if (path.startsWith('/tools')) {
+    void PageTools.preload()
+  } else if (path.startsWith('/doc')) {
+    void PageDocumentation.preload()
+    preloadNamespaces(['charNames_gen'])
+  } else if (path.startsWith('/scanner')) {
+    void PageScanner.preload()
+  }
+}
+
 // Most visited first. Prefetched one at a time while the browser is idle (see usePrefetchPages).
 const prefetchOrder = [
   PageCharacters,
@@ -104,7 +152,6 @@ const prefetchOrder = [
   PageTeam,
   PageArtifacts,
   PageWeapons,
-  PageHome,
   PageSettings,
   PageTools,
   PageArchive,
@@ -113,6 +160,8 @@ const prefetchOrder = [
 ]
 // Static namespaces of the main pages, so a first visit to them does not wait on translations.
 const prefetchNamespaces = [
+  'charNames_gen',
+  'keymap',
   'page_character',
   'page_team',
   'page_teams',
@@ -125,6 +174,7 @@ const prefetchNamespaces = [
   'sheet',
   'sheet_gen',
   'tooltips_gen',
+  'page_error',
 ]
 
 /** After the first page has loaded, fetch the other pages in the background so tab switches are instant. */
@@ -155,13 +205,21 @@ function usePrefetchPages() {
           cancelIdle = whenIdle(next)
         })
     }
-    // Give the current page a head start before using the network/CPU for the others.
-    const timer = setTimeout(() => {
-      cancelIdle = whenIdle(next)
-    }, 1500)
+    // Give the current page a head start (and wait for the initial load event) before using
+    // network/CPU for the other pages.
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const schedule = () => {
+      timer = setTimeout(() => {
+        cancelIdle = whenIdle(next)
+      }, 1500)
+    }
+    const onLoad = () => schedule()
+    if (document.readyState === 'complete') schedule()
+    else window.addEventListener('load', onLoad, { once: true })
     return () => {
       cancelled = true
-      clearTimeout(timer)
+      window.removeEventListener('load', onLoad)
+      if (timer !== undefined) clearTimeout(timer)
       cancelIdle()
     }
   }, [])
@@ -248,6 +306,7 @@ function App() {
                 <AgentBridge />
               </HashRouter>
               <SaveErrorNotice />
+              <UndoToastHost />
             </ErrorBoundary>
           </DatabaseContext.Provider>
         </SnowContext.Provider>
@@ -271,6 +330,16 @@ function useContentMaxWidth() {
   if (teamPage.test(pathname)) return 2240
   // `/teams` is the team list; `/characters/<key>` is the list + editor
   return listPage.test(pathname) ? 1920 : 1600
+}
+
+/**
+ * Ensures namespaces used by imperative helpers (`statName` → `keymap`, `CharacterSort` →
+ * `charNames_gen`) are loaded before non-home game pages render, without blocking the home page.
+ */
+const GAME_PAGE_NS = ['keymap', 'charNames_gen'] as const
+function WithGameNamespaces({ children }: { children: ReactNode }) {
+  useTranslation(GAME_PAGE_NS)
+  return children
 }
 
 function Content() {
@@ -314,16 +383,72 @@ function Content() {
           >
             <Routes>
               <Route index element={<PageHome />} />
-              <Route path="/artifacts" element={<PageArtifacts />} />
-              <Route path="/weapons" element={<PageWeapons />} />
-              <Route path="/characters/*" element={<PageCharacters />} />
+              <Route
+                path="/artifacts"
+                element={
+                  <WithGameNamespaces>
+                    <PageArtifacts />
+                  </WithGameNamespaces>
+                }
+              />
+              <Route
+                path="/weapons"
+                element={
+                  <WithGameNamespaces>
+                    <PageWeapons />
+                  </WithGameNamespaces>
+                }
+              />
+              <Route
+                path="/characters/*"
+                element={
+                  <WithGameNamespaces>
+                    <PageCharacters />
+                  </WithGameNamespaces>
+                }
+              />
               <Route path="/teams/*">
-                <Route index element={<PageTeams />} />
-                <Route path="import" element={<PageTeamImport />} />
-                <Route path="runs" element={<PageRunHistory />} />
-                <Route path=":teamId/*" element={<PageTeam />} />
+                <Route
+                  index
+                  element={
+                    <WithGameNamespaces>
+                      <PageTeams />
+                    </WithGameNamespaces>
+                  }
+                />
+                <Route
+                  path="import"
+                  element={
+                    <WithGameNamespaces>
+                      <PageTeamImport />
+                    </WithGameNamespaces>
+                  }
+                />
+                <Route
+                  path="runs"
+                  element={
+                    <WithGameNamespaces>
+                      <PageRunHistory />
+                    </WithGameNamespaces>
+                  }
+                />
+                <Route
+                  path=":teamId/*"
+                  element={
+                    <WithGameNamespaces>
+                      <PageTeam />
+                    </WithGameNamespaces>
+                  }
+                />
               </Route>
-              <Route path="/archive/*" element={<PageArchive />} />
+              <Route
+                path="/archive/*"
+                element={
+                  <WithGameNamespaces>
+                    <PageArchive />
+                  </WithGameNamespaces>
+                }
+              />
               <Route path="/tools" element={<PageTools />} />
               <Route path="/setting" element={<PageSettings />} />
               <Route path="/doc/*" element={<PageDocumentation />} />

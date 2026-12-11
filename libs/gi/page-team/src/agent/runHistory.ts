@@ -1,17 +1,32 @@
-import { teamOptMembers } from '@genshin-optimizer/engine/team'
-import type { ArtCharDatabase, TeamOpt } from '@genshin-optimizer/gi/db'
+import {
+  teamCalculatorTargets,
+  teamOptMembers,
+} from '@genshin-optimizer/engine/team'
+import type { CharacterKey } from '@genshin-optimizer/gi/consts'
+import type {
+  ArtCharDatabase,
+  ICachedWeapon,
+  TeamOpt,
+} from '@genshin-optimizer/gi/db'
 import {
   type AgentRun,
   loadAgentRuns,
   MAX_AGENT_RUNS,
+  readRunWeapon,
   runMainStatsText,
   runSetsText,
   runWeaponText,
   saveAgentRuns,
 } from '@genshin-optimizer/gi/ui'
+import { writtenRotationOf } from '../TeamOptimize/rotationStore'
 import type { Args, Command } from './common'
 import { AgentCommandError, optionalText } from './common'
-import { setRules, teamMembers, weaponChoice } from './teamOptions'
+import {
+  manualMinimums,
+  setRules,
+  teamMembers,
+  weaponChoice,
+} from './teamOptions'
 import type { ResultSummary } from './teamOptResult'
 import { round } from './teamOptResult'
 
@@ -62,6 +77,112 @@ function settingsOf(
   }
 }
 
+/** Each member's talents (normal attack, skill, burst) as the run found them */
+function talentsOf(database: ArtCharDatabase, summary: ResultSummary) {
+  return Object.fromEntries(
+    summary.members.flatMap(({ key }) => {
+      const talent = database.chars.get(key)?.talent
+      return talent ? [[key, [talent.auto, talent.skill, talent.burst]]] : []
+    })
+  ) as AgentRun['talents']
+}
+
+/** The written rotation the team's page plays (none when its attacks are typed by hand) */
+function rotationOf(database: ArtCharDatabase, teamId: string) {
+  const team = database.teams.get(teamId)
+  if (team?.rotationDocuments?.inventory?.UseAttacks === '1') return undefined
+  return writtenRotationOf(database, teamId).text.trim() || undefined
+}
+
+/** The first rotation the team's page writes apart from its loop, with the written rotation */
+function openerOf(database: ArtCharDatabase, teamId: string) {
+  if (!rotationOf(database, teamId)) return undefined
+  return writtenRotationOf(database, teamId).opener.trim() || undefined
+}
+
+/**
+ * The Energy Recharge each member must reach: the ER calculator's targets for the weapons given
+ * (as a run works them out for each build), or the minimums typed by hand
+ */
+function energyNeededOf(
+  database: ArtCharDatabase,
+  teamId: string,
+  teamOpt: TeamOpt,
+  weapons: Partial<Record<CharacterKey, { key: string; refinement: number }>>
+): Partial<Record<CharacterKey, number>> {
+  if (teamOpt.energySource === 'manual') return manualMinimums(database, teamId)
+  const keys = teamOptMembers(database, teamId).map((m) => m.characterKey)
+  return (
+    teamCalculatorTargets(
+      keys,
+      weapons as Partial<Record<CharacterKey, ICachedWeapon>>,
+      teamOpt
+    ) ?? {}
+  )
+}
+
+const neededValue = (value: number | undefined) =>
+  value !== undefined && Number.isFinite(value) ? round(value, 1) : undefined
+
+/**
+ * A kept run with what runs before December 2026 did not keep, read from its team as it is now:
+ * the written rotation and its opener, and each member's Energy Recharge target for the weapon the
+ * run gave it.
+ * The team may have changed since: nothing is taken from a rotation of another length than the
+ * run's, and no target the run's member did not reach (a run always reaches its own). Runs that
+ * kept them, and runs of a team no longer there, come back as they are.
+ */
+export function withTeamRecord(
+  database: ArtCharDatabase,
+  run: AgentRun
+): AgentRun {
+  if (run.db !== database.dbIndex) return run
+  const teamOpt = database.teams.get(run.teamId)?.teamOpt
+  if (!teamOpt) return run
+  if (
+    run.rotationSeconds != null &&
+    teamOpt.rotationTime != null &&
+    Math.abs(teamOpt.rotationTime - run.rotationSeconds) >= 0.05
+  )
+    return run
+  const teamRotation = rotationOf(database, run.teamId)
+  const rotation = run.rotation ?? teamRotation
+  // (the team's opener only goes with the loop it was written for)
+  const opener =
+    run.opener ??
+    (rotation && rotation === teamRotation
+      ? openerOf(database, run.teamId)
+      : undefined)
+  const needed = run.members.some((m) => m.energyNeeded === undefined)
+    ? energyNeededOf(
+        database,
+        run.teamId,
+        teamOpt,
+        Object.fromEntries(
+          run.members.flatMap((m) => {
+            const held = readRunWeapon(m.weapon)
+            return held ? [[m.key, held]] : []
+          })
+        )
+      )
+    : {}
+  return {
+    ...run,
+    ...(rotation ? { rotation } : {}),
+    ...(opener ? { opener } : {}),
+    members: run.members.map((member) => {
+      const value = neededValue(needed[member.key])
+      const reached =
+        value !== undefined &&
+        (member.energyRecharge === undefined ||
+          member.energyRecharge >= value - 0.5)
+      return member.energyNeeded === undefined && reached
+        ? { ...member, energyNeeded: value }
+        : member
+    }),
+  }
+}
+
 /** Keeps a result the agent saw (once per result), and gives its run id */
 export function recordRun(
   database: ArtCharDatabase,
@@ -88,6 +209,18 @@ export function recordRun(
     return seen.runId
   }
   labels.delete(teamId)
+  const rotation = rotationOf(database, teamId)
+  const opener = openerOf(database, teamId)
+  const needed = energyNeededOf(
+    database,
+    teamId,
+    teamOpt,
+    Object.fromEntries(
+      summary.members.flatMap(({ key, weapon }) =>
+        weapon ? [[key, weapon]] : []
+      )
+    )
+  )
   const run: AgentRun = {
     runId: `r${stored.next++}`,
     db: database.dbIndex,
@@ -104,6 +237,9 @@ export function recordRun(
         database.chars.get(key)?.constellation ?? 0,
       ])
     ),
+    talents: talentsOf(database, summary),
+    ...(rotation ? { rotation } : {}),
+    ...(opener ? { opener } : {}),
     dps: summary.team.dps,
     damage: summary.team.damage,
     rotationSeconds: summary.rotationSeconds,
@@ -118,6 +254,9 @@ export function recordRun(
       mainStats: runMainStatsText(member.artifacts?.mainStats),
       ...(member.stats?.['enerRech_'] !== undefined
         ? { energyRecharge: member.stats['enerRech_'] }
+        : {}),
+      ...(neededValue(needed[member.key]) !== undefined
+        ? { energyNeeded: neededValue(needed[member.key]) }
         : {}),
     })),
   }
@@ -164,6 +303,10 @@ function differences(runs: AgentRun[]) {
     settings['search'] = byRun((run) => run.search)
   if (differ(runs.map((run) => run.constellations)))
     settings['constellations'] = byRun((run) => run.constellations)
+  if (differ(runs.map((run) => run.talents)))
+    settings['talents'] = byRun((run) => run.talents ?? 'not recorded')
+  if (differ(runs.map((run) => run.rotation)))
+    settings['rotation'] = byRun((run) => run.rotation ?? 'not recorded')
   return { settings, members }
 }
 
@@ -209,6 +352,8 @@ export const compareRuns: Command = ({ database }, args: Args) => {
       ...run,
       db: undefined,
       savedAt: undefined,
+      // (long: what differs between the runs asked for says it)
+      rotation: undefined,
       vsBestPercent: score(best)
         ? round(((score(run) - score(best)) / score(best)) * 100, 1)
         : null,

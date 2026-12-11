@@ -1,4 +1,4 @@
-import { readFile, stat } from 'node:fs/promises'
+import { readFile, stat, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
@@ -348,7 +348,7 @@ server.registerTool(
   {
     title: 'Team optimize settings',
     description:
-      'Reads a team\'s Optimize gear settings and changes the ones given: which members are optimized (the others keep their current build), Quick or Full search, whether weapons are chosen too and which weapons each member may get, whether artifacts equipped on characters outside the team may be taken, Energy Recharge minimums, and a 4-piece set a member must wear. Energy "auto" works each minimum out from the rotation; giving minEnergyRecharge switches to "manual". Its weapons field says, per member, what weapon it can end up with. It also returns the team\'s written rotation and energyBreakdown: the ER calculator\'s working with the weapons held now, per member (the target and which Burst sets it, Bursts per rotation and the energy they spend, particle energy at 100% ER by source, flat energy, Skill uses). Call it with only teamId to read the settings.',
+      'Reads a team\'s Optimize gear settings and changes the ones given: which members are optimized (the others keep their current build), Quick or Full search, whether weapons are chosen too and which weapons each member may get, whether artifacts equipped on characters outside the team may be taken, Energy Recharge minimums, a 4-piece set a member must wear, and the lowest artifact level taken (16 for 4★ sets). Energy "auto" works each minimum out from the rotation; giving minEnergyRecharge switches to "manual". Its weapons field says, per member, what weapon it can end up with. It also returns the team\'s written rotation and energyBreakdown: the ER calculator\'s working with the weapons held now, per member (the target and which Burst sets it, Bursts per rotation and the energy they spend, particle energy at 100% ER by source, flat energy, Skill uses). Call it with only teamId to read the settings.',
     inputSchema: {
       teamId,
       optimize: members
@@ -384,6 +384,15 @@ server.registerTool(
         .optional()
         .describe(
           'Also take artifacts equipped on characters outside the team'
+        ),
+      minArtifactLevel: z
+        .number()
+        .int()
+        .min(0)
+        .max(20)
+        .optional()
+        .describe(
+          'Lowest artifact level the optimizer takes (default 20). 4★ pieces stop at 16, so a 4★ set such as Instructor needs 16 or it fails with setRulesUnmet'
         ),
       energy: z
         .enum(['auto', 'manual'])
@@ -448,7 +457,7 @@ server.registerTool(
   {
     title: 'Run Team optimize',
     description:
-      'Runs Optimize gear for a team in the user\'s tab (opening its Team optimize page), with its saved settings (see team_options), and waits for the result: the team\'s damage and DPS before and after, and per member its damage share, chosen weapon, artifact sets and main stats (movedFrom: the pieces it takes from another character or the inventory), final stats and any unmet requirement, with notes that explain anything unusual. detail "full" adds every piece\'s substats. Nothing is equipped: the user sees the result on the page and equips it there. Each result is kept with a runId for compare_runs. When no build reaches a minimum, the error gives requirementsUnmet (needs and reaches) and an alternative: the Energy Recharge minimums lowered to what was reached, as a team_options call. It cannot run in the Claude app\'s browser pane. A long run comes back as "running": call team_results later. Runs are cached: the same question as an earlier run (same members, gear, settings, rotation and engine) returns that result at once, with cache.hit "exact" and the earlier runId; a new question starts from builds earlier runs found when they beat the members\' own (start: kind "warm", from "team" or "members", and the members given earlier builds) and never ends below that start. Cached and warm-started numbers are as good as a fresh run\'s.',
+      'Runs Optimize gear for a team in the user\'s tab (opening its Team optimize page), with its saved settings (see team_options), and waits for the result: the team\'s damage and DPS before and after, and per member its damage share, chosen weapon, artifact sets and main stats (movedFrom: the pieces it takes from another character or the inventory), final stats and any unmet requirement, with notes that explain anything unusual. setPlacement flags a member dealing 10% or more of the damage in a team-buff set (Furnace, Noblesse, TotM, VV) that a member dealing less could hold: untested (run it again with the set moved before reporting), beaten (report the run named in tried) or held. detail "full" adds every piece\'s substats. Nothing is equipped: the user sees the result on the page and equips it there. Each result is kept with a runId for compare_runs. When no build reaches a minimum, the error gives requirementsUnmet (needs and reaches) and an alternative: the Energy Recharge minimums lowered to what was reached, as a team_options call. It cannot run in the Claude app\'s browser pane. A long run comes back as "running": call team_results later. Runs are cached: the same question as an earlier run (same members, gear, settings, rotation and engine) returns that result at once, with cache.hit "exact" and the earlier runId; a new question starts from builds earlier runs found when they beat the members\' own (start: kind "warm", from "team" or "members", and the members given earlier builds) and never ends below that start. Cached and warm-started numbers are as good as a fresh run\'s.',
     inputSchema: {
       teamId,
       label: z
@@ -533,7 +542,7 @@ server.registerTool(
   {
     title: 'Run Investment comparison',
     description:
-      "Runs the Investment comparison under a team's Team optimize result in the user's tab (call run_team_optimize first) and waits for it: which extra pulls raise the team's DPS most. A pull is one constellation or one signature-weapon refinement. For each budget from 1 pull up, the best ways to spend exactly that many (upgrade, team DPS, gain in percent and per pull, rotation adapted to the new constellation, requirementsUnmet when the path misses an Energy Recharge minimum), plus bestPerPull. The options are shown on the page. It cannot run in the Claude app's browser pane. A long comparison comes back as \"running\": call investment_results later.",
+      "Runs the Investment comparison under a team's Team optimize result in the user's tab (call run_team_optimize first) and waits for it: which extra pulls raise the team's DPS most. A pull is one constellation or one signature-weapon refinement. For each budget from 1 pull up, the best ways to spend exactly that many (upgrade, team DPS, gain in percent and per pull, rotation adapted to the new constellation, requirementsUnmet when the path misses an Energy Recharge minimum, energyRechargeLowered when it lowers a member's Energy Recharge target), plus bestPerPull. Every member keeps the artifacts and weapon the Team optimize result found: a path with energyRechargeLowered can gain much more in a Full run at those constellations (the kept artifacts still carry the old target), so confirm it with run_team_optimize before ranking it. The options are shown on the page. It cannot run in the Claude app's browser pane. A long comparison comes back as \"running\": call investment_results later.",
     inputSchema: {
       teamId,
       budget: z
@@ -564,6 +573,12 @@ server.registerTool(
         .describe(
           'Let the rotation adapt to a new constellation (default true)'
         ),
+      every: z
+        .boolean()
+        .optional()
+        .describe(
+          'Work out every set of copies up to the budget, none skipped, and keep them all in the Run history (the Team builder sheet reads them). Each set is the damage formulas on the hits already played (tens of milliseconds); only a copy that changes the rotation itself (more Bursts from its Energy, an extra hit) is played, once, and reused in every set with it (two members with signatures at budget 4: 70 sets)'
+        ),
       ...investmentView,
       waitSeconds: z
         .number()
@@ -585,6 +600,75 @@ server.registerTool(
     annotations: { destructiveHint: true },
   },
   async () => run('clear_cache', {})
+)
+
+server.registerTool(
+  'export_runs',
+  {
+    title: 'Export the Run history to a file',
+    description:
+      "Writes the Run history to a JSON file on this machine, as Run history › Export JSON does (every run and comparison the site keeps, with the shown database's team records): the file TheSheetMan's sheets are rendered from. Only a summary comes back (path, size, the run and comparison ids), not the file's content. The file holds the user's account data: keep it out of git.",
+    inputSchema: {
+      path: z
+        .string()
+        .describe(
+          'Where to write it, a .json path (relative paths start from the folder the server runs in)'
+        ),
+      overwrite: z
+        .boolean()
+        .optional()
+        .describe('Replace a file already there (default false)'),
+    },
+  },
+  async ({ path, overwrite }) => {
+    const target = resolve(path)
+    if (!/\.json$/i.test(target))
+      return {
+        content: [{ type: 'text', text: 'path: a .json file' }],
+        isError: true,
+      }
+    if (!overwrite && (await stat(target).catch(() => undefined)))
+      return {
+        content: [
+          {
+            type: 'text',
+            text: `${target} already exists: pass overwrite: true to replace it`,
+          },
+        ],
+        isError: true,
+      }
+    try {
+      const text = String(await bridge.call('export_runs', {}, 60_000))
+      const data = JSON.parse(text) as {
+        runs?: { runId: string }[]
+        comparisons?: { id: string }[]
+      }
+      await writeFile(target, text, 'utf8')
+      const ids = (list: { id: string }[] = []) =>
+        list.length ? `${list[0].id}–${list[list.length - 1].id}` : 'none'
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify({
+              path: target,
+              bytes: Buffer.byteLength(text),
+              runs: data.runs?.length ?? 0,
+              runIds: ids(data.runs?.map((run) => ({ id: run.runId }))),
+              comparisons: data.comparisons?.length ?? 0,
+              comparisonIds: ids(data.comparisons),
+            }),
+          },
+        ],
+      }
+    } catch (error) {
+      const text =
+        error instanceof BridgeError
+          ? error.message
+          : `Unexpected error: ${error instanceof Error ? error.message : String(error)}`
+      return { content: [{ type: 'text', text }], isError: true }
+    }
+  }
 )
 
 server.registerTool(

@@ -1,4 +1,5 @@
 export * from './agentRuns'
+export * from './buildUsage'
 export * from './commandPaletteSearch'
 export * from './enkaShowcase'
 export * from './getCalcDisplay'

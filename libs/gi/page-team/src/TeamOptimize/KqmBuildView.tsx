@@ -1,3 +1,4 @@
+import { useDataManagerValues } from '@genshin-optimizer/common/database-ui'
 import {
   BootstrapTooltip,
   InfoTooltipInline,
@@ -13,10 +14,14 @@ import {
 import { artifactAsset } from '@genshin-optimizer/gi/assets'
 import type {
   ArtifactSetKey,
+  ArtifactSlotKey,
   CharacterKey,
+  MainStatKey,
   SubstatKey,
 } from '@genshin-optimizer/gi/consts'
 import { allSubstatKeys } from '@genshin-optimizer/gi/consts'
+import type { BuildTc } from '@genshin-optimizer/gi/db'
+import { useDatabase, useTeam } from '@genshin-optimizer/gi/db-ui'
 import { KQM_FIXED_ROLLS, kqmTier } from '@genshin-optimizer/gi/solver'
 import { getArtSetStat } from '@genshin-optimizer/gi/stats'
 import { StatIcon } from '@genshin-optimizer/gi/svgicons'
@@ -24,16 +29,22 @@ import {
   ArtifactSetName,
   ArtifactSetTooltip,
   quickTooltipProps,
+  showUndoToast,
   statName,
   WeaponName,
 } from '@genshin-optimizer/gi/ui'
 import { getMainStatValue } from '@genshin-optimizer/gi/util'
+import CheckRoundedIcon from '@mui/icons-material/CheckRounded'
+import ScienceIcon from '@mui/icons-material/Science'
 import type { TooltipProps } from '@mui/material'
-import { Box, Tooltip, Typography } from '@mui/material'
+import { Box, Button, Tooltip, Typography } from '@mui/material'
 import type { ReactNode } from 'react'
-import { Fragment } from 'react'
+import { Fragment, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { uniqueName } from '../buildNames'
 import { mainStatLabel } from './format'
+import { kqmBuildTc, sameTcGear } from './kqmBuildTc'
+import { TcBuildGear } from './TcBuildGear'
 import { WeaponDetails, WeaponThumb } from './TeamOptResults'
 import { hairline, numSx, type } from './ui'
 
@@ -283,6 +294,162 @@ const rollCount = (n: number) =>
   Math.abs(n - Math.round(n)) < 0.05 ? `${Math.round(n)}` : n.toFixed(1)
 
 /**
+ * A KQM build laid out as Team optimize's stats window shows a build: its five pieces (set,
+ * rarity, main stat), its weapon and sets, then its substat rolls
+ */
+export function KqmBuildGear({
+  characterKey,
+  build,
+  saveAs,
+}: {
+  characterKey: CharacterKey
+  build: KqmBuild
+  /** Offers to keep the build as a theorycraft build of the character's (`kqmBuildTc`) */
+  saveAs?: {
+    teamId: string
+    teamCharId: string
+    constellation: number
+    talent: number
+  }
+}) {
+  // (a 4★ set: its four pieces are 4★ +16, the off-piece of sands, goblet and circlet 5★)
+  const fourStar = kqmBuildRarity(build).four >= 4
+  const off = build.mains.off ?? 'circlet'
+  const piece = (slotKey: ArtifactSlotKey, statKey: MainStatKey) => {
+    const four = fourStar && slotKey !== off
+    return { level: four ? 16 : 20, rarity: four ? 4 : 5, statKey }
+  }
+  const weapon = kqmWeaponData(build.weapon, characterKey)
+  const gear = {
+    weapon: {
+      key: weapon.key,
+      level: weapon.level,
+      ascension: weapon.ascension,
+      refinement: weapon.refinement,
+    },
+    artifact: {
+      sets: build.sets,
+      slots: {
+        flower: piece('flower', 'hp'),
+        plume: piece('plume', 'atk'),
+        sands: piece('sands', build.mains.sands),
+        goblet: piece('goblet', build.mains.goblet),
+        circlet: piece('circlet', build.mains.circlet),
+      },
+      substats: { type: 'max', stats: {}, rarity: 5 },
+    },
+  } as unknown as Pick<BuildTc, 'artifact' | 'weapon' | 'directStats'>
+  return (
+    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+      <TcBuildGear buildTc={gear} />
+      <Box sx={{ pt: 1.25, borderTop: hairline }}>
+        <KqmRollLine build={build} />
+      </Box>
+      {saveAs && (
+        <SaveAsTcButton characterKey={characterKey} build={build} {...saveAs} />
+      )}
+    </Box>
+  )
+}
+
+/** Keeps a KQM build as a theorycraft build: to compare with, or tweak on the Theorycraft tab */
+function SaveAsTcButton({
+  characterKey,
+  build,
+  teamId,
+  teamCharId,
+  constellation,
+  talent,
+}: {
+  characterKey: CharacterKey
+  build: KqmBuild
+  teamId: string
+  teamCharId: string
+  constellation: number
+  talent: number
+}) {
+  const { t } = useTranslation('page_team')
+  const database = useDatabase()
+  const team = useTeam(teamId)
+  const buildTcs = useDataManagerValues(database.buildTcs)
+  const baseName = t('kqmSave.name', {
+    defaultValue: 'KQM · {{team}}',
+    team: team?.name ?? '',
+  })
+  const made = useMemo(
+    () =>
+      kqmBuildTc(characterKey, build, {
+        constellation,
+        talent,
+        name: baseName,
+      }),
+    [characterKey, build, constellation, talent, baseName]
+  )
+  // (this build saved already, for this team: once is enough)
+  const saved = useMemo(
+    () =>
+      buildTcs.some(
+        (buildTc) =>
+          buildTc.characterKey === characterKey &&
+          buildTc.origin === 'kqm' &&
+          buildTc.srcTeamId === teamId &&
+          sameTcGear(buildTc, made)
+      ),
+    [buildTcs, characterKey, teamId, made]
+  )
+  const save = () => {
+    const name = uniqueName(
+      buildTcs
+        .filter((b) => b.characterKey === characterKey)
+        .map((b) => b.name),
+      baseName
+    )
+    const id = database.buildTcs.new({
+      ...made,
+      name,
+      srcTeamCharId: teamCharId,
+      srcTeamId: teamId,
+    })
+    if (!id) return
+    showUndoToast({
+      message: t('kqmSave.done', {
+        defaultValue: 'Saved as “{{name}}”',
+        name,
+      }),
+      detail: t(
+        'kqmSave.doneDetail',
+        'Find it under Saved builds: compare with it, or tweak its rolls on the Theorycraft tab'
+      ),
+      undo: () => database.buildTcs.remove(id),
+    })
+  }
+  return (
+    <Tooltip
+      arrow
+      title={t(
+        'kqmSave.tip',
+        'Keeps this KQM build (level 90, its constellation and KQM talents) in the character’s saved builds: compare your own build with it, or tweak its rolls on the Theorycraft tab.'
+      )}
+    >
+      <span style={{ alignSelf: 'flex-start' }}>
+        <Button
+          size="small"
+          color="inherit"
+          variant="outlined"
+          startIcon={saved ? <CheckRoundedIcon /> : <ScienceIcon />}
+          disabled={saved}
+          onClick={save}
+        >
+          {saved
+            ? t('kqmSave.saved', 'Saved')
+            : t('kqmSave.button', 'Save this build')}
+        </Button>
+      </span>
+    </Tooltip>
+  )
+}
+
+/**
  * Where a build's rolls went, compactly: each substat given any, as its icon and count (most
  * first). KQMS: its distributed rolls, the hover card adding the 2 fixed of every substat. A tier:
  * each stat's rolls, the hover card splitting them into the wanted lines and upgrades it chose and
@@ -295,6 +462,8 @@ export function KqmRollLine({
 }) {
   const { t } = useTranslation('page_team')
   const tier = !!build.standard && build.standard !== 'kqms'
+  // (Custom's own rolls: as set, nothing random or chosen to show apart)
+  const own = !!kqmTier(build.standard)?.own
   // (a tier's rolls as its pieces have them, a 4★ piece's whole too)
   const counts = tier ? kqmRollCounts(build) : undefined
   const chosen = counts?.wanted ?? kqmChosenRolls(build)
@@ -336,24 +505,34 @@ export function KqmRollLine({
           <Box
             sx={{
               display: 'grid',
-              gridTemplateColumns: 'minmax(0, 1fr) auto auto auto',
+              gridTemplateColumns: own
+                ? 'minmax(0, 1fr) auto'
+                : 'minmax(0, 1fr) auto auto auto',
               columnGap: 1.5,
               alignItems: 'center',
               fontSize: 12.5,
             }}
           >
             <span />
+            {!own && (
+              <>
+                <Box sx={head}>
+                  {tier
+                    ? t('teamOpt.kqm.rollsRandom', 'Random')
+                    : t('teamOpt.kqm.rollsFixed', 'Fixed')}
+                </Box>
+                <Box sx={head}>
+                  {tier
+                    ? t('teamOpt.kqm.rollsWanted', 'Wanted')
+                    : t('teamOpt.kqm.rollsAdded', 'Added')}
+                </Box>
+              </>
+            )}
             <Box sx={head}>
-              {tier
-                ? t('teamOpt.kqm.rollsRandom', 'Random')
-                : t('teamOpt.kqm.rollsFixed', 'Fixed')}
+              {own
+                ? t('teamOpt.kqm.rollsSet', 'Rolls')
+                : t('teamOpt.kqm.rollsTotal', 'Total')}
             </Box>
-            <Box sx={head}>
-              {tier
-                ? t('teamOpt.kqm.rollsWanted', 'Wanted')
-                : t('teamOpt.kqm.rollsAdded', 'Added')}
-            </Box>
-            <Box sx={head}>{t('teamOpt.kqm.rollsTotal', 'Total')}</Box>
             {rows.map((key) => {
               const total = totalOf(key)
               const wanted = chosen[key] ?? 0
@@ -382,10 +561,14 @@ export function KqmRollLine({
                       {name(key)}
                     </Box>
                   </Box>
-                  <Box sx={{ ...cell, color: 'text.secondary' }}>
-                    {rollCount(tier ? total - wanted : fixed)}
-                  </Box>
-                  <Box sx={cell}>{rollCount(wanted)}</Box>
+                  {!own && (
+                    <>
+                      <Box sx={{ ...cell, color: 'text.secondary' }}>
+                        {rollCount(tier ? total - wanted : fixed)}
+                      </Box>
+                      <Box sx={cell}>{rollCount(wanted)}</Box>
+                    </>
+                  )}
                   <Box sx={{ ...cell, fontWeight: 600 }}>
                     {rollCount(total)}
                   </Box>

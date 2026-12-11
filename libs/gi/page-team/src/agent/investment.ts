@@ -1,11 +1,13 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import { signatureWeapons } from '@genshin-optimizer/gi/consts'
-import type {
-  InvestmentEval,
-  InvestmentPath,
-  InvestmentPlan,
-  InvestmentPlanProgress,
-  InvestmentState,
+import {
+  type ConsPoint,
+  energyRelief,
+  type InvestmentEval,
+  type InvestmentPath,
+  type InvestmentPlan,
+  type InvestmentPlanProgress,
+  type InvestmentState,
 } from '../TeamOptimize/consInvestment'
 import type { AgentContext, Args, Command } from './common'
 import {
@@ -35,7 +37,7 @@ const DEFAULT_TOP = 3
 const MAX_TOP = 5
 
 const PULL_NOTE =
-  'A pull is one copy: a constellation, or one refinement of the member’s signature weapon (a new one is R1). Each budget lists the best ways to spend exactly that many pulls, by the team’s DPS; the 50/50 and pity are not counted. The paths are played with the result’s gear (each member’s build re-optimized for its new constellation), and a path marked requirementsUnmet misses an Energy Recharge or other minimum. Each comparison is kept in the site’s Run history (comparisonId), with the Team optimize run it compares from (baseRunId).'
+  'A pull is one copy: a constellation, or one refinement of the member’s signature weapon (a new one is R1). Each budget lists the best ways to spend exactly that many pulls, by the team’s DPS; the 50/50 and pity are not counted. The paths are played with the result’s gear (every member keeps the artifacts and weapon the result found), and a path marked requirementsUnmet misses an Energy Recharge or other minimum. A path with energyRechargeLowered lowers a member’s Energy Recharge target, which the kept artifacts still carry: a Full run at those constellations can find much more (Mitya C1: +43% against +25%), so confirm it before ranking it. Each comparison is kept in the site’s Run history (comparisonId), with the Team optimize run it compares from (baseRunId).'
 
 function readBoolean(args: Args, name: string) {
   const value = args[name]
@@ -67,6 +69,7 @@ function readOptions(args: Args): AgentInvestmentOptions {
     signatures: readBoolean(args, 'signatures'),
     fourStars: readBoolean(args, 'fourStars'),
     autoAdapt: readBoolean(args, 'autoAdapt'),
+    every: readBoolean(args, 'every'),
   }
 }
 
@@ -88,12 +91,23 @@ function upgradeOf(state: InvestmentState, scope: Scope) {
   return parts.join(' + ') || 'nothing'
 }
 
+/** "Mitya 154.6% → 102.8%" for each member whose Energy Recharge target the point lowers */
+function loweredOf(base: ConsPoint | undefined, point: ConsPoint | undefined) {
+  return Object.fromEntries(
+    energyRelief(base, point).map(({ key, from, to }) => [
+      key,
+      `${from}% → ${to}%`,
+    ])
+  )
+}
+
 function pathSummary(
   path: InvestmentPath,
   scope: Scope,
   base: InvestmentPath,
   full: boolean
 ) {
+  const lowered = loweredOf(base.point, path.point)
   return {
     upgrade: upgradeOf(path, scope),
     dps: round(path.dps),
@@ -101,6 +115,7 @@ function pathSummary(
     dpsGain: round(path.dpsGain),
     gainPerPullPercent: round(path.gainPerPull * 100, 2),
     ...(path.unmet ? { requirementsUnmet: true } : {}),
+    ...(Object.keys(lowered).length ? { energyRechargeLowered: lowered } : {}),
     ...(path.rotationLabel ? { rotation: path.rotationLabel } : {}),
     ...(path.autoAdapted ? { rotationAdapted: true } : {}),
     ...(full && path.rotationText ? { rotationText: path.rotationText } : {}),
@@ -114,8 +129,14 @@ function pathSummary(
 
 /** The single upgrades, member by member: each constellation and refinement on its own */
 function singlesSummary(plan: InvestmentPlan, scope: Scope) {
+  const loweredText = (ev: InvestmentEval) => {
+    const lowered = Object.entries(loweredOf(plan.base.point, ev.point))
+    return lowered.length
+      ? ` (Energy Recharge target lowered: ${lowered.map(([key, text]) => `${key} ${text}`).join(', ')})`
+      : ''
+  }
   const gain = (ev: InvestmentEval) =>
-    `${ev.dps >= plan.base.dps ? '+' : ''}${round(((ev.dps - plan.base.dps) / plan.base.dps) * 100, 1)}%${ev.unmet ? ' (requirements unmet)' : ''}`
+    `${ev.dps >= plan.base.dps ? '+' : ''}${round(((ev.dps - plan.base.dps) / plan.base.dps) * 100, 1)}%${ev.unmet ? ' (requirements unmet)' : ''}${loweredText(ev)}`
   return Object.fromEntries(
     scope.keys.flatMap((key, i) => {
       const cons = Object.entries(plan.singles.cons[i] ?? {}).map(
@@ -193,6 +214,11 @@ export function planSummary(
         }
       : {}),
     ...(full ? { singles: singlesSummary(plan, scope) } : {}),
+    ...(plan.all
+      ? {
+          everySet: `${plan.all.length} sets of copies played and kept in the Run history (every one up to ${plan.maxBudget} pulls)`,
+        }
+      : {}),
     note: PULL_NOTE,
   }
 }

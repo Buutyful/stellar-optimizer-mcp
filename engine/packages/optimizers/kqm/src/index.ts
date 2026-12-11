@@ -5,8 +5,10 @@ export {
   kqmArtData,
   kqmArtifactStats,
   kqmBuildRarity,
+  kqmBuildRollTotals,
   kqmBuildRollValue,
   kqmChosenRolls,
+  kqmLockedSets,
   kqmRollCounts,
   kqmSandsKeys,
   kqmSets,
@@ -26,6 +28,7 @@ export {
 export { backgroundKqmReplay, backgroundTeamReplay } from './kqmReplayClient'
 export { kqmTeamSensitivity } from './kqmSensitivity'
 export {
+  hasFreeConstellation,
   isLimitedFiveStar,
   KQM_ER_DEFAULT,
   KQM_TALENT_DEFAULT,
@@ -64,7 +67,7 @@ export {
   kqmExcludedWeapons,
   kqmGroupRefinementKey,
   kqmGroupRefinements,
-  kqmLockedWeapon,
+  kqmLockedWeapons,
   kqmRefinement,
   kqmWeaponData,
   kqmWeaponGroup,

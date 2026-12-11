@@ -12,7 +12,12 @@ import { createKqmRunProblems, keepRunWork, rootOf } from './kqmRunProblems'
 import { createKqmRunRounds } from './kqmRunRounds'
 import { createKqmRunSearches } from './kqmRunSearches'
 import { createKqmRunSettings } from './kqmRunSettings'
-import { ADOPT_PASSES, ADOPT_ROUNDS, REPLAYS } from './kqmSearchSizes'
+import {
+  ADOPT_PASSES,
+  ADOPT_PASSES_FULL,
+  ADOPT_ROUNDS,
+  REPLAYS,
+} from './kqmSearchSizes'
 import { better } from './kqmSpace'
 import type { KqmBuild, KqmResult, KqmRunArgs, KqmWeapon } from './kqmTypes'
 import { KQM_ONE_COPY } from './kqmWeaponSources'
@@ -104,6 +109,7 @@ async function runKqm({
     comparison,
     database,
     from,
+    gender,
     inline,
     isCancelled,
     maxRounds,
@@ -167,7 +173,9 @@ async function runKqm({
     gearId,
     lostOnOwnPlay,
     missedBest,
+    missedEnergyPair,
     missedFavonius,
+    missedFavoniusTrim,
     missedHandoff,
     missedOneCopy,
     missedPair,
@@ -223,14 +231,12 @@ async function runKqm({
     // (a build of Custom's set substat rolls is made of pieces: one without found none that holds them)
     for (const { characterKey } of optimized) {
       const build = builds[characterKey]
-      if (
-        build &&
-        kqmTier(build.standard)?.limits &&
-        !build.layout &&
-        !comparison
-      )
+      const tier = build && kqmTier(build.standard)
+      if (tier && (tier.limits || tier.own) && !build.layout && !comparison)
         throw new Error(
-          `No artifacts can hold ${characterKey}'s Custom substat rolls: loosen a substat's limit or change the wanted rolls.`
+          tier.own
+            ? `No artifacts can hold ${characterKey}'s Custom substat rolls with the main stats KQM may use: lower a substat's rolls.`
+            : `No artifacts can hold ${characterKey}'s Custom substat rolls: loosen a substat's limit or change the wanted rolls.`
         )
     }
     // Played again with the builds found (their weapons' and sets' effects in it): while that
@@ -344,7 +350,10 @@ async function runKqm({
       if (skipRankings) break
       await rankAll()
       await rankOneCopy()
-      if (comparison || pass >= ADOPT_PASSES) break
+      const adoptPasses = runSettings.kqm.fullSearch
+        ? ADOPT_PASSES_FULL
+        : ADOPT_PASSES
+      if (comparison || pass >= adoptPasses) break
       // (the builds so far, with these rankings, while a better one is looked for: later
       // rankings replace these, not change them)
       if (onEarly) {
@@ -352,11 +361,13 @@ async function runKqm({
         if (early) onEarly({ ...early, rankings: { ...rankings } })
       }
       const missed =
+        (await missedEnergyPair()) ??
         (await missedFavonius()) ??
         (await missedOneCopy()) ??
         (await missedBest()) ??
         (await missedPair()) ??
-        (await missedHandoff())
+        (await missedHandoff()) ??
+        (await missedFavoniusTrim())
       if (!missed || lostOnOwnPlay.has(gearId(missed.ck, missed.build))) break
       // taken, and the rounds go on from there (the others' best builds may change with it)
       builds[missed.ck] = missed.build

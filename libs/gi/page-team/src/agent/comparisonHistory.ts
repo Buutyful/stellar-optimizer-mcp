@@ -7,10 +7,12 @@ import {
   MAX_AGENT_COMPARISONS,
   saveAgentRuns,
 } from '@genshin-optimizer/gi/ui'
-import type {
-  InvestmentEval,
-  InvestmentPath,
-  InvestmentPlan,
+import {
+  type ConsPoint,
+  energyRelief,
+  type InvestmentEval,
+  type InvestmentPath,
+  type InvestmentPlan,
 } from '../TeamOptimize/consInvestment'
 import type { AgentInvestmentScope } from './investmentPanel'
 
@@ -26,7 +28,22 @@ const kept = new WeakMap<InvestmentPlan, string>()
 
 const hundredths = (value: number) => Math.round(value * 100) / 100
 
-function pathOf(path: InvestmentPath): AgentComparisonPath {
+/** The members whose Energy Recharge target a point lowers from the base, as stored */
+function energyLowered(
+  base: ConsPoint | undefined,
+  point: ConsPoint | undefined
+) {
+  const relief = energyRelief(base, point)
+  return relief.length
+    ? {
+        energyLowered: Object.fromEntries(
+          relief.map(({ key, from, to }) => [key, [from, to]])
+        ) as AgentComparisonPath['energyLowered'],
+      }
+    : {}
+}
+
+function pathOf(path: InvestmentPath, base?: ConsPoint): AgentComparisonPath {
   return {
     cons: [...path.cons],
     sig: [...path.sig],
@@ -35,14 +52,22 @@ function pathOf(path: InvestmentPath): AgentComparisonPath {
     ...(path.unmet ? { unmet: true } : {}),
     ...(path.rotationLabel ? { rotation: path.rotationLabel } : {}),
     ...(path.seconds ? { seconds: hundredths(path.seconds) } : {}),
+    ...energyLowered(base, path.point),
   }
 }
 
-const singlesOf = (evals: Record<number, InvestmentEval> | undefined) =>
+const singlesOf = (
+  evals: Record<number, InvestmentEval> | undefined,
+  base: ConsPoint | undefined
+) =>
   Object.fromEntries(
     Object.entries(evals ?? {}).map(([level, ev]) => [
       level,
-      { dps: Math.round(ev.dps), ...(ev.unmet ? { unmet: true } : {}) },
+      {
+        dps: Math.round(ev.dps),
+        ...(ev.unmet ? { unmet: true } : {}),
+        ...energyLowered(base, ev.point),
+      },
     ])
   )
 
@@ -66,7 +91,9 @@ export function recordComparison(
     .sort((a, b) => a - b)
     .map((cost) => ({
       pulls: cost,
-      paths: (plan.byBudget[cost] ?? []).slice(0, KEPT_PATHS).map(pathOf),
+      paths: (plan.byBudget[cost] ?? [])
+        .slice(0, KEPT_PATHS)
+        .map((path) => pathOf(path, plan.base.point)),
     }))
   const stored = loadAgentRuns()
   // (the same comparison read again once this page reloaded)
@@ -100,9 +127,12 @@ export function recordComparison(
     pulls: plan.maxBudget,
     byBudget,
     singles: scope.keys.map((_, i) => ({
-      cons: singlesOf(plan.singles.cons[i]),
-      sig: singlesOf(plan.singles.sig[i]),
+      cons: singlesOf(plan.singles.cons[i], plan.base.point),
+      sig: singlesOf(plan.singles.sig[i], plan.base.point),
     })),
+    ...(plan.all?.length
+      ? { points: plan.all.map((path) => pathOf(path, plan.base.point)) }
+      : {}),
   }
   stored.nextComparison = next + 1
   stored.comparisons = [...(stored.comparisons ?? []), comparison].slice(

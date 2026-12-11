@@ -1,16 +1,12 @@
 import { stopAppStorage } from '@genshin-optimizer/common/database'
 import { isDev } from '@genshin-optimizer/common/util'
-import { reloadOnce, startUpdateCheck } from './app/updateCheck'
-import '@fontsource/roboto/300.css'
-import '@fontsource/roboto/400.css'
-import '@fontsource/roboto/500.css'
-import '@fontsource/roboto/700.css'
 import React from 'react'
 import { createRoot } from 'react-dom/client'
-import App from './app/App'
+import App, { preloadInitialRoute } from './app/App'
 import NewTab from './app/NewTab'
 import StorageError from './app/StorageError'
 import { openStorage } from './app/storage'
+import { startUpdateCheck } from './app/updateCheck'
 import './index.css'
 
 // After a redeploy, a cached page may request chunks that no longer exist. Reload once to pick
@@ -26,17 +22,26 @@ window.addEventListener('load', () =>
   setTimeout(() => sessionStorage.removeItem('go-preload-reload'), 10000)
 )
 // Cache the site in the browser so repeat visits are instant (see public/sw.js). Production only.
+// A new deploy's worker waits until the update notice's Reload asks for it (updateCheck.ts): an
+// open page is never reloaded under the user.
 if ('serviceWorker' in navigator && !isDev && location.protocol === 'https:') {
-  // A new deploy's worker took over (it dropped the old cache): reload onto the new build
-  const hadController = !!navigator.serviceWorker.controller
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (hadController) reloadOnce('worker')
-  })
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('./sw.js').catch(() => undefined)
+    // (its once-a-day tidy, well after the page has loaded)
+    setTimeout(
+      () => navigator.serviceWorker.controller?.postMessage('tidy'),
+      20_000
+    )
   })
+  // (kept running: a stopped worker starts again for the next request as a new JavaScript engine
+  // in the page's process, and one started at a big KQM run's peak crashed the tab)
+  setInterval(
+    () => navigator.serviceWorker.controller?.postMessage('keepalive'),
+    20_000
+  )
 }
 if (!isDev) startUpdateCheck()
+preloadInitialRoute()
 let mode: 'main' | 'newtab' = 'main'
 let root = createRoot(document.getElementById('root') as HTMLElement)
 // The data are read before the app starts (the loading screen shows until then): from IndexedDB,

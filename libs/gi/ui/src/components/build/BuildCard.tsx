@@ -32,9 +32,12 @@ export function BuildCard({
   onEquip,
   onRemove,
   hideFooter = false,
+  badges,
 }: {
   avatar?: ReactNode
   name: ReactNode
+  /** Under the name: what the build is and who uses it */
+  badges?: ReactNode
   description?: ReactNode
   /** Loadout name for `srcTeamCharId` display. */
   source?: string
@@ -64,6 +67,7 @@ export function BuildCard({
                 {t('buildCard.source', { name: source })}
               </Typography>
             )}
+            {badges && <Box>{badges}</Box>}
           </Box>
         }
         action={
@@ -126,7 +130,11 @@ export function BuildCard({
             </Box>
           </Tooltip>
           <Tooltip
-            title={<Typography>{t('buildCardTip.copyTc')}</Typography>}
+            title={
+              <Typography>
+                {t('buildCardTip.theorycraft', 'Theorycraft this build')}
+              </Typography>
+            }
             placement="top"
             arrow
           >

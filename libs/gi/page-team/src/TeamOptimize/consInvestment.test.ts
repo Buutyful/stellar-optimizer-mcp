@@ -314,4 +314,34 @@ describe('constellation investment', () => {
       expect(plan!.bestByCost[cost].dps).toBeCloseTo(most, 6)
     }
   })
+
+  it('plays every set of copies up to the budget when asked for all, and keeps the top paths as usual', async () => {
+    // (a far-off copy the estimate would rank last is still played)
+    const truth = (cons: number[], sig: number[]) =>
+      1000 * (1 + 0.1 * cons[0] + 0.01 * cons[1] + 0.05 * sig[0])
+    const played = new Set<string>()
+    const plan = await planInvestments({
+      baseCons: [0, 0],
+      maxCons: [6, 6],
+      maxSig: [5, 0],
+      baseDps: 1000,
+      maxBudget: 4,
+      topK: 2,
+      every: true,
+      evaluate: async (state) => {
+        played.add(investmentStateKey(state))
+        return { dps: truth(state.cons, state.sig) }
+      },
+    })
+    const sets = investmentAllocationCounts([6, 6], [5, 0], 4)
+      .slice(1)
+      .reduce((a, b) => a + b, 0)
+    expect(plan!.all).toHaveLength(sets)
+    expect(played.size).toBe(sets)
+    expect(new Set(plan!.all!.map(investmentStateKey)).size).toBe(sets)
+    for (const path of plan!.all!)
+      expect(path.dps).toBeCloseTo(truth(path.cons, path.sig), 6)
+    expect(plan!.byBudget[4]).toHaveLength(2)
+    expect(plan!.byBudget[4][0].cons).toEqual([4, 0])
+  })
 })

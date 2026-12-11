@@ -44,10 +44,12 @@ import {
   useMemo,
   useState,
 } from 'react'
+import { useTranslation } from 'react-i18next'
 import { CharacterView } from './CharacterView'
 
 const rarties = [5, 4] as const
 export default function TabCharacter() {
+  useTranslation('charNames_gen')
   const database = useDatabase()
   const archive = useDataEntryBase(database.displayArchive)
   const handleRarity = handleMultiSelect([...rarties])

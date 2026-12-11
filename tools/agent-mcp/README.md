@@ -67,11 +67,14 @@ before it starts.
 | `run_investment` | Runs the Investment comparison under the team's result: for each budget of pulls (a constellation or a signature refinement each), the best ways to spend it, by team DPS |
 | `investment_results` | The team's Investment comparison as its page shows it, or its progress |
 | `clear_cache` | Empties Team optimize's cache: kept results, the build library and kept solves (the Run history stays) |
+| `export_runs` | Writes the Run history to a `.json` file, as Run history › Export JSON does, and returns only a summary (path, size, run and comparison ids): the file the sheets are rendered from. It holds your account data: keep it out of git |
 
 A result gives the team's damage and DPS before and after, and per member its share, weapon,
 artifact sets and main stats (`movedFrom`: the pieces it takes from another character or the
 inventory), final stats and unmet requirements, with notes that say what anything unusual means
 (`ownWeaponNotAllowed`: its weapon was left out for it, so the run had to replace it...).
+`setPlacement` flags a damage dealer wearing a team-buff set that a member dealing less could hold,
+and whether a Full run of the team has tried it out of that set (`untested`, `beaten`, `held`).
 `detail: "full"` adds every piece's substats. Nothing is equipped: the result is on the page,
 with its Equip button.
 

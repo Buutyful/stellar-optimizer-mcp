@@ -62,14 +62,25 @@ The house standard for numbers reported to the user:
   - Cached and warm-started numbers count as house-standard numbers. A result with
     `cache.hit: "exact"` is the earlier run's answer to the same question, with its `runId`.
   - Read `start` in the result: `kind: "warm"` means the run began from builds earlier runs
-    found (`from: "team"` or `"members"`, and for whom), at `start.damage`; it never ends below
-    that.
+    found (`from: "team"` or `"members"`, and for whom), at `start.damage`; it should never end
+    below that. One case did (2026-12-07): a start from the same team under different set rules.
+    When a result ends below `start.damage`, run it again with `cache: "refresh"` before
+    reporting it.
   - Use `cache: "off"` only for a cold reference run (a timing baseline, or to check that a
     warm start did not hide a better team), and `"refresh"` to search again without the kept
     result. `clear_cache` is rarely needed.
 - **Check each member's sets in the result.** A set rule used to pass with an empty build: the
   member got no artifacts and there was no error. That bug is fixed in `meetsSetRules`, but a
   member with `no set bonus` or missing pieces still means something is wrong.
+- **Read `setPlacement` in the result.** It lists each member that deals 10% or more of the team's
+  damage while wearing a team-buff set (Furnace, Noblesse, TotM, VV…), when another member deals
+  much less and could hold it:
+  - `untested`: no Full run of this team at these constellations has tried the member out of that
+    set. Run it again with the set moved before reporting the number.
+  - `beaten`: such a run did better (`tried.runId`). Report that one.
+  - `held`: the move was tried and lost.
+
+  How to place sets in the first place: [SHEETS-RUNBOOK.md](SHEETS-RUNBOOK.md) section 3.
 - **Errors that are answers:**
   - `setRulesUnmet: [Member]`: the account has no valid 4-piece of that set for the member (it
     happened with Instructor). Tell the user; don't loosen the rule silently.
@@ -77,6 +88,14 @@ The house standard for numbers reported to the user:
     `alternative`. Propose it, or run again with `onUnreachable: "relax"` and say so.
   - The notes `ownWeaponNotAllowed` / `keptWeaponNotAllowed` are normal for members the user
     does not own.
+  - "The page is still playing the rotation again at the new constellations", again after a
+    minute: the page shown when `set_character` ran has not replayed its rotation (it happened
+    with an Investment comparison open, and `show_team` of the same team did not help). Run
+    another team first, then this one again.
+  - The tab closed or reloaded during a run, or `team_options` timed out: call `stellar_status`,
+    apply the team's `team_options` again so you know they are in place, and run again. A run that
+    finished before the reload comes back from the cache (`cache.hit: "exact"`), so nothing is
+    lost.
 - **Report the best run, not the last one.** Team optimize improves one member at a time, so a
   run with more rules can beat one with fewer. Call `compare_runs` with the `runIds` of the
   scenarios, and report the run it marks `best` and the `vsBestPercent` of the others.
@@ -104,6 +123,12 @@ The house standard for numbers reported to the user:
 - **Investment (which pulls to buy):** `run_investment` comes after a Full run on the base team.
   - A pull is one constellation or one signature refinement. The 50/50 and pity are not counted.
   - Report each budget's best path, and say when a path is marked `requirementsUnmet`.
+  - Every member keeps the artifacts and weapon the base run found, so a gain is what the copies
+    add with that gear. It is within 0.5% of a Full run at those copies, except where a copy
+    lowers a member's Energy Recharge target: the path or copy then carries
+    `energyRechargeLowered` (`from% → to%`), and the kept gear still carries the old target.
+    Confirm those with `run_team_optimize` at those constellations before ranking them (Mitya
+    C1: +25% compared, +43% Full).
 
 ## 5. Leave things as you found them
 
@@ -118,8 +143,9 @@ The house standard for numbers reported to the user:
   runs and 50 comparisons. They are **not** in the site's database or its export.
 - The Run history page (http://localhost:4200/#/teams/runs) shows them all.
   - Filters: team, and current team cost. The cost counts limited 5★ characters as
-    1 + constellation, plus members' signature weapons at their refinement. Within one cost,
-    runs are sorted by DPS.
+    1 + constellation, plus members' signature weapons at their refinement. The free
+    constellation event gives one constellation of one of its 5★ (Yae Miko C1 counts 1, not 2).
+    Within one cost, runs are sorted by DPS.
   - **Export JSON** saves everything to a file; **Import JSON** adds back what is missing.
     Suggest an export after a long session.
 - `compare_runs` without `runIds` lists only the latest 40 runs. Ask for older ones by id.
@@ -127,7 +153,37 @@ The house standard for numbers reported to the user:
   IndexedDB `stellar-opt-cache`, also outside the site's database. **Clear optimizer cache** on
   the Run history page, or `clear_cache`, empties it; the Run history stays.
 
-## 7. If you change the code
+## 7. Sheets for the user (TheSheetMan)
+
+- To sample a character's teams for its sheets, follow [SHEETS-RUNBOOK.md](SHEETS-RUNBOOK.md): the
+  rotation research pass, the pull path, and what took time on the first sheet.
+
+- To show results as a page rather than numbers in chat, make TheSheetMan's Team DPS and Pull
+  priority sheets ([tools/report/README.md](../report/README.md)): ask the user for a Run history
+  export (Export JSON), then render it with `tools/report/render.ts` (`--character Key` for a
+  themed pair, such as every Anastasya team). The site's Run history page has the same sheets as
+  buttons; they also fill older runs' rotations from the teams.
+- The sheets are public infographics: they show only house-standard runs, and never the run
+  labels or team names (labels are still how you and `compare_runs` tell scenarios apart).
+- A run records its written rotation and each member's Energy Recharge target, which the team
+  sheet shows: keep one team per rotation (section 1), so a team's rotation is the one its runs
+  played.
+- An export and its reports hold the user's account: keep them out of git. On the user's
+  machine `.git/info/exclude` lists `Database_*.json`, `stellar-run-history-*.json` and
+  `/reports/` (the script's default output).
+
+## 8. The standard account
+
+- For numbers that compare teams fairly (not the user's own luck), run them on the **standard
+  account**: every set holds the same generated artifacts, at the site's Good tier (2.7–9% above
+  KQM Standards). How it is built, and how it compares: [tools/standard-account/README.md](../standard-account/README.md).
+- Make it with `tools/standard-account/generate.ts` (`--with <export>` keeps the user's characters
+  and weapons). The user imports it into an **empty database** (Database 2–4 on the site): never
+  call `import_database` with it on the user's own database, which it would replace.
+- In results, a Lavawalker goblet is the standard goblet (all goblets are in that set), not a
+  broken set: count the member's sets without it.
+
+## 9. If you change the code
 
 - `engine/` has its own rules in `engine/AGENTS.md`: a changelog line per change, a test for
   every bug fix, biome formatting, no comments that narrate the code.

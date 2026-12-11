@@ -291,4 +291,72 @@ describe('TeamInvestment panel', () => {
     expect(screen.getByText('Members to pull for')).toBeTruthy()
     expect(screen.getByLabelText(/Auto-adapt cons rotations/)).toBeTruthy()
   })
+
+  it('works out the copies picked in Try copies on this result, with no comparison run', async () => {
+    const { evaluateInventoryInvestment } = await import('./consInvestment')
+    const evaluated = vi.mocked(evaluateInventoryInvestment)
+    evaluated.mockClear()
+    const members = [
+      makeMember('Furina'),
+      makeMember('Yelan'),
+      makeMember('Bennett'),
+    ]
+    render(
+      <ThemeProvider theme={theme}>
+        <TeamInvestment
+          teamId="team_invest_3"
+          members={members}
+          mode="inventory"
+          setup={initTeamOpt()}
+          result={makeResult()}
+          rotationTime={20}
+        />
+      </ThemeProvider>
+    )
+
+    expect(screen.getByText('Try copies')).toBeTruthy()
+    expect(screen.getByText('This result, no copies added')).toBeTruthy()
+    // (Bennett is a 4★ at C6: nothing to add)
+    expect(
+      screen.queryByRole('button', {
+        name: /One constellation more for .*Bennett$/,
+      })
+    ).toBeNull()
+
+    const furinaUp = screen.getByRole('button', {
+      name: /One constellation more for .*Furina$/,
+    })
+    fireEvent.click(furinaUp)
+    fireEvent.click(furinaUp)
+    await waitFor(() => {
+      expect(screen.getByText('138,000 DPS')).toBeTruthy()
+    })
+    expect(screen.getByText(/^\+2 pulls/)).toBeTruthy()
+    expect(evaluated).toHaveBeenCalledWith(
+      expect.objectContaining({ cons: { Furina: 2 } })
+    )
+    // (steps in a row are worked out once, at the last one)
+    expect(
+      evaluated.mock.calls.filter(([job]) => job.cons.Furina === 1)
+    ).toHaveLength(0)
+
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: /One refinement more of .*Yelan’s signature weapon$/,
+      })
+    )
+    await waitFor(() => {
+      expect(screen.getByText('160,080 DPS')).toBeTruthy()
+    })
+    expect(evaluated).toHaveBeenCalledWith(
+      expect.objectContaining({
+        cons: { Furina: 2 },
+        signatures: { Yelan: 1 },
+      })
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reset' }))
+    expect(screen.getByText('This result, no copies added')).toBeTruthy()
+    expect(screen.getByText('100,000 DPS')).toBeTruthy()
+  })
 })

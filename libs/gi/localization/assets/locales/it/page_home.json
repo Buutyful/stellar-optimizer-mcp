@@ -1,0 +1,46 @@
+{
+  "inventoryCard": {
+    "title": "Il tuo inventario",
+    "loadouts_one": "{{count}} loadout del personaggio",
+    "loadouts_other": "{{count}} loadout dei personaggi",
+    "recentTeams": "Squadre recenti",
+    "allTeams": "Tutte le squadre"
+  },
+  "gettingStarted": {
+    "title": "Prepara la tua prima build",
+    "subtitle": "Quattro passaggi da un inventario vuoto a una squadra ottimizzata. Tutto viene salvato in questo browser.",
+    "hide": "Nascondi",
+    "done": "Fatto",
+    "steps": {
+      "characters": {
+        "title": "Aggiungi i tuoi personaggi",
+        "description": "Importali dalla vetrina dei personaggi del tuo profilo di gioco con il tuo UID, insieme alle armi e ai manufatti che indossano. Oppure sceglili a mano.",
+        "action": "Aggiungi a mano",
+        "enka": "Importa da Enka"
+      },
+      "artifacts": {
+        "title": "Importa manufatti e armi",
+        "description": "Importa un file GOOD da uno scanner di manufatti, oppure aggiungi i manufatti a mano nella pagina Manufatti.",
+        "action": "Importa un file",
+        "scanners": "Trova uno scanner"
+      },
+      "team": {
+        "title": "Forma una squadra",
+        "description": "Metti insieme fino a quattro personaggi per includere i buff di squadra, la risonanza e le reazioni.",
+        "action": "Crea una squadra"
+      },
+      "optimize": {
+        "title": "Ottimizza una build",
+        "description": "Scegli il danno da massimizzare e lascia che l'ottimizzatore cerchi tra i tuoi manufatti.",
+        "action": "Apri l'ottimizzatore"
+      }
+    }
+  },
+  "hero": {
+    "title": "Pianifica le build con ciò che possiedi",
+    "addCharacters": "Aggiungi personaggi",
+    "createTeam": "Crea una squadra",
+    "openTeams": "Apri le tue squadre",
+    "importData": "Importa dati"
+  }
+}

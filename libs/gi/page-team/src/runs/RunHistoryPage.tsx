@@ -191,7 +191,7 @@ export default function RunHistoryPage() {
             <InfoTooltipInline
               title={t(
                 'runs.costInfo',
-                'The team’s cost in each run, in pulls: each limited 5★ is 1 + its constellation (C2 = 3), and a limited member’s signature weapon its refinement (R1 = 1). Standard and free 5★, 4★ and other weapons cost nothing. A cost shows its runs only, highest DPS first.'
+                'The team’s cost in each run, in pulls: each limited 5★ is 1 + its constellation (C2 = 3), and a limited member’s signature weapon its refinement (R1 = 1). One constellation of one free constellation event 5★ is free (Yae Miko C1 = 1). Standard and free 5★, 4★ and other weapons cost nothing. A cost shows its runs only, highest DPS first.'
               )}
             />
           </Box>

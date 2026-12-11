@@ -106,6 +106,83 @@ describe('an Investment comparison for the agent', () => {
     })
   })
 
+  it('marks the paths and copies that lower a member’s Energy Recharge target', () => {
+    const point = (raiden: number, bennett: number) => ({
+      team: 0,
+      members: {},
+      builds: {},
+      energyNeeded: { RaidenShogun: raiden, Bennett: bennett },
+    })
+    const lowered = {
+      ...path([1, 6], [0, 0], 1, 1100),
+      point: point(203.44, 160),
+    }
+    // (a drop under 5 points is left alone: the kept artifacts barely miss it)
+    const level = { ...path([0, 6], [1, 0], 1, 1050), point: point(252, 158) }
+    const withEnergy: InvestmentPlan = {
+      ...plan,
+      base: { ...base, point: point(255, 160) },
+      byBudget: { 1: [lowered, level] },
+      singles: {
+        cons: { 0: { 1: { dps: 1100, point: point(203.44, 160) } } },
+        sig: {},
+      },
+      maxBudget: 1,
+    }
+    const [best, other] = [
+      planSummary('t', withEnergy, scope).byBudget[0].best,
+      planSummary('t', withEnergy, scope).byBudget[0].others?.[0],
+    ]
+    expect(best).toMatchObject({
+      energyRechargeLowered: { RaidenShogun: '255% → 203.4%' },
+    })
+    expect(other).not.toHaveProperty('energyRechargeLowered')
+    expect(planSummary('t', withEnergy, scope, { full: true }).singles).toEqual(
+      {
+        RaidenShogun: {
+          C1: '+10% (Energy Recharge target lowered: RaidenShogun 255% → 203.4%)',
+        },
+      }
+    )
+
+    const { database, teamId } = team(['RaidenShogun', 'Bennett'], 'manual')
+    recordComparison(database, teamId, withEnergy, scope, 7)
+    const [kept] = loadAgentRuns().comparisons ?? []
+    expect(kept.byBudget[0].paths[0].energyLowered).toEqual({
+      RaidenShogun: [255, 203.4],
+    })
+    expect(kept.byBudget[0].paths[1].energyLowered).toBeUndefined()
+    expect(kept.singles[0].cons[1].energyLowered).toEqual({
+      RaidenShogun: [255, 203.4],
+    })
+  })
+
+  it('keeps every set of copies a comparison played when it was asked for all', () => {
+    const played = [
+      path([1, 6], [0, 0], 1, 1100),
+      path([0, 6], [1, 0], 1, 1050),
+      path([0, 6], [0, 1], 1, 1010),
+    ]
+    const every: InvestmentPlan = {
+      ...plan,
+      byBudget: { 1: played.slice(0, 1) },
+      maxBudget: 1,
+      all: played,
+    }
+    expect(planSummary('t', every, scope).everySet).toMatch(/^3 sets/)
+    expect(planSummary('t', plan, scope)).not.toHaveProperty('everySet')
+
+    const { database, teamId } = team(['RaidenShogun', 'Bennett'], 'manual')
+    recordComparison(database, teamId, every, scope, 7)
+    const [kept] = loadAgentRuns().comparisons ?? []
+    expect(kept.byBudget[0].paths).toHaveLength(1)
+    expect(kept.points?.map((p) => [p.cons, p.sig, p.dps])).toEqual([
+      [[1, 6], [0, 0], 1100],
+      [[0, 6], [1, 0], 1050],
+      [[0, 6], [0, 1], 1010],
+    ])
+  })
+
   it('shows one path per budget with top 1', () => {
     const summary = planSummary('t', plan, scope, { top: 1 })
     expect(summary.byBudget.every((b) => !('others' in b))).toBe(true)

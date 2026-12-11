@@ -11,11 +11,13 @@ import { defineConfig, normalizePath, type Plugin } from 'vite'
 import { viteStaticCopy } from 'vite-plugin-static-copy'
 // biome-ignore lint/style/noRestrictedImports: the build plugin below must run the exact derivation used at runtime
 import { deriveCoreStats } from '../../engine/packages/data/stats/src/coreStats/derive'
+import { testTier } from '../../engine/tools/testTier.mjs'
 import pkg from '../../package.json' with { type: 'json' }
 import { engineVersionPlugin } from './vite-plugin-engine-version.mts'
 import {
   betaKeys,
   betaKeyTest,
+  dropLinesNaming,
   readBetaContent,
   releasedOnlyPlugin,
   stripBetaKeys,
@@ -71,6 +73,122 @@ function coreStatsPlugin(): Plugin {
   }
 }
 
+/**
+ * The footer and home page only need the latest release version and the latest release's notes,
+ * not the full ~125 kB changelog history. Precompute that tiny summary at build time so
+ * `changelog.json` is only downloaded when a user actually opens the Changelog dialog.
+ */
+function changelogSummaryPlugin(): Plugin {
+  const changelogDir = resolve(__dirname, '../../libs/gi/ui/src/changelog')
+  const summaryModule = normalizePath(resolve(changelogDir, 'summary.ts'))
+  return {
+    name: 'go-changelog-summary',
+    apply: 'build',
+    enforce: 'pre',
+    load(id) {
+      if (normalizePath(id) !== summaryModule) return null
+      const jsonFile = resolve(changelogDir, 'changelog.json')
+      this.addWatchFile(jsonFile)
+      const data = JSON.parse(readFileSync(jsonFile, 'utf8')) as Array<{
+        version: string
+        date: string
+        title?: string
+        new?: string[]
+        improved?: string[]
+        fixed?: string[]
+      }>
+      if (released) {
+        stripBetaKeys(data, betaKeyTest(beta))
+        dropLinesNaming(data, [
+          ...beta.characters,
+          ...beta.leakNames,
+          ...(beta.otherNames ?? []),
+        ])
+      }
+      const noted = data.filter(
+        (r) => !!(r.new?.length || r.improved?.length || r.fixed?.length)
+      )
+      const current = data[0]
+      const latestNoted = noted[0] ?? current
+      const hasEarlier = noted.length > 1
+      return [
+        `export const currentRelease = ${JSON.stringify(current)}`,
+        `export const latestNotedRelease = ${JSON.stringify(latestNoted)}`,
+        `export const hasEarlierReleases = ${JSON.stringify(hasEarlier)}`,
+      ].join('\n')
+    },
+  }
+}
+
+/**
+ * Inline tiny entry stylesheets (<= 4 kB) directly into `index.html` so the boot splash screen
+ * paints immediately at TTFB with zero render-blocking external CSS requests.
+ */
+function inlineSmallCssPlugin(maxBytes = 4096): Plugin {
+  return {
+    name: 'go-inline-small-css',
+    apply: 'build',
+    transformIndexHtml: {
+      order: 'post',
+      handler(html, ctx) {
+        const bundle = ctx.bundle
+        if (!bundle) return html
+        const referencedByChunk = new Set<string>()
+        for (const item of Object.values(bundle)) {
+          if (item.type !== 'chunk') continue
+          for (const cssFile of item.viteMetadata?.importedCss ?? [])
+            referencedByChunk.add(cssFile)
+        }
+        return html.replace(
+          /<link\s+rel="stylesheet"[^>]*href="(?:\.\/)?([^"]+\.css)"[^>]*>/g,
+          (tag, href: string) => {
+            const asset = bundle[href]
+            if (asset?.type !== 'asset') return tag
+            const css =
+              typeof asset.source === 'string'
+                ? asset.source
+                : Buffer.from(asset.source).toString('utf8')
+            if (Buffer.byteLength(css, 'utf8') > maxBytes) return tag
+            if (!referencedByChunk.has(href)) delete bundle[href]
+            return `<style>${css}</style>`
+          }
+        )
+      },
+    },
+  }
+}
+
+/**
+ * Precompute the tiny English `ui` and `page_home` locale bundle once at build time so `i18n.ts`
+ * initializes synchronously for English visitors without duplicating the JSON via `define`.
+ */
+function bootLocalesPlugin(): Plugin {
+  const bootModule = normalizePath(
+    resolve(__dirname, '../../libs/gi/i18n/src/bootLocales.ts')
+  )
+  const base = resolve(
+    __dirname,
+    '../../libs/gi/localization/assets/locales/en'
+  )
+  return {
+    name: 'go-boot-locales',
+    apply: 'build',
+    enforce: 'pre',
+    load(id) {
+      if (normalizePath(id) !== bootModule) return null
+      const out: Record<string, unknown> = {}
+      for (const ns of ['ui', 'page_home']) {
+        const file = resolve(base, `${ns}.json`)
+        this.addWatchFile(file)
+        const data = JSON.parse(readFileSync(file, 'utf8'))
+        if (released) stripBetaKeys(data, betaKeyTest(beta))
+        out[ns] = data
+      }
+      return `export const bootEnLocales = JSON.parse(${JSON.stringify(JSON.stringify(out))})`
+    },
+  }
+}
+
 /** The locale folders copied to `assets/locales` (unhashed file names, loaded by i18next). */
 /**
  * Cloudflare Web Analytics: cookieless visit counts for the published sites (no consent banner
@@ -87,8 +205,9 @@ const CF_WEB_ANALYTICS_TOKENS: Record<string, string> = {
   'gi-beta73.github.io': 'ec971696b247424ca782ce28157bc5af',
   'stellaroptimizer.com': 'cb9d851f67d541428fdf3ef910d61702',
 }
-/** The site search engines treat as the original (canonical links, sitemap): the beta site */
-const CANONICAL_HOST = 'gi-beta73.github.io'
+/** The site search engines show (canonical links, sitemap): the released one, not the beta */
+const PUBLIC_HOST = 'stellaroptimizer.com'
+const BETA_HOST = 'gi-beta73.github.io'
 // the beacon finds its config by the data-cf-beacon attribute when inserted this way
 const CF_BEACON_INLINE = `(() => {
   try {
@@ -142,8 +261,8 @@ function hashLocales() {
 
 /**
  * This build's id: in the app (__GO_BUILD_ID__), in version.json (what the live site serves, never
- * cached) and in sw.js (a new id makes a new service worker: it drops the old cache and takes over,
- * and the page reloads onto the new build). See src/app/updateCheck.ts.
+ * cached) and in sw.js (a new id makes a new service worker, which takes over when the update
+ * notice's Reload asks for it or once the open pages are closed). See src/app/updateCheck.ts.
  */
 const buildId = Date.now().toString(36)
 /** The release this build is: the newest entry of the changelog (tools/site/release.mjs adds them) */
@@ -198,13 +317,17 @@ export default defineConfig(({ command }) => ({
       cacheDir: resolve(__dirname, '../../node_modules/.cache/go-webp'),
     }),
     coreStatsPlugin(),
+    changelogSummaryPlugin(),
+    bootLocalesPlugin(),
+    inlineSmallCssPlugin(),
     buildVersionPlugin(),
     // the engine code's hash: saved Team optimize results are reused only with the same code
     engineVersionPlugin(resolve(__dirname, '../../engine/packages')),
     cloudflareWebAnalyticsPlugin(),
     // static landing pages (/<name>-optimizer/, /optimizers/), sitemap.xml and robots.txt
     seoPagesPlugin({
-      siteUrl: `https://${CANONICAL_HOST}/`,
+      siteUrl: `https://${released ? PUBLIC_HOST : BETA_HOST}/`,
+      publicSiteUrl: `https://${PUBLIC_HOST}/`,
       siteName: 'Stellar Optimizer',
       bodyEndHtml: `<script>${CF_BEACON_INLINE}</script>`,
       upcoming: new Set(beta.characters),
@@ -294,6 +417,26 @@ export default defineConfig(({ command }) => ({
     assetsInlineLimit: (file: string) =>
       file.includes('/libs/gi/assets/') ? false : undefined,
     rolldownOptions: {
+      output: {
+        // Keep the initial boot graph compact (a couple of well-sized chunks instead of 25+ tiny
+        // micro-chunks that amplify CDN cold-miss tail latency on first load).
+        codeSplitting: {
+          groups: [
+            {
+              name: 'vendor',
+              test: /node_modules/,
+              tags: ['$initial'],
+              priority: 20,
+            },
+            {
+              name: 'app-core',
+              test: /[\\/](libs|engine)[\\/]/,
+              tags: ['$initial'],
+              priority: 10,
+            },
+          ],
+        },
+      },
       treeshake: {
         // Workspace libraries are imported through barrel files (`export * from ...`). Declaring
         // them side-effect free lets the bundler drop re-exports a chunk does not use, so the
@@ -302,7 +445,8 @@ export default defineConfig(({ command }) => ({
         // bootstrap, and gi/ui's index (it imports the global App.scss). Keep this list in sync
         // when adding a bare `import './x'` to a lib.
         moduleSideEffects: (id: string, external: boolean) => {
-          if (external || !id.includes('/libs/')) return undefined
+          if (external || (!id.includes('/libs/') && !id.includes('/engine/')))
+            return undefined
           if (/\.(css|scss|sass)(\?|$)/.test(id)) return true
           if (/\/libs\/gi\/i18n\/src\/(index|i18n)\.tsx?$/.test(id)) return true
           if (id.endsWith('/libs/gi/ui/src/index.ts')) return true
@@ -316,7 +460,7 @@ export default defineConfig(({ command }) => ({
     watch: false,
     globals: true,
     environment: 'jsdom',
-    include: ['src/**/*.{test,spec}.{js,mjs,cjs,ts,mts,cts,jsx,tsx}'],
+    ...testTier('src/**/*', 'ts,tsx'),
     reporters: ['default'],
     coverage: {
       reportsDirectory: '../../coverage/apps/frontend',

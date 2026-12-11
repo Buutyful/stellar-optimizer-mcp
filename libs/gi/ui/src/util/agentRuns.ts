@@ -27,6 +27,8 @@ export interface AgentRunMember {
   /** runMainStatsText: sands / goblet / circlet */
   mainStats: string
   energyRecharge?: number
+  /** The Energy Recharge the run asked of it (the ER calculator's target or the manual minimum); kept since December 2026 */
+  energyNeeded?: number
 }
 
 export interface AgentRun {
@@ -40,6 +42,12 @@ export interface AgentRun {
   search: string
   settings: Record<string, unknown>
   constellations: Partial<Record<CharacterKey, number>>
+  /** Each member's talents (normal attack, skill, burst); not kept before December 2026 */
+  talents?: Partial<Record<CharacterKey, [number, number, number]>>
+  /** The written rotation it played, when the team's page uses one */
+  rotation?: string
+  /** The first rotation, when the team's page writes one apart from the loop; kept since December 2026 */
+  opener?: string
   dps: number | null
   damage: number
   rotationSeconds: number | null
@@ -59,12 +67,16 @@ export interface AgentComparisonPath {
   /** The rotation it was played with, when not the team's own */
   rotation?: string
   seconds?: number
+  /** Members whose Energy Recharge target these copies lower: `[from, to]` in % */
+  energyLowered?: Partial<Record<CharacterKey, [number, number]>>
 }
 
 /** One constellation or refinement on its own */
 export interface AgentComparisonSingle {
   dps: number
   unmet?: boolean
+  /** Members whose Energy Recharge target this copy lowers: `[from, to]` in % */
+  energyLowered?: Partial<Record<CharacterKey, [number, number]>>
 }
 
 /** An Investment comparison: the best ways to spend each number of pulls, from a result */
@@ -89,6 +101,8 @@ export interface AgentComparison {
     cons: Record<number, AgentComparisonSingle>
     sig: Record<number, AgentComparisonSingle>
   }[]
+  /** Every set of copies up to `pulls`, each one played, when the comparison was asked for all */
+  points?: AgentComparisonPath[]
 }
 
 export interface StoredAgentRuns {

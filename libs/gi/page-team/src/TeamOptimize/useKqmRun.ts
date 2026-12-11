@@ -353,12 +353,20 @@ export function kqmBackgroundReplayOf(
   gender: GenderKey,
   i18n: i18n,
   teamId: string,
-  teamOpt: TeamOpt
+  teamOpt: TeamOpt,
+  /** A rotation not saved yet (the writer's draft); absent: the tab's saved one */
+  draft?: Pick<
+    ReturnType<typeof kqmRotationReplayOptions>,
+    'text' | 'opener' | 'timing' | 'frameData'
+  >
 ) {
   try {
-    const options = kqmRotationReplayOptions(
-      kqmReplayArgs(database, gender, i18n, teamId, teamOpt)
-    )
+    const options = {
+      ...kqmRotationReplayOptions(
+        kqmReplayArgs(database, gender, i18n, teamId, teamOpt)
+      ),
+      ...draft,
+    }
     return options.text.trim() ? backgroundKqmReplay(options) : undefined
   } catch (e) {
     console.error(e)

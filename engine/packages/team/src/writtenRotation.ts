@@ -1,5 +1,9 @@
-import type { RotationEnergy } from '@genshin-optimizer/engine/energy'
+import type {
+  CritContextReader,
+  RotationEnergy,
+} from '@genshin-optimizer/engine/energy'
 import {
+  burstCycle,
   everyNthBursts,
   type FrameData,
   firstRotations,
@@ -77,6 +81,11 @@ export interface KqmReplayInput {
   calculate?: RotationCalculation
   /** Given the counted play and the rotations it holds, for a caller that reads more of it */
   onPlay?: (sim: SimulationResult, rotations: number) => void
+  /**
+   * The Burst cadence to play (`measuredEnergy` measuring one); absent: the tab's Automatic ER
+   * cadence (`kqmBurstEvery`, `teamBurstEvery`)
+   */
+  burstEvery?: Partial<Record<CharacterKey, number>>
 }
 
 /*
@@ -85,12 +94,12 @@ export interface KqmReplayInput {
  */
 
 /**
- * An ER calculator's "Burst: Every 2nd" / "Every 3rd": members whose Burst plays only every Nth
- * rotation (`energySource === 'calculator'`); undefined when every member bursts every rotation.
- * A cadence the calculator filled in from the rotation plays too, as its Energy is counted: an
- * optional "Q?" it counts every 2nd rotation plays every 2nd. One past `MAX_LOOPS` rotations does
- * not: that "Q?" is one its cooldown skips as played already (once in 12.2 rotations), and played
- * again as "every 12th" the rotation would be repeated 12 times over for the same result.
+ * Automatic ER's Burst cadence (`energySource === 'calculator'`): members whose Burst plays only
+ * every Nth rotation, as the calculator measured the rotation (`measuredEnergy`: an optional "Q?"
+ * it counts every 2nd rotation plays every 2nd), or as set by hand; undefined when every member
+ * bursts every rotation.
+ * One past `MAX_LOOPS` rotations does not: that "Q?" is one its cooldown skips as played already
+ * (once in 12.2 rotations), and played as "every 12th" the rotation would be repeated 12 times.
  */
 function burstEveryOf(
   energySource: TeamOpt['energySource'] | undefined,
@@ -100,21 +109,46 @@ function burstEveryOf(
   const every = Object.fromEntries(
     Object.entries(calculator.members).map(([k, m]) => {
       const n = m?.burstEvery ?? 1
-      return [
-        k,
-        m?.edited?.includes('burstEvery') || Math.round(n) <= MAX_LOOPS ? n : 1,
-      ]
+      return [k, Math.round(n) <= MAX_LOOPS ? n : 1]
     })
   ) as Partial<Record<CharacterKey, number>>
   return Object.values(every).some((n) => n !== 1) ? every : undefined
 }
 
-/** KQM theorycrafting's ER calculator "Burst: Every 2nd / 3rd / Skip" per member */
+/**
+ * A cadence the ER calculator counts per counted rotation, in the written rotation's copies
+ * (`share` of them: an opener counted from the start is one of the rotations, not a copy; a "Q?"
+ * every 2nd of First 4 is every 2.7th counted rotation, still every 2nd of its 3 copies)
+ */
+const inCopies = (
+  burstEvery: Partial<Record<CharacterKey, number>>,
+  share: number
+) =>
+  Object.fromEntries(
+    Object.entries(burstEvery).map(([k, n]) => [k, (n ?? 1) * share])
+  ) as Partial<Record<CharacterKey, number>>
+
+/**
+ * The written rotation's copies per counted rotation: below 1 when the opener, counted from the
+ * start, is one of the counted rotations (`inCopies`). A cadence the ER calculator counts per
+ * counted rotation, times this, is how often the written rotation plays the Burst.
+ */
+export function writtenCopyShare(
+  timing: RotationTimingSettings,
+  hasOpener: boolean
+) {
+  const first = firstRotations(timing)
+  return hasOpener && first && first > 1 && openerIsCounted(timing)
+    ? (first - 1) / first
+    : 1
+}
+
+/** KQM theorycrafting's Automatic ER Burst cadence per member */
 export function kqmBurstEvery(kqm: TeamOptKqm | undefined) {
   return burstEveryOf(kqm?.energySource, kqm?.energyCalculator)
 }
 
-/** Team optimize's ER calculator "Burst: Every 2nd / 3rd / Skip" per member */
+/** Team optimize's Automatic ER Burst cadence per member */
 export function teamBurstEvery(teamOpt: TeamOpt | undefined) {
   return burstEveryOf(teamOpt?.energySource, teamOpt?.energyCalculator)
 }
@@ -190,15 +224,32 @@ export type SimTeam = {
 /** Automatic opener when only a repeat was written. */
 function withoutOpeningBursts(steps: RotationStep[]): RotationStep[] {
   const strip = (actions: RotationAction[]): RotationAction[] => {
-    const omittedGroups = new Set(
-      actions
-        .filter((a) => a.kind === 'burst' && a.group !== undefined)
-        .map((a) => a.group)
-    )
+    const omittedGroups = new Set<number>()
     return actions.flatMap((a) => {
-      if (a.inGroup !== undefined && omittedGroups.has(a.inGroup)) return []
-      if (a.kind === 'burst') return strip(a.otherwise ?? [])
-      return [{ ...a, optional: true }]
+      if (a.inGroup !== undefined && omittedGroups.has(a.inGroup)) {
+        if (a.group !== undefined) omittedGroups.add(a.group)
+        return []
+      }
+      if (a.kind === 'burst') {
+        if (a.group !== undefined) omittedGroups.add(a.group)
+        // (its fallback in its place, in the group the Burst was in: "[E? Q/N3 : N2]")
+        return strip(a.otherwise ?? []).map((x) =>
+          a.inGroup !== undefined && x.inGroup === undefined
+            ? { ...x, inGroup: a.inGroup }
+            : x
+        )
+      }
+      // (a Burst in a Skill's fallback, "tE/Q", "[E? N1 : Q]", is left out too)
+      const otherwise = a.otherwise && strip(a.otherwise)
+      const alone = !!a.otherwise && !otherwise?.length && !a.leadText
+      return [
+        {
+          ...a,
+          optional: true,
+          otherwise: otherwise?.length ? otherwise : undefined,
+          ...(alone && { text: a.text.slice(0, a.text.indexOf('/')) }),
+        },
+      ]
     })
   }
   return steps.flatMap((step) => {
@@ -240,6 +291,8 @@ function prepareWritten({
   timelineOnly,
   sacrificial = true,
   energyWaits,
+  energySkills,
+  energySkips,
 }: {
   /** The KQM tab's: its own switches are the states where no attack sets one (`current` absent) */
   kqm?: boolean
@@ -253,6 +306,10 @@ function prepareWritten({
   sacrificial?: boolean
   /** Bursts waiting for their Energy (`SimulationRequest.energyWaits`, `replayWithEnergy`) */
   energyWaits?: Partial<Record<CharacterKey, number[]>>
+  /** Skills used again before Bursts with no Energy on its way (`SimulationRequest.energySkills`) */
+  energySkills?: Partial<Record<CharacterKey, number[]>>
+  /** Optional Bursts left out short of Energy (`SimulationRequest.energySkips`) */
+  energySkips?: Partial<Record<CharacterKey, number[]>>
   /** Record the enemy's auras over time (the writer's timeline; never KQM's many replays) */
   auraTimeline?: boolean
   /** The enemy can't be frozen (default: as the tab's enemy is, `tabEnemyFreezeImmune`) */
@@ -318,10 +375,6 @@ function prepareWritten({
     const empty: UnplayedRotation = { rotation }
     return { empty }
   }
-  // (a Burst every Nth rotation: N written rotations played as one, timing edits kept per copy)
-  const nth = burstEvery ? everyNthBursts(rotation, burstEvery) : undefined
-  const edits = frameOverrides(rotation, timing.edits)
-  const loops = nth?.loops ?? 1
   // (the writer's and Team optimize's own play: the pace it keeps, as KQM counts it, or the first
   // few rotations from the start when chosen)
   const steady = repeats === undefined
@@ -333,13 +386,43 @@ function prepareWritten({
     (startingEmpty === 'first' ||
       (startingEmpty === 'checks' && !!first && !opener.trim()) ||
       openerIsCounted(timing))
-  /** The written rotations counted from the start (each played copy is `loops` of them) */
-  const fromStart =
-    first === undefined
-      ? undefined
-      : openerCounted
-        ? 1 + (first - 1) * loops
-        : first * loops
+  // (a Burst every Nth rotation: written rotations played as copies, timing edits kept per copy,
+  // each copy a rotation: the steady pace's 4, the last 2 counted, a Burst every 3rd or rarer
+  // counted over a whole cycle of it after the same warm-up; the first few counted from the
+  // start: just those)
+  const pace =
+    first === undefined ? (steady ? STEADY_REPEATS : repeats) : undefined
+  const cycle =
+    burstEvery && pace !== undefined ? burstCycle(rotation, burstEvery) : 1
+  const countCopies = pace !== undefined && pace >= 2 && cycle >= 2
+  /** The rotations the steady pace counts, the last of those played */
+  const paceCounted = countCopies
+    ? Math.max(STEADY_COUNTED, cycle)
+    : STEADY_COUNTED
+  const copies =
+    first !== undefined
+      ? first - (openerCounted ? 1 : 0)
+      : countCopies
+        ? Math.max(0, pace - STEADY_COUNTED) + paceCounted
+        : undefined
+  // (from no Energy, counted from the start with no opener written: the first rotation, its
+  // Bursts left out, stands for the counted play's first copy, the copies after it its next ones)
+  const strippedFirst =
+    startingEmpty === 'checks' && !!first && openerCounted && !opener.trim()
+  const nth = burstEvery
+    ? everyNthBursts(
+        rotation,
+        !strippedFirst && copies !== undefined && first && copies < first
+          ? inCopies(burstEvery, copies / first)
+          : burstEvery,
+        copies,
+        strippedFirst ? 1 : 0
+      )
+    : undefined
+  const edits = frameOverrides(rotation, timing.edits)
+  const loops = nth?.loops ?? 1
+  /** The written rotations counted from the start */
+  const fromStart = first
   const sampleCount = rotationSamples(
     team.members,
     kitModels,
@@ -363,7 +446,18 @@ function prepareWritten({
       : edits,
     swapFrames: timing.swapFrames,
     frameData,
-    repeats: first ?? (steady ? STEADY_REPEATS : repeats),
+    repeats:
+      first === undefined
+        ? countCopies && nth
+          ? 1
+          : steady
+            ? STEADY_REPEATS
+            : repeats
+        : nth
+          ? openerCounted
+            ? 2
+            : 1
+          : first,
     keep:
       keep === 'play' || startingEmpty === 'checks'
         ? 'play'
@@ -373,10 +467,15 @@ function prepareWritten({
             ? 'last2'
             : keep,
     openerCounted,
-    skipOptionalBursts: !!startingEmpty,
+    ...(countCopies && nth && { countCopies: true, keepLast: paceCounted }),
+    // (the first few from no Energy: only the opener can't afford an optional Burst)
+    skipOptionalBursts:
+      startingEmpty === 'checks' && first ? 'opener' : !!startingEmpty,
     auraTimeline,
     sacrificial,
     ...(energyWaits && { energyWaits }),
+    ...(energySkills && { energySkills }),
+    ...(energySkips && { energySkips }),
     freezeImmune: freezeImmune ?? tabEnemyFreezeImmune(database, teamId, kqm),
     innateAura:
       innateAura === undefined
@@ -385,40 +484,59 @@ function prepareWritten({
   }
   return { options, sampleCount, finish }
 
-  function finish(sim: ReturnType<typeof simulateRotationSamples>) {
-    const own =
-      current ??
-      ((owner: SimBuffOwner, path: string[]) =>
-        (kqm ? kqmConditional : ownConditional)(
-          database,
-          teamId,
-          members,
-          owner,
-          path
-        ))
+  /**
+   * The play's actions and waits by their step in the written rotation (`index`), as the timeline
+   * and the timing edits read them: the copies `everyNthBursts` plays run on past its last step
+   */
+  function writtenSteps(sim: SimulationResult): SimulationResult {
+    if (!nth) return sim
+    const step = <A extends { index?: number }>(a: A): A =>
+      a.index === undefined ? a : { ...a, index: nth.index[a.index] }
+    return {
+      ...sim,
+      actions: sim.actions.map(step),
+      ...(sim.waits && { waits: sim.waits.map(step) }),
+    }
+  }
+
+  function finish(played: ReturnType<typeof simulateRotationSamples>) {
+    const sim = writtenSteps(played)
+    const { current: own, explicitGear } = writtenAttackReader({
+      current,
+      kqm,
+      database,
+      teamId,
+      members,
+    })
     const attacksOf = () =>
-      timelineOnly
-        ? {}
-        : rotationAttacks(sim, own, [], undefined, !kqm && !current)
+      timelineOnly ? {} : rotationAttacks(sim, own, [], undefined, explicitGear)
+    /** The written rotations the play counts (the steady pace's, or the first few) */
+    const countedRotations =
+      fromStart ?? (countCopies && nth ? paceCounted : STEADY_COUNTED * loops)
     if (!steady)
       return {
         rotation,
         sim,
         own,
+        explicitGear,
         attacks: attacksOf(),
         counted: undefined,
+        countedRotations,
         loops,
         fromStart,
       }
-    const counted = fromStart ?? STEADY_COUNTED * loops
+    const counted = countedRotations
     return {
       rotation,
       // (what the timeline shows: the last of the two counted; the first few, all of them)
       sim: first ? sim : lastRotation(sim),
       own,
+      // (how its attacks carry gear states: a timeline reading a hit's attack keeps them so too)
+      explicitGear,
       // per rotation: the hits of those counted, averaged
       attacks: perRotation(attacksOf(), counted),
       counted: { sim, rotations: counted, openerCounted },
+      countedRotations,
       loops,
       fromStart,
     }
@@ -431,8 +549,10 @@ interface UnplayedRotation {
   rotation: ReturnType<typeof parseRotation>
   sim?: never
   own?: never
+  explicitGear?: never
   attacks?: never
   counted?: never
+  countedRotations?: never
   loops?: never
   fromStart?: never
 }
@@ -464,10 +584,15 @@ export function simulateWrittenWithPlay(args: WrittenOptions): {
   if (prepared.empty) return { played: prepared.empty }
   const { options, sampleCount, finish } = prepared
   const { members, gear, constellations } = args.team
-  const repeats = options.repeats ?? 1
+  // (the rotations played: each copy one when counted so, `countCopies`)
+  const rotations = options.countCopies
+    ? (options.rotation.copies?.length ?? 1)
+    : (options.repeats ?? 1)
+  const kept = options.keepLast ?? 2
   const shared =
     options.keep === 'last2' &&
-    repeats >= 2 &&
+    rotations >= kept &&
+    rotations >= 2 &&
     !(
       args.sacrificial !== false &&
       members.some((m) => isSacrificialWeapon(gear[m]?.weapon))
@@ -486,7 +611,7 @@ export function simulateWrittenWithPlay(args: WrittenOptions): {
     { ...options, keep: 'play' },
     sampleCount
   )
-  return { played: finish(keptRotations(play, repeats - 2)), play }
+  return { played: finish(keptRotations(play, rotations - kept)), play }
 }
 
 export async function simulateWrittenAsync(
@@ -548,6 +673,34 @@ export function writtenWaits(result: WrittenRotation) {
     .sort((a, b) => b.seconds - a.seconds)
   const seconds = waits.reduce((n, w) => n + w.seconds, 0)
   return seconds >= 0.2 ? { seconds, waits } : undefined
+}
+/**
+ * What a written play's attacks carry their buff states against (`rotationAttacks`): the given
+ * states, else the KQM tab's or the members' own; its energy trace's CRIT contexts take the same
+ */
+export function writtenAttackReader({
+  current,
+  kqm,
+  database,
+  teamId,
+  members,
+}: Pick<
+  WrittenOptions,
+  'current' | 'kqm' | 'database' | 'teamId' | 'members'
+>): CritContextReader {
+  return {
+    current:
+      current ??
+      ((owner, path) =>
+        (kqm ? kqmConditional : ownConditional)(
+          database,
+          teamId,
+          members,
+          owner,
+          path
+        )),
+    explicitGear: !kqm && !current,
+  }
 }
 /** A conditional's state as the member (or the team) has it set */
 export function ownConditional(

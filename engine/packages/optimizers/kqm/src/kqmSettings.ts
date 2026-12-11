@@ -71,6 +71,10 @@ export const isLimitedFiveStar = (key: CharacterKey) =>
   key !== 'Aloy' &&
   !STANDARD_FIVE_STARS.has(key)
 
+/** A limited 5★ of the free constellation event: one constellation of one of them costs no pull */
+export const hasFreeConstellation = (key: CharacterKey) =>
+  FREE_CONSTELLATION_FIVE_STARS.has(key)
+
 /**
  * The constellation a KQM build uses unless the team sets one, independent of the saved
  * character: 4★ C6; the Traveler C6 (its constellations are free in the game); standard 5★ C2;

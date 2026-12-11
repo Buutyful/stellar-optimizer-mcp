@@ -12,7 +12,7 @@ import type {
 import {
   compareTeamKqm,
   kqmBuildWorkers,
-  kqmLockedWeapon,
+  kqmLockedWeapons,
   kqmSetsId,
   kqmWeaponData,
 } from '@genshin-optimizer/engine/optimizers/kqm'
@@ -291,7 +291,8 @@ export function KqmCompare({
   // (a pick's rankings are a full search's: only the quick run's own leave options out)
   const screenedOut = (view.rankings[characterKey] ? view : result)
     .screenedOut?.[characterKey]
-  const locked = !!kqmLockedWeapon(characterKey, runSettings.kqm)
+  // (locked to several, the select picks among them: only to one, there is no other)
+  const locked = kqmLockedWeapons(characterKey, runSettings.kqm)?.length === 1
   const lockedLine = t('teamOpt.kqm.weaponLocked', 'Weapon locked')
   const selectSx = compactFieldSx
   const equipment = (
@@ -1287,15 +1288,29 @@ export function RankList<O extends RankOption>({
             <Tooltip
               arrow
               title={
-                (option.shortfalls ?? [])
-                  .map(
-                    (s) =>
-                      `${statName(s.path.at(-1) ?? '')}: ${artifactStatValue(s.path.at(-1) ?? '', s.value)} / ${artifactStatValue(s.path.at(-1) ?? '', s.min)}`
+                option.shortfalls?.length ? (
+                  <Box component="span" sx={{ display: 'grid' }}>
+                    {option.shortfalls.map((s, k) => (
+                      // (whose: a teammate's ER can hang on this member's weapon, Favonius' particles)
+                      <span key={k}>
+                        {s.characterKey && (
+                          <>
+                            <CharacterName
+                              characterKey={s.characterKey}
+                              gender={gender}
+                            />
+                            {' · '}
+                          </>
+                        )}
+                        {`${statName(s.path.at(-1) ?? '')}: ${artifactStatValue(s.path.at(-1) ?? '', s.value)} / ${artifactStatValue(s.path.at(-1) ?? '', s.min)}`}
+                      </span>
+                    ))}
+                  </Box>
+                ) : (
+                  t(
+                    'teamOpt.kqm.optionFurther',
+                    'Further from the team’s requirements than the chosen build'
                   )
-                  .join(' · ') ||
-                t(
-                  'teamOpt.kqm.optionFurther',
-                  'Further from the team’s requirements than the chosen build'
                 )
               }
             >

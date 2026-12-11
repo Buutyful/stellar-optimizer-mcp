@@ -1,9 +1,11 @@
+import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import {
   allCharacterKeys,
   allElementKeys,
   allWeaponKeys,
 } from '@genshin-optimizer/gi/consts'
 import { z } from 'zod'
+import type { TeamOptAttack } from './TeamOpt'
 
 const character = z.enum(allCharacterKeys)
 const frame = z.number().nonnegative()
@@ -34,8 +36,16 @@ const event = z.discriminatedUnion('kind', [
     amount: amount.nonnegative(),
     character,
     drainDelay: frame.optional(),
+    /** Written optional ("Q?") or played as a fallback ("tE/Q"): left out, not waited for, when short of Energy */
+    optional: z.literal(true).optional(),
   }),
-  z.object({ kind: z.literal('favonius'), frame, character }),
+  z.object({
+    kind: z.literal('favonius'),
+    frame,
+    character,
+    /** Its hit's CRIT context: its key in the trace's `critHits` and the calculator's `favoniusCrit` */
+    crit: z.string().optional(),
+  }),
   z.object({
     kind: z.literal('weapon'),
     frame,
@@ -63,5 +73,20 @@ export const energyTimelineSchema = z.object({
   opening: energyTraceSchema.optional(),
 })
 export type TeamEnergyEvent = z.infer<typeof event>
-export type TeamEnergyTrace = z.infer<typeof energyTraceSchema>
-export type TeamEnergyTimeline = z.infer<typeof energyTimelineSchema>
+/** A Favonius hit's CRIT context: who deals it and its attack (buff states, reaction contributors) */
+export interface TeamEnergyCritHit {
+  key: string
+  characterKey: CharacterKey
+  attack: TeamOptAttack
+}
+export type TeamEnergyTrace = z.infer<typeof energyTraceSchema> & {
+  /**
+   * Its Favonius hits' CRIT contexts, what their chances are worked out from for some builds:
+   * kept while it is in use, never saved (its events keep their keys)
+   */
+  critHits?: TeamEnergyCritHit[]
+}
+export type TeamEnergyTimeline = {
+  rotation?: TeamEnergyTrace
+  opening?: TeamEnergyTrace
+}

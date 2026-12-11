@@ -125,6 +125,9 @@
       "@genshin-optimizer/gi/page-team/import": [
         "./libs/gi/page-team/src/TeamLinkImport.tsx"
       ],
+      "@genshin-optimizer/gi/page-team/report": [
+        "./libs/gi/page-team/src/runs/report/index.ts"
+      ],
       "@genshin-optimizer/gi/page-team/runs": [
         "./libs/gi/page-team/src/runs/RunHistoryPage.tsx"
       ],

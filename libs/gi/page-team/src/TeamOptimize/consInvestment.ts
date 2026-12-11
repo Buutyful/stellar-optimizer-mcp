@@ -39,6 +39,46 @@ export interface ConsPoint {
   unmet?: boolean
   /** Auto-adapted rotation text when a deterministic rotation-changing con beat the base rotation */
   autoRotation?: string
+  /** Inventory mode: each member's Energy Recharge target (%) with these upgrades */
+  energyNeeded?: Partial<Record<CharacterKey, number>>
+}
+
+/**
+ * How far (in points) a member's Energy Recharge target must fall before the kept artifacts are
+ * worth flagging: the measured misses were 18 and 52 points (Mitya C1)
+ */
+export const ENERGY_RELIEF_MIN = 5
+
+/** A member whose Energy Recharge target the upgrades lower (in %) */
+export interface EnergyRelief {
+  key: CharacterKey
+  from: number
+  to: number
+}
+
+const tenths = (value: number) => Math.round(value * 10) / 10
+
+/**
+ * The members whose Energy Recharge target `point` lowers from `base`'s by `ENERGY_RELIEF_MIN` or
+ * more. Inventory mode keeps the base's artifacts, which still carry the old target: a Team
+ * optimize run at these upgrades moves it into damage stats and finds more (Mitya C1: +43% run,
+ * +25% estimated).
+ */
+export function energyRelief(
+  base: Pick<ConsPoint, 'energyNeeded'> | undefined,
+  point: Pick<ConsPoint, 'energyNeeded'> | undefined
+): EnergyRelief[] {
+  const before = base?.energyNeeded
+  const after = point?.energyNeeded
+  if (!before || !after) return []
+  return (Object.entries(before) as [CharacterKey, number][]).flatMap(
+    ([key, from]) => {
+      const to = after[key]
+      return to !== undefined && from - to >= ENERGY_RELIEF_MIN
+        ? [{ key, from: tenths(from), to: tenths(to) }]
+        : []
+    }
+  )
 }
 
 /** Damage per second, or per rotation when its length is unknown */
@@ -320,6 +360,8 @@ export interface InvestmentPlan {
     sig: Record<number, Record<number, InvestmentEval>>
   }
   maxBudget: number
+  /** With `every`: every set of copies up to `maxBudget`, each one played */
+  all?: InvestmentPath[]
 }
 
 /**
@@ -341,6 +383,7 @@ export async function planInvestments({
   topK = 5,
   margin = 0.015,
   most = 6,
+  every = false,
   concurrency = 1,
   evaluate,
   cache = new Map<string, InvestmentEval>(),
@@ -361,6 +404,8 @@ export async function planInvestments({
   topK?: number
   margin?: number
   most?: number
+  /** Play every set of copies up to the budget, none skipped, and return them all (`all`) */
+  every?: boolean
   /** How many evaluations to run in parallel (typically `kqmInvestmentConcurrency()`) */
   concurrency?: number
   evaluate: (state: InvestmentState) => Promise<InvestmentEval | undefined>
@@ -589,10 +634,12 @@ export async function planInvestments({
   // Phase 2: find top-K evaluated paths at each budget `1..budget` in parallel waves with pruning
   const byBudget: Record<number, InvestmentPath[]> = {}
   const bestByCost: InvestmentPath[] = [basePath]
+  const all: InvestmentPath[] = []
+  const tries = every ? Number.POSITIVE_INFINITY : most
   const allocationCounts = investmentAllocationCounts(consRoom, sigRoom, budget)
   let frontier: InvestmentState[] = [basePath]
   const statesAt = (cost: number): InvestmentState[] => {
-    if (allocationCounts[cost] <= EXHAUSTIVE_ALLOCATIONS)
+    if (every || allocationCounts[cost] <= EXHAUSTIVE_ALLOCATIONS)
       return investmentAllocations(consRoom, sigRoom, cost).map(
         ({ consDelta, sigDelta }) => ({
           cons: baseCons.map((c, i) => c + consDelta[i]),
@@ -625,7 +672,7 @@ export async function planInvestments({
       const key = investmentStateKey(state)
       const cached = known.get(key)?.ev ?? cache.get(key)
       if (cached && !known.has(key)) remember(state, cost, cached)
-      const guess = cached?.dps ?? estimate(state)
+      const guess = cached?.dps ?? estimate(state) ?? (every ? 0 : undefined)
       return guess === undefined ? [] : [{ state, guess, exact: cached }]
     })
     candidates.sort(
@@ -646,15 +693,15 @@ export async function planInvestments({
 
     let tried = 0
     let pendingIdx = 0
-    while (tried < most && pendingIdx < pending.length) {
+    while (tried < tries && pendingIdx < pending.length) {
       if (isCancelled()) return undefined
       const bar = evaluated[topK - 1]
-      const threshold = bar && !bar.unmet ? bar.dps : undefined
+      const threshold = !every && bar && !bar.unmet ? bar.dps : undefined
       // Collect up to `workers` surviving candidates for one parallel wave
       const wave: typeof candidates = []
       while (
         wave.length < workers &&
-        tried + wave.length < most &&
+        tried + wave.length < tries &&
         pendingIdx < pending.length
       ) {
         const c = pending[pendingIdx]
@@ -688,6 +735,7 @@ export async function planInvestments({
       .slice(0, BEAM)
       .map((c) => c.state)
 
+    if (every) all.push(...evaluated)
     const top = evaluated.slice(0, topK)
     byBudget[cost] = top
     if (top[0]) bestByCost.push(top[0])
@@ -711,6 +759,7 @@ export async function planInvestments({
     bestByCost,
     singles: { cons: singleCons, sig: singleSig },
     maxBudget: budget,
+    ...(every ? { all } : {}),
   }
 }
 
@@ -804,6 +853,7 @@ export async function evaluateInventoryInvestment({
   text,
   autoCandidates,
   rotation,
+  alwaysReplay,
   isCancelled,
 }: {
   database: ArtCharDatabase
@@ -820,6 +870,8 @@ export async function evaluateInventoryInvestment({
   autoCandidates?: string[]
   /** Team Optimize's saved written rotation metadata (for replaying written or alt rotations) */
   rotation?: InvestRotationMeta
+  /** Play the rotation with nothing raised too: the base's Energy Recharge targets, measured alike */
+  alwaysReplay?: boolean
   isCancelled?: () => boolean
 }): Promise<ConsPoint | undefined> {
   return runInvestmentInPool(
@@ -842,6 +894,7 @@ export async function evaluateInventoryInvestment({
       rotation,
       text,
       autoCandidates,
+      alwaysReplay,
     },
     isCancelled
   )

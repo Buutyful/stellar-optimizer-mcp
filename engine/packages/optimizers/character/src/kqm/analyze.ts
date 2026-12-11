@@ -1,5 +1,8 @@
 import type { SubstatKey } from '@genshin-optimizer/gi/consts'
 import { allSubstatKeys } from '@genshin-optimizer/gi/consts'
+import { addLinTerm, createCanonicalizer, finalizeLin } from './analyzeCanon.js'
+import type { DagArg, DagStmt, FoldedNode } from './analyzeConvex.js'
+import { createDominanceProver, resolveConvexAdd } from './analyzeConvex.js'
 
 const START = 'const x0=0'
 const RETURN = /;\nreturn \[([^\]]*)\]\s*$/
@@ -12,17 +15,9 @@ const CD_IDX = allSubstatKeys.indexOf('critDMG_')
 const CR_BIT = 1 << CR_IDX
 const CD_BIT = 1 << CD_IDX
 
-type Arg = { kind: 'const'; value: number } | { kind: 'ref'; id: number }
-
-type Stmt =
-  | { op: 'read'; col: number }
-  | { op: 'add'; args: Arg[] }
-  | { op: 'mul'; args: Arg[] }
-  | { op: 'min'; args: Arg[] }
-  | { op: 'max'; args: Arg[] }
-  | { op: 'threshold'; val: Arg; thr: Arg; pass: Arg; fail: Arg }
-  | { op: 'res'; arg: Arg }
-  | { op: 'sum_frac'; a: Arg; b: Arg }
+type Arg = DagArg
+type Stmt = DagStmt
+type Folded = FoldedNode
 
 export interface KqmFormulaDag {
   stmts: Stmt[]
@@ -185,28 +180,6 @@ export interface KqmFormulaAnalysis {
   critConcave: boolean
 }
 
-type Folded =
-  | { kind: 'const'; value: number }
-  | {
-      kind: 'lin'
-      c: number
-      /** term id (negative = substat bit index `-(subIdx + 1)`, non-negative = stmt id) -> weight */
-      terms: Map<number, number>
-      mask: number
-      nonMonoMask: number
-      lo: number
-      hi: number
-    }
-  | {
-      kind: 'op'
-      mask: number
-      nonMonoMask: number
-      lo: number
-      hi: number
-      /** Exact crit shape when `mask & (CR_BIT | CD_BIT)` is non-zero */
-      critKind: 'none' | 'crClamp' | 'critFactor' | 'bad'
-    }
-
 const FLAT_PAIRS: readonly [SubstatKey, SubstatKey][] = [
   ['atk', 'atk_'],
   ['hp', 'hp_'],
@@ -216,14 +189,58 @@ const FLAT_PAIRS: readonly [SubstatKey, SubstatKey][] = [
 const rangeOf = (f: Folded): [number, number] =>
   f.kind === 'const' ? [f.value, f.value] : [f.lo, f.hi]
 
-const mulRange = (w: number, lo: number, hi: number): [number, number] =>
-  w >= 0 ? [w * lo, w * hi] : [w * hi, w * lo]
+const analysisCache = new WeakMap<
+  KqmFormulaDag,
+  Map<string, KqmFormulaAnalysis>
+>()
 
 /**
  * Constant-folds all non-substat columns (`baseStats` for fixed sets/main-stats, with substats
  * kept symbolic over `[baseStats[col], +inf)`) and proves exact structural properties.
+ *
+ * When every substat base value is non-negative, caches the analysis proven over `[0, +inf)` per
+ * `(dag, non-substat base values, rollValue)`: any monotonicity / dominance property proven over
+ * `[0, +inf)` holds identically over every tighter `[baseStats[col], +inf)`.
  */
 export function analyzeKqmFormula(
+  dag: KqmFormulaDag,
+  baseStats: Float64Array,
+  rollValue: readonly number[]
+): KqmFormulaAnalysis {
+  const { colSubBit } = dag
+  let allSubNonNeg = true
+  for (let j = 0; j < colSubBit.length; j++) {
+    if (colSubBit[j] && baseStats[j] < 0) {
+      allSubNonNeg = false
+      break
+    }
+  }
+  if (allSubNonNeg) {
+    let byNonSub = analysisCache.get(dag)
+    if (!byNonSub) {
+      byNonSub = new Map()
+      analysisCache.set(dag, byNonSub)
+    }
+    const parts: number[] = []
+    for (let j = 0; j < colSubBit.length; j++)
+      if (!colSubBit[j]) parts.push(baseStats[j])
+    for (let i = 0; i < rollValue.length; i++) parts.push(rollValue[i])
+    const key = parts.join(',')
+    let cached = byNonSub.get(key)
+    if (!cached) {
+      const zeroSubBase = new Float64Array(baseStats.length)
+      for (let j = 0; j < colSubBit.length; j++)
+        if (!colSubBit[j]) zeroSubBase[j] = baseStats[j]
+      cached = analyzeKqmFormulaCore(dag, zeroSubBase, rollValue)
+      if (byNonSub.size >= 64) byNonSub.clear()
+      byNonSub.set(key, cached)
+    }
+    if (cached.monotone) return cached
+  }
+  return analyzeKqmFormulaCore(dag, baseStats, rollValue)
+}
+
+function analyzeKqmFormulaCore(
   dag: KqmFormulaDag,
   baseStats: Float64Array,
   rollValue: readonly number[]
@@ -251,59 +268,8 @@ export function analyzeKqmFormula(
   const liveDeps: number[][] = new Array(n)
   const boundaryLinByStmt: number[][] = new Array(n)
   const directNonLinMaskByStmt = new Int32Array(n)
-
-  const addLinTerm = (
-    terms: Map<number, number>,
-    key: number,
-    weight: number
-  ) => {
-    if (weight === 0) return
-    const next = (terms.get(key) ?? 0) + weight
-    if (Math.abs(next) <= 1e-15) terms.delete(key)
-    else terms.set(key, next)
-  }
-
-  const finalizeLin = (c: number, terms: Map<number, number>): Folded => {
-    if (terms.size === 0) return { kind: 'const', value: c }
-    let mask = 0
-    let nonMonoMask = 0
-    let lo = c
-    let hi = c
-    for (const [key, w] of terms) {
-      if (key < 0) {
-        const subIdx = -key - 1
-        const bit = 1 << subIdx
-        mask |= bit
-        if (w < 0) {
-          nonMonoMask |= bit
-          lo = Number.NEGATIVE_INFINITY
-          hi =
-            hi === Number.POSITIVE_INFINITY
-              ? Number.POSITIVE_INFINITY
-              : hi + w * subMin[subIdx]
-        } else {
-          lo =
-            lo === Number.NEGATIVE_INFINITY
-              ? Number.NEGATIVE_INFINITY
-              : lo + w * subMin[subIdx]
-          hi = Number.POSITIVE_INFINITY
-        }
-      } else {
-        const node = folded[key]
-        if (node.kind === 'const') {
-          lo += w * node.value
-          hi += w * node.value
-          continue
-        }
-        mask |= node.mask
-        const [nLo, nHi] = mulRange(w, node.lo, node.hi)
-        lo = Number.isNaN(lo + nLo) ? Number.NEGATIVE_INFINITY : lo + nLo
-        hi = Number.isNaN(hi + nHi) ? Number.POSITIVE_INFINITY : hi + nHi
-        nonMonoMask |= w < 0 ? node.mask : node.nonMonoMask
-      }
-    }
-    return { kind: 'lin', c, terms, mask, nonMonoMask, lo, hi }
-  }
+  const canon = createCanonicalizer(n, folded)
+  const dominanceProver = createDominanceProver(stmts, folded, subMin, canon.id)
 
   const recordConsumed = (owner: number, arg: Arg, deps: number[]) => {
     if (arg.kind !== 'ref') return
@@ -383,6 +349,7 @@ export function analyzeKqmFormula(
             lo: subMin[subIdx],
             hi: Number.POSITIVE_INFINITY,
           }
+          canon.internLin(i, 0, terms)
         } else {
           folded[i] = { kind: 'const', value: baseStats[s.col] }
         }
@@ -398,15 +365,32 @@ export function analyzeKqmFormula(
             c += f.c
             for (const [k, w] of f.terms) addLinTerm(terms, k, w)
           } else if (a.kind === 'ref') {
-            addLinTerm(terms, a.id, 1)
+            addLinTerm(terms, canon.id[a.id], 1)
           }
         }
-        const lin = finalizeLin(c, terms)
+        const convex = resolveConvexAdd(
+          c,
+          terms,
+          stmts,
+          folded,
+          subMin,
+          dominanceProver,
+          canon.id
+        )
+        if (convex) {
+          folded[i] = convex.node
+          liveDeps[i] = convex.deps
+          directNonLinMaskByStmt[i] |= convex.directNonLinMask
+          canon.internConvexAdd(i, c, terms)
+          break
+        }
+        const lin = finalizeLin(c, terms, folded, subMin)
         folded[i] = lin
         if (lin.kind === 'lin') {
           const deps: number[] = []
           for (const k of lin.terms.keys()) if (k >= 0) deps.push(k)
           liveDeps[i] = deps
+          canon.internLin(i, lin.c, lin.terms)
         }
         break
       }
@@ -431,19 +415,23 @@ export function analyzeKqmFormula(
           if (f.kind === 'lin') {
             const terms = new Map<number, number>()
             for (const [k, w] of f.terms) addLinTerm(terms, k, w * constFactor)
-            const lin = finalizeLin(f.c * constFactor, terms)
+            const lin = finalizeLin(f.c * constFactor, terms, folded, subMin)
             folded[i] = lin
             if (lin.kind === 'lin') {
               const deps: number[] = []
               for (const k of lin.terms.keys()) if (k >= 0) deps.push(k)
               liveDeps[i] = deps
+              canon.internLin(i, lin.c, lin.terms)
             }
             break
           }
           if (a.kind === 'ref') {
-            const terms = new Map<number, number>([[a.id, constFactor]])
-            folded[i] = finalizeLin(0, terms)
-            liveDeps[i] = [a.id]
+            const cid = canon.id[a.id]
+            const terms = new Map<number, number>([[cid, constFactor]])
+            const lin = finalizeLin(0, terms, folded, subMin)
+            folded[i] = lin
+            liveDeps[i] = [cid]
+            if (lin.kind === 'lin') canon.internLin(i, lin.c, lin.terms)
             break
           }
         }
@@ -498,6 +486,7 @@ export function analyzeKqmFormula(
         }
         liveDeps[i] = deps
         folded[i] = { kind: 'op', mask, nonMonoMask, lo, hi, critKind }
+        canon.internMul(i, constFactor, dynArgs)
         break
       }
       case 'min':
@@ -561,6 +550,7 @@ export function analyzeKqmFormula(
         }
         liveDeps[i] = deps
         folded[i] = { kind: 'op', mask, nonMonoMask, lo, hi, critKind }
+        canon.internMinMax(i, s.op, hasConst, constAcc, dynArgs)
         break
       }
       case 'threshold': {
@@ -569,7 +559,10 @@ export function analyzeKqmFormula(
         if (isConst(val) && isConst(thr)) {
           const chosen = val.value >= thr.value ? s.pass : s.fail
           folded[i] = getArg(chosen)
-          if (chosen.kind === 'ref') liveDeps[i] = [chosen.id]
+          if (chosen.kind === 'ref') {
+            liveDeps[i] = [chosen.id]
+            canon.alias(i, chosen.id)
+          }
           break
         }
         const pass = getArg(s.pass)
@@ -601,6 +594,7 @@ export function analyzeKqmFormula(
           hi: Math.max(passHi, failHi),
           critKind: mask & (CR_BIT | CD_BIT) ? 'bad' : 'none',
         }
+        canon.internOp(i, s)
         break
       }
       case 'res': {
@@ -620,6 +614,7 @@ export function analyzeKqmFormula(
           hi: Number.POSITIVE_INFINITY,
           critKind: a.mask & (CR_BIT | CD_BIT) ? 'bad' : 'none',
         }
+        canon.internOp(i, s)
         break
       }
       case 'sum_frac': {
@@ -658,6 +653,7 @@ export function analyzeKqmFormula(
           hi,
           critKind: mask & (CR_BIT | CD_BIT) ? 'bad' : 'none',
         }
+        canon.internOp(i, s)
         break
       }
     }

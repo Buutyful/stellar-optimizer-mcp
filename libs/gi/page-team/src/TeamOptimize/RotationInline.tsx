@@ -1,12 +1,12 @@
 import type { KqmBuild } from '@genshin-optimizer/engine/optimizers/kqm'
 import type {
-  RotationAction,
   RotationMember,
   RotationStep,
 } from '@genshin-optimizer/engine/sim'
 import {
   isSacrificialWeapon,
   parseRotation,
+  writtenStepTexts,
 } from '@genshin-optimizer/engine/sim'
 import type { TeamOptMember } from '@genshin-optimizer/engine/team'
 import {
@@ -49,6 +49,7 @@ import {
   FIRST_ROTATIONS,
   firstRotations,
   openerCounted,
+  RotationsCountedTip,
   RotationsDropdown,
   STEADY_RANGE,
 } from './RotationTiming'
@@ -60,6 +61,7 @@ import {
   useWriterOpen,
   WriterQuickRow,
 } from './RotationWriter'
+import { actionCode, writtenWords } from './rotationCodes'
 import {
   applyWritten,
   useMemberNames,
@@ -517,8 +519,8 @@ export function RotationInline({
             opacity: stale ? 0.55 : 1,
           }}
         >
-          {warnings.map((w) => (
-            <Typography key={w} variant="body2" color="warning.main">
+          {warnings.map((w, i) => (
+            <Typography key={`${i}:${w}`} variant="body2" color="warning.main">
               {w}
             </Typography>
           ))}
@@ -526,76 +528,6 @@ export function RotationInline({
       )}
     </Box>
   )
-}
-
-/** An optional action's alternative, as written ("/N3") */
-const otherwiseCode = (a: RotationAction): string =>
-  a.otherwise?.length ? `/${a.otherwise.map(actionCode).join('')}` : ''
-
-/** Its written movement ("[movement=4]") */
-const movementCode = (a: RotationAction): string =>
-  a.movement !== undefined ? `[movement=${a.movement}]` : ''
-
-/** An action as the writer's short code */
-const actionCode = (a: RotationAction): string => {
-  switch (a.kind) {
-    case 'skill':
-      return `${a.hold ? 'hE' : 'E'}${a.stacks ? `[stacks=${a.stacks}]` : ''}${movementCode(a)}${a.optional ? '?' : ''}${otherwiseCode(a)}`
-    case 'burst':
-      return `Q${movementCode(a)}${a.optional ? '?' : ''}${otherwiseCode(a)}`
-    case 'dash':
-      return `D${movementCode(a)}${a.optional ? '?' : ''}${otherwiseCode(a)}`
-    default:
-      return `${baseCode(a)}${movementCode(a)}`
-  }
-}
-
-/** An action's short code without its movement */
-const baseCode = (a: RotationAction): string => {
-  switch (a.kind) {
-    case 'normal':
-      return a.from
-        ? `N${a.from}-${a.from + (a.count ?? 1) - 1}`
-        : `N${a.count ?? 1}`
-    case 'charged':
-      return a.cancel
-        ? 'CA[cancel]'
-        : a.weakspot
-          ? 'CA[weakspot]'
-          : a.beams
-            ? `CA[beams=${a.beams}]`
-            : a.bullets
-              ? `CA[bullets=${a.bullets}]`
-              : a.spins
-                ? `C${a.spins}${a.final ? 'F' : ''}`
-                : 'CA'
-    case 'plunge':
-      return `${a.height === 'high' ? 'HP' : a.height === 'low' ? 'LP' : 'P'}${
-        a.collision
-          ? a.collision === 1
-            ? '[collision]'
-            : `[collision=${a.collision}]`
-          : ''
-      }`
-    case 'jump':
-      return 'J'
-    case 'wait': {
-      // (as written when it reads well: W90f, W1.5; else seconds to 2 decimals, never 0.0166…)
-      const seconds = a.count ?? 0
-      const frames = Math.round(seconds * 60)
-      if (a.walk)
-        return /^WK(\d+(\.\d{1,2})?f?)?$/i.test(a.text ?? '')
-          ? a.text
-          : `WK${frames}f`
-      return /^W\d+(\.\d{1,2})?f?$/i.test(a.text ?? '')
-        ? a.text
-        : Math.abs(frames - seconds * 60) < 1e-6 && frames % 6
-          ? `W${frames}f`
-          : `W${+seconds.toFixed(2)}`
-    }
-    default:
-      return a.text
-  }
 }
 
 /** The rotation in use, read as its steps: who acts (in their element's colour), then what */
@@ -618,6 +550,12 @@ export function RotationReadout({
   const parsed = useMemo(() => parseRotation(text, names), [text, names])
   const openerSteps = useMemo(
     () => (opener.trim() ? parseRotation(opener, names).steps : []),
+    [opener, names]
+  )
+  // (each step's actions as written, as the writer has them: a group or a repeat stays one)
+  const written = useMemo(() => writtenStepTexts(text, names), [text, names])
+  const openerWritten = useMemo(
+    () => (opener.trim() ? writtenStepTexts(opener, names) : []),
     [opener, names]
   )
   const nameOf = (ck: CharacterKey) =>
@@ -670,6 +608,7 @@ export function RotationReadout({
                 {i > 0 && <Arrow />}
                 <Step
                   step={step}
+                  written={openerWritten[i]}
                   name={nameOf(step.characterKey)}
                   muted={!counted}
                 />
@@ -688,6 +627,7 @@ export function RotationReadout({
           {i > 0 && <Arrow />}
           <Step
             step={step}
+            written={written[i]}
             name={nameOf(step.characterKey)}
             muted={first === 1 && counted && !!openerSteps.length}
           />
@@ -723,8 +663,8 @@ export function RotationReadout({
           arrow
           title={
             <Box component="span" sx={{ display: 'grid', gap: 0.25 }}>
-              {parsed.warnings.map((w) => (
-                <span key={w}>{w}</span>
+              {parsed.warnings.map((w, i) => (
+                <span key={`${i}:${w}`}>{w}</span>
               ))}
             </Box>
           }
@@ -754,13 +694,19 @@ export function Arrow() {
 /** One step: the member, then their actions in the writer's codes */
 function Step({
   step,
+  written,
   name,
   muted,
 }: {
   step: RotationStep
+  /** Its actions as written (`writtenStepTexts`); absent: as parsed */
+  written?: string
   name: string
   muted?: boolean
 }) {
+  const codes = written
+    ? writtenWords(written).map((w) => w.replace(/\s+/g, ' '))
+    : step.actions.map(actionCode)
   return (
     <Box
       component="span"
@@ -799,7 +745,7 @@ function Step({
         >
           {name}
         </Box>
-        {step.actions.map((a, j) => (
+        {codes.map((code, j) => (
           <Box
             key={j}
             component="span"
@@ -811,7 +757,7 @@ function Step({
               letterSpacing: '0.01em',
             }}
           >
-            {actionCode(a)}
+            {code}
           </Box>
         ))}
       </Box>
@@ -918,29 +864,7 @@ export function RotationsSetting({
     defaultValue: 'Steady DPS (rot {{from}}–{{to}})',
     ...STEADY_RANGE,
   })
-  const tip = (
-    <Box component="span" sx={{ display: 'grid', gap: 1 }}>
-      <span>
-        <Box component="strong" sx={{ display: 'block' }}>
-          {steadyLabel}
-        </Box>
-        {t('teamOpt.timing.steadyTip', {
-          defaultValue:
-            'The default. Played {{to}} times in a row, rotations {{from}}–{{to}} averaged: the pace once cooldowns carry over.',
-          ...STEADY_RANGE,
-        })}
-      </span>
-      <span>
-        <Box component="strong" sx={{ display: 'block' }}>
-          {t('teamOpt.timing.firstTipTitle', 'First 1–6 rotations')}
-        </Box>
-        {t(
-          'teamOpt.timing.firstTip',
-          'Counted from the start, every cooldown ready, like a timed challenge.'
-        )}
-      </span>
-    </Box>
-  )
+  const tip = <RotationsCountedTip steadyLabel={steadyLabel} />
   return (
     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
       <FieldLabel tip={tip}>

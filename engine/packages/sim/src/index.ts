@@ -1,7 +1,7 @@
 export { actionFrameDefaults, FRAME_ACTIONS } from './actionFrames'
 export { Cooldowns } from './cooldowns'
 export { ENERGY_CALC_SOURCE, energyCalcData } from './energyCalcData'
-export { everyNthBursts, MAX_LOOPS } from './everyNth'
+export { burstCycle, everyNthBursts, MAX_LOOPS } from './everyNth'
 export { isFrostbreathReaction } from './frostbreath'
 export {
   GEAR_KEYS,
@@ -20,10 +20,19 @@ export type {
   ParsedRotation,
   RotationAction,
   RotationActionKind,
+  RotationCopy,
   RotationMember,
   RotationStep,
 } from './parse'
-export { memberSteps, parseRotation, swapRotationMembers } from './parse'
+export {
+  memberSteps,
+  parseRotation,
+  stepHead,
+  swapRotationMembers,
+  writtenParts,
+  writtenStepTexts,
+  writtenSteps,
+} from './parse'
 export { actionVariants } from './parseActions'
 export { icdTracker } from './reactionIcd'
 export type { AuraTrace } from './reactionTables'
@@ -34,6 +43,7 @@ export {
   REACTION_NAMES,
   rotationAttacks,
   rotationBuffDefaults,
+  sampledAttacks,
 } from './rotationAttacks'
 export { needsRotationCalculation } from './rotationCalculation'
 export {
@@ -43,6 +53,8 @@ export {
 } from './rotationSamples'
 export type { RotationSpan } from './rotationSpans'
 export { rotationSpans } from './rotationSpans'
+export type { SyntaxNode } from './rotationSyntax'
+export { compactText, nodeWord, stepSyntax } from './rotationSyntax'
 export type { RotationWordStep } from './rotationWords'
 export { rotationWords, wordsRotationText } from './rotationWords'
 export { isSacrificialWeapon } from './sacrificial'
@@ -93,6 +105,7 @@ export type {
   SimContext,
   SimGear,
   SimHit,
+  SimMeter,
   SimResourceWindow,
 } from './types'
 export { defineKit, FPS } from './types'

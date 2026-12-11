@@ -6,6 +6,7 @@ import type {
   ElementWithPhyKey,
   InfusionAuraElementKey,
   KqmCustomStandard,
+  KqmOwnRolls,
   KqmStandardKey,
   LocationCharacterKey,
   MultiOptHitModeKey,
@@ -281,6 +282,18 @@ export interface TeamOptEnergyCalculator {
   timeline?: TeamEnergyTimeline
   /** Encounter inputs set by hand: the written rotation no longer fills them in */
   edited?: 'electroInterval'[]
+  /**
+   * Each Favonius hit's CRIT chance by its context's key (the traces' `critHits`) for the members'
+   * builds, filled in with the rotation's inputs; a run's builds have their own. Absent or
+   * missing a key: 50%
+   */
+  favoniusCrit?: Record<string, number>
+}
+
+/** A weapon a member is locked to (`TeamOptKqm.lockedWeapons`), at a refinement (absent: the weapon's, `TeamOptKqm.refinements`) */
+export interface TeamOptLockedWeapon {
+  key: WeaponKey
+  refinement?: number
 }
 
 /** KQM mode's settings */
@@ -322,16 +335,20 @@ export interface TeamOptKqm {
    */
   fullSearch?: boolean
   /**
-   * The artifact standard (absent: KQM Standards); a number is Custom: how many of the set's 45
-   * rolls land on wanted stats (with more set: `KqmCustomStandard`)
+   * The artifact standard (absent: KQM Standards); Custom: each substat's rolls (`KqmOwnRolls`),
+   * or saved before those, how many of the set's 45 rolls land on wanted stats (a number, or
+   * `KqmCustomStandard` with more set)
    */
-  standard?: KqmStandardKey | number | KqmCustomStandard
+  standard?: KqmStandardKey | number | KqmCustomStandard | KqmOwnRolls
   /**
    * The artifact standard set per member instead (a member without one: `standard`). Absent: the
    * team's one standard
    */
   memberStandards?: Partial<
-    Record<CharacterKey, KqmStandardKey | number | KqmCustomStandard>
+    Record<
+      CharacterKey,
+      KqmStandardKey | number | KqmCustomStandard | KqmOwnRolls
+    >
   >
   energySource?: 'manual' | 'calculator'
   energyCalculator?: TeamOptEnergyCalculator
@@ -376,10 +393,15 @@ export interface TeamOptKqm {
   /** A refinement per weapon, over the default for its source and rarity */
   refinements?: Partial<Record<WeaponKey, number>>
   /**
-   * A weapon per member that its builds always use, whatever the weapon list (at its refinement
-   * above); absent: the search chooses among the list's
+   * Per member, the weapons its builds use (the search picks among them), whatever the weapon
+   * list; absent: the search chooses among the list's
    */
-  lockedWeapons?: Partial<Record<CharacterKey, WeaponKey>>
+  lockedWeapons?: Partial<Record<CharacterKey, TeamOptLockedWeapon[]>>
+  /**
+   * Per member, the artifact sets its builds use (4 pieces of one, or 2 + 2 of two), whatever the
+   * set list; absent: the list's
+   */
+  lockedSets?: Partial<Record<CharacterKey, ArtifactSetKey[]>>
   /**
    * Per member, its signature weapon (gi/consts `signatureWeapons`): its builds use it at this
    * refinement (1–5, over `lockedWeapons`), or never (0). A team's own: a KQM version's choice,

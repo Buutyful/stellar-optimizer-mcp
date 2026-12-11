@@ -59,6 +59,8 @@ export interface SimHit {
   path: string[]
   tag: HitTag
   element: HitElement
+  /** false: no damage (gcsim's zero-damage hit, for what triggers on a hit): no attack of its own */
+  damage?: false
   /** Applies its element (durability > 0): can trigger reactions */
   applies?: boolean
   /** Skill damage that cannot trigger Composed (e.g. Mona's A1 phantom). */
@@ -210,6 +212,12 @@ export interface SimResourceDisplay {
   about?: string
 }
 
+/** A kit meter's value now (`KitModel.meters`): shown on the timeline as a resource */
+export interface SimMeter extends SimResourceDisplay {
+  name: string
+  value: number
+}
+
 /** A kit resource's value during [start, end): shown on the timeline, never a conditional */
 export interface SimResourceWindow extends SimResourceDisplay {
   owner: CharacterKey
@@ -330,6 +338,8 @@ export interface SimContext {
   endDewBoost(): void
   /** Bursts every Dendro Core now (Kaveh): each blooms a frame later, owned by its creator */
   ruptureDendroCores(): void
+  /** Keeps a Polestar Field up for `duration` frames from now, without a Stellar-Conduct (Mitya's Beacons) */
+  holdPolestarField(duration: number): void
   /** Converts live Dendro Cores into Seeds of Deceit and suppresses new cores for `duration` frames. */
   suppressCores(duration: number): number
   /** Forces a Moondrift Harmony immediately (Linnea C2) with all Hydro/Geo members as contributors. */
@@ -608,8 +618,20 @@ export interface KitModel<S = unknown> {
   ): void
   observesDamage?(ctx: SimContext, state: S, hit: SimHit): boolean
   onNightsoulBurst?(ctx: SimContext, state: S): void
-  /** Read the actual resource at this frame without changing the kit state. */
-  nightsoul?(ctx: SimContext, state: S): { active: boolean; points: number }
+  /**
+   * Read the actual resource at this frame without changing the kit state (`max`: its gauge's
+   * most, for the timeline's Nightsoul meter)
+   */
+  nightsoul?(
+    ctx: SimContext,
+    state: S
+  ): { active: boolean; points: number; max?: number }
+  /**
+   * Its meters on the timeline (gauges the game shows, as `SimContext.resource` records them):
+   * read every frame with a light context (`now` and `constellation`) and never changing the kit
+   * state, so a meter that moves on its own between events (a drain, a ticker) reads true
+   */
+  meters?(ctx: SimContext, state: S): SimMeter[]
   onNightsoulConsume?(
     ctx: SimContext,
     state: S,

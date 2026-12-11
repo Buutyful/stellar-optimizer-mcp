@@ -4,6 +4,7 @@ import {
   energyMethod,
   energySkillConstellation,
   energyWeaponPerBurst,
+  HIT_MARKED,
   isCalcEnergyWeapon,
   isFavonius,
   shortBurstOf,
@@ -26,6 +27,7 @@ import type {
 } from '@genshin-optimizer/gi/db'
 import { teamOptEnergyRotationFields } from '@genshin-optimizer/gi/db'
 import { useDBMeta } from '@genshin-optimizer/gi/db-ui'
+import { getCharEle } from '@genshin-optimizer/gi/stats'
 import { CharacterName, WeaponName } from '@genshin-optimizer/gi/ui'
 import AddIcon from '@mui/icons-material/Add'
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded'
@@ -50,7 +52,7 @@ import {
 } from '@mui/material'
 import type { Theme } from '@mui/material/styles'
 import type { ReactNode } from 'react'
-import { useEffect, useMemo, useState } from 'react'
+import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ENERGY_HELP } from './energyCalcHelp'
 import type { EnergyGear } from './energyEstimate'
@@ -58,6 +60,7 @@ import { energyEstimate, kqmEnergyGear } from './energyEstimate'
 import { MemberAvatar } from './MemberAvatar'
 import { TimedErExplainer } from './TimedErNotice'
 import {
+  controlSx,
   EmptyLine,
   focusSx,
   insetSx,
@@ -79,21 +82,33 @@ const menuProps = {
   sx: (theme: Theme) => ({ zIndex: calculatorDrawerZ(theme) + 10 }),
 }
 
+/** Automatic ER: the calculator shows what the rotation gives, nothing in it can be changed */
+const ReadOnly = createContext(false)
+
+/** The fight's settings: kept on the team in Automatic ER too (the rest is the rotation's) */
+export type EnergyFight = Pick<
+  TeamOptEnergyCalculator,
+  'clearTime' | 'enemyParticles' | 'rng'
+>
+
 /**
- * The ER calculator shared by Inventory and KQM. After the calculation method come the member
- * tabs, each with the ER it needs, then the chosen
+ * The ER calculator shared by Inventory and KQM. After the calculation method and the opponent
+ * the whole team faces come the member tabs, each with the ER it needs, then the chosen
  * member's energy, nothing folded away: where its energy comes from against what its Bursts spend
  * (why it needs that much), its skills and Burst, its time on the field and who catches its
- * particles, and the extra energy (Favonius, energy weapons, bonus); then the opponent the whole
- * team faces, and last a tip for filling it in for that character. The numbers follow ERC 7.3.
+ * particles, and the extra energy (Favonius, energy weapons, bonus); last a tip for filling it in
+ * for that character. The numbers follow ERC 7.3.
  */
 export function KqmEnergyCalculator({
   members,
   kqm,
   gear: gearProp,
   settings,
-  setSettings,
+  setSettings: setSettingsProp,
   fromRotation = false,
+  readOnly = false,
+  mode,
+  setFight,
 }: {
   members: TeamOptMember[]
   /** KQM's settings: the members' constellations and the weapons they may use */
@@ -106,12 +121,27 @@ export function KqmEnergyCalculator({
   setSettings: (
     update: (previous: TeamOptEnergyCalculator) => TeamOptEnergyCalculator
   ) => void
+  /** Automatic ER: worked out from the rotation alone, shown but not changed here */
+  readOnly?: boolean
+  /** Automatic or Manual, switched here too (absent: only `readOnly`'s note) */
+  mode?: { automatic: boolean; onChange: (automatic: boolean) => void }
+  /** Automatic ER: the fight's settings changed here all the same (absent: they follow `readOnly`) */
+  setFight?: (fight: EnergyFight) => void
 }) {
   const { t } = useTranslation(['page_team', 'charNames_gen'])
   const keys = members.map((m) => m.characterKey)
+  const setSettings: typeof setSettingsProp = (update) => {
+    if (!readOnly) setSettingsProp(update)
+  }
   const [chosen, setChosen] = useState<CharacterKey | undefined>(keys[0])
   const [explainerOpen, setExplainerOpen] = useState(false)
   const shown = chosen && keys.includes(chosen) ? chosen : keys[0]
+  const fightOnly = readOnly && !!setFight
+  const setOpponent: typeof setSettingsProp = (update) => {
+    if (!fightOnly) return setSettings(update)
+    const { clearTime, enemyParticles, rng } = update(settings)
+    setFight({ clearTime, enemyParticles, rng })
+  }
   const method = energyMethod(settings)
   const methodStatus = timedEnergyStatus(keys, settings)
   const methodLabel = t('teamOpt.kqm.calc.method', 'Calculation method')
@@ -194,151 +224,239 @@ export function KqmEnergyCalculator({
     })
 
   return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
-      <Box>
-        <Label
-          aside={
-            <Link
-              component="button"
-              type="button"
-              onClick={() => setExplainerOpen(true)}
-              sx={{ fontSize: 12, ml: 'auto', ...focusSx }}
-            >
-              {t('teamOpt.timedEr.how', 'How it works')}
-            </Link>
-          }
-        >
-          {methodLabel}
-        </Label>
-        <TimedErExplainer
-          open={explainerOpen}
-          onClose={() => setExplainerOpen(false)}
-        />
-        <Box sx={{ width: '100%', maxWidth: 360 }}>
-          <Segmented
-            aria-label={methodLabel}
-            value={method}
-            fullWidth
-            onChange={(method) =>
-              setSettings((previous) => ({ ...previous, method }))
-            }
-            options={[
-              {
-                value: 'average',
-                label: t('teamOpt.kqm.calc.methodAverage', 'Rotation average'),
-              },
-              {
-                value: 'timed',
-                label: t('teamOpt.kqm.calc.methodTimed', 'Timed rotation'),
-                disabled: methodStatus === 'noRotation' && method !== 'timed',
-              },
-            ]}
-          />
-        </Box>
-        <Box
-          sx={{
-            mt: 0.625,
-            display: 'flex',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            gap: 0.75,
-          }}
-        >
-          <Typography
-            role="status"
+    <ReadOnly.Provider value={readOnly}>
+      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+        {(readOnly || mode) && (
+          <Box
+            role="note"
             sx={{
-              fontSize: 12,
-              color:
-                method === 'timed' && methodStatus !== 'ready'
-                  ? 'warning.main'
-                  : 'text.secondary',
+              display: 'flex',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              columnGap: 1.5,
+              rowGap: 1,
+              px: 1.5,
+              py: 1,
+              borderRadius: tokens.radius.control,
+              bgcolor: tokens.inset,
             }}
           >
-            {methodHelp}
-          </Typography>
-          {method === 'timed' &&
-            methodStatus === 'editedSources' &&
-            fromRotation && (
+            {mode && (
+              <Segmented
+                size="small"
+                aria-label={t('teamOpt.energy.modeLabel', 'ER requirements')}
+                value={mode.automatic ? 'auto' : 'manual'}
+                onChange={(value) => mode.onChange(value === 'auto')}
+                options={[
+                  {
+                    value: 'auto',
+                    label: t('teamOpt.energy.auto', 'Automatic'),
+                  },
+                  {
+                    value: 'manual',
+                    label: t('teamOpt.energy.manual', 'Manual'),
+                  },
+                ]}
+              />
+            )}
+            <Typography
+              sx={{
+                flex: 1,
+                minWidth: 200,
+                fontSize: 12.5,
+                color: 'text.secondary',
+              }}
+            >
+              {!readOnly
+                ? t(
+                    'teamOpt.kqm.calc.manualNote',
+                    'Manual: the inputs below are yours to set.'
+                  )
+                : fightOnly
+                  ? mode
+                    ? t(
+                        'teamOpt.kqm.calc.fightShort',
+                        'The members’ energy is worked out from the rotation as it is now. The opponent is yours to set.'
+                      )
+                    : t(
+                        'teamOpt.kqm.calc.fight',
+                        'Automatic: the members’ energy is worked out from the rotation as it is now (choose Manual to change it). The opponent is yours to set.'
+                      )
+                  : mode
+                    ? t(
+                        'teamOpt.kqm.calc.readOnlyShort',
+                        'Everything here is worked out from the rotation as it is now.'
+                      )
+                    : t(
+                        'teamOpt.kqm.calc.readOnly',
+                        'Automatic: everything here is worked out from the rotation as it is now. Choose Manual to change it.'
+                      )}
+            </Typography>
+          </Box>
+        )}
+        <Box>
+          <Label
+            aside={
               <Link
                 component="button"
                 type="button"
-                sx={{ fontSize: 12, minHeight: 24, ...focusSx }}
-                onClick={() =>
-                  setSettings((previous) => {
-                    const members = { ...previous.members }
-                    for (const key of keys) {
-                      const member = members[key]
-                      if (!member) continue
-                      members[key] = {
-                        ...member,
-                        edited: member.edited?.filter(
-                          (field) => field === 'burstEvery'
-                        ),
-                        weaponEnergyTriggers: 0,
-                      }
-                    }
-                    return { ...previous, members, edited: undefined }
-                  })
-                }
+                onClick={() => setExplainerOpen(true)}
+                sx={{ fontSize: 12, ml: 'auto', ...focusSx }}
               >
-                {t('teamOpt.kqm.calc.methodUseRotation', 'Use rotation inputs')}
+                {t('teamOpt.timedEr.how', 'How it works')}
               </Link>
-            )}
-        </Box>
-      </Box>
-      <Box
-        role="tablist"
-        aria-label={t('teamOpt.kqm.calc.members', 'Members')}
-        sx={{
-          display: 'grid',
-          gap: 1,
-          gridTemplateColumns: {
-            xs: 'repeat(2, minmax(0, 1fr))',
-            sm: `repeat(${Math.min(4, Math.max(1, members.length))}, minmax(0, 1fr))`,
-          },
-        }}
-      >
-        {members.map(({ characterKey }) => (
-          <NeedTile
-            key={characterKey}
-            characterKey={characterKey}
-            estimate={estimate}
-            selected={characterKey === shown}
-            onClick={() => setChosen(characterKey)}
+            }
+          >
+            {methodLabel}
+          </Label>
+          <TimedErExplainer
+            open={explainerOpen}
+            onClose={() => setExplainerOpen(false)}
           />
-        ))}
-      </Box>
-
-      {shown && (
-        <MemberEnergy
-          key={shown}
-          characterKey={shown}
-          keys={keys}
-          gear={gear}
-          isKqm={!!kqm}
-          settings={settings}
-          member={settings.members[shown]}
-          rotationTime={settings.rotationTime}
-          estimate={estimate}
-          updateMember={updateMember}
-          fromRotation={fromRotation}
-          onUseRotation={() =>
-            setSettings((previous) => {
-              const { edited: _edited, ...member } = previous.members[shown]!
-              return {
-                ...previous,
-                members: { ...previous.members, [shown]: member },
+          <Box sx={{ width: '100%', maxWidth: 360 }}>
+            <Segmented
+              aria-label={methodLabel}
+              value={method}
+              fullWidth
+              onChange={(method) =>
+                setSettings((previous) => ({ ...previous, method }))
               }
-            })
-          }
-        />
-      )}
+              options={[
+                {
+                  value: 'average',
+                  label: t(
+                    'teamOpt.kqm.calc.methodAverage',
+                    'Rotation average'
+                  ),
+                  disabled: readOnly,
+                },
+                {
+                  value: 'timed',
+                  label: t('teamOpt.kqm.calc.methodTimed', 'Timed rotation'),
+                  disabled:
+                    readOnly ||
+                    (methodStatus === 'noRotation' && method !== 'timed'),
+                },
+              ]}
+            />
+          </Box>
+          <Box
+            sx={{
+              mt: 0.625,
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              gap: 0.75,
+            }}
+          >
+            <Typography
+              role="status"
+              sx={{
+                fontSize: 12,
+                color:
+                  method === 'timed' && methodStatus !== 'ready'
+                    ? 'warning.main'
+                    : 'text.secondary',
+              }}
+            >
+              {methodHelp}
+            </Typography>
+            {method === 'timed' &&
+              methodStatus === 'editedSources' &&
+              fromRotation && (
+                <Link
+                  component="button"
+                  type="button"
+                  sx={{ fontSize: 12, minHeight: 24, ...focusSx }}
+                  onClick={() =>
+                    setSettings((previous) => {
+                      const members = { ...previous.members }
+                      for (const key of keys) {
+                        const member = members[key]
+                        if (!member) continue
+                        members[key] = {
+                          ...member,
+                          edited: member.edited?.filter(
+                            (field) => field === 'burstEvery'
+                          ),
+                          weaponEnergyTriggers: 0,
+                        }
+                      }
+                      return { ...previous, members, edited: undefined }
+                    })
+                  }
+                >
+                  {t(
+                    'teamOpt.kqm.calc.methodUseRotation',
+                    'Use rotation inputs'
+                  )}
+                </Link>
+              )}
+          </Box>
+        </Box>
+        <ReadOnly.Provider value={readOnly && !fightOnly}>
+          <Opponent
+            settings={settings}
+            setSettings={setOpponent}
+            fightOnly={fightOnly}
+            electro={
+              settings.electroInterval > 0 ||
+              keys.filter((key) => getCharEle(key) === 'electro').length >= 2
+            }
+          />
+        </ReadOnly.Provider>
+        <Box
+          role="tablist"
+          aria-label={t('teamOpt.kqm.calc.members', 'Members')}
+          sx={{
+            display: 'grid',
+            gap: 1,
+            gridTemplateColumns: {
+              xs: 'repeat(2, minmax(0, 1fr))',
+              sm: `repeat(${Math.min(4, Math.max(1, members.length))}, minmax(0, 1fr))`,
+            },
+          }}
+        >
+          {members.map(({ characterKey }) => (
+            <NeedTile
+              key={characterKey}
+              characterKey={characterKey}
+              estimate={estimate}
+              selected={characterKey === shown}
+              onClick={() => setChosen(characterKey)}
+            />
+          ))}
+        </Box>
 
-      <Opponent settings={settings} setSettings={setSettings} />
+        {shown && (
+          <MemberEnergy
+            key={shown}
+            characterKey={shown}
+            keys={keys}
+            gear={gear}
+            isKqm={!!kqm}
+            settings={settings}
+            member={settings.members[shown]}
+            rotationTime={settings.rotationTime}
+            estimate={estimate}
+            updateMember={updateMember}
+            fromRotation={fromRotation}
+            onUseRotation={() =>
+              setSettings((previous) => {
+                const { edited: _edited, ...member } = previous.members[shown]!
+                return {
+                  ...previous,
+                  members: { ...previous.members, [shown]: member },
+                }
+              })
+            }
+          />
+        )}
 
-      {/* the chosen member's tip, last */}
-      {shown && <CharacterTip characterKey={shown} />}
-    </Box>
+        {/* the chosen member's tip, last */}
+        {shown && <CharacterTip characterKey={shown} />}
+      </Box>
+    </ReadOnly.Provider>
   )
 }
 
@@ -556,13 +674,20 @@ function CharacterTip({ characterKey }: { characterKey: CharacterKey }) {
 function Opponent({
   settings,
   setSettings,
+  fightOnly = false,
+  electro,
 }: {
   settings: TeamOptEnergyCalculator
   setSettings: (
     update: (previous: TeamOptEnergyCalculator) => TeamOptEnergyCalculator
   ) => void
+  /** Automatic ER: all but the Electro interval (the rotation's) set here */
+  fightOnly?: boolean
+  /** Two Electro members (Electro resonance's particles): the Electro interval shown */
+  electro: boolean
 }) {
   const { t } = useTranslation('page_team')
+  const readOnly = useContext(ReadOnly)
   const rngName = (rng: TeamOptEnergyCalculator['rng']) =>
     t(
       `teamOpt.kqm.calc.${rng}`,
@@ -600,7 +725,7 @@ function Opponent({
           rowGap: 1.5,
           gridTemplateColumns: {
             xs: 'repeat(2, minmax(0, 1fr))',
-            sm: 'repeat(4, minmax(0, 1fr))',
+            sm: `repeat(${electro ? 4 : 3}, minmax(0, 1fr))`,
           },
         }}
       >
@@ -643,6 +768,7 @@ function Opponent({
           <Select
             size="small"
             fullWidth
+            disabled={readOnly}
             MenuProps={menuProps}
             value={settings.rng}
             onChange={(e) =>
@@ -663,29 +789,40 @@ function Opponent({
             ))}
           </Select>
         </Box>
-        <Box>
-          <Label
-            tip={t(
-              'teamOpt.kqm.calc.electroTip',
-              'Electro resonance particles (two Electro members): one every this many seconds, at least 5. 0: none.'
-            )}
-          >
-            {t('teamOpt.kqm.calc.electro', 'Electro interval')}
-          </Label>
-          <NumberField
-            value={settings.electroInterval}
-            unit="s"
-            ariaLabel={t('teamOpt.kqm.calc.electro', 'Electro interval')}
-            onChange={(electroInterval) =>
-              setSettings((s) => ({
-                ...s,
-                electroInterval,
-                // (set by hand: the written rotation no longer fills it in)
-                edited: ['electroInterval'],
-              }))
-            }
-          />
-        </Box>
+        {electro && (
+          <ReadOnly.Provider value={readOnly || fightOnly}>
+            <Box>
+              <Label
+                tip={
+                  fightOnly
+                    ? t(
+                        'teamOpt.kqm.calc.electroTipAuto',
+                        'Electro resonance particles (two Electro members): Automatic ER takes them from the rotation.'
+                      )
+                    : t(
+                        'teamOpt.kqm.calc.electroTip',
+                        'Electro resonance particles (two Electro members): one every this many seconds, at least 5. 0: none.'
+                      )
+                }
+              >
+                {t('teamOpt.kqm.calc.electro', 'Electro interval')}
+              </Label>
+              <NumberField
+                value={settings.electroInterval}
+                unit="s"
+                ariaLabel={t('teamOpt.kqm.calc.electro', 'Electro interval')}
+                onChange={(electroInterval) =>
+                  setSettings((s) => ({
+                    ...s,
+                    electroInterval,
+                    // (set by hand: the written rotation no longer fills it in)
+                    edited: ['electroInterval'],
+                  }))
+                }
+              />
+            </Box>
+          </ReadOnly.Provider>
+        )}
       </Box>
     </Section>
   )
@@ -1031,11 +1168,13 @@ function MemberEnergy({
   const { t } = useTranslation(['page_team', 'charNames_gen'])
   const { gender } = useDBMeta()
   const phone = useMediaQuery((theme: Theme) => theme.breakpoints.down('sm'))
+  const readOnly = useContext(ReadOnly)
   const [secondOpen, setSecondOpen] = useState(false)
   const data = energyCalcData[characterKey]
-  // (a turret counted as the rotation plays it: its uses no longer count)
+  // (a turret, or a kit whose hits drop its particles, counted as the rotation plays it: its uses
+  // no longer count)
   const turretMade =
-    member && data ? turretParticlesOf(member, data) : undefined
+    member && data ? turretParticlesOf(characterKey, member, data) : undefined
   const name = t(`charNames_gen:${characterKey}`, characterKey)
   // Favonius and energy weapon triggers count only with such a weapon, which the run picks from
   // these: shown when it may hold one (or something was entered)
@@ -1123,6 +1262,7 @@ function MemberEnergy({
   const result = estimate.members[characterKey]
   const required = estimate.targets[characterKey]
   const opening = estimate.opening?.[characterKey]
+  const waiting = estimate.waiting?.[characterKey]
   const tracked = estimate.tracked?.[characterKey]
   const average = estimate.averageTargets?.[characterKey]
   // (who caught its particles as the rotation played, when the catcher and its share can't say
@@ -1205,6 +1345,7 @@ function MemberEnergy({
     <Select
       size="small"
       fullWidth
+      disabled={readOnly}
       MenuProps={menuProps}
       value={secondary ? member.secondaryMode : member.skillMode}
       onChange={(e) =>
@@ -1279,6 +1420,7 @@ function MemberEnergy({
     <Select
       size="small"
       fullWidth
+      disabled={readOnly}
       MenuProps={menuProps}
       value={
         (favonius ? member.favoniusCatchBy : member.catchBy) ?? characterKey
@@ -1347,6 +1489,13 @@ function MemberEnergy({
         ]),
   ]
   const usesTip = t('teamOpt.kqm.calc.usesTip', 'Uses per rotation')
+  // (a Skill way and its uses as text, for Automatic ER: the rotation's, read only)
+  const usesText = (mode: number, uses: number) => {
+    const skill = data.skills[mode]
+    return skill
+      ? `${skill.label} · ${particles(skill)} × ${uses}`
+      : `× ${uses}`
+  }
 
   return (
     <Box
@@ -1390,6 +1539,7 @@ function MemberEnergy({
                     )}
                   >
                     <ButtonBase
+                      disabled={readOnly}
                       onClick={onUseRotation}
                       sx={(theme) => ({
                         height: 22,
@@ -1503,38 +1653,63 @@ function MemberEnergy({
         </Typography>
       )}
 
+      {waiting && (
+        <Typography variant="body2" color="text.secondary" sx={{ px: 0.25 }}>
+          {t('teamOpt.kqm.calc.openingWaits', {
+            defaultValue:
+              'The Burst at {{time}} s waits for Energy: the fight starts with none and no ER charges it by then. The ER above is for the Bursts after it.',
+            time: waiting.castTime.toFixed(1),
+          })}
+        </Typography>
+      )}
+
       {/* why: what it gets against what its Bursts cost */}
       <EnergyBalance result={result} short={short} shortUses={shortUses} />
 
       <Section title={t('teamOpt.kqm.calc.groupUses', 'Skill and Burst')}>
         <Box>
           <Label>{t('teamOpt.kqm.calc.skill', 'Skill')}</Label>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-            <Box sx={{ flex: 1, minWidth: 0 }}>{modeSelect(false)}</Box>
-            <Stepper
-              value={member.skillUses}
-              onChange={(skillUses) =>
-                updateMember(characterKey, { skillUses })
-              }
-              ariaLabel={`${name}: ${t('teamOpt.kqm.calc.uses', 'Skill uses')}`}
-              prefix="×"
-              tip={usesTip}
-            />
-          </Box>
+          {!readOnly ? (
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+              <Box sx={{ flex: 1, minWidth: 0 }}>{modeSelect(false)}</Box>
+              <Stepper
+                value={member.skillUses}
+                onChange={(skillUses) =>
+                  updateMember(characterKey, { skillUses })
+                }
+                ariaLabel={`${name}: ${t('teamOpt.kqm.calc.uses', 'Skill uses')}`}
+                prefix="×"
+                tip={usesTip}
+              />
+            </Box>
+          ) : (
+            // (its hits' or turret's particles below are what counts, not a Skill's uses)
+            turretMade === undefined && (
+              <PlayedValue>
+                {usesText(member.skillMode, member.skillUses)}
+              </PlayedValue>
+            )
+          )}
           {turretMade !== undefined && (
             <Typography
               sx={{ mt: 0.5, fontSize: 12.5, color: 'text.secondary' }}
             >
-              {t('teamOpt.kqm.calc.turretMade', {
-                defaultValue:
-                  'Its turret: {{value}} particles a rotation, as the rotation plays it',
-                value: turretMade,
-              })}
+              {HIT_MARKED.has(characterKey)
+                ? t('teamOpt.kqm.calc.hitsMade', {
+                    defaultValue:
+                      'Its hits: {{value}} particles a rotation, as the rotation plays them',
+                    value: turretMade,
+                  })
+                : t('teamOpt.kqm.calc.turretMade', {
+                    defaultValue:
+                      'Its turret: {{value}} particles a rotation, as the rotation plays it',
+                    value: turretMade,
+                  })}
               {turretShares &&
                 `, ${t('teamOpt.kqm.calc.caughtBy', 'caught by')} ${turretShares}`}
             </Typography>
           )}
-          {!showSecond && (
+          {!showSecond && !readOnly && (
             <ButtonBase
               onClick={() => setSecondOpen(true)}
               sx={{
@@ -1563,37 +1738,48 @@ function MemberEnergy({
                 'Another way the skill is used in the rotation (hold and press, another form), with its own uses.'
               )}
               aside={
-                <IconButton
-                  size="small"
-                  aria-label={t(
-                    'teamOpt.kqm.calc.removeSecond',
-                    'Remove the second skill'
-                  )}
-                  onClick={() => {
-                    setSecondOpen(false)
-                    if (member.secondaryUses > 0 && !secondIsShort)
-                      updateMember(characterKey, { secondaryUses: 0 })
-                  }}
-                  sx={{ p: 0.25, color: 'text.secondary' }}
-                >
-                  <CloseRoundedIcon sx={{ fontSize: 15 }} />
-                </IconButton>
+                !readOnly && (
+                  <IconButton
+                    size="small"
+                    aria-label={t(
+                      'teamOpt.kqm.calc.removeSecond',
+                      'Remove the second skill'
+                    )}
+                    onClick={() => {
+                      setSecondOpen(false)
+                      if (member.secondaryUses > 0 && !secondIsShort)
+                        updateMember(characterKey, { secondaryUses: 0 })
+                    }}
+                    sx={{ p: 0.25, color: 'text.secondary' }}
+                  >
+                    <CloseRoundedIcon sx={{ fontSize: 15 }} />
+                  </IconButton>
+                )
               }
             >
               {t('teamOpt.kqm.calc.secondary', 'Second skill')}
             </Label>
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-              <Box sx={{ flex: 1, minWidth: 0 }}>{modeSelect(true)}</Box>
-              <Stepper
-                value={secondIsShort ? 0 : member.secondaryUses}
-                onChange={(secondaryUses) =>
-                  updateMember(characterKey, { secondaryUses })
-                }
-                ariaLabel={`${name}: ${t('teamOpt.kqm.calc.secondaryUses', 'Second skill uses')}`}
-                prefix="×"
-                tip={usesTip}
-              />
-            </Box>
+            {readOnly ? (
+              <PlayedValue>
+                {usesText(
+                  member.secondaryMode,
+                  secondIsShort ? 0 : member.secondaryUses
+                )}
+              </PlayedValue>
+            ) : (
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                <Box sx={{ flex: 1, minWidth: 0 }}>{modeSelect(true)}</Box>
+                <Stepper
+                  value={secondIsShort ? 0 : member.secondaryUses}
+                  onChange={(secondaryUses) =>
+                    updateMember(characterKey, { secondaryUses })
+                  }
+                  ariaLabel={`${name}: ${t('teamOpt.kqm.calc.secondaryUses', 'Second skill uses')}`}
+                  prefix="×"
+                  tip={usesTip}
+                />
+              </Box>
+            )}
           </Box>
         )}
         <Box
@@ -1609,27 +1795,44 @@ function MemberEnergy({
         >
           <Box sx={{ minWidth: 0 }}>
             <Label>{t('teamOpt.kqm.calc.burst', 'Burst')}</Label>
-            <Box sx={{ overflowX: 'auto' }}>
-              <Segmented
-                size="small"
-                value={member.burstEvery}
-                aria-label={`${name}: ${t('teamOpt.kqm.calc.burst', 'Burst')}`}
-                options={burstOptions.map((o) => ({
-                  value: o.value,
-                  label: o.label,
-                  tip:
-                    o.value === 0
-                      ? t('teamOpt.kqm.calc.unusedTip', 'The burst is not used')
-                      : t('teamOpt.kqm.calc.burstEveryTip', {
-                          defaultValue: 'Burst used every {{n}} rotation(s)',
-                          n: o.value,
-                        }),
-                }))}
-                onChange={(burstEvery) =>
-                  updateMember(characterKey, { burstEvery })
-                }
-              />
-            </Box>
+            {readOnly ? (
+              <PlayedValue>
+                {{
+                  0: t('teamOpt.kqm.calc.unused', 'Unused'),
+                  1: t('teamOpt.kqm.calc.burstEvery1', 'Every'),
+                  2: t('teamOpt.kqm.calc.burstEvery2', 'Every 2nd'),
+                  3: t('teamOpt.kqm.calc.burstEvery3', 'Every 3rd'),
+                }[member.burstEvery] ??
+                  burstOptions.find((o) => o.value === member.burstEvery)
+                    ?.label}
+              </PlayedValue>
+            ) : (
+              <Box sx={{ overflowX: 'auto' }}>
+                <Segmented
+                  size="small"
+                  value={member.burstEvery}
+                  aria-label={`${name}: ${t('teamOpt.kqm.calc.burst', 'Burst')}`}
+                  options={burstOptions.map((o) => ({
+                    value: o.value,
+                    label: o.label,
+                    disabled: readOnly,
+                    tip:
+                      o.value === 0
+                        ? t(
+                            'teamOpt.kqm.calc.unusedTip',
+                            'The burst is not used'
+                          )
+                        : t('teamOpt.kqm.calc.burstEveryTip', {
+                            defaultValue: 'Burst used every {{n}} rotation(s)',
+                            n: o.value,
+                          }),
+                  }))}
+                  onChange={(burstEvery) =>
+                    updateMember(characterKey, { burstEvery })
+                  }
+                />
+              </Box>
+            )}
           </Box>
           {short && (
             <Box>
@@ -1642,18 +1845,22 @@ function MemberEnergy({
               >
                 {short.label}
               </Label>
-              <Stepper
-                value={shortUses}
-                onChange={(secondaryUses) =>
-                  updateMember(characterKey, {
-                    secondaryMode: short.index,
-                    secondaryUses,
-                  })
-                }
-                ariaLabel={`${name}: ${short.label}`}
-                prefix="×"
-                tip={usesTip}
-              />
+              {readOnly ? (
+                <PlayedValue>× {shortUses}</PlayedValue>
+              ) : (
+                <Stepper
+                  value={shortUses}
+                  onChange={(secondaryUses) =>
+                    updateMember(characterKey, {
+                      secondaryMode: short.index,
+                      secondaryUses,
+                    })
+                  }
+                  ariaLabel={`${name}: ${short.label}`}
+                  prefix="×"
+                  tip={usesTip}
+                />
+              )}
             </Box>
           )}
         </Box>
@@ -1669,50 +1876,71 @@ function MemberEnergy({
           >
             {t('teamOpt.kqm.calc.fieldTime', 'Field time')}
           </Label>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-            <Slider
-              size="small"
-              value={Number.isFinite(member.fieldTime) ? member.fieldTime : 0}
-              onChange={(_, value) =>
-                updateMember(characterKey, { fieldTime: value as number })
-              }
-              aria-label={`${name}: field time`}
-              sx={{ flex: 1, py: 1, ml: 0.75 }}
-            />
-            <NumberField
-              value={+member.fieldTime.toFixed(1)}
-              unit="%"
-              width={84}
-              ariaLabel={`${name}: ${t('teamOpt.kqm.calc.fieldTime', 'Field time')}`}
-              onChange={(fieldTime) =>
-                updateMember(characterKey, { fieldTime })
-              }
-            />
-          </Box>
+          {readOnly ? (
+            <PlayedValue>{+member.fieldTime.toFixed(1)}%</PlayedValue>
+          ) : (
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+              <Slider
+                size="small"
+                disabled={readOnly}
+                value={Number.isFinite(member.fieldTime) ? member.fieldTime : 0}
+                onChange={(_, value) =>
+                  updateMember(characterKey, { fieldTime: value as number })
+                }
+                aria-label={`${name}: field time`}
+                sx={{ flex: 1, py: 1, ml: 0.75 }}
+              />
+              <NumberField
+                value={+member.fieldTime.toFixed(1)}
+                unit="%"
+                width={84}
+                ariaLabel={`${name}: ${t('teamOpt.kqm.calc.fieldTime', 'Field time')}`}
+                onChange={(fieldTime) =>
+                  updateMember(characterKey, { fieldTime })
+                }
+              />
+            </Box>
+          )}
         </Box>
-        <Box>
-          <Label
-            tip={t(
-              'teamOpt.kqm.calc.catcherTip',
-              'Who is on the field when this member’s skill particles arrive; the % beside it is how many go there (Fed to catcher), the rest to this member. When the rotation gave them to several members, “As played” lists each one’s share, counted until you set these by hand.'
+        {/* (its turret's or hits' particles count instead of a catcher: said under Skill) */}
+        {!(readOnly && turretMade !== undefined) && (
+          <Box>
+            <Label
+              tip={t(
+                'teamOpt.kqm.calc.catcherTip',
+                'Who is on the field when this member’s skill particles arrive; the % beside it is how many go there (Fed to catcher), the rest to this member. When the rotation gave them to several members, “As played” lists each one’s share, counted until you set these by hand.'
+              )}
+            >
+              {t('teamOpt.kqm.calc.catcher', 'Particle catcher')}
+            </Label>
+            {readOnly ? (
+              <PlayedValue>
+                {(typed.includes('catchBy') || typed.includes('funnelShare')
+                  ? undefined
+                  : playedShares(member.catchShares, 1)) ??
+                  `${t(`charNames_gen:${member.catchBy ?? characterKey}`, member.catchBy ?? characterKey)} ${member.funnelShare}%`}
+              </PlayedValue>
+            ) : (
+              <>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                  <Box sx={{ flex: 1, minWidth: 0 }}>
+                    {catcherSelect(false)}
+                  </Box>
+                  <NumberField
+                    value={member.funnelShare}
+                    unit="%"
+                    width={84}
+                    ariaLabel={`${name}: ${t('teamOpt.kqm.calc.feed', 'Fed to catcher')}`}
+                    onChange={(funnelShare) =>
+                      updateMember(characterKey, { funnelShare })
+                    }
+                  />
+                </Box>
+                {skillShares && asPlayed(skillShares)}
+              </>
             )}
-          >
-            {t('teamOpt.kqm.calc.catcher', 'Particle catcher')}
-          </Label>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-            <Box sx={{ flex: 1, minWidth: 0 }}>{catcherSelect(false)}</Box>
-            <NumberField
-              value={member.funnelShare}
-              unit="%"
-              width={84}
-              ariaLabel={`${name}: ${t('teamOpt.kqm.calc.feed', 'Fed to catcher')}`}
-              onChange={(funnelShare) =>
-                updateMember(characterKey, { funnelShare })
-              }
-            />
           </Box>
-          {skillShares && asPlayed(skillShares)}
-        </Box>
+        )}
       </Section>
 
       <Section title={t('teamOpt.kqm.calc.groupExtra', 'Extra energy')}>
@@ -1775,24 +2003,42 @@ function MemberEnergy({
             >
               {t('teamOpt.kqm.calc.favProcs', 'Favonius triggers')}
             </Label>
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-              <Stepper
-                value={member.favoniusProcs}
-                onChange={(favoniusProcs) =>
-                  updateMember(characterKey, { favoniusProcs })
-                }
-                ariaLabel={`${name}: ${t('teamOpt.kqm.calc.favProcs', 'Favonius triggers')}`}
-                prefix="×"
-                tip={usesTip}
-              />
-              <Typography
-                sx={{ fontSize: 12.5, color: 'text.secondary', flexShrink: 0 }}
-              >
-                {t('teamOpt.kqm.calc.caughtBy', 'caught by')}
-              </Typography>
-              <Box sx={{ flex: 1, minWidth: 0 }}>{catcherSelect(true)}</Box>
-            </Box>
-            {favoniusShares && asPlayed(favoniusShares)}
+            {readOnly ? (
+              <PlayedValue>
+                {`× ${member.favoniusProcs}, ${t('teamOpt.kqm.calc.caughtBy', 'caught by')} ${
+                  favoniusShares ??
+                  t(
+                    `charNames_gen:${member.favoniusCatchBy ?? characterKey}`,
+                    member.favoniusCatchBy ?? characterKey
+                  )
+                }`}
+              </PlayedValue>
+            ) : (
+              <>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                  <Stepper
+                    value={member.favoniusProcs}
+                    onChange={(favoniusProcs) =>
+                      updateMember(characterKey, { favoniusProcs })
+                    }
+                    ariaLabel={`${name}: ${t('teamOpt.kqm.calc.favProcs', 'Favonius triggers')}`}
+                    prefix="×"
+                    tip={usesTip}
+                  />
+                  <Typography
+                    sx={{
+                      fontSize: 12.5,
+                      color: 'text.secondary',
+                      flexShrink: 0,
+                    }}
+                  >
+                    {t('teamOpt.kqm.calc.caughtBy', 'caught by')}
+                  </Typography>
+                  <Box sx={{ flex: 1, minWidth: 0 }}>{catcherSelect(true)}</Box>
+                </Box>
+                {favoniusShares && asPlayed(favoniusShares)}
+              </>
+            )}
             {mayFavonius &&
               bestFavonius &&
               (member.favoniusProcs > 0 ? (
@@ -1863,15 +2109,19 @@ function MemberEnergy({
               >
                 {t('teamOpt.kqm.calc.weaponShort', 'Energy weapon')}
               </Label>
-              <Stepper
-                value={member.weaponEnergyTriggers ?? 0}
-                onChange={(weaponEnergyTriggers) =>
-                  updateMember(characterKey, { weaponEnergyTriggers })
-                }
-                ariaLabel={`${name}: ${t('teamOpt.kqm.calc.weaponTriggers', 'Energy weapon triggers')}`}
-                prefix="×"
-                tip={usesTip}
-              />
+              {readOnly ? (
+                <PlayedValue>× {member.weaponEnergyTriggers ?? 0}</PlayedValue>
+              ) : (
+                <Stepper
+                  value={member.weaponEnergyTriggers ?? 0}
+                  onChange={(weaponEnergyTriggers) =>
+                    updateMember(characterKey, { weaponEnergyTriggers })
+                  }
+                  ariaLabel={`${name}: ${t('teamOpt.kqm.calc.weaponTriggers', 'Energy weapon triggers')}`}
+                  prefix="×"
+                  tip={usesTip}
+                />
+              )}
               {mayEnergyWeapon &&
                 bestEnergyWeapon &&
                 energyWeaponImpact &&
@@ -1905,15 +2155,19 @@ function MemberEnergy({
             >
               {t('teamOpt.kqm.calc.flat', 'Bonus energy')}
             </Label>
-            <NumberField
-              value={member.flatEnergy}
-              min={Number.NEGATIVE_INFINITY}
-              width={112}
-              ariaLabel={`${name}: ${t('teamOpt.kqm.calc.flat', 'Bonus energy')}`}
-              onChange={(flatEnergy) =>
-                updateMember(characterKey, { flatEnergy })
-              }
-            />
+            {readOnly ? (
+              <PlayedValue>{+member.flatEnergy.toFixed(1)}</PlayedValue>
+            ) : (
+              <NumberField
+                value={member.flatEnergy}
+                min={Number.NEGATIVE_INFINITY}
+                width={112}
+                ariaLabel={`${name}: ${t('teamOpt.kqm.calc.flat', 'Bonus energy')}`}
+                onChange={(flatEnergy) =>
+                  updateMember(characterKey, { flatEnergy })
+                }
+              />
+            )}
             {Object.entries(member.scaledEnergy ?? {}).map(([giver, value]) => (
               <Typography
                 key={giver}
@@ -1934,22 +2188,22 @@ function MemberEnergy({
   )
 }
 
-/** The compact controls' look: 32 px, a hairline, gold when focused */
-const controlSx = (theme: Theme) => ({
-  height: 32,
-  borderRadius: tokens.radius.control,
-  fontSize: 13.5,
-  bgcolor: alpha(theme.palette.text.primary, 0.03),
-  boxShadow: `inset 0 0 0 1px ${tokens.hairlineStrong}`,
-  ...quickSx,
-  '&:hover': {
-    boxShadow: `inset 0 0 0 1px ${alpha(theme.palette.text.primary, 0.28)}`,
-  },
-  '&.Mui-focused': {
-    boxShadow: `inset 0 0 0 1px ${theme.palette.primary.main}, 0 0 0 3px ${alpha(theme.palette.primary.main, 0.16)}`,
-  },
-  '&.Mui-error': { boxShadow: `inset 0 0 0 1px ${theme.palette.error.main}` },
-})
+/** A value Automatic ER took from the rotation: read as text, not a control (Manual changes it) */
+function PlayedValue({ children }: { children: ReactNode }) {
+  return (
+    <Typography
+      component="div"
+      sx={{
+        fontSize: 13.5,
+        lineHeight: 1.6,
+        overflowWrap: 'anywhere',
+        ...numSx,
+      }}
+    >
+      {children}
+    </Typography>
+  )
+}
 
 const selectSx = (theme: Theme) => ({
   ...controlSx(theme),
@@ -1978,6 +2232,7 @@ function NumberField({
   ariaLabel: string
   width?: number
 }) {
+  const readOnly = useContext(ReadOnly)
   const [text, setText] = useState(() =>
     Number.isFinite(value) ? `${+value.toFixed(4)}` : ''
   )
@@ -1988,6 +2243,7 @@ function NumberField({
   return (
     <InputBase
       value={text}
+      disabled={readOnly}
       onChange={(e) => {
         const next = e.target.value
         setText(next)
@@ -2031,6 +2287,7 @@ function Stepper({
   prefix?: string
   tip?: string
 }) {
+  const readOnly = useContext(ReadOnly)
   const [text, setText] = useState(`${+value.toFixed(2)}`)
   useEffect(() => setText(`${+value.toFixed(2)}`), [value])
   const step = (d: number) =>
@@ -2040,7 +2297,7 @@ function Stepper({
       size="small"
       aria-label={label}
       onClick={() => step(d)}
-      disabled={d < 0 && value <= 0}
+      disabled={readOnly || (d < 0 && value <= 0)}
       sx={{
         p: 0.375,
         borderRadius: 1,
@@ -2067,6 +2324,7 @@ function Stepper({
       {button(-1, <RemoveIcon sx={{ fontSize: 16 }} />, `${ariaLabel} −1`)}
       <InputBase
         value={text}
+        disabled={readOnly}
         onChange={(e) => {
           setText(e.target.value)
           const n = Number(e.target.value.replace(',', '.'))

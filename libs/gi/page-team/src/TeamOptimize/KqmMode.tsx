@@ -3,6 +3,7 @@ import {
   SuspenseTooltip,
 } from '@genshin-optimizer/common/ui'
 import type { RotationEnergy } from '@genshin-optimizer/engine/energy'
+import { isFavonius } from '@genshin-optimizer/engine/energy'
 import type { FightEnemy, FightTeam } from '@genshin-optimizer/engine/fight'
 import {
   appliedStygianPreset,
@@ -24,7 +25,8 @@ import {
   kqmEnergyRequirement,
   kqmExcludedWeapons,
   kqmHasEnergyRequirement,
-  kqmLockedWeapon,
+  kqmLockedSets,
+  kqmLockedWeapons,
   kqmMemberConstellation,
   kqmMemberStandard,
   kqmTalentLevel,
@@ -32,6 +34,7 @@ import {
   kqmWeapons,
   setKqmBuildThreads,
 } from '@genshin-optimizer/engine/optimizers/kqm'
+import type { TeamOptResult } from '@genshin-optimizer/engine/optimizers/team'
 import type {
   FightApplications,
   TeamOptMember,
@@ -86,6 +89,7 @@ import {
   type ReactNode,
   startTransition,
   useCallback,
+  useDeferredValue,
   useEffect,
   useId,
   useMemo,
@@ -105,10 +109,11 @@ import {
   tileSx,
 } from './bento'
 import { DamageShare } from './DamageShare'
+import { handSetCadences } from './draftEnergy'
 import { kqmEnergyEstimate } from './energyEstimate'
 import { fightTeamOf, useCocoonEvaluations } from './fightTeam'
 import { formatRateFull, formatRateShort, formatShare } from './format'
-import { KqmGearIcons, KqmRollLine } from './KqmBuildView'
+import { KqmBuildGear, KqmGearIcons, KqmRollLine } from './KqmBuildView'
 import {
   KqmPool,
   KqmSetChooser,
@@ -116,7 +121,9 @@ import {
   kqmChooserCounts,
 } from './KqmChoosers'
 import { KqmCompare, setKqmPicks } from './KqmComparison'
+import type { EnergyFight } from './KqmEnergyCalculator'
 import { KqmEnergyCalculator } from './KqmEnergyCalculator'
+import { KqmMemberLock } from './KqmMemberLock'
 import { KqmShareMenu } from './KqmShareMenu'
 import { KqmSheet } from './KqmSheet'
 import {
@@ -128,13 +135,14 @@ import {
   useKqmCustom,
 } from './KqmStandard'
 import { KqmTopTeams } from './KqmTopTeams'
-import { KqmWeaponLock } from './KqmWeaponLock'
 import {
+  kqmAutomaticCalculator,
   kqmEnergyUpdate,
   kqmRotationEnergyInBackground,
   teamCalculator,
 } from './kqmEnergy'
 import { MemberAvatar } from './MemberAvatar'
+import { MemberStatsDialog } from './MemberStatsDialog'
 import { ConsBadge, erPillSx } from './memberBadges'
 import {
   AnimatedNumber,
@@ -147,6 +155,7 @@ import {
   sheenOnceSx,
   useTitlePrefix,
 } from './motion'
+import { useOverrideDetails } from './ResultDetails'
 import { ResultLayoutSwitch } from './ResultLayoutSwitch'
 import { elementColor, RunMembers, useElementColor } from './RunMembers'
 import { useResultView } from './resultView'
@@ -157,6 +166,7 @@ import {
   useAppliedRotation,
   useRotationSettings,
 } from './rotationStore'
+import { ViewStatsButton } from './TeamOptResults'
 import { memberAccents, TeamShareRows } from './TeamShare'
 import {
   capsLabelSx,
@@ -267,12 +277,7 @@ function useRotationEnergy(
   const constellations = JSON.stringify(
     members.map((m) => kqmMemberConstellation(m.characterKey, teamOpt.kqm))
   )
-  const calculator = teamOpt.kqm?.energyCalculator
-  const cadence = JSON.stringify(
-    teamOpt.kqm?.energySource === 'calculator'
-      ? members.map((m) => calculator?.members[m.characterKey]?.burstEvery)
-      : []
-  )
+  // (not the saved Burst cadence: the replay measures it from the rotation, `measuredEnergy`)
   const keys = members.map((m) => m.characterKey).join()
   // (each member's KQM weapons as candidates, as a run plays them: an energy weapon's refunds are
   // counted for the weapon a build holds)
@@ -287,14 +292,16 @@ function useRotationEnergy(
   )
   const written = playedRotationKey(text, opener, timing, frameData)
   const rotation = written && zeroEnergy ? `${written}|0 Energy` : written
+  // (with the Burst cadences set by hand on their chips: the replay plays them, measures the rest)
+  const handSet = handSetCadences(teamOpt.kqm?.energyCalculator)
   const replayKey = JSON.stringify([
     gender,
     i18n?.language,
     rotation,
     constellations,
-    cadence,
     keys,
     weapons,
+    handSet,
   ])
   // (shown again with nothing it reads changed: the last replay at once)
   const [cached] = useState(() =>
@@ -325,7 +332,9 @@ function useRotationEnergy(
         i18n,
         teamId,
         latest.current.teamOpt,
-        latest.current.members
+        latest.current.members,
+        undefined,
+        handSetCadences(latest.current.teamOpt.kqm?.energyCalculator)
       )
       cancelReplay = job.cancel
       void job.result.then(({ energy: next, rotationTime: seconds }) => {
@@ -395,6 +404,8 @@ export function KqmSettings({
   disabled = false,
   active = true,
   hasResult = false,
+  runEr,
+  runBuilds,
   canRun,
   onStart,
   teamId,
@@ -410,6 +421,10 @@ export function KqmSettings({
   active?: boolean
   /** There are results: its action runs again */
   hasResult?: boolean
+  /** The result's ER, when it is for this setup: what its builds need */
+  runEr?: KqmResult['energyRecharge']
+  /** The last run's builds (for this setup or not): where Custom's rolls start */
+  runBuilds?: KqmResult['builds']
   canRun: boolean
   onStart: (settings: TeamOpt) => void
   teamId: string
@@ -461,6 +476,33 @@ export function KqmSettings({
   // rotation, the length KQM plays it at (the inputs it fills in are per that rotation, as in the
   // run)
   const rotationTime = playedTime ?? teamOpt.rotationTime ?? 20
+  const automatic = kqm.energySource === 'calculator'
+  // (the written rotation's energy: worked out for the rotation as it is now, or on its way)
+  const energyReady =
+    !!writtenRotation && energyFor === writtenRotation && !!rotationEnergy
+  const energyUpdating = !!writtenRotation && energyFor !== writtenRotation
+  // Automatic ER: the calculator worked out from the rotation alone, as the sync below saves it
+  const automaticCalculator = useMemo(() => {
+    const settings = kqmAutomaticCalculator(
+      members,
+      teamOpt,
+      energyReady ? rotationEnergy : undefined,
+      (energyReady && playedTime) || (teamOpt.rotationTime ?? 20)
+    )
+    if (!writtenRotation) {
+      delete settings.opening
+      delete settings.timeline
+    }
+    return settings
+  }, [
+    members,
+    teamOpt,
+    energyReady,
+    rotationEnergy,
+    playedTime,
+    writtenRotation,
+  ])
+  // Manual ER's calculator: changed by hand (the written rotation fills in the rest)
   const calculatorDraft = useMemo(() => {
     const settings = {
       ...teamCalculator(members, teamOpt, calculatorInputs, rotationEnergy),
@@ -469,6 +511,7 @@ export function KqmSettings({
     if (!rotationEnergy) delete settings.timeline
     return settings
   }, [members, teamOpt, calculatorInputs, rotationTime, rotationEnergy])
+  const shownCalculator = automatic ? automaticCalculator : calculatorDraft
   const [calculatorDirty, setCalculatorDirty] = useState(false)
   // (recomputed when the calculator or the KQM weapons change, not on every keystroke; the same
   // estimate as the calculator shows)
@@ -476,31 +519,71 @@ export function KqmSettings({
     () =>
       kqmEnergyEstimate(
         members.map((m) => m.characterKey),
-        calculatorDraft,
+        shownCalculator,
         kqm
       ),
-    [members, calculatorDraft, kqm]
+    [members, shownCalculator, kqm]
   )
-  /** Automatic ER: the calculator's targets (its settings as they are now) */
+  const automaticTargets = useMemo(
+    () =>
+      kqmEnergyEstimate(
+        members.map((m) => m.characterKey),
+        automaticCalculator,
+        kqm
+      ).targets,
+    [members, automaticCalculator, kqm]
+  )
+  /**
+   * Automatic ER: the rotation's targets as it is now, at once (still being worked out: the sync
+   * writes them once they are)
+   */
   const toAuto = () => {
     setTeamOpt((o) => {
-      o.kqm = {
-        ...(o.kqm ?? defaultTeamOptKqm),
-        energySource: 'calculator',
-        energyCalculator: structuredClone(calculatorDraft),
-        energyRecharge: { ...calculatorEstimate.targets },
-      }
+      const settings = (o.kqm ??= { ...defaultTeamOptKqm })
+      settings.energySource = 'calculator'
+      if (energyUpdating) return
+      settings.energyCalculator = structuredClone(automaticCalculator)
+      settings.energyRecharge = { ...automaticTargets }
+      if (energyReady) settings.energyRotation = writtenRotation
     })
     setCalculatorDirty(false)
   }
+  /** Automatic ER's fight settings, kept on the team: the sync works the targets out again */
+  const setFight = (fight: EnergyFight) =>
+    setTeamOpt((o) => {
+      const settings = (o.kqm ??= { ...defaultTeamOptKqm })
+      settings.energyCalculator = {
+        ...(settings.energyCalculator ?? structuredClone(automaticCalculator)),
+        ...fight,
+      }
+    })
   /** Manual ER: the targets typed below (they start from the calculator's) */
   const toManual = () =>
     setTeamOpt((o) => {
       const settings = (o.kqm ??= { ...defaultTeamOptKqm })
       settings.energySource = 'manual'
     })
+  /** Manual ER's calculator applied: its targets become the ones typed below */
   const applyCalculator = () => {
-    toAuto()
+    const targets = calculatorEstimate.targets
+    setTeamOpt((o) => {
+      const settings = (o.kqm ??= { ...defaultTeamOptKqm })
+      settings.energySource = 'manual'
+      settings.energyCalculator = structuredClone(calculatorDraft)
+      settings.energyRecharge = { ...targets }
+    })
+    setErText(
+      Object.fromEntries(
+        members.map(({ characterKey }) => [
+          characterKey,
+          kqmEnergyRequirement(
+            { energyRecharge: targets },
+            characterKey
+          ).toString(),
+        ])
+      )
+    )
+    setCalculatorDirty(false)
     setTab(0)
   }
   const leaveCalculator = () => {
@@ -513,6 +596,14 @@ export function KqmSettings({
   const missingWeapons = useMemo(
     () => optimized.filter((m) => !kqmWeapons(m.characterKey, kqm).length),
     [optimized, kqm]
+  )
+  // (Favonius triggers on CRIT hits: the estimate assumes a CRIT Rate, each build has its own)
+  const favoniusInPlay = useMemo(
+    () =>
+      members.some((m) =>
+        kqmWeapons(m.characterKey, kqm).some((w) => isFavonius(w.key))
+      ),
+    [members, kqm]
   )
   const [erText, setErText] = useState<Partial<Record<CharacterKey, string>>>(
     () =>
@@ -533,11 +624,14 @@ export function KqmSettings({
     Object.values(calculatorEstimate.opening ?? {}).some(
       (check) => check.castTime === 0 && !Number.isFinite(check.required)
     )
+  // (Automatic ER still being worked out for the rotation: its targets are the last rotation's)
+  const erUpdating = automatic && energyUpdating
   const blocked =
     !optimized.length ||
     !!missingWeapons.length ||
     !!missingEr.length ||
-    openingAtZero
+    openingAtZero ||
+    erUpdating
   const setEr = (characterKey: CharacterKey, text: string) => {
     setErText((previous) => ({ ...previous, [characterKey]: text }))
     const value = text.trim() ? Number(text.replace(',', '.')) : undefined
@@ -605,25 +699,28 @@ export function KqmSettings({
       ? t('teamOpt.empty.title', 'Add the team’s members first')
       : missingWeapons.length
         ? t('teamOpt.kqm.noWeaponsShort', 'Select weapons')
-        : calculatorDirty
-          ? t('teamOpt.kqm.calc.review', 'Apply ER changes')
-          : openingAtZero
-            ? t(
-                'teamOpt.kqm.calc.openingAtZero',
-                'Add energy before the first Burst'
-              )
-            : missingEr.length
-              ? t('teamOpt.kqm.erInvalidShort', {
-                  defaultValue: '{{count}} ER targets below 100%',
-                  count: missingEr.length,
-                })
-              : ''
+        : erUpdating
+          ? t('teamOpt.kqm.erUpdating', 'Working out ER for the rotation…')
+          : calculatorDirty
+            ? t('teamOpt.kqm.calc.review', 'Apply ER changes')
+            : openingAtZero
+              ? t(
+                  'teamOpt.kqm.calc.openingAtZero',
+                  'Add energy before the first Burst'
+                )
+              : missingEr.length
+                ? t('teamOpt.kqm.erInvalidShort', {
+                    defaultValue: '{{count}} ER targets below 100%',
+                    count: missingEr.length,
+                  })
+                : ''
   // the first problem is ER targets below 100%: one click sets them to 100% (no requirement)
   const problemIsEr =
     !!canRun &&
     !!optimized.length &&
     !missingWeapons.length &&
     !openingAtZero &&
+    !erUpdating &&
     !calculatorDirty &&
     !!missingEr.length
   const fillMissingEr = () => {
@@ -863,6 +960,7 @@ export function KqmSettings({
             <KqmArtifactStandard
               kqm={kqm}
               members={memberKeys}
+              builds={runBuilds}
               custom={customStandards}
               setCustom={setCustomStandards}
               setTeamOpt={setTeamOpt}
@@ -938,6 +1036,14 @@ export function KqmSettings({
           {members.map(({ characterKey }, index) => {
             const text = erText[characterKey] ?? ''
             const invalid = erTextInvalid(text)
+            const runMinimum = runEr?.[characterKey]?.minimum
+            const estimate = kqmEnergyRequirement(kqm, characterKey)
+            const built =
+              runMinimum !== undefined &&
+              Number.isFinite(runMinimum) &&
+              Math.abs(runMinimum - estimate) >= 0.05
+                ? +runMinimum.toFixed(1)
+                : undefined
             // (marked only when the invalid targets are what blocks Generate)
             const missing =
               problemIsEr &&
@@ -992,7 +1098,7 @@ export function KqmSettings({
                     />
                   </Typography>
                   <Box sx={{ ml: 'auto', pl: 0.5, display: 'flex' }}>
-                    <KqmWeaponLock
+                    <KqmMemberLock
                       compact
                       characterKey={characterKey}
                       members={members}
@@ -1024,6 +1130,7 @@ export function KqmSettings({
                     characterKey={characterKey}
                     members={memberKeys}
                     kqm={kqm}
+                    builds={runBuilds}
                     custom={customStandards}
                     setCustom={setCustomStandards}
                     setTeamOpt={setTeamOpt}
@@ -1033,10 +1140,28 @@ export function KqmSettings({
                   {kqm.energySource === 'calculator' ? (
                     <Tooltip
                       arrow
-                      title={t(
-                        'teamOpt.kqm.erAutoTarget',
-                        'Worked out by the ER calculator for this rotation, and again for each weapon a build tries. Choose Manual to type your own.'
-                      )}
+                      title={
+                        erUpdating
+                          ? t(
+                              'teamOpt.kqm.erUpdating',
+                              'Working out ER for the rotation…'
+                            )
+                          : built !== undefined
+                            ? t('teamOpt.kqm.erAutoBuilt', {
+                                defaultValue:
+                                  'What the generated builds need, with their own weapons and CRIT Rate (Favonius triggers on CRIT hits). Estimated before the run: {{estimate}}%.',
+                                estimate,
+                              })
+                            : favoniusInPlay
+                              ? t(
+                                  'teamOpt.kqm.erAutoTargetFavonius',
+                                  'Worked out by the ER calculator for this rotation, with Favonius at 50% CRIT Rate. The run works it out again with each build’s weapon and CRIT Rate. Choose Manual to type your own.'
+                                )
+                              : t(
+                                  'teamOpt.kqm.erAutoTarget',
+                                  'Worked out by the ER calculator for this rotation, and again for each weapon a build tries. Choose Manual to type your own.'
+                                )
+                      }
                     >
                       <Box
                         component="span"
@@ -1072,7 +1197,7 @@ export function KqmSettings({
                         >
                           {t('teamOpt.kqm.erShort', 'ER')}
                         </Box>
-                        {text || KQM_ER_DEFAULT}
+                        {erUpdating ? '…' : (built ?? (text || KQM_ER_DEFAULT))}
                         <Box component="span" sx={type.label}>
                           %
                         </Box>
@@ -1241,7 +1366,13 @@ export function KqmSettings({
               members={members}
               kqm={kqm}
               fromRotation={!!rotationEnergy}
-              settings={calculatorDraft}
+              readOnly={automatic}
+              mode={{
+                automatic,
+                onChange: (on) => (on ? toAuto() : toManual()),
+              }}
+              setFight={automatic ? setFight : undefined}
+              settings={shownCalculator}
               setSettings={(update) => {
                 setCalculatorDraft((previous) =>
                   update(teamCalculator(members, teamOpt, previous))
@@ -1275,14 +1406,20 @@ export function KqmSettings({
               >
                 {calculatorEstimate.errors[0] ?? ''}
               </Typography>
-              <Button
-                variant="contained"
-                sx={giCtaSx}
-                disabled={!!calculatorEstimate.errors.length}
-                onClick={applyCalculator}
-              >
-                {t('teamOpt.kqm.calc.apply', 'Apply ER targets')}
-              </Button>
+              {automatic ? (
+                <Button variant="contained" sx={giCtaSx} onClick={closePanel}>
+                  {t('teamOpt.kqm.done', 'Done')}
+                </Button>
+              ) : (
+                <Button
+                  variant="contained"
+                  sx={giCtaSx}
+                  disabled={!!calculatorEstimate.errors.length}
+                  onClick={applyCalculator}
+                >
+                  {t('teamOpt.kqm.calc.apply', 'Apply ER targets')}
+                </Button>
+              )}
             </>
           ) : (
             <>
@@ -1374,10 +1511,13 @@ export function KqmSetupSummary({
   enemy,
   enemyNow,
   fight,
+  er: runEr,
   sx,
 }: {
   members: TeamOptMember[]
   settings: TeamOpt
+  /** The run's ER: with Automatic ER, what its builds need (the setup's is an estimate) */
+  er?: KqmResult['energyRecharge']
   /** The builds in the fight (a Stygian boss: how long they take to defeat it) */
   fight?: FightTeam
   /** The setup as it is now */
@@ -1390,7 +1530,11 @@ export function KqmSetupSummary({
   rotation?: 'played' | 'entered'
   sx?: SxProps<Theme>
 }) {
-  const { t } = useTranslation(['page_team', 'weaponNames_gen'])
+  const { t } = useTranslation([
+    'page_team',
+    'weaponNames_gen',
+    'artifactNames_gen',
+  ])
   const { gender } = useDBMeta()
   const kqm = settings.kqm ?? defaultTeamOptKqm
   const nowKqm = now ? (now.kqm ?? defaultTeamOptKqm) : undefined
@@ -1447,7 +1591,16 @@ export function KqmSetupSummary({
           const nowCons = nowKqm && kqmMemberConstellation(characterKey, nowKqm)
           const er = kqmEnergyRequirement(kqm, characterKey)
           const nowEr = nowKqm && kqmEnergyRequirement(nowKqm, characterKey)
-          const lock = kqmLockedWeapon(characterKey, kqm)
+          const runMinimum =
+            kqm.energySource === 'calculator'
+              ? runEr?.[characterKey]?.minimum
+              : undefined
+          const shownEr =
+            runMinimum !== undefined && Number.isFinite(runMinimum)
+              ? +runMinimum.toFixed(1)
+              : er
+          const lockedWeapons = kqmLockedWeapons(characterKey, kqm)
+          const lockedSets = kqmLockedSets(characterKey, kqm)
           const memberStandard = kqmMemberStandard(characterKey, kqm)
           const nowMemberStandard =
             nowKqm && kqmMemberStandard(characterKey, nowKqm)
@@ -1458,10 +1611,12 @@ export function KqmSetupSummary({
               title={
                 <>
                   <CharacterName characterKey={characterKey} gender={gender} />
-                  {`: C${cons}, ${t('teamOpt.kqm.minEr', 'Min ER')} ${er}%`}
+                  {`: C${cons}, ${t('teamOpt.kqm.minEr', 'Min ER')} ${shownEr}%`}
                   {standardsMixed && `, ${kqmStandardName(t, memberStandard)}`}
-                  {lock &&
-                    `, ${t(`weaponNames_gen:${lock.key}`, lock.key)} R${lock.refinement} (${t('teamOpt.kqm.weaponLocked', 'Weapon locked')})`}
+                  {lockedWeapons &&
+                    `, ${lockedWeapons.map((w) => `${t(`weaponNames_gen:${w.key}`, w.key)} R${w.refinement}`).join(' / ')} (${t('teamOpt.kqm.weaponLocked', 'Weapon locked')})`}
+                  {lockedSets &&
+                    `, ${lockedSets.map((k) => t(`artifactNames_gen:${k}`, k)).join(' / ')} (${t('teamOpt.kqm.setsLocked', 'Sets locked')})`}
                 </>
               }
             >
@@ -1490,16 +1645,16 @@ export function KqmSetupSummary({
                   nowCons !== cons &&
                   nowIs(`C${nowCons}`)}
                 <Box component="span" sx={{ color: 'text.secondary' }}>
-                  {er}% {t('teamOpt.kqm.erShort', 'ER')}
+                  {shownEr}% {t('teamOpt.kqm.erShort', 'ER')}
                 </Box>
                 {nowKqm && nowEr !== er && nowIs(`${nowEr}%`)}
                 {standardsMixed &&
                   nowMemberStandard !== undefined &&
                   nowMemberStandard !== memberStandard &&
                   nowIs(kqmStandardName(t, nowMemberStandard))}
-                {lock && (
+                {(lockedWeapons || lockedSets) && (
                   <LockOutlinedIcon
-                    aria-label={t('teamOpt.kqm.weaponLocked', 'Weapon locked')}
+                    aria-label={t('teamOpt.kqm.locked', 'Locked')}
                     sx={{ fontSize: 14, color: 'primary.main', ml: -0.25 }}
                   />
                 )}
@@ -2343,6 +2498,24 @@ export function KqmResults({
       ),
     [members, view.after.members]
   )
+  // a member's stats window, as Team optimize's (its build's pieces and final stats with the
+  // builds shown), worked out once it opens
+  const [statsOf, setStatsOf] = useState<CharacterKey>()
+  // (deferred: the window opens at once, the builds' overrides are made in the render after)
+  const statsOpen = useDeferredValue(statsOf !== undefined)
+  const statsOverrides = useMemo(
+    () =>
+      statsOpen
+        ? kqmTeamOverrides(database, teamId, runSettings, view)
+        : undefined,
+    [statsOpen, database, teamId, runSettings, view]
+  )
+  const statsDetails = useOverrideDetails(
+    teamId,
+    statsOverrides,
+    view.played?.attacks ?? runSettings.attacks,
+    statsOpen
+  )
   const unit = rotationTime
     ? t('teamOpt.kqm.dpsUnit', 'DPS')
     : t('teamOpt.kqm.dmgUnit', 'DMG')
@@ -2624,240 +2797,336 @@ export function KqmResults({
                 format={(v) => formatRateShort(v, rotationTime)}
               />
             )
+            const disabled = !build || (running && !improving)
             return (
-              <ButtonBase
+              <Box
                 key={characterKey}
-                role="tab"
-                aria-selected={selected}
-                aria-label={characterKey}
-                disabled={!build || (running && !improving)}
-                // (its inspector follows as a transition: the tap paints at once)
-                onClick={() => startTransition(() => setShown(characterKey))}
+                role="presentation"
                 className={`bento-member bento-${variant}`}
                 data-member={characterKey}
                 sx={(theme) => ({
                   ...memberTileSx(theme, selected, 120 + i * 80),
                   display: 'flex',
                   flexDirection: 'column',
-                  alignItems: 'stretch',
-                  justifyContent: 'flex-start',
-                  textAlign: 'left',
-                  p: compact ? 1.5 : 2,
-                  ...focusSx,
-                  '&.Mui-disabled': { opacity: build ? 0.6 : 0.5 },
+                  ...(disabled && { opacity: build ? 0.6 : 0.5 }),
+                  // (its View stats, a pill in the corner, rises on hover or focus only, taking
+                  // no room: a picture of the tiles stays clean; a touch screen shows it on the
+                  // tile tapped)
+                  '& .tile-stats': {
+                    opacity: 0,
+                    transform: 'translateY(6px)',
+                    pointerEvents: 'none',
+                    transition: `opacity .18s, transform .22s ${ease.silk}`,
+                  },
+                  '&:hover .tile-stats, &:focus-within .tile-stats': {
+                    opacity: 1,
+                    transform: 'none',
+                    pointerEvents: 'auto',
+                  },
+                  ...(selected && {
+                    '@media (hover: none)': {
+                      '& .tile-stats': {
+                        opacity: 1,
+                        transform: 'none',
+                        pointerEvents: 'auto',
+                      },
+                    },
+                  }),
+                  '@media (prefers-reduced-motion: reduce)': {
+                    '& .tile-stats': { transition: 'none' },
+                  },
                 })}
               >
-                {variant !== 'compact' && (
-                  <TileArt characterKey={characterKey} variant={variant} />
-                )}
-                <Box
+                <ButtonBase
+                  role="tab"
+                  aria-selected={selected}
+                  aria-label={characterKey}
+                  disabled={disabled}
+                  // (its inspector follows as a transition: the tap paints at once)
+                  onClick={() => startTransition(() => setShown(characterKey))}
                   sx={{
-                    position: 'relative',
-                    zIndex: 1,
+                    flex: 1,
                     display: 'flex',
                     flexDirection: 'column',
-                    gap: compact ? 1.25 : 1.5,
-                    width: '100%',
-                    textShadow: compact
-                      ? 'none'
-                      : '0 2px 18px rgba(0, 0, 0, .55)',
-                    ...(carry && {
-                      '@container (min-width: 600px)': { maxWidth: '58%' },
-                    }),
+                    alignItems: 'stretch',
+                    justifyContent: 'flex-start',
+                    textAlign: 'left',
+                    p: compact ? 1.5 : 2,
+                    borderRadius: 'inherit',
+                    ...focusSx,
                   }}
                 >
-                  {carry ? (
-                    <Box
-                      sx={{
-                        display: 'flex',
-                        flexDirection: 'column',
-                        justifyContent: 'flex-end',
-                        minHeight: strip - 24,
-                        '@container (min-width: 600px)': {
-                          minHeight: 0,
-                          justifyContent: 'flex-start',
-                          pt: 0.5,
-                        },
-                      }}
-                    >
-                      <Box
-                        sx={{ display: 'flex', alignItems: 'center', gap: 1 }}
-                      >
-                        <Box
-                          component="span"
-                          sx={{
-                            fontSize: 10.5,
-                            fontWeight: 750,
-                            letterSpacing: '0.09em',
-                            textTransform: 'uppercase',
-                            lineHeight: 1,
-                            px: 0.875,
-                            py: 0.5,
-                            borderRadius: '6px',
-                            color: '#0b0b0e',
-                            bgcolor:
-                              accents[characterKey] ?? giTokens.parchment,
-                            textShadow: 'none',
-                          }}
-                        >
-                          {t('teamOpt.result.mainDps', 'Main DPS')}
-                        </Box>
-                        <Box
-                          component="span"
-                          sx={{
-                            ...capsLabelSx,
-                            ...numSx,
-                            color: 'text.secondary',
-                          }}
-                        >
-                          {t('teamOpt.result.shareOfTeam', {
-                            defaultValue: '{{share}} of team',
-                            share: formatShare(share),
-                          })}
-                        </Box>
-                      </Box>
-                      <Typography
-                        noWrap
-                        sx={{
-                          mt: 1.5,
-                          fontSize: { xs: 26, sm: 32 },
-                          fontWeight: 750,
-                          letterSpacing: '-0.03em',
-                          lineHeight: 1.05,
-                        }}
-                      >
-                        <CharacterName
-                          characterKey={characterKey}
-                          gender={gender}
-                        />
-                      </Typography>
-                      {tags}
+                  {variant !== 'compact' && (
+                    <TileArt characterKey={characterKey} variant={variant} />
+                  )}
+                  <Box
+                    sx={{
+                      position: 'relative',
+                      zIndex: 1,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: compact ? 1.25 : 1.5,
+                      width: '100%',
+                      textShadow: compact
+                        ? 'none'
+                        : '0 2px 18px rgba(0, 0, 0, .55)',
+                      ...(carry && {
+                        '@container (min-width: 600px)': { maxWidth: '58%' },
+                      }),
+                    }}
+                  >
+                    {carry ? (
                       <Box
                         sx={{
                           display: 'flex',
-                          alignItems: 'baseline',
-                          columnGap: 1,
-                          mt: 1.75,
-                          ...numSx,
+                          flexDirection: 'column',
+                          justifyContent: 'flex-end',
+                          minHeight: strip - 24,
+                          '@container (min-width: 600px)': {
+                            minHeight: 0,
+                            justifyContent: 'flex-start',
+                            pt: 0.5,
+                          },
                         }}
                       >
+                        <Box
+                          sx={{ display: 'flex', alignItems: 'center', gap: 1 }}
+                        >
+                          <Box
+                            component="span"
+                            sx={{
+                              fontSize: 10.5,
+                              fontWeight: 750,
+                              letterSpacing: '0.09em',
+                              textTransform: 'uppercase',
+                              lineHeight: 1,
+                              px: 0.875,
+                              py: 0.5,
+                              borderRadius: '6px',
+                              color: '#0b0b0e',
+                              bgcolor:
+                                accents[characterKey] ?? giTokens.parchment,
+                              textShadow: 'none',
+                            }}
+                          >
+                            {t('teamOpt.result.mainDps', 'Main DPS')}
+                          </Box>
+                          <Box
+                            component="span"
+                            sx={{
+                              ...capsLabelSx,
+                              ...numSx,
+                              color: 'text.secondary',
+                            }}
+                          >
+                            {t('teamOpt.result.shareOfTeam', {
+                              defaultValue: '{{share}} of team',
+                              share: formatShare(share),
+                            })}
+                          </Box>
+                        </Box>
                         <Typography
-                          component="span"
+                          noWrap
                           sx={{
-                            ...numSx,
-                            fontSize: { xs: 34, sm: 44 },
+                            mt: 1.5,
+                            fontSize: { xs: 26, sm: 32 },
                             fontWeight: 750,
-                            letterSpacing: '-0.045em',
-                            lineHeight: 1,
+                            letterSpacing: '-0.03em',
+                            lineHeight: 1.05,
                           }}
                         >
-                          {dps}
+                          <CharacterName
+                            characterKey={characterKey}
+                            gender={gender}
+                          />
                         </Typography>
-                        <Typography
-                          component="span"
+                        {tags}
+                        <Box
                           sx={{
-                            fontSize: 14,
-                            fontWeight: 550,
-                            color: 'text.secondary',
+                            display: 'flex',
+                            alignItems: 'baseline',
+                            columnGap: 1,
+                            mt: 1.75,
+                            ...numSx,
                           }}
                         >
-                          {unit}
-                        </Typography>
+                          <Typography
+                            component="span"
+                            sx={{
+                              ...numSx,
+                              fontSize: { xs: 34, sm: 44 },
+                              fontWeight: 750,
+                              letterSpacing: '-0.045em',
+                              lineHeight: 1,
+                            }}
+                          >
+                            {dps}
+                          </Typography>
+                          <Typography
+                            component="span"
+                            sx={{
+                              fontSize: 14,
+                              fontWeight: 550,
+                              color: 'text.secondary',
+                            }}
+                          >
+                            {unit}
+                          </Typography>
+                        </Box>
                       </Box>
-                    </Box>
-                  ) : (
-                    <Box
-                      sx={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 1.5,
-                        // (compact: room for a second row of badges, so the cards' gear lines up)
-                        minHeight: compact ? 66 : strip - 28,
-                      }}
-                    >
+                    ) : (
                       <Box
                         sx={{
                           display: 'flex',
                           alignItems: 'center',
-                          gap: 1.25,
-                          minWidth: 0,
+                          justifyContent: 'space-between',
+                          gap: 1.5,
+                          // (compact: room for a second row of badges, so the cards' gear lines up)
+                          minHeight: compact ? 66 : strip - 28,
                         }}
                       >
-                        {compact && (
-                          <MemberAvatar characterKey={characterKey} size={40} />
-                        )}
-                        <Box sx={{ minWidth: 0 }}>
+                        <Box
+                          sx={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 1.25,
+                            minWidth: 0,
+                          }}
+                        >
+                          {compact && (
+                            <MemberAvatar
+                              characterKey={characterKey}
+                              size={40}
+                            />
+                          )}
+                          <Box sx={{ minWidth: 0 }}>
+                            <Typography
+                              noWrap
+                              sx={{
+                                fontSize: compact ? 16 : 19,
+                                fontWeight: 750,
+                                letterSpacing: '-0.02em',
+                                lineHeight: 1.15,
+                              }}
+                            >
+                              <CharacterName
+                                characterKey={characterKey}
+                                gender={gender}
+                              />
+                            </Typography>
+                            {tags}
+                          </Box>
+                        </Box>
+                        <Box
+                          sx={{ flexShrink: 0, textAlign: 'right', ...numSx }}
+                        >
                           <Typography
-                            noWrap
+                            component="span"
                             sx={{
-                              fontSize: compact ? 16 : 19,
+                              ...numSx,
+                              display: 'block',
+                              fontSize: compact ? 20 : 24,
                               fontWeight: 750,
-                              letterSpacing: '-0.02em',
-                              lineHeight: 1.15,
+                              letterSpacing: '-0.035em',
+                              lineHeight: 1.1,
                             }}
                           >
-                            <CharacterName
-                              characterKey={characterKey}
-                              gender={gender}
-                            />
+                            {dps}
                           </Typography>
-                          {tags}
+                          <Typography
+                            component="span"
+                            sx={{
+                              ...numSx,
+                              display: 'block',
+                              mt: 0.25,
+                              fontSize: 12,
+                              fontWeight: 550,
+                              whiteSpace: 'nowrap',
+                              color: 'text.secondary',
+                            }}
+                          >
+                            {unit} · {formatShare(share)}
+                          </Typography>
                         </Box>
                       </Box>
-                      <Box sx={{ flexShrink: 0, textAlign: 'right', ...numSx }}>
-                        <Typography
-                          component="span"
-                          sx={{
-                            ...numSx,
-                            display: 'block',
-                            fontSize: compact ? 20 : 24,
-                            fontWeight: 750,
-                            letterSpacing: '-0.035em',
-                            lineHeight: 1.1,
-                          }}
-                        >
-                          {dps}
-                        </Typography>
-                        <Typography
-                          component="span"
-                          sx={{
-                            ...numSx,
-                            display: 'block',
-                            mt: 0.25,
-                            fontSize: 12,
-                            fontWeight: 550,
-                            whiteSpace: 'nowrap',
-                            color: 'text.secondary',
-                          }}
-                        >
-                          {unit} · {formatShare(share)}
-                        </Typography>
+                    )}
+                    {build && (
+                      <Box sx={{ textShadow: 'none' }}>
+                        <KqmGearIcons
+                          characterKey={characterKey}
+                          build={build}
+                          size={narrow ? 32 : 40}
+                        />
                       </Box>
-                    </Box>
-                  )}
-                  {build && (
-                    <Box sx={{ textShadow: 'none' }}>
-                      <KqmGearIcons
-                        characterKey={characterKey}
-                        build={build}
-                        size={narrow ? 32 : 40}
-                      />
-                    </Box>
-                  )}
-                  {build && (
-                    <Box
-                      sx={{ pt: 1.25, borderTop: hairline, textShadow: 'none' }}
-                    >
-                      <KqmRollLine build={build} />
-                    </Box>
-                  )}
-                </Box>
-              </ButtonBase>
+                    )}
+                    {build && (
+                      <Box
+                        sx={{
+                          pt: 1.25,
+                          borderTop: hairline,
+                          textShadow: 'none',
+                        }}
+                      >
+                        <KqmRollLine build={build} />
+                      </Box>
+                    )}
+                  </Box>
+                </ButtonBase>
+                {build && (
+                  <Box
+                    className="tile-stats"
+                    sx={{
+                      position: 'absolute',
+                      right: 12,
+                      bottom: 12,
+                      zIndex: 2,
+                    }}
+                  >
+                    <ViewStatsButton
+                      compact
+                      disabled={disabled}
+                      onClick={() => setStatsOf(characterKey)}
+                    />
+                  </Box>
+                )}
+              </Box>
             )
           })}
         </Box>
       </BentoGrid>
+      <MemberStatsDialog
+        characterKey={statsOf}
+        members={ordered}
+        onChange={setStatsOf}
+        onClose={() => setStatsOf(undefined)}
+        // (its header reads the team's damage only: the builds are KQM's, shown by `buildOf`)
+        result={view as unknown as TeamOptResult}
+        details={statsDetails}
+        teamOpt={runSettings}
+        rotationTime={rotationTime}
+        compare={false}
+        teamData={teamData}
+        buffs={[]}
+        onField={runSettings.onField}
+        damage={false}
+        buildOf={(m) => {
+          const build = view.builds[m.characterKey]
+          return build ? (
+            <KqmBuildGear
+              characterKey={m.characterKey}
+              build={build}
+              saveAs={{
+                teamId,
+                teamCharId: m.teamCharId,
+                constellation:
+                  view.constellations[m.characterKey] ??
+                  kqmMemberConstellation(m.characterKey, runSettings.kqm),
+                talent: kqmTalentLevel(runSettings.kqm),
+              }}
+            />
+          ) : null
+        }}
+      />
       {/* what these builds were run with (what has changed since: → now), and what to know about the
           run, as chips at its right */}
       <Box
@@ -2913,6 +3182,7 @@ export function KqmResults({
         <KqmSetupSummary
           members={members}
           settings={setup ?? runSettings}
+          er={result.energyRecharge}
           now={stale ? now : undefined}
           rotation={rotation}
           enemy={fightEnemy}

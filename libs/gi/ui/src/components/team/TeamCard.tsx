@@ -7,7 +7,10 @@ import type {
   ElementKey,
   MainStatKey,
 } from '@genshin-optimizer/gi/consts'
-import { getCharLevelString } from '@genshin-optimizer/gi/consts'
+import {
+  charKeyToLocCharKey,
+  getCharLevelString,
+} from '@genshin-optimizer/gi/consts'
 import type { ArtifactData } from '@genshin-optimizer/gi/db'
 import {
   useCharacter,
@@ -16,12 +19,14 @@ import {
   useTeam,
   useTeamChar,
 } from '@genshin-optimizer/gi/db-ui'
-import { getCharEle, getCharStat } from '@genshin-optimizer/gi/stats'
+import { coreStats, getCharEle } from '@genshin-optimizer/gi/stats'
 import { ElementIcon, StatIcon } from '@genshin-optimizer/gi/svgicons'
 import { giTokens } from '@genshin-optimizer/gi/theme'
 import AddIcon from '@mui/icons-material/Add'
+import BookmarkRoundedIcon from '@mui/icons-material/BookmarkRounded'
 import CallSplitRoundedIcon from '@mui/icons-material/CallSplitRounded'
 import DeleteForeverIcon from '@mui/icons-material/DeleteForever'
+import ScienceIcon from '@mui/icons-material/Science'
 import {
   alpha,
   Box,
@@ -32,7 +37,7 @@ import {
   Typography,
 } from '@mui/material'
 import type { ReactNode } from 'react'
-import { Suspense, useMemo } from 'react'
+import { lazy, Suspense, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { iconAsset } from '../../util'
 import {
@@ -42,7 +47,6 @@ import {
 } from '../artifact'
 import { defaultLoadoutNumber, LoadoutName } from '../character/LoadoutName'
 import { CharacterName } from '../character/Trans'
-import { WeaponDetails } from '../weapon/WeaponDetails'
 import {
   darkChip,
   memberCardSx,
@@ -52,7 +56,15 @@ import {
   tileRadius,
   WeaponThumb,
 } from './itemTile'
-import { TeamDelModal } from './TeamDelModal'
+
+const TeamDelModal = lazy(() =>
+  import('./TeamDelModal.js').then((m) => ({ default: m.TeamDelModal }))
+)
+const WeaponDetails = lazy(() =>
+  import('../weapon/WeaponDetails.js').then((m) => ({
+    default: m.WeaponDetails,
+  }))
+)
 
 /**
  * A team at a glance: its name, then the party as the game shows it. Each member is an item-card
@@ -73,6 +85,8 @@ export function TeamCard({
   const { name, description, loadoutData } = team
   const database = useDatabase()
   const [showDel, onShowDel, onHideDel] = useBoolState()
+  const [delMounted, setDelMounted] = useState(false)
+  if (showDel && !delMounted) setDelMounted(true)
   const { t } = useTranslation(['page_team', 'page_teams'])
   const deleteLabel = t('page_team:teamSettings.deleteBtn')
   const memberKeys = loadoutData.flatMap((datum) => {
@@ -237,12 +251,16 @@ export function TeamCard({
             </Typography>
           )}
         </ButtonBase>
-        <TeamDelModal
-          teamId={teamId}
-          show={showDel}
-          onHide={onHideDel}
-          onDel={(): void => {}}
-        />
+        {delMounted && (
+          <Suspense fallback={null}>
+            <TeamDelModal
+              teamId={teamId}
+              show={showDel}
+              onHide={onHideDel}
+              onDel={(): void => {}}
+            />
+          </Suspense>
+        )}
         <Tooltip title={deleteLabel}>
           <IconButton
             className="team-card-delete"
@@ -441,7 +459,7 @@ function Member({
     [database, loadoutDatum]
   )
   const element = getCharEle(characterKey)
-  const rarity = getCharStat(characterKey).rarity
+  const rarity = coreStats.char.data[charKeyToLocCharKey(characterKey)].rarity
   // a loadout keeps its default name ("Mitya Loadout") unless the user renamed it
   const customLoadout = defaultLoadoutNumber(loadoutName, characterKey) !== 0
   const sets = setsOf(artifactData)
@@ -519,6 +537,34 @@ function Member({
             >
               <ElementIcon ele={element} iconProps={{ fontSize: 'inherit' }} />
             </Box>
+            {/* on a saved build, of its own gear or theorycraft (Equipped: no mark) */}
+            {loadoutDatum.buildType !== 'equipped' && (
+              <Box
+                className="tm-build"
+                role="img"
+                aria-label={t('page_teams:card.onSaved', 'On a saved build')}
+                sx={{
+                  position: 'absolute',
+                  top: 6,
+                  right: 6,
+                  width: 24,
+                  height: 24,
+                  display: 'grid',
+                  placeItems: 'center',
+                  borderRadius: '50%',
+                  bgcolor: darkChip,
+                  color:
+                    loadoutDatum.buildType === 'real' ? '#7fb0ea' : '#c49bf0',
+                  fontSize: 15,
+                }}
+              >
+                {loadoutDatum.buildType === 'real' ? (
+                  <BookmarkRoundedIcon fontSize="inherit" />
+                ) : (
+                  <ScienceIcon fontSize="inherit" />
+                )}
+              </Box>
+            )}
             {character && (
               <Box
                 className="tm-cons"
@@ -597,7 +643,15 @@ function Member({
             placement="top"
             disableInteractive
             {...quickTooltipProps}
-            title={<WeaponDetails weapon={weapon} />}
+            title={
+              <Suspense
+                fallback={
+                  <Skeleton variant="rectangular" width={280} height={140} />
+                }
+              >
+                <WeaponDetails weapon={weapon} />
+              </Suspense>
+            }
           >
             <Box data-weapon="">
               <WeaponThumb weapon={weapon} />
