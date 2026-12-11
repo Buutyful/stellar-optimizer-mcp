@@ -378,6 +378,108 @@ describe('Investment comparison ER accuracy (R1 & constellations)', () => {
     expect(c1Alt!.team).toBeGreaterThan(base!.after.total)
   }, 60_000)
 
+  it('reports each member’s Energy Recharge target in Inventory mode, lower once Furina C4 adds flat energy', async () => {
+    const { database, teamId, teamOpt, rotation } = buildTeamDb(
+      [
+        ['Furina', 'HarbingerOfDawn'],
+        ['KaedeharaKazuha', 'IronSting'],
+        ['Bennett', 'SapwoodBlade'],
+      ],
+      'Furina E Q -> Bennett E Q -> Kazuha tE P Q -> Bennett E N2',
+      [
+        { characterKey: 'Furina', name: 'Furina' },
+        { characterKey: 'KaedeharaKazuha', name: 'Kazuha' },
+        { characterKey: 'Bennett', name: 'Bennett' },
+      ]
+    )
+    const inventoryOpt: TeamOpt = {
+      ...teamOpt,
+      energySource: 'calculator',
+      energyCalculator: teamOpt.kqm!.energyCalculator,
+    }
+    const evaluate = (cons: Partial<Record<CharacterKey, number>>) =>
+      runInvestmentJob(database, {
+        mode: 'inventory',
+        teamId,
+        gender: 'F',
+        teamOpt: inventoryOpt,
+        result: { builds: {}, weapons: {}, writtenRotation: rotation },
+        cons,
+        rotation,
+        alwaysReplay: true,
+      })
+    const base = await evaluate({})
+    const c3 = await evaluate({ Furina: 3 })
+    const c4 = await evaluate({ Furina: 4 })
+    const furina = (point: typeof base) => point?.energyNeeded?.Furina ?? 0
+    expect(furina(base)).toBeGreaterThan(100)
+    expect(furina(c3)).toBeCloseTo(furina(base), 1)
+    expect(furina(c4)).toBeLessThan(furina(c3) - 5)
+  }, 60_000)
+
+  it('plays only the constellations that change the rotation, and the formulas give the rest as a full play does', async () => {
+    const { database, teamId, teamOpt, rotation } = buildTeamDb(
+      [
+        ['Furina', 'HarbingerOfDawn'],
+        ['KaedeharaKazuha', 'IronSting'],
+        ['Bennett', 'SapwoodBlade'],
+      ],
+      'Furina E Q -> Bennett E Q -> Kazuha tE P Q -> Bennett E N2',
+      [
+        { characterKey: 'Furina', name: 'Furina' },
+        { characterKey: 'KaedeharaKazuha', name: 'Kazuha' },
+        { characterKey: 'Bennett', name: 'Bennett' },
+      ]
+    )
+    const inventoryOpt: TeamOpt = {
+      ...teamOpt,
+      energySource: 'calculator',
+      energyCalculator: teamOpt.kqm!.energyCalculator,
+    }
+    const evaluate = (
+      cons: Partial<Record<CharacterKey, number>>,
+      alwaysReplay: boolean
+    ) =>
+      runInvestmentJob(database, {
+        mode: 'inventory',
+        teamId,
+        gender: 'F',
+        teamOpt: inventoryOpt,
+        result: { builds: {}, weapons: {}, writtenRotation: rotation },
+        cons,
+        rotation,
+        alwaysReplay,
+      })
+    // (Furina C2 and C4 change her Energy, so Bennett bursts every rotation: they are played; Kazuha
+    // C2 and C6 and Bennett C1 only add their buffs to the hits)
+    const points: Partial<Record<CharacterKey, number>>[] = [
+      { Furina: 2 },
+      { Furina: 4 },
+      { KaedeharaKazuha: 2 },
+      { KaedeharaKazuha: 6 },
+      { Bennett: 1 },
+      { KaedeharaKazuha: 2, Bennett: 1 },
+      { Furina: 2, KaedeharaKazuha: 2 },
+      { Furina: 2, KaedeharaKazuha: 2, Bennett: 1 },
+      { Furina: 4, Bennett: 1, KaedeharaKazuha: 6 },
+    ]
+    for (const cons of points) {
+      const played = await evaluate(cons, true)
+      const split = await evaluate(cons, false)
+      expect(split?.team, JSON.stringify(cons)).toBeCloseTo(played!.team, 6)
+      expect(split?.energyNeeded, JSON.stringify(cons)).toEqual(
+        played?.energyNeeded
+      )
+    }
+    // (each one played alone already: their buffs together are formula work, no play)
+    const started = performance.now()
+    await evaluate({ KaedeharaKazuha: 6, Bennett: 1 }, false)
+    const split = performance.now() - started
+    const playedStart = performance.now()
+    await evaluate({ KaedeharaKazuha: 6, Bennett: 1 }, true)
+    expect(split).toBeLessThan((performance.now() - playedStart) / 2)
+  }, 180_000)
+
   it('flags ER unmet in Inventory mode when swapping off an ER weapon drops below ER filter', async () => {
     const database = new ArtCharDatabase(1, new SandboxStorage({}))
     database.chars.set('Furina', {

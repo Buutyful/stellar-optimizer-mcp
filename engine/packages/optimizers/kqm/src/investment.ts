@@ -23,6 +23,7 @@ import {
 } from '@genshin-optimizer/engine/sim'
 import {
   type CharacterOverride,
+  energyNeedsOf,
   type KqmPlayed,
   type RunAttackState,
   rotationCalculation,
@@ -50,6 +51,7 @@ import type {
   TeamOpt,
 } from '@genshin-optimizer/gi/db'
 import { defaultTeamOptKqm } from '@genshin-optimizer/gi/db'
+import { clearInventoryPlays, inventoryPlay } from './inventoryPlay'
 import { optimizeTeamKqm } from './kqm'
 import { kqmSetsId } from './kqmArtifacts'
 import { kqmEnergyRequirement, kqmMemberConstellation } from './kqmSettings'
@@ -92,6 +94,7 @@ const kqmReplayCache = new Map<string, KqmPlayed>()
 /** Drop cached rotation replays inside a worker (e.g. when its database snapshot changes) */
 export function clearInvestmentReplayCache() {
   kqmReplayCache.clear()
+  clearInventoryPlays()
 }
 
 /**
@@ -169,6 +172,11 @@ export interface InventoryInvestJob {
   text?: string
   /** Optional simulator-verified candidate rotations for deterministic rotation-changing cons */
   autoCandidates?: string[]
+  /**
+   * Replay the rotation even with nothing raised: the base's Energy Recharge targets then come
+   * from the played energy, as every raised point's do
+   */
+  alwaysReplay?: boolean
 }
 
 export type InvestJob = KqmInvestJob | InventoryInvestJob
@@ -179,6 +187,8 @@ export interface InvestResult {
   seconds?: number
   builds: Partial<Record<CharacterKey, KqmBuild>>
   unmet?: boolean
+  /** Inventory mode: each member's Energy Recharge target (%) with these copies */
+  energyNeeded?: Partial<Record<CharacterKey, number>>
   /** Chosen auto-adapted rotation text when `autoCandidates` strictly beat the base rotation */
   autoRotation?: string
 }
@@ -563,9 +573,14 @@ function runInventoryInvestJob(
   const useCalc =
     teamOpt.energySource === 'calculator' && !!teamOpt.energyCalculator
   const canSkipReplay =
-    !customText && Object.keys(cons).length === 0 && !weaponSimChanged
+    !job.alwaysReplay &&
+    !customText &&
+    Object.keys(cons).length === 0 &&
+    !weaponSimChanged
   const activeText = customText || rotation?.text.trim() || ''
   if (!canSkipReplay && activeText && rotation) {
+    // (one written for these constellations, or asked to play them all, plays them all)
+    const split = !job.alwaysReplay && !customText
     const baseGear = simTeamOf(members, database).gear
     const gear: Partial<Record<CharacterKey, SimGear>> = { ...baseGear }
     for (const m of members) {
@@ -598,25 +613,47 @@ function runInventoryInvestJob(
       includeEnergy: useCalc,
     })
     if (replay) {
-      const overrides = {
-        arts,
-        weapons,
-        characters,
-        mainStatAssumptionLevel,
-        bonusStats,
+      const playWith = (playing: Partial<Record<CharacterKey, number>>) => {
+        const overrides = {
+          arts,
+          weapons,
+          characters: Object.fromEntries(
+            Object.entries(playing).map(([ck, constellation]) => [
+              ck,
+              { constellation },
+            ])
+          ),
+          mainStatAssumptionLevel,
+          bonusStats,
+        }
+        // (heals, HP and the kits' other calculations with the gear and constellations evaluated)
+        const calculate = rotationCalculation(
+          database,
+          teamId,
+          gender,
+          overrides
+        )
+        return replay({ gear, overrides, calculate, constellations: playing })
       }
-      // (heals, HP and the kits' other calculations with the gear and constellations evaluated)
-      const calculate = rotationCalculation(database, teamId, gender, overrides)
-      const played = replay({
+      const scope = JSON.stringify([
+        teamId,
+        activeText,
+        rotation.opener,
         gear,
-        overrides,
-        calculate,
-        constellations: cons,
-      })
-      attacks = played.attacks
-      if (played.rotationTime) seconds = played.rotationTime
-      playedEnergy = played.energy
-      energyRotationTime = played.energyRotationTime
+        Object.entries(arts).map(([ck, list]) => [ck, list?.map((a) => a.id)]),
+        Object.entries(weapons).map(([ck, w]) => [ck, w?.id, w?.refinement]),
+        useCalc,
+        mainStatAssumptionLevel,
+      ])
+      const parts = split ? inventoryPlay(scope, cons, playWith) : undefined
+      // (no constellation changes the rotation: the formulas take them on the hits played without)
+      const played = parts ? (parts.played ?? parts.base) : playWith(cons)
+      if (played) {
+        attacks = played.attacks
+        if (played.rotationTime) seconds = played.rotationTime
+        playedEnergy = played.energy
+        energyRotationTime = played.energyRotationTime
+      }
     }
   }
 
@@ -678,5 +715,6 @@ function runInventoryInvestJob(
     seconds,
     builds: {},
     unmet,
+    energyNeeded: energyNeedsOf(statFilters),
   }
 }

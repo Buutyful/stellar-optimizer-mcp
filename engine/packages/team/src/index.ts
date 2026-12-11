@@ -79,6 +79,7 @@ export {
   canWield,
   DEFAULT_WEAPON_MIN_LEVEL,
   DEFAULT_WEAPON_MIN_RARITY,
+  energyNeedsOf,
   givesTeamEnergyRecharge,
   hasEnergyRequirement,
   isDefaultTeamOptWeapon,
