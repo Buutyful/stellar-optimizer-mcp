@@ -1,6 +1,6 @@
 # TheSheetMan sheets
 
-Two HTML pages made from the Run history, in place of calc-sheet screenshots: infographics of
+HTML pages made from the Run history, in place of calc-sheet screenshots: infographics of
 team performance for the public, branded **TheSheetMan**. Nothing on them names the optimizer,
 its runs or their labels: only characters, gear, rotations and numbers.
 
@@ -14,12 +14,22 @@ its runs or their labels: only characters, gear, rotations and numbers.
   every house-standard run, not only each team's best: each rotation and set placement tried, with
   its own sheet (`#<team>-v2`, …) and a "Tested on this team" card on the team's sheet. Below them,
   the teams only the Investment comparisons measured (other constellations or refinements of a
-  tested team), DPS only: the raised member's gear is fitted again, the others' kept.
+  tested team), DPS only, played with the tested team's gear (gear chosen again can do more, most where a copy lowers the Energy Recharge a member needs).
 - **Pull priority** (`pull-priority.html`): for each character an Investment comparison measured,
   which copies to pull first (constellations and signature refinements, the most DPS per pull
   first), every copy's value on its own, the order with the team's copies too, and the same copies
   in its other teams. With `--character`, the page leads with that character's **pull path**
   (below), and its own copies follow as detail.
+- **Team builder** (`team-builder.html`): self-service. The reader picks a line-up (every tested
+  team, filtered by member), adds constellations and signature refinements one at a time from its
+  cheapest run, and reads the DPS with them: **Measured** (a run at those copies), **Estimate**
+  (an Investment comparison, played with the gear of the run it started from, scaled to that
+  team's best run; "likely higher" where a copy lowers a member's Energy Recharge target) or **Not
+  measured** (at least the best measured team those copies can field). From the copies picked it
+  lists the best next pulls, the best path (the pull path's rule, up to 10 pulls) and the most DPS
+  for each number of pulls added. The page works it out in its own script from every set of copies
+  measured for the line-up (`builderLineups`), so a line-up with only its own run offers nothing to
+  add: run an Investment comparison on it to fill it in.
 - **Takeaways** (`takeaways.html`, with `--character`): what the character's runs and comparisons
   say read together, in both roles. Headline findings first, as a list: each one a sentence that
   states it, its figure beside it and the numbers under it (constellations against the signature,
@@ -52,7 +62,7 @@ phone). The code is `libs/gi/page-team/src/runs/report` (`@genshin-optimizer/gi/
     [--artifacts "KQM Standards roll values"] [--since 2026-12-06T17:00:00Z]
   ```
 
-  It writes `team-dps.html` and `pull-priority.html`, linked to each other, and with `--character`
+  It writes `team-dps.html`, `pull-priority.html` and `team-builder.html`, linked to each other, and with `--character`
   also `takeaways.html` (both roles, the same page for the DPS and the Support render). `--since`
   keeps the Takeaways to runs and comparisons found from then: give the time the weapon pool or
   rules last changed, so every number compared was measured the same way. `--character` makes a

@@ -267,7 +267,7 @@ function copyRows(
         (key) => (point.cons[key] ?? 0) === (low.constellations[key] ?? 0)
       )
     // (two Full runs re-search every member, as the Team DPS sheet does: they stand for the
-    // line-up over a comparison, which refits only the member raised)
+    // line-up over a comparison, which keeps every member's gear)
     const known = row.points.findIndex(same)
     if (known >= 0 && !row.points[known].comparison) continue
     if (known >= 0) row.points.splice(known, 1)

@@ -186,7 +186,7 @@ export function gearText(basis: SheetBasis) {
 const LOGO = `<svg class="logo" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2.5h9.5L19 7v14.5H5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M14.5 2.5V7H19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><rect x="8" y="14" width="2.2" height="4.5" rx=".6" fill="var(--s1)"/><rect x="11" y="11.5" width="2.2" height="7" rx=".6" fill="var(--s1)"/><rect x="14" y="9" width="2.2" height="9.5" rx=".6" fill="var(--s2)"/></svg>`
 
 /** The sheets in the order the top bar lists them */
-const TABS = ['Team DPS', 'Pull priority', 'Takeaways']
+const TABS = ['Team DPS', 'Pull priority', 'Team builder', 'Takeaways']
 const tabOrder = (label: string) => {
   const i = TABS.indexOf(label)
   return i < 0 ? TABS.length : i

@@ -1,5 +1,5 @@
 /**
- * Renders TheSheetMan's Team DPS and Pull priority sheets from an exported Run history
+ * Renders TheSheetMan's Team DPS, Pull priority and Team builder sheets from an exported Run history
  * (Run history page › Export JSON), and with a character its Takeaways sheet (both roles):
  *
  *   npx vite-node --config tools/report/vite.config.mts tools/report/render.ts -- \
@@ -15,6 +15,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import {
+  builderReport,
   type IconKind,
   iconKeys,
   modelComparisons,
@@ -148,6 +149,7 @@ mkdirSync(out, { recursive: true })
 const sheets = [
   { href: 'team-dps.html', label: 'Team DPS' },
   { href: 'pull-priority.html', label: 'Pull priority' },
+  { href: 'team-builder.html', label: 'Team builder' },
   ...(found ? [{ href: 'takeaways.html', label: 'Takeaways' }] : []),
 ]
 const siblings = (href: string) => sheets.filter((s) => s.href !== href)
@@ -167,6 +169,14 @@ const written: [string, string][] = [
       ...basis,
       icons,
       siblings: siblings('pull-priority.html'),
+    }),
+  ],
+  [
+    'team-builder.html',
+    builderReport(model, comparisons, catalog, {
+      ...basis,
+      icons,
+      siblings: siblings('team-builder.html'),
     }),
   ],
 ]

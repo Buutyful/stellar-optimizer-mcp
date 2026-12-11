@@ -4,6 +4,8 @@ import type {
   AgentRunMember,
 } from '@genshin-optimizer/gi/ui'
 import { describe, expect, it } from 'vitest'
+import { builderLineups } from './builder'
+import { builderReport } from './builderReport'
 import { reportCatalog } from './catalog'
 import { IconSheet } from './icons'
 import {
@@ -1125,6 +1127,131 @@ describe('takeaways', () => {
     expect(html).toContain('Who to play beside Anastasya')
     expect(html).toMatch(
       /Qiqi C\d for Sucrose C\d <b>\+[\d.]+% to \+[\d.]+%<\/b> \(3 teams\)/
+    )
+    expect(html).not.toMatch(/undefined|NaN|Infinity/)
+  })
+})
+
+describe('the Team builder', () => {
+  function builderData() {
+    const keys = ['Anastasya', 'Odette', 'Danica', 'Alyosha']
+    const cons = { Alyosha: 6 }
+    // (the comparison started from an older run of the team, 6.25% under its best)
+    const older = run(keys, 160_000, { teamId: 't3', cons })
+    const runs = [
+      older,
+      run(keys, 170_000, { teamId: 't3', cons }),
+      run(keys, 240_000, {
+        teamId: 't3',
+        constellations: { Anastasya: 2, Odette: 0, Danica: 0, Alyosha: 6 },
+      }),
+      run(['Anastasya', 'Alyosha', 'Beidou', 'Qiqi'], 100_000, {
+        teamId: 't0',
+        cons: { Alyosha: 6, Beidou: 6, Qiqi: 2 },
+      }),
+    ]
+    const model = teamReportModel(runs, { character: 'Anastasya' })
+    const comparisons = [
+      comparison('i1', '2026-12-05T13:00:00Z', {
+        teamId: 't3',
+        resultSavedAt: older.savedAt,
+        keys: ['Anastasya', 'Odette', 'Danica'] as AgentComparison['keys'],
+        signatures: ['Silverdawn', null, null],
+        base: { cons: [0, 0, 0], sig: [0, 0, 0], dps: 160_000 },
+        byBudget: [
+          {
+            pulls: 2,
+            paths: [{ cons: [2, 0, 0], sig: [0, 0, 0], cost: 2, dps: 250_000 }],
+          },
+        ],
+        singles: [
+          {
+            cons: {
+              1: { dps: 176_000, energyLowered: { Anastasya: [150, 120] } },
+            },
+            sig: { 1: { dps: 168_000 } },
+          },
+          { cons: {}, sig: {} },
+          { cons: {}, sig: {} },
+        ],
+      }),
+    ]
+    return { model, comparisons }
+  }
+
+  it('starts each line-up at its cheapest run, a run standing over an estimate of the same copies', () => {
+    const { model, comparisons } = builderData()
+    const lineups = builderLineups(model, comparisons)
+    expect(lineups.map((l) => l.keys)).toEqual([
+      ['Anastasya', 'Odette', 'Danica', 'Alyosha'],
+      ['Anastasya', 'Alyosha', 'Beidou', 'Qiqi'],
+    ])
+    const [team] = lineups
+    expect(team.copies.map((c) => c.key)).toEqual([
+      'Anastasya',
+      'Odette',
+      'Danica',
+    ])
+    expect(team.copies[0]).toMatchObject({ signature: 'Silverdawn' })
+    expect(team.options[team.base]).toMatchObject({
+      pulls: 3,
+      dps: 170_000,
+      measured: true,
+    })
+    const at = (needs: Record<string, number>) =>
+      team.options.find(
+        (o) =>
+          JSON.stringify(Object.entries(o.needs).sort()) ===
+          JSON.stringify(
+            Object.entries({
+              'c:Anastasya': 0,
+              'c:Odette': 0,
+              'c:Danica': 0,
+              ...needs,
+            }).sort()
+          )
+      )
+    // (the run at C2 stands for it, not the comparison’s 250,000)
+    expect(at({ 'c:Anastasya': 2 })).toMatchObject({
+      dps: 240_000,
+      measured: true,
+      pulls: 5,
+    })
+    // (an estimate keeps its gain over the run it started from: 176,000 / 160,000 of 170,000)
+    expect(at({ 'c:Anastasya': 1 })).toMatchObject({
+      dps: 187_000,
+      measured: false,
+      pulls: 4,
+      energyLowered: [['Anastasya', 150, 120]],
+    })
+    expect(at({ 'w:Silverdawn': 1 })).toMatchObject({
+      dps: 178_500,
+      measured: false,
+      pulls: 4,
+    })
+  })
+
+  it('writes the page with every line-up’s options for its script, and links the other sheets', () => {
+    const { model, comparisons } = builderData()
+    const html = builderReport(model, comparisons, catalog, {
+      siblings: [{ href: 'team-dps.html', label: 'Team DPS' }],
+    })
+    const json = html.match(
+      /<script type="application\/json" id="bdata">([^<]*)<\/script>/
+    )?.[1]
+    const data = JSON.parse(json ?? 'null')
+    expect(data.lineups).toHaveLength(2)
+    expect(data.lineups[0].options[data.lineups[0].base]).toMatchObject({
+      p: 3,
+      d: 170_000,
+      m: 1,
+    })
+    expect(data.names['w:Silverdawn']).toBe('Silverdawn')
+    expect(html).toContain('<template id="bicons">')
+    expect(html).toContain('data-icon="w:Silverdawn"')
+    expect(html).toContain('href="team-dps.html"')
+    expect(html).toContain(
+      '<meta name="sheetman:sheet" content="team-builder">'
     )
     expect(html).not.toMatch(/undefined|NaN|Infinity/)
   })

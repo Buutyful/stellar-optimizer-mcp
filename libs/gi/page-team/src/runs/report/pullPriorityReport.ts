@@ -301,7 +301,7 @@ function footer(
     [
       [
         'Pull path',
-        "Each step's gain is over the best team before it. A new line-up gets all its gear chosen again; another copy of a member refits that member's gear",
+        "Each step's gain is over the best team before it. A new line-up gets all its gear chosen again; another copy of a member keeps the team's gear, so it can be worth more, most where it lowers the Energy Recharge a member needs",
       ],
       [
         'Copies',

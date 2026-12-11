@@ -48,6 +48,10 @@ export interface PathTeam {
   needs: Account
   /** For a comparison's team: the copies it changed from its run, as `needs` keys and levels */
   copies?: [string, number][]
+  /** For a comparison's team: its run's DPS and copies, which the estimate kept the gear of */
+  base?: { dps: number; needs: Account }
+  /** For a comparison's team: members whose Energy Recharge target its copies lower (from, to) */
+  energyLowered?: Partial<Record<string, [number, number]>>
 }
 
 export interface PathPull {
@@ -174,7 +178,12 @@ function comparisonTeams(
     ? consOf(baseRun)
     : Object.fromEntries(keys.map((key, i) => [key, base.cons[i] ?? 0]))
   const baseNeeds = baseRun ? needsOfRun(baseRun) : new Map<string, number>()
-  const team = (cons: number[], sig: number[], dps: number) => {
+  const team = (
+    cons: number[],
+    sig: number[],
+    dps: number,
+    energyLowered?: Partial<Record<string, [number, number]>>
+  ) => {
     const needs = new Map(baseNeeds)
     const constellations = { ...baseCons }
     const copies: [string, number][] = []
@@ -203,12 +212,18 @@ function comparisonTeams(
       comparisonId: comparison.id,
       needs,
       copies,
+      base: { dps: base.dps, needs: baseNeeds },
+      ...(energyLowered ? { energyLowered } : {}),
     }
   }
   const out: (PathTeam | undefined)[] = []
-  for (const { paths } of comparison.byBudget)
+  for (const paths of [
+    ...comparison.byBudget.map(({ paths }) => paths),
+    comparison.points ?? [],
+  ])
     for (const path of paths)
-      if (!path.unmet) out.push(team(path.cons, path.sig, path.dps))
+      if (!path.unmet)
+        out.push(team(path.cons, path.sig, path.dps, path.energyLowered))
   comparison.singles.forEach((single, i) => {
     for (const [level, value] of Object.entries(single.cons))
       if (!value.unmet)
@@ -216,7 +231,8 @@ function comparisonTeams(
           team(
             base.cons.map((c, j) => (j === i ? Number(level) : c)),
             base.sig,
-            value.dps
+            value.dps,
+            value.energyLowered
           )
         )
     for (const [level, value] of Object.entries(single.sig))
@@ -225,11 +241,18 @@ function comparisonTeams(
           team(
             base.cons,
             base.sig.map((s, j) => (j === i ? Number(level) : s)),
-            value.dps
+            value.dps,
+            value.energyLowered
           )
         )
   })
-  return out.filter((t): t is PathTeam => !!t)
+  // (a path is also among the points, and a copy alone among the paths)
+  const seen = new Set<string>()
+  return out.filter((t): t is PathTeam => {
+    if (!t || seen.has(teamKey(t))) return false
+    seen.add(teamKey(t))
+    return true
+  })
 }
 
 const lineupOf = (team: PathTeam) =>
@@ -270,7 +293,7 @@ export function comparedTeams(
 }
 
 /** The best team each pull from this account can field, the most per pull first */
-function pullsFrom(
+export function pullsFrom(
   account: Account,
   dps: number,
   teams: readonly PathTeam[]

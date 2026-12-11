@@ -532,7 +532,7 @@ ${tail}<td class="num">${pullsChip({ ...build, best: scenario }, ctx.catalog)}</
   return `<nav class="crumbs"><a href="#overview">← All teams</a></nav>
 <div class="kicker">Team DPS${focus ? ` · ${esc(focusName(focus, options))}` : ''}</div>
 <h1>Every team tested</h1>
-<div class="sub">${rows.length} teams: ${runs} with their gear and rotation, each rotation and set placement tried; ${rows.length - runs} with other copies, DPS only (a tested team with more constellations or refinements, the raised member's gear fitted again)</div>
+<div class="sub">${rows.length} teams: ${runs} with their gear and rotation, each rotation and set placement tried; ${rows.length - runs} with other copies, DPS only (a tested team with more constellations or refinements, played with its gear)</div>
 <section class="card">${filters}
 <div class="table-wrap"><table id="tested" class="tested"><thead><tr><th>#</th><th>Team</th><th>Tested</th><th class="bar"></th><th class="num">DPS</th><th class="num">Pulls</th></tr></thead>
 <tbody>${body}<tr data-empty hidden><td colspan="6" class="empty">No team matches.</td></tr></tbody></table></div></section>
