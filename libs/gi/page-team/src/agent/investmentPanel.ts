@@ -14,6 +14,8 @@ export interface AgentInvestmentOptions {
   signatures?: boolean
   fourStars?: boolean
   autoAdapt?: boolean
+  /** Play every set of copies up to the budget, and keep them all (the Team builder's data) */
+  every?: boolean
 }
 
 /** What a comparison covers: each member's constellation and signature, from and up to */
@@ -35,7 +37,7 @@ export interface AgentInvestmentView {
   error?: string
   progress?: InvestmentPlanProgress
   scope: AgentInvestmentScope
-  options: Required<Omit<AgentInvestmentOptions, 'members'>> & {
+  options: Required<Omit<AgentInvestmentOptions, 'members' | 'every'>> & {
     members: CharacterKey[]
   }
 }

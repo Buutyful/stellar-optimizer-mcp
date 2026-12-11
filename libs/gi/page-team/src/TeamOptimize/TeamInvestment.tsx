@@ -112,9 +112,11 @@ import {
   writeComboRotations,
   writeConsRotations,
 } from './ConsRotations'
+import { CopiesCalculator } from './CopiesCalculator'
 import {
   type ConsPoint,
   dpsOf,
+  energyRelief,
   evaluateInventoryInvestment,
   type InvestmentEval,
   type InvestmentPath,
@@ -166,6 +168,8 @@ interface CachedInvestment {
   evals: Map<string, InvestmentEval>
   /** Discovered winning auto-adapted rotations per member/constellation */
   autoRotations: AutoRotationMap
+  /** Inventory mode: each member's Energy Recharge target with no copy added */
+  baseEnergy?: Partial<Record<CharacterKey, number>>
   last?: {
     plan: InvestmentPlan
     configKey: string
@@ -996,6 +1000,200 @@ export function TeamInvestment({
     ]
   )
 
+  const modeTagOf = (res: ReturnType<typeof resolveForState>) =>
+    res.text
+      ? `rot:${res.text}`
+      : res.autoCandidates?.length
+        ? `auto:${res.autoCandidates.join('\0')}`
+        : 'base'
+
+  /** The rotation Team optimize played, for playing it again at other copies (inventory mode) */
+  const inventoryRotationMeta = () =>
+    mode === 'inventory'
+      ? (teamRunRotation(database, gender, i18n, teamId) ?? {
+          text: '',
+          opener: '',
+          timing: { edits: {} },
+          frameData: {},
+          names,
+        })
+      : undefined
+
+  /** The base's Energy Recharge targets, played as every raised point's are, for energyRelief */
+  const baseEnergyOf = async (
+    rotation: ReturnType<typeof inventoryRotationMeta>,
+    isCancelled: () => boolean
+  ) => {
+    const store = cacheFor(result)
+    if (store.baseEnergy || mode !== 'inventory' || !invResult)
+      return store.baseEnergy
+    const point = await evaluateInventoryInvestment({
+      database,
+      teamId,
+      gender,
+      members,
+      teamOpt: setup,
+      result: invResult,
+      cons: {},
+      rotation,
+      alwaysReplay: true,
+      isCancelled,
+    })
+    if (point?.energyNeeded && !isCancelled())
+      store.baseEnergy = point.energyNeeded
+    return point?.energyNeeded
+  }
+
+  /**
+   * One set of copies on this result: the damage formulas on the hits it played, a copy that
+   * changes the rotation played again (cached per result, so a comparison and the copies
+   * calculator share what either worked out)
+   */
+  const evaluateState = async (
+    state: InvestmentState,
+    context: {
+      rotations: Partial<Record<CharacterKey, ConsRotationTexts>>
+      combos: readonly ComboRotation[]
+      /** Auto-adapted rotations to reuse; ones found here are added to it */
+      autoRotations: AutoRotationMap
+      autoAdapt: boolean
+      rotation: ReturnType<typeof inventoryRotationMeta>
+      isCancelled: () => boolean
+    }
+  ): Promise<InvestmentEval | undefined> => {
+    const store = cacheFor(result)
+    const resolve = (s: InvestmentState) =>
+      resolveForState(
+        s,
+        context.rotations,
+        context.combos,
+        context.autoRotations,
+        context.autoAdapt
+      )
+    const res = resolve(state)
+    const compoundKey = `${investmentStateKey(state)}::${modeTagOf(res)}`
+    const hit = store.evals.get(compoundKey)
+    if (hit) return hit
+
+    const consOverrides: Partial<Record<CharacterKey, number>> = {}
+    const sigOverrides: Partial<Record<CharacterKey, number>> = {}
+    const startBuilds: Partial<Record<CharacterKey, KqmBuild>> = {}
+
+    for (let i = 0; i < keys.length; i++) {
+      const ck = keys[i]
+      if (state.cons[i] > baseCons[i]) {
+        consOverrides[ck] = state.cons[i]
+        const singleState: InvestmentState = {
+          cons: baseCons.map((b, j) => (j === i ? state.cons[i] : b)),
+          sig: [...baseSig],
+        }
+        const sBuild = store.evals.get(
+          `${investmentStateKey(singleState)}::${modeTagOf(resolve(singleState))}`
+        )?.point?.builds[ck]
+        if (sBuild) startBuilds[ck] = sBuild
+      }
+      if (state.sig[i] > baseSig[i]) sigOverrides[ck] = state.sig[i]
+    }
+
+    let point: ConsPoint | undefined
+    if (mode === 'kqm' && kqmResult) {
+      point = await refitConstellations({
+        database,
+        teamId,
+        gender,
+        i18n,
+        setup,
+        result: kqmResult,
+        cons: consOverrides,
+        signatures: Object.keys(sigOverrides).length ? sigOverrides : undefined,
+        start: startBuilds,
+        text: res.text,
+        autoCandidates: res.autoCandidates,
+        summaryOnly: true,
+        isCancelled: context.isCancelled,
+      })
+    } else if (invResult) {
+      point = await evaluateInventoryInvestment({
+        database,
+        teamId,
+        gender,
+        members,
+        teamOpt: setup,
+        result: invResult,
+        cons: consOverrides,
+        signatures: Object.keys(sigOverrides).length ? sigOverrides : undefined,
+        text: res.text,
+        autoCandidates: res.autoCandidates,
+        rotation: context.rotation,
+        isCancelled: context.isCancelled,
+      })
+    }
+
+    if (!point || context.isCancelled()) return undefined
+    let finalLabel = res.label
+    let finalAuto = res.isAuto
+    let finalText = res.text
+    if (point.autoRotation && res.autoTarget) {
+      const { ck, cons: targetC } = res.autoTarget
+      context.autoRotations[ck] = {
+        ...(context.autoRotations[ck] ?? {}),
+        [targetC]: point.autoRotation,
+      }
+      store.autoRotations[ck] = {
+        ...(store.autoRotations[ck] ?? {}),
+        [targetC]: point.autoRotation,
+      }
+      finalText = point.autoRotation
+      finalAuto = true
+      finalLabel = t('teamOpt.invest.autoRotBadge', {
+        defaultValue: 'Auto {{name}} C{{cons}} rot',
+        name: charName(ck),
+        cons: targetC,
+      })
+    }
+    const ev: InvestmentEval = {
+      dps: dpsOf(point),
+      seconds: point.seconds,
+      rotationLabel: finalLabel,
+      autoAdapted: finalAuto,
+      rotationText: finalText,
+      unmet: point.unmet,
+      point,
+    }
+    store.evals.set(compoundKey, ev)
+    if (point.autoRotation) {
+      store.evals.set(
+        `${investmentStateKey(state)}::rot:${point.autoRotation}`,
+        ev
+      )
+    }
+    return ev
+  }
+
+  /** The copies calculator's choice, with the panel's rotations and the auto-adapted ones found */
+  const evaluateCopies = (
+    state: InvestmentState,
+    isCancelled: () => boolean
+  ) => {
+    const reuse: AutoRotationMap = {}
+    if (autoAdapt)
+      for (const [k, map] of Object.entries(cacheFor(result).autoRotations))
+        if (map) reuse[k as CharacterKey] = { ...map }
+    return evaluateState(state, {
+      rotations: rotationsOf,
+      combos,
+      autoRotations: reuse,
+      autoAdapt,
+      rotation: inventoryRotationMeta(),
+      isCancelled,
+    })
+  }
+  // (a new result puts the calculator back to its copies)
+  const resultStamp = useMemo(() => {
+    void result
+    return Math.random().toString(36).slice(2)
+  }, [result])
+
   /** Compares the pulls; settles with the plan, or why it stopped (undefined: none, or replaced) */
   const runComparison = async (overrides?: {
     budget?: number
@@ -1005,6 +1203,7 @@ export function TeamInvestment({
     autoAdapt?: boolean
     rotationsOf?: Partial<Record<CharacterKey, ConsRotationTexts>>
     combos?: ComboRotation[]
+    every?: boolean
   }): Promise<InvestmentPlan | string | undefined> => {
     const nextInc = overrides?.included ?? included
     const nextSig = overrides?.includeSig ?? includeSig
@@ -1035,13 +1234,6 @@ export function TeamInvestment({
       }
     }
 
-    const modeTagOf = (res: ReturnType<typeof resolveForState>) =>
-      res.text
-        ? `rot:${res.text}`
-        : res.autoCandidates?.length
-          ? `auto:${res.autoCandidates.join('\0')}`
-          : 'base'
-
     const stateCache = new Map<string, InvestmentEval>()
     for (const [compoundKey, ev] of store.evals) {
       const sep = compoundKey.indexOf('::')
@@ -1065,18 +1257,14 @@ export function TeamInvestment({
       if (rTag === expected) stateCache.set(sKey, ev)
     }
 
-    const invRotMeta =
-      mode === 'inventory'
-        ? (teamRunRotation(database, gender, i18n, teamId) ?? {
-            text: '',
-            opener: '',
-            timing: { edits: {} },
-            frameData: {},
-            names,
-          })
-        : undefined
+    const invRotMeta = inventoryRotationMeta()
 
     try {
+      const baseEnergy = await baseEnergyOf(invRotMeta, () => cancelled)
+      if (cancelled) return
+      const plannedBase: ConsPoint = baseEnergy
+        ? { ...basePoint, energyNeeded: baseEnergy }
+        : basePoint
       const nextPlan = await planInvestments({
         baseCons,
         maxCons: scope.maxCons,
@@ -1084,11 +1272,12 @@ export function TeamInvestment({
         maxSig: scope.maxSig,
         baseDps,
         baseSeconds,
-        basePoint,
+        basePoint: plannedBase,
         maxBudget: runBudget,
         topK: 5,
         margin: 0.015,
         most: mode === 'inventory' ? 12 : 6,
+        every: overrides?.every,
         concurrency: kqmInvestmentConcurrency(),
         cache: stateCache,
         isCancelled: () => cancelled,
@@ -1110,123 +1299,15 @@ export function TeamInvestment({
             })
           })
         },
-        evaluate: async (state) => {
-          const res = resolveForState(
-            state,
-            activeRotations,
-            activeCombos,
-            runAutoRotations,
-            nextAutoAdapt
-          )
-          const compoundKey = `${investmentStateKey(state)}::${modeTagOf(res)}`
-          const hit = store.evals.get(compoundKey)
-          if (hit) return hit
-
-          const consOverrides: Partial<Record<CharacterKey, number>> = {}
-          const sigOverrides: Partial<Record<CharacterKey, number>> = {}
-          const startBuilds: Partial<Record<CharacterKey, KqmBuild>> = {}
-
-          for (let i = 0; i < keys.length; i++) {
-            const ck = keys[i]
-            if (state.cons[i] > baseCons[i]) {
-              consOverrides[ck] = state.cons[i]
-              const singleState: InvestmentState = {
-                cons: baseCons.map((b, j) => (j === i ? state.cons[i] : b)),
-                sig: [...baseSig],
-              }
-              const sRes = resolveForState(
-                singleState,
-                activeRotations,
-                activeCombos,
-                runAutoRotations,
-                nextAutoAdapt
-              )
-              const sBuild = store.evals.get(
-                `${investmentStateKey(singleState)}::${modeTagOf(sRes)}`
-              )?.point?.builds[ck]
-              if (sBuild) startBuilds[ck] = sBuild
-            }
-            if (state.sig[i] > baseSig[i]) sigOverrides[ck] = state.sig[i]
-          }
-
-          let point: ConsPoint | undefined
-          if (mode === 'kqm' && kqmResult) {
-            point = await refitConstellations({
-              database,
-              teamId,
-              gender,
-              i18n,
-              setup,
-              result: kqmResult,
-              cons: consOverrides,
-              signatures: Object.keys(sigOverrides).length
-                ? sigOverrides
-                : undefined,
-              start: startBuilds,
-              text: res.text,
-              autoCandidates: res.autoCandidates,
-              summaryOnly: true,
-              isCancelled: () => cancelled,
-            })
-          } else if (invResult) {
-            point = await evaluateInventoryInvestment({
-              database,
-              teamId,
-              gender,
-              members,
-              teamOpt: setup,
-              result: invResult,
-              cons: consOverrides,
-              signatures: Object.keys(sigOverrides).length
-                ? sigOverrides
-                : undefined,
-              text: res.text,
-              autoCandidates: res.autoCandidates,
-              rotation: invRotMeta,
-              isCancelled: () => cancelled,
-            })
-          }
-
-          if (!point || cancelled) return undefined
-          let finalLabel = res.label
-          let finalAuto = res.isAuto
-          let finalText = res.text
-          if (point.autoRotation && res.autoTarget) {
-            const { ck, cons: targetC } = res.autoTarget
-            runAutoRotations[ck] = {
-              ...(runAutoRotations[ck] ?? {}),
-              [targetC]: point.autoRotation,
-            }
-            store.autoRotations[ck] = {
-              ...(store.autoRotations[ck] ?? {}),
-              [targetC]: point.autoRotation,
-            }
-            finalText = point.autoRotation
-            finalAuto = true
-            finalLabel = t('teamOpt.invest.autoRotBadge', {
-              defaultValue: 'Auto {{name}} C{{cons}} rot',
-              name: charName(ck),
-              cons: targetC,
-            })
-          }
-          const ev: InvestmentEval = {
-            dps: dpsOf(point),
-            seconds: point.seconds,
-            rotationLabel: finalLabel,
-            autoAdapted: finalAuto,
-            rotationText: finalText,
-            unmet: point.unmet,
-            point,
-          }
-          store.evals.set(compoundKey, ev)
-          if (point.autoRotation) {
-            store.evals.set(
-              `${investmentStateKey(state)}::rot:${point.autoRotation}`,
-              ev
-            )
-          }
-          return ev
-        },
+        evaluate: (state) =>
+          evaluateState(state, {
+            rotations: activeRotations,
+            combos: activeCombos,
+            autoRotations: runAutoRotations,
+            autoAdapt: nextAutoAdapt,
+            rotation: invRotMeta,
+            isCancelled: () => cancelled,
+          }),
       })
 
       if (cancelled || !nextPlan) return
@@ -1343,6 +1424,7 @@ export function TeamInvestment({
           includeSig: nextSig,
           includeFourStars: next4,
           autoAdapt: nextAdapt,
+          every: options.every,
         }),
       }
     },
@@ -2928,11 +3010,16 @@ export function TeamInvestment({
                                     : []
                                 )[0]
                               : undefined
+                          const relief = energyRelief(
+                            plan?.base.point,
+                            path.point
+                          )
                           if (
                             !path.rotationLabel &&
                             !timeDiff &&
                             !path.unmet &&
-                            !unconfiguredHint
+                            !unconfiguredHint &&
+                            !relief.length
                           )
                             return null
                           const diffText =
@@ -3113,6 +3200,38 @@ export function TeamInvestment({
                                     {t(
                                       'teamOpt.invest.erShortfall',
                                       'ER unmet'
+                                    )}
+                                  </Box>
+                                </Tooltip>
+                              )}
+                              {relief.length > 0 && (
+                                <Tooltip
+                                  arrow
+                                  title={t('teamOpt.invest.erReliefTip', {
+                                    defaultValue:
+                                      'Needs less Energy Recharge: {{needs}}. These numbers keep the current artifacts; optimizing gear at these constellations can find more.',
+                                    needs: relief
+                                      .map(
+                                        (r) =>
+                                          `${charName(r.key)} ${r.from}% → ${r.to}%`
+                                      )
+                                      .join(', '),
+                                  })}
+                                >
+                                  <Box
+                                    component="span"
+                                    sx={{
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: 0.375,
+                                      fontSize: 11.5,
+                                      fontWeight: 600,
+                                      color: 'info.main',
+                                    }}
+                                  >
+                                    {t(
+                                      'teamOpt.invest.erRelief',
+                                      'Needs less ER: may gain more'
                                     )}
                                   </Box>
                                 </Tooltip>
@@ -3713,6 +3832,29 @@ export function TeamInvestment({
           )}
         </Box>
       )}
+
+      <CopiesCalculator
+        keys={keys}
+        steppable={keys.map(
+          (k, i) =>
+            !FREE_FIVE_STARS.has(k) &&
+            (baseCons[i] < MAX_CONS || sigAvailable[i])
+        )}
+        baseCons={baseCons}
+        baseSig={baseSig}
+        sigRoom={sigAvailable}
+        baseDps={baseDps}
+        baseSeconds={baseSeconds}
+        baseMembers={basePoint.members}
+        charName={charName}
+        unitLabel={unitLabel}
+        evaluate={evaluateCopies}
+        baseEnergy={(isCancelled) =>
+          baseEnergyOf(inventoryRotationMeta(), isCancelled)
+        }
+        disabled={disabled}
+        resetKey={`${teamKey}|${resultStamp}`}
+      />
 
       {/* Shareable PNG chart dialog (KQM mode) */}
       {shareOpen && shareRender && (
