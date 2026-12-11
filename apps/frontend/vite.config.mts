@@ -16,6 +16,7 @@ import pkg from '../../package.json' with { type: 'json' }
 import {
   betaKeys,
   betaKeyTest,
+  dropLinesNaming,
   readBetaContent,
   releasedOnlyPlugin,
   stripBetaKeys,
@@ -67,6 +68,122 @@ function coreStatsPlugin(): Plugin {
       if (released) stripBetaKeys(data, betaKeyTest(beta))
       const core = deriveCoreStats(data)
       return `export const coreStats = JSON.parse(${JSON.stringify(JSON.stringify(core))})`
+    },
+  }
+}
+
+/**
+ * The footer and home page only need the latest release version and the latest release's notes,
+ * not the full ~125 kB changelog history. Precompute that tiny summary at build time so
+ * `changelog.json` is only downloaded when a user actually opens the Changelog dialog.
+ */
+function changelogSummaryPlugin(): Plugin {
+  const changelogDir = resolve(__dirname, '../../libs/gi/ui/src/changelog')
+  const summaryModule = normalizePath(resolve(changelogDir, 'summary.ts'))
+  return {
+    name: 'go-changelog-summary',
+    apply: 'build',
+    enforce: 'pre',
+    load(id) {
+      if (normalizePath(id) !== summaryModule) return null
+      const jsonFile = resolve(changelogDir, 'changelog.json')
+      this.addWatchFile(jsonFile)
+      const data = JSON.parse(readFileSync(jsonFile, 'utf8')) as Array<{
+        version: string
+        date: string
+        title?: string
+        new?: string[]
+        improved?: string[]
+        fixed?: string[]
+      }>
+      if (released) {
+        stripBetaKeys(data, betaKeyTest(beta))
+        dropLinesNaming(data, [
+          ...beta.characters,
+          ...beta.leakNames,
+          ...(beta.otherNames ?? []),
+        ])
+      }
+      const noted = data.filter(
+        (r) => !!(r.new?.length || r.improved?.length || r.fixed?.length)
+      )
+      const current = data[0]
+      const latestNoted = noted[0] ?? current
+      const hasEarlier = noted.length > 1
+      return [
+        `export const currentRelease = ${JSON.stringify(current)}`,
+        `export const latestNotedRelease = ${JSON.stringify(latestNoted)}`,
+        `export const hasEarlierReleases = ${JSON.stringify(hasEarlier)}`,
+      ].join('\n')
+    },
+  }
+}
+
+/**
+ * Inline tiny entry stylesheets (<= 4 kB) directly into `index.html` so the boot splash screen
+ * paints immediately at TTFB with zero render-blocking external CSS requests.
+ */
+function inlineSmallCssPlugin(maxBytes = 4096): Plugin {
+  return {
+    name: 'go-inline-small-css',
+    apply: 'build',
+    transformIndexHtml: {
+      order: 'post',
+      handler(html, ctx) {
+        const bundle = ctx.bundle
+        if (!bundle) return html
+        const referencedByChunk = new Set<string>()
+        for (const item of Object.values(bundle)) {
+          if (item.type !== 'chunk') continue
+          for (const cssFile of item.viteMetadata?.importedCss ?? [])
+            referencedByChunk.add(cssFile)
+        }
+        return html.replace(
+          /<link\s+rel="stylesheet"[^>]*href="(?:\.\/)?([^"]+\.css)"[^>]*>/g,
+          (tag, href: string) => {
+            const asset = bundle[href]
+            if (asset?.type !== 'asset') return tag
+            const css =
+              typeof asset.source === 'string'
+                ? asset.source
+                : Buffer.from(asset.source).toString('utf8')
+            if (Buffer.byteLength(css, 'utf8') > maxBytes) return tag
+            if (!referencedByChunk.has(href)) delete bundle[href]
+            return `<style>${css}</style>`
+          }
+        )
+      },
+    },
+  }
+}
+
+/**
+ * Precompute the tiny English `ui` and `page_home` locale bundle once at build time so `i18n.ts`
+ * initializes synchronously for English visitors without duplicating the JSON via `define`.
+ */
+function bootLocalesPlugin(): Plugin {
+  const bootModule = normalizePath(
+    resolve(__dirname, '../../libs/gi/i18n/src/bootLocales.ts')
+  )
+  const base = resolve(
+    __dirname,
+    '../../libs/gi/localization/assets/locales/en'
+  )
+  return {
+    name: 'go-boot-locales',
+    apply: 'build',
+    enforce: 'pre',
+    load(id) {
+      if (normalizePath(id) !== bootModule) return null
+      const out: Record<string, unknown> = {}
+      for (const ns of ['ui', 'page_home']) {
+        const file = resolve(base, `${ns}.json`)
+        this.addWatchFile(file)
+        const data = JSON.parse(readFileSync(file, 'utf8'))
+        if (released) stripBetaKeys(data, betaKeyTest(beta))
+        out[ns] = data
+      }
+      return `export const bootEnLocales = JSON.parse(${JSON.stringify(JSON.stringify(out))})`
     },
   }
 }
@@ -199,6 +316,9 @@ export default defineConfig(({ command }) => ({
       cacheDir: resolve(__dirname, '../../node_modules/.cache/go-webp'),
     }),
     coreStatsPlugin(),
+    changelogSummaryPlugin(),
+    bootLocalesPlugin(),
+    inlineSmallCssPlugin(),
     buildVersionPlugin(),
     cloudflareWebAnalyticsPlugin(),
     // static landing pages (/<name>-optimizer/, /optimizers/), sitemap.xml and robots.txt
@@ -294,6 +414,26 @@ export default defineConfig(({ command }) => ({
     assetsInlineLimit: (file: string) =>
       file.includes('/libs/gi/assets/') ? false : undefined,
     rolldownOptions: {
+      output: {
+        // Keep the initial boot graph compact (a couple of well-sized chunks instead of 25+ tiny
+        // micro-chunks that amplify CDN cold-miss tail latency on first load).
+        codeSplitting: {
+          groups: [
+            {
+              name: 'vendor',
+              test: /node_modules/,
+              tags: ['$initial'],
+              priority: 20,
+            },
+            {
+              name: 'app-core',
+              test: /[\\/](libs|engine)[\\/]/,
+              tags: ['$initial'],
+              priority: 10,
+            },
+          ],
+        },
+      },
       treeshake: {
         // Workspace libraries are imported through barrel files (`export * from ...`). Declaring
         // them side-effect free lets the bundler drop re-exports a chunk does not use, so the
@@ -302,7 +442,8 @@ export default defineConfig(({ command }) => ({
         // bootstrap, and gi/ui's index (it imports the global App.scss). Keep this list in sync
         // when adding a bare `import './x'` to a lib.
         moduleSideEffects: (id: string, external: boolean) => {
-          if (external || !id.includes('/libs/')) return undefined
+          if (external || (!id.includes('/libs/') && !id.includes('/engine/')))
+            return undefined
           if (/\.(css|scss|sass)(\?|$)/.test(id)) return true
           if (/\/libs\/gi\/i18n\/src\/(index|i18n)\.tsx?$/.test(id)) return true
           if (id.endsWith('/libs/gi/ui/src/index.ts')) return true

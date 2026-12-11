@@ -1,16 +1,12 @@
 import { stopAppStorage } from '@genshin-optimizer/common/database'
 import { isDev } from '@genshin-optimizer/common/util'
-import { startUpdateCheck } from './app/updateCheck'
-import '@fontsource/roboto/300.css'
-import '@fontsource/roboto/400.css'
-import '@fontsource/roboto/500.css'
-import '@fontsource/roboto/700.css'
 import React from 'react'
 import { createRoot } from 'react-dom/client'
-import App from './app/App'
+import App, { preloadInitialRoute } from './app/App'
 import NewTab from './app/NewTab'
 import StorageError from './app/StorageError'
 import { openStorage } from './app/storage'
+import { startUpdateCheck } from './app/updateCheck'
 import './index.css'
 
 // After a redeploy, a cached page may request chunks that no longer exist. Reload once to pick
@@ -45,6 +41,7 @@ if ('serviceWorker' in navigator && !isDev && location.protocol === 'https:') {
   )
 }
 if (!isDev) startUpdateCheck()
+preloadInitialRoute()
 let mode: 'main' | 'newtab' = 'main'
 let root = createRoot(document.getElementById('root') as HTMLElement)
 // The data are read before the app starts (the loading screen shows until then): from IndexedDB,
