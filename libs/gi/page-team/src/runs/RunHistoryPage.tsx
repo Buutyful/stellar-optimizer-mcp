@@ -1,8 +1,10 @@
 import { InfoTooltipInline, PageHeader } from '@genshin-optimizer/common/ui'
-import { useDatabase } from '@genshin-optimizer/gi/db-ui'
+import type { CharacterKey } from '@genshin-optimizer/gi/consts'
+import { useDatabase, useDBMeta } from '@genshin-optimizer/gi/db-ui'
 import {
   type AgentComparison,
   type AgentRun,
+  CharacterName,
   MAX_AGENT_COMPARISONS,
   MAX_AGENT_RUNS,
   useAgentHistory,
@@ -10,6 +12,7 @@ import {
 import { Box } from '@mui/material'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { MemberAvatar } from '../TeamOptimize/MemberAvatar'
 import { riseInSx } from '../TeamOptimize/motion'
 import {
   EmptyLine,
@@ -24,21 +27,36 @@ import { HistoryTransfer } from './HistoryTransfer'
 import { RunRow, runScore } from './RunEntry'
 import { runCost } from './runCost'
 
-type Entry =
-  | { kind: 'run'; id: string; teamId: string; at: number; run: AgentRun }
-  | {
-      kind: 'comparison'
-      id: string
-      teamId: string
-      at: number
-      comparison: AgentComparison
-    }
+type Entry = {
+  id: string
+  teamId: string
+  at: number
+  /** The team's members */
+  keys: CharacterKey[]
+} & (
+  | { kind: 'run'; run: AgentRun }
+  | { kind: 'comparison'; comparison: AgentComparison }
+)
 
 const timeOf = (iso: string | undefined) => {
   const time = iso ? Date.parse(iso) : Number.NaN
   return Number.isNaN(time) ? 0 : time
 }
 const idNumber = (id: string) => Number(id.slice(1)) || 0
+
+/** A comparison's team: its own run's members, else a run of the same team's, else the members it compared */
+function comparisonMembers(
+  comparison: AgentComparison,
+  runs: AgentRun[]
+): CharacterKey[] {
+  const ofTeam = runs.filter((run) => run.teamId === comparison.teamId)
+  const run =
+    (comparison.resultSavedAt === undefined
+      ? undefined
+      : ofTeam.find((run) => run.savedAt === comparison.resultSavedAt)) ??
+    ofTeam.at(-1)
+  return run ? run.members.map((member) => member.key) : comparison.keys
+}
 
 /**
  * What the AI agent has seen in this browser (`#/teams/runs`), newest first: its Team optimize runs
@@ -49,7 +67,9 @@ const idNumber = (id: string) => Number(id.slice(1)) || 0
 export default function RunHistoryPage() {
   const { t } = useTranslation('page_team')
   const database = useDatabase()
+  const { gender } = useDBMeta()
   const { runs, comparisons } = useAgentHistory(database.dbIndex)
+  const [picked, setPicked] = useState<CharacterKey[]>([])
   const [teamId, setTeamId] = useState<string>()
   const [cost, setCost] = useState<number>()
   const teamName = (entry: { teamId: string; teamName?: string }) =>
@@ -57,47 +77,77 @@ export default function RunHistoryPage() {
   const entries = useMemo<Entry[]>(
     () =>
       [
-        ...runs.map((run) => ({
-          kind: 'run' as const,
-          id: run.runId,
-          teamId: run.teamId,
-          at: timeOf(run.foundAt),
-          run,
-        })),
-        ...comparisons.map((comparison) => ({
-          kind: 'comparison' as const,
-          id: comparison.id,
-          teamId: comparison.teamId,
-          at: timeOf(comparison.foundAt),
-          comparison,
-        })),
+        ...runs.map(
+          (run): Entry => ({
+            kind: 'run',
+            id: run.runId,
+            teamId: run.teamId,
+            at: timeOf(run.foundAt),
+            keys: run.members.map((member) => member.key),
+            run,
+          })
+        ),
+        ...comparisons.map(
+          (comparison): Entry => ({
+            kind: 'comparison',
+            id: comparison.id,
+            teamId: comparison.teamId,
+            at: timeOf(comparison.foundAt),
+            keys: comparisonMembers(comparison, runs),
+            comparison,
+          })
+        ),
       ].sort((a, b) => b.at - a.at || idNumber(b.id) - idNumber(a.id)),
     [runs, comparisons]
   )
-  const teams = useMemo(() => {
-    const seen = new Map<
-      string,
-      { teamId: string; teamName?: string; count: number }
-    >()
-    for (const run of runs) {
-      const team = seen.get(run.teamId)
-      if (team) team.count++
-      else seen.set(run.teamId, { ...run, count: 1 })
-    }
-    for (const comparison of comparisons) {
-      const team = seen.get(comparison.teamId)
-      if (team) team.count++
-      else seen.set(comparison.teamId, { ...comparison, count: 1 })
-    }
-    return [...seen.values()]
-  }, [runs, comparisons])
-  // (a team whose entries are all gone shows all again)
+  // every character in a kept team, the most kept first
+  const characters = useMemo(() => {
+    const counts = new Map<CharacterKey, number>()
+    for (const entry of entries)
+      for (const key of entry.keys) counts.set(key, (counts.get(key) ?? 0) + 1)
+    return [...counts]
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .map(([key, count]) => ({ key, count }))
+  }, [entries])
+  // (a character no entry has any more is dropped)
+  const activePicked = picked.filter((key) =>
+    characters.some((character) => character.key === key)
+  )
+  const togglePicked = (key: CharacterKey) =>
+    setPicked(
+      activePicked.includes(key)
+        ? activePicked.filter((k) => k !== key)
+        : [...activePicked, key]
+    )
+  // teams with every character picked
+  const withPicked = activePicked.length
+    ? entries.filter((entry) =>
+        activePicked.every((key) => entry.keys.includes(key))
+      )
+    : entries
+  const seenTeams = new Map<
+    string,
+    { teamId: string; teamName?: string; count: number }
+  >()
+  for (const entry of withPicked) {
+    const team = seenTeams.get(entry.teamId)
+    if (team) team.count++
+    else
+      seenTeams.set(entry.teamId, {
+        teamId: entry.teamId,
+        teamName:
+          entry.kind === 'run' ? entry.run.teamName : entry.comparison.teamName,
+        count: 1,
+      })
+  }
+  const teams = [...seenTeams.values()]
+  // (a team whose entries are all gone, or that lacks a character picked, shows all again)
   const activeTeam = teams.some((team) => team.teamId === teamId)
     ? teamId
     : undefined
   const ofTeam = activeTeam
-    ? entries.filter((entry) => entry.teamId === activeTeam)
-    : entries
+    ? withPicked.filter((entry) => entry.teamId === activeTeam)
+    : withPicked
   const costs = [
     ...new Set(
       ofTeam.flatMap((entry) =>
@@ -153,6 +203,48 @@ export default function RunHistoryPage() {
         count={entries.length || undefined}
         actions={<HistoryTransfer />}
       />
+      {characters.length > 1 && (
+        <Box
+          role="group"
+          aria-label={t('runs.with', 'Teams with')}
+          sx={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            gap: 0.75,
+          }}
+        >
+          <Box
+            component="span"
+            sx={{ ...type.label, display: 'inline-flex', mr: 0.5 }}
+          >
+            {t('runs.with', 'Teams with')}
+            <InfoTooltipInline
+              title={t(
+                'runs.withInfo',
+                'The runs and comparisons of teams with every character picked. Pick one more to narrow them down, or a picked one again to drop it.'
+              )}
+            />
+          </Box>
+          <Pill selected={!activePicked.length} onClick={() => setPicked([])}>
+            {t('runs.anyone', 'Anyone')}
+          </Pill>
+          {characters.map(({ key, count }) => (
+            <Pill
+              key={key}
+              selected={activePicked.includes(key)}
+              onClick={() => togglePicked(key)}
+              icon={<MemberAvatar characterKey={key} size={20} />}
+              sx={{ pl: 0.5 }}
+            >
+              <CharacterName characterKey={key} gender={gender} />
+              <Box component="span" sx={{ ...numSx, opacity: 0.6 }}>
+                {count}
+              </Box>
+            </Pill>
+          ))}
+        </Box>
+      )}
       {teams.length > 1 && (
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
           <Pill selected={!activeTeam} onClick={() => setTeamId(undefined)}>
@@ -212,8 +304,12 @@ export default function RunHistoryPage() {
           ))}
         </Box>
       )}
-      {entries.length ? (
+      {shown.length ? (
         <HistoryList entries={shown} runs={runs} teamName={teamName} />
+      ) : entries.length ? (
+        <EmptyLine>
+          {t('runs.noneWith', 'No team with all these characters')}
+        </EmptyLine>
       ) : (
         <EmptyLine
           info={t(
