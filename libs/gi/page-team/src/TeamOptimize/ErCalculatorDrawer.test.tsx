@@ -110,11 +110,7 @@ function InDrawer({ written = false }: { written?: boolean }) {
 const zIndex = (el: Element) => Number(getComputedStyle(el).zIndex)
 
 /** The calculator in Automatic ER: read-only but for the fight's settings (`setFight`) */
-function Automatic({
-  setFight,
-}: {
-  setFight?: (fight: EnergyFight) => void
-}) {
+function Automatic({ setFight }: { setFight?: (fight: EnergyFight) => void }) {
   const [settings, setSettings] = useState<TeamOptEnergyCalculator>(() =>
     defaultEnergyCalculator(keys, 20, 'Bennett', constellations)
   )

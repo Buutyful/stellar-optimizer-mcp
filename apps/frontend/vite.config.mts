@@ -11,6 +11,7 @@ import { defineConfig, normalizePath, type Plugin } from 'vite'
 import { viteStaticCopy } from 'vite-plugin-static-copy'
 // biome-ignore lint/style/noRestrictedImports: the build plugin below must run the exact derivation used at runtime
 import { deriveCoreStats } from '../../engine/packages/data/stats/src/coreStats/derive'
+import { testTier } from '../../engine/tools/testTier.mjs'
 import pkg from '../../package.json' with { type: 'json' }
 import {
   betaKeys,
@@ -315,7 +316,7 @@ export default defineConfig(({ command }) => ({
     watch: false,
     globals: true,
     environment: 'jsdom',
-    include: ['src/**/*.{test,spec}.{js,mjs,cjs,ts,mts,cts,jsx,tsx}'],
+    ...testTier('src/**/*', 'ts,tsx'),
     reporters: ['default'],
     coverage: {
       reportsDirectory: '../../coverage/apps/frontend',

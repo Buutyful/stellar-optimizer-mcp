@@ -60,9 +60,7 @@ describe('Scroll of the Hero of Cinder City in a chooser', () => {
 
   it('offers a switch for every element, each read from its own wearer', () => {
     expect(
-      lines
-        .filter((l) => l.path[1].startsWith('react_'))
-        .map((l) => l.path[1])
+      lines.filter((l) => l.path[1].startsWith('react_')).map((l) => l.path[1])
     ).toEqual(allElementKeys.map((ele) => `react_${ele}`))
     // (a wearer's own element counts with any reaction: no switch of its own)
     expect(line('react_pyro')?.members).toEqual(['Iansan'])
