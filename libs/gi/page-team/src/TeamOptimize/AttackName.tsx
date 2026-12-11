@@ -7,6 +7,7 @@ import type { CalcResult, UIData } from '@genshin-optimizer/gi/uidata'
 import type { Theme } from '@mui/material'
 import { Box, Typography } from '@mui/material'
 import { useMemo } from 'react'
+import { useTranslation } from 'react-i18next'
 
 /** The attack at `path` of a member's display, and what it is called */
 export function useAttackInfo(
@@ -153,6 +154,7 @@ export function AttackName({
   /** A one-line name too long for its room goes on to a second line */
   wrap?: boolean
 }) {
+  const { t } = useTranslation('page_team')
   const info = useAttackInfo(data, path, playedElement)
   if (!info)
     return (
@@ -200,6 +202,12 @@ export function AttackName({
               }),
             }}
           >
+            {/* (the game names many Burst rows "Skill DMG": one line has no talent under it) */}
+            {path[0] === 'burst' && (
+              <Box component="span" sx={{ color: 'text.secondary' }}>
+                {t('teamOpt.attack.burstPrefix', 'Burst')} ·{' '}
+              </Box>
+            )}
             {name}
             {textSuffix && <span> {textSuffix}</span>}
           </Typography>

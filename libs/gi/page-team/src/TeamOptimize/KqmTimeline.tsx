@@ -108,6 +108,7 @@ export function KqmTimeline({
   overrides,
   onField,
   mainStatAssumptionLevel = 0,
+  erNeed,
 }: {
   teamId: string
   members: TeamOptMember[]
@@ -134,6 +135,8 @@ export function KqmTimeline({
   /** Who is on the field by default */
   onField?: CharacterKey
   mainStatAssumptionLevel?: number
+  /** The shown KQM result's ER minimums: the Energy rows judge its builds against them */
+  erNeed?: Partial<Record<CharacterKey, number>>
 }) {
   const { t } = useTranslation('page_team')
   const database = useDatabase()
@@ -388,6 +391,7 @@ export function KqmTimeline({
     kqm,
     overrides,
     shown: energyOn,
+    need: erNeed,
   })
   const energySim = useMemo(
     () => energyShownSim(energy, repeating, true),
