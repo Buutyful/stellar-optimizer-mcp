@@ -1,3 +1,4 @@
+import type { SubstatKey } from '@genshin-optimizer/gi/consts'
 import type {
   KqmMains,
   KqmMainValues,
@@ -5,8 +6,9 @@ import type {
   KqmRolls,
   KqmSets,
 } from './pieces.js'
+import { kqmRarity } from './pieces.js'
 import type { KqmProblem, KqmScore } from './problem.js'
-import { betterScore, compareScores } from './problem.js'
+import { betterScore, compareScores, DEFICIT_TOL } from './problem.js'
 import { placeRolls, placeRollsWithCutoff } from './rolls.js'
 import { kqmTier, MAINS_SEARCHED } from './standards.js'
 
@@ -22,13 +24,15 @@ import { kqmTier, MAINS_SEARCHED } from './standards.js'
  * (an HP% sands for an ATK scaler) is as good as any other unread one, and the three slots' main
  * stats in another order are the same build, unless the tier gives the slots different rolls (a
  * Custom one whose rolls do not split evenly over five pieces). The first of each kind is kept (the
- * one the full search would pick on a tie).
+ * one the full search would pick on a tie). A main stat Custom's own rolls are on counts as read:
+ * it leaves them less room.
  */
 export function distinctMains(
   problem: KqmProblem,
   mains: readonly KqmMains[]
 ): KqmMains[] {
-  const pieces = kqmTier(problem.standard)?.pieces
+  const tier = kqmTier(problem.standard)
+  const pieces = tier?.pieces
   const alike =
     !pieces ||
     pieces
@@ -37,7 +41,7 @@ export function distinctMains(
   const seen = new Set<string>()
   return mains.filter((m) => {
     const keys = [m.sands, m.goblet, m.circlet].map((k) =>
-      problem.scales.has(k) ? k : '-'
+      problem.scales.has(k) || tier?.own?.[k as SubstatKey] ? k : '-'
     )
     const id = (alike ? keys.sort() : keys).join('+')
     if (seen.has(id)) return false
@@ -54,6 +58,8 @@ export interface KqmSetSearch {
   score: KqmScore
   /** Builds tried (main stats screened and refined) */
   tried: number
+  /** True when an exact search hit a fallback budget and is not proven optimal */
+  inexact?: boolean
 }
 
 /**
@@ -71,16 +77,43 @@ export function searchSet(
 ): KqmSetSearch | undefined {
   const choices = distinctMains(problem, mains)
   const limit = mainsSearched ?? (exact ? choices.length : MAINS_SEARCHED)
+  const fourStar =
+    exact && limit >= choices.length && kqmRarity(sets, mainValues).four >= 4
+  const screenScore = (m: KqmMains): KqmScore => {
+    if (fourStar && !m.off) {
+      const repOff = m.sands === 'enerRech_' ? 'sands' : 'circlet'
+      const s = placeRolls(
+        problem,
+        sets,
+        { ...m, off: repOff },
+        mainValues,
+        false
+      ).score
+      if (s.deficit <= DEFICIT_TOL || repOff === 'sands') return s
+      return placeRolls(
+        problem,
+        sets,
+        { ...m, off: 'sands' },
+        mainValues,
+        false
+      ).score
+    }
+    return placeRolls(problem, sets, m, mainValues, false).score
+  }
   const kept = choices
     // Allocate the roll budget before screening: an ATK sands can satisfy ER via substats.
     .map((m) => ({
       mains: m,
-      score: placeRolls(problem, sets, m, mainValues, false).score,
+      score: screenScore(m),
     }))
     .sort((a, b) => compareScores(a.score, b.score))
     .slice(0, limit)
   let best: KqmSetSearch | undefined
-  for (const { mains: m } of kept) {
+  let inexact = false
+  const markInexact = () => {
+    inexact = true
+  }
+  for (const { mains: m, score: quickScore } of kept) {
     // (with four 4★ pieces, its main stats come back with the 5★ off-piece's slot)
     // (none: main stats no layout of Custom's set wanted rolls fits, or none better in `exact`)
     const found = placeRollsWithCutoff(
@@ -90,9 +123,12 @@ export function searchSet(
       mainValues,
       true,
       exact,
-      exact ? best?.score : undefined
+      exact ? best?.score : undefined,
+      exact ? quickScore : undefined,
+      exact ? markInexact : undefined
     )
     if (!found) continue
+    if (found.inexact) inexact = true
     const { rolls, score, mains: placed, layout } = found
     if (!best || betterScore(score, best.score))
       best = {
@@ -103,6 +139,9 @@ export function searchSet(
         tried: 0,
       }
   }
-  if (best) best.tried = choices.length + kept.length
+  if (best) {
+    best.tried = choices.length + kept.length
+    if (inexact) best.inexact = true
+  }
   return best
 }

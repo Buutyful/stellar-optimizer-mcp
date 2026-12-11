@@ -4,7 +4,7 @@ import { enemyFreezeImmune } from '@genshin-optimizer/engine/fight'
 import type { KqmBuild } from '@genshin-optimizer/engine/optimizers/kqm'
 import {
   backgroundTeamReplay,
-  kqmLockedWeapon,
+  kqmLockedWeapons,
   kqmMemberConstellation,
   kqmSimGear,
 } from '@genshin-optimizer/engine/optimizers/kqm'
@@ -28,6 +28,8 @@ import {
   KQM_COUNTED,
   KQM_REPEATS,
   kqmBurstEvery,
+  measuredEnergy,
+  measuredEnergyAsync,
   parseFrameData,
   parseTiming,
   perRotation,
@@ -344,9 +346,10 @@ export function simTeamFor(
       own.members.flatMap((k) => {
         const build = kqmBuilds?.[k]
         if (build) return [[k, kqmSimGear(build)]]
-        const locked = kqmLockedWeapon(k, kqm)
-        return locked
-          ? [[k, { weapon: locked.key, refinement: locked.refinement }]]
+        // (a member locked to one weapon plays with it; to several, the search has yet to pick)
+        const locked = kqmLockedWeapons(k, kqm)
+        return locked?.length === 1
+          ? [[k, { weapon: locked[0].key, refinement: locked[0].refinement }]]
           : []
       })
     ),
@@ -418,8 +421,13 @@ type TeamRotationEnergyArgs = {
   team: SimTeam
   /** Another rotation to play, with the saved opener and timing; absent: the written one */
   text?: string
-  /** Per-member Burst cadence overrides from the ER calculator (e.g. Every 2nd) */
+  /**
+   * The Burst cadence to play (a Burst scenario's); absent: the one the rotation measures when
+   * played with it (`measuredEnergy`), as Automatic ER counts it
+   */
   burstEvery?: Partial<Record<CharacterKey, number>>
+  /** Members whose Burst cadence is set by hand (their Burst chips): played so, the rest measured */
+  fixed?: Partial<Record<CharacterKey, number>>
   /** Saved rotation settings when already loaded (defaults to reading from storage) */
   saved?: {
     opener: string
@@ -436,8 +444,19 @@ type TeamRotationEnergyArgs = {
 export function teamRotationEnergy(
   args: TeamRotationEnergyArgs
 ): { energy: RotationEnergy; rotationTime: number } | undefined {
-  const playArgs = teamEnergyPlay(args)
-  return playArgs && teamEnergyOf(args, playArgs, simulateWritten(playArgs))
+  const at = (
+    burstEvery: Partial<Record<CharacterKey, number>> | undefined
+  ) => {
+    const playArgs = teamEnergyPlay(args, burstEvery)
+    return playArgs && teamEnergyOf(args, playArgs, simulateWritten(playArgs))
+  }
+  return args.burstEvery
+    ? at(args.burstEvery)
+    : measuredEnergy(
+        args.members.map((m) => m.characterKey),
+        at,
+        args.fixed
+      )
 }
 
 /** `teamRotationEnergy`, yielding between the sampled timelines (the page stays responsive) */
@@ -445,23 +464,37 @@ export async function teamRotationEnergyAsync(
   args: TeamRotationEnergyArgs,
   isCancelled: () => boolean
 ): Promise<{ energy: RotationEnergy; rotationTime: number } | undefined> {
-  const playArgs = teamEnergyPlay(args)
-  if (!playArgs) return undefined
-  const played = await simulateWrittenAsync(playArgs, isCancelled)
-  return isCancelled() ? undefined : teamEnergyOf(args, playArgs, played)
+  const at = async (
+    burstEvery: Partial<Record<CharacterKey, number>> | undefined
+  ) => {
+    const playArgs = teamEnergyPlay(args, burstEvery)
+    if (!playArgs || isCancelled()) return undefined
+    const played = await simulateWrittenAsync(playArgs, isCancelled)
+    return isCancelled() ? undefined : teamEnergyOf(args, playArgs, played)
+  }
+  const worked = args.burstEvery
+    ? await at(args.burstEvery)
+    : await measuredEnergyAsync(
+        args.members.map((m) => m.characterKey),
+        at,
+        args.fixed
+      )
+  return isCancelled() ? undefined : worked
 }
 
-function teamEnergyPlay({
-  database,
-  teamId,
-  members,
-  gender,
-  names,
-  team,
-  text: given,
-  burstEvery: givenBurstEvery,
-  saved,
-}: TeamRotationEnergyArgs) {
+function teamEnergyPlay(
+  {
+    database,
+    teamId,
+    members,
+    gender,
+    names,
+    team,
+    text: given,
+    saved,
+  }: TeamRotationEnergyArgs,
+  burstEvery: Partial<Record<CharacterKey, number>> | undefined
+) {
   if (
     given === undefined &&
     readStored(database, manualAttacksKey(teamId)) === '1'
@@ -469,10 +502,6 @@ function teamEnergyPlay({
     return undefined
   const text = given ?? readStored(database, storageKey(teamId)) ?? ''
   if (!text.trim()) return undefined
-  const burstEvery =
-    givenBurstEvery !== undefined
-      ? givenBurstEvery
-      : teamBurstEvery(database.teams.get(teamId)?.teamOpt)
   return {
     text,
     opener: saved?.opener ?? readStored(database, openerKey(teamId)) ?? '',
@@ -501,7 +530,7 @@ function teamEnergyOf(
   played: ReturnType<typeof simulateWritten> | undefined
 ) {
   if (!played?.sim || played.sim.frames <= 0) return undefined
-  const counted = played.fromStart ?? KQM_COUNTED * (played.loops ?? 1)
+  const counted = played.fromStart ?? played.countedRotations ?? KQM_COUNTED
   return {
     energy: writtenEnergy(
       played.sim,

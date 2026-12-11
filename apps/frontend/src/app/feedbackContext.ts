@@ -1,64 +1,119 @@
 import { teamOptMembers } from '@genshin-optimizer/engine/team'
 import type { ArtCharDatabase } from '@genshin-optimizer/gi/db'
+import {
+  nonEmpty,
+  oneLine,
+  type pageView,
+  recentErrors,
+  recentSteps,
+} from './feedbackLog'
+import { newerBuild } from './updateCheck'
+
+export { installFeedbackLog, pageView } from './feedbackLog'
 
 /**
  * What goes with a feedback message, for debugging (the sender can leave it out): the page (route,
- * title, window), the app (version, language, data counts), the last errors it hit and, on a team
- * page, the team as it is set up (members with their constellation, level, talents, weapon and
- * sets; Team optimize / KQM settings; the written rotations); on a character page, that character.
- * Nothing about other teams, no artifact substats, no raw database.
+ * title, window, what is open on it), the device and browser, the app (version, language, data
+ * counts, this device's settings), the last errors it hit with their stacks, the last steps taken
+ * (pages opened, things clicked) and, on a team page, the team as it is set up and what its last
+ * runs found; on a character page, that character. A copy of the whole database goes separately
+ * (`dataSnapshot`), so the problem can be seen again with the sender's own data.
  */
 
-/** The last errors the app hit (window errors, unhandled rejections, console.error) */
-const recentErrors: { at: string; message: string }[] = []
-const RECENT = 15
-const note = (message: string) => {
-  recentErrors.push({
-    at: new Date().toISOString(),
-    message: message.slice(0, 400),
-  })
-  if (recentErrors.length > RECENT) recentErrors.shift()
-}
-let installed = false
-/** Starts keeping the last errors (once) */
-export function installErrorLog() {
-  if (installed || typeof window === 'undefined') return
-  installed = true
-  window.addEventListener('error', (e) =>
-    note(`${e.message} (${e.filename?.split('/').pop()}:${e.lineno})`)
-  )
-  window.addEventListener('unhandledrejection', (e) =>
-    note(`Unhandled: ${String((e.reason as Error)?.message ?? e.reason)}`)
-  )
-  const original = console.error
-  console.error = (...args: unknown[]) => {
-    try {
-      note(
-        args
-          .map((a) =>
-            a instanceof Error
-              ? `${a.message}`
-              : typeof a === 'string'
-                ? a
-                : JSON.stringify(a)?.slice(0, 200)
-          )
-          .join(' ')
-      )
-    } catch {
-      // (an error that cannot be shown: skipped)
+/** The device and browser, and how the page is running on it */
+async function deviceContext() {
+  const nav = globalThis.navigator as Navigator & {
+    deviceMemory?: number
+    userAgentData?: {
+      brands: { brand: string; version: string }[]
+      mobile: boolean
+      platform: string
     }
-    original.apply(console, args)
+    gpu?: {
+      requestAdapter(): Promise<{
+        info?: { vendor?: string; architecture?: string; description?: string }
+      } | null>
+    }
+  }
+  if (!nav) return undefined
+  const within = <T>(promise: Promise<T> | undefined, ms: number) =>
+    promise
+      ? Promise.race([
+          promise.catch(() => undefined),
+          new Promise<undefined>((resolve) => setTimeout(resolve, ms)),
+        ])
+      : Promise.resolve(undefined)
+  const [storage, persisted, adapter] = await Promise.all([
+    within(nav.storage?.estimate?.(), 1000),
+    within(nav.storage?.persisted?.(), 1000),
+    within(nav.gpu?.requestAdapter(), 1500),
+  ])
+  const mb = (n: number | undefined) =>
+    n === undefined ? '?' : Math.round(n / 1048576)
+  const heap = (
+    performance as Performance & {
+      memory?: { usedJSHeapSize: number; jsHeapSizeLimit: number }
+    }
+  ).memory
+  const gpu = adapter?.info
+  const matches = (query: string) => globalThis.matchMedia?.(query).matches
+  return {
+    browser: nav.userAgent,
+    brands: nav.userAgentData?.brands
+      .map((b) => `${b.brand} ${b.version}`)
+      .join(', '),
+    platform: nav.userAgentData?.platform || nav.platform || undefined,
+    mobile: nav.userAgentData?.mobile,
+    cores: nav.hardwareConcurrency,
+    memoryGB: nav.deviceMemory,
+    touch: nav.maxTouchPoints || undefined,
+    screen: globalThis.screen ? `${screen.width}×${screen.height}` : undefined,
+    theme: matches('(prefers-color-scheme: light)') ? 'light' : 'dark',
+    reducedMotion: matches('(prefers-reduced-motion: reduce)') || undefined,
+    heapMB: heap && `${mb(heap.usedJSHeapSize)} of ${mb(heap.jsHeapSizeLimit)}`,
+    webgpu: !nav.gpu
+      ? 'none'
+      : adapter
+        ? oneLine(
+            [gpu?.vendor, gpu?.architecture, gpu?.description]
+              .filter(Boolean)
+              .join(' '),
+            80
+          ) || 'yes'
+        : 'no adapter',
+    storageMB: storage && `${mb(storage.usage)} of ${mb(storage.quota)}`,
+    persisted,
+    isolated: globalThis.crossOriginIsolated || undefined,
+    offlineCache: nav.serviceWorker?.controller
+      ? new URL(nav.serviceWorker.controller.scriptURL).pathname
+      : undefined,
+    openMinutes: Math.round(performance.now() / 60000),
+    newerBuild: newerBuild(),
   }
 }
 
-/** An object, unless it has nothing set (left out then) */
-const nonEmpty = <T extends object>(obj: T | undefined) =>
-  obj &&
-  Object.values(obj).some((v) =>
-    v && typeof v === 'object' ? Object.keys(v).length : v !== undefined
-  )
-    ? obj
-    : undefined
+/** This device's own settings (localStorage): short values as they are, long ones by size */
+function deviceSettings() {
+  const out: Record<string, string> = {}
+  let room = 30_000
+  try {
+    const storage = globalThis.localStorage
+    for (let i = 0; i < (storage?.length ?? 0); i++) {
+      const key = storage.key(i)
+      if (!key) continue
+      const value = storage.getItem(key) ?? ''
+      const kept =
+        value.length <= 1500 && value.length <= room
+          ? value
+          : `(${value.length} characters)`
+      room -= kept.length
+      out[key] = kept
+    }
+  } catch {
+    // (storage that cannot be read: left out)
+  }
+  return nonEmpty(out)
+}
 
 const stored = (key: string) => {
   try {
@@ -75,6 +130,55 @@ const parsed = (key: string) => {
   } catch {
     return raw
   }
+}
+
+/** Energy settings without their timeline (made again from the rotation; the copy of the data has it) */
+const withoutTimeline = (calculator: unknown) => {
+  if (!calculator || typeof calculator !== 'object') return calculator
+  const { timeline: _, ...rest } = calculator as Record<string, unknown>
+  return rest
+}
+
+/** What the team's last runs found, as its Team optimize and KQM tabs show them */
+function resultsContext(database: ArtCharDatabase, teamId: string) {
+  const evaluation = (value: unknown) => {
+    const e = value as
+      | {
+          total?: number
+          members?: Record<string, number>
+          unmet?: Record<string, number[]>
+          shortfalls?: Record<string, unknown[]>
+        }
+      | undefined
+    return (
+      e && {
+        total: e.total,
+        members: e.members,
+        unmet: nonEmpty(e.unmet),
+        shortfalls: nonEmpty(e.shortfalls),
+      }
+    )
+  }
+  const run = database.teamOptResults.getRun(teamId)
+  const result = run?.result
+  const teamOptimize = run && {
+    savedAt: new Date(run.savedAt).toISOString(),
+    seconds: run.seconds,
+    before: evaluation(result?.before),
+    after: evaluation(result?.after),
+    builds: result?.builds,
+    weapons: result?.weapons,
+    rounds: result?.rounds,
+    alternatives: Array.isArray(result?.alternatives)
+      ? result.alternatives.length
+      : undefined,
+  }
+  const summary = database.teamKqmResults.getSummary(teamId)
+  const kqm = summary && {
+    ...summary,
+    savedAt: new Date(summary.savedAt).toISOString(),
+  }
+  return nonEmpty({ teamOptimize, kqm })
 }
 
 /** A team as it is set up, for debugging */
@@ -97,6 +201,10 @@ function teamContext(database: ArtCharDatabase, teamId: string) {
       constellation: char?.constellation,
       talent: char?.talent,
       build: m.isTc ? 'tc' : m.loadoutDatum.buildType,
+      // (the levels the team plays: a build of its own keeps its own)
+      buildCharacter: m.isTc
+        ? database.buildTcs.get(m.loadoutDatum.buildTcId)?.character
+        : undefined,
       weapon: weapon && {
         key: weapon.key,
         level: weapon.level,
@@ -114,12 +222,17 @@ function teamContext(database: ArtCharDatabase, teamId: string) {
   })
   // (the attacks as a count per member, Team optimize's and KQM's: the rotation text makes them
   // again)
-  const { attacks, excludedArts, kqm, ...setup } = team.teamOpt ?? {}
+  const { attacks, excludedArts, kqm, energyCalculator, ...setup } =
+    team.teamOpt ?? {}
   const counts = (list: Record<string, unknown[] | undefined> | undefined) =>
     Object.fromEntries(
       Object.entries(list ?? {}).map(([k, l]) => [k, l?.length ?? 0])
     )
-  const { attacks: kqmAttacks, ...kqmSetup } = kqm ?? {}
+  const {
+    attacks: kqmAttacks,
+    energyCalculator: kqmEnergyCalculator,
+    ...kqmSetup
+  } = kqm ?? {}
   // (each tab's written rotation, as the team keeps it)
   const written = (mode: 'inventory' | 'kqm') => {
     const document = team.rotationDocuments?.[mode]
@@ -150,14 +263,20 @@ function teamContext(database: ArtCharDatabase, teamId: string) {
     name: team.name,
     members,
     enemy: nonEmpty(team.enemyOverride),
+    enemyPreset: team.enemyPreset,
     conditional: nonEmpty(team.conditional),
     teamOpt: {
       ...setup,
+      energyCalculator: withoutTimeline(energyCalculator),
       attacks: counts(attacks),
       excludedArts: Array.isArray(excludedArts)
         ? excludedArts.length
         : undefined,
-      kqm: kqm && { ...kqmSetup, attacks: counts(kqmAttacks) },
+      kqm: kqm && {
+        ...kqmSetup,
+        energyCalculator: withoutTimeline(kqmEnergyCalculator),
+        attacks: counts(kqmAttacks),
+      },
     },
     rotation: {
       ...written('inventory'),
@@ -167,6 +286,7 @@ function teamContext(database: ArtCharDatabase, teamId: string) {
         : undefined,
       combinations: parsed(`kqmComboRotations_${teamId}`),
     },
+    results: resultsContext(database, teamId),
   }
 }
 
@@ -198,11 +318,22 @@ function essentials(team: Record<string, unknown> | undefined) {
     id: team.id,
     name: team.name,
     members: (team.members as Record<string, unknown>[] | undefined)?.map(
-      ({ key, level, constellation, talent, weapon, sets }) => ({
+      ({
         key,
         level,
         constellation,
         talent,
+        build,
+        buildCharacter,
+        weapon,
+        sets,
+      }) => ({
+        key,
+        level,
+        constellation,
+        talent,
+        build,
+        buildCharacter,
         weapon,
         sets,
       })
@@ -231,11 +362,24 @@ function characterContext(database: ArtCharDatabase, key: string) {
   return { key, ...rest }
 }
 
-/** The page, the app and (on a team or character page) its subject, for a feedback message */
-export function feedbackContext(
+/** A crash the page showed its error screen for */
+export interface FeedbackCrash {
+  name: string
+  message: string
+  stack?: string
+  componentStack?: string
+}
+
+/** The page, the device, the app and (on a team or character page) its subject, for a message */
+export async function feedbackContext(
   database: ArtCharDatabase,
   pathname: string,
-  extra: { language?: string; gender?: string }
+  extra: {
+    language?: string
+    gender?: string
+    view?: ReturnType<typeof pageView>
+    crash?: FeedbackCrash
+  }
 ) {
   const context: Record<string, unknown> = {
     page: {
@@ -245,6 +389,9 @@ export function feedbackContext(
       language: extra.language,
       online: globalThis.navigator?.onLine,
     },
+    view: extra.view,
+    crash: extra.crash,
+    device: await deviceContext().catch(() => undefined),
     app: {
       gender: extra.gender,
       data: {
@@ -255,10 +402,13 @@ export function feedbackContext(
       },
     },
     errors: recentErrors.length ? [...recentErrors] : undefined,
+    steps: recentSteps.length ? [...recentSteps] : undefined,
+    settings: deviceSettings(),
   }
   try {
     const team = /^\/teams\/([^/]+)/.exec(pathname)?.[1]
-    if (team) context.team = teamContext(database, decodeURIComponent(team))
+    if (team && team !== 'import')
+      context.team = teamContext(database, decodeURIComponent(team))
     const character = /^\/characters\/([^/]+)/.exec(pathname)?.[1]
     if (character)
       context.character = characterContext(
@@ -272,14 +422,23 @@ export function feedbackContext(
 }
 
 /** The most a message's details may take (the Worker refuses more) */
-export const MAX_CONTEXT_CHARS = 60_000
+export const MAX_CONTEXT_CHARS = 200_000
 /** The details, made small enough: the largest parts left out first, as the record says */
 function capped(context: Record<string, unknown>) {
   const size = () => JSON.stringify(context).length
   const team = context.team as
-    | { rotation?: Record<string, unknown>; members?: object[] }
+    | {
+        rotation?: Record<string, unknown>
+        members?: object[]
+        results?: Record<string, unknown>
+      }
     | undefined
   const cuts: [string, () => void][] = [
+    ['device settings', () => delete context.settings],
+    [
+      'page text',
+      () => context.view && delete (context.view as { text?: string }).text,
+    ],
     ['rotation timing', () => team?.rotation && delete team.rotation.timing],
     ['rotation draft', () => team?.rotation && delete team.rotation.draft],
     [
@@ -297,6 +456,7 @@ function capped(context: Record<string, unknown>) {
         delete (team?.rotation?.kqm as Record<string, unknown> | undefined)
           ?.timing,
     ],
+    ['last results', () => team && delete team.results],
     [
       'members’ buff states',
       () =>
@@ -316,12 +476,38 @@ function capped(context: Record<string, unknown>) {
   // (still too large: the essentials of the team, else none of it)
   const kept = {
     page: context.page,
+    view: context.view,
+    crash: context.crash,
+    device: context.device,
     app: context.app,
     errors: context.errors,
+    steps: context.steps,
     team: essentials(context.team as Record<string, unknown> | undefined),
     leftOut: ['too large: the team’s essentials only'],
   }
   return JSON.stringify(kept).length <= MAX_CONTEXT_CHARS
     ? kept
     : { page: context.page, app: context.app, leftOut: ['too large'] }
+}
+
+/** The most the copy of the data may take once compressed (base64 characters; the Worker refuses more) */
+export const MAX_DATA_CHARS = 8_000_000
+/**
+ * A copy of the sender's whole database, as Settings → Download makes it (the GOOD file), gzipped
+ * and in base64; none when the browser cannot compress or it is still too large
+ */
+export async function dataSnapshot(database: ArtCharDatabase) {
+  if (typeof CompressionStream === 'undefined') return undefined
+  const json = JSON.stringify(database.exportGOOD())
+  const gzipped = await new Response(
+    new Blob([json]).stream().pipeThrough(new CompressionStream('gzip'))
+  ).blob()
+  const url = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(reader.result as string)
+    reader.onerror = () => reject(reader.error)
+    reader.readAsDataURL(gzipped)
+  })
+  const value = url.slice(url.indexOf(',') + 1)
+  return value.length <= MAX_DATA_CHARS ? value : undefined
 }

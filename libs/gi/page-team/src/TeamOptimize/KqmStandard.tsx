@@ -1,16 +1,23 @@
-import { kqmMemberStandard } from '@genshin-optimizer/engine/optimizers/kqm'
+import type { KqmBuild } from '@genshin-optimizer/engine/optimizers/kqm'
+import {
+  kqmBuildRollTotals,
+  kqmMemberStandard,
+} from '@genshin-optimizer/engine/optimizers/kqm'
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import {
   allKqmStandardKeys,
   kqmCustomMaxRolls,
+  kqmOwnRollsMax,
 } from '@genshin-optimizer/gi/consts'
 import type { TeamOpt, TeamOptKqm } from '@genshin-optimizer/gi/db'
 import { defaultTeamOptKqm } from '@genshin-optimizer/gi/db'
 import type { KqmStandard } from '@genshin-optimizer/gi/solver'
 import {
-  KQM_CUSTOM_ROLLS,
   kqmCustomOf,
+  kqmOwnOf,
   kqmStandardOf,
+  ownRollsProblem,
+  ownRollsTotal,
   sameKqmStandard,
 } from '@genshin-optimizer/gi/solver'
 import { Box, MenuItem, TextField } from '@mui/material'
@@ -21,6 +28,7 @@ import {
   KqmCustomField,
   kqmCustomLimitsText,
   kqmCustomMarks,
+  kqmOwnText,
 } from './KqmCustomEditor'
 import { FieldLabel, numSx, type } from './ui'
 import type { TeamOptUpdate } from './useTeamOpt'
@@ -28,12 +36,17 @@ import type { TeamOptUpdate } from './useTeamOpt'
 /*
  * The artifact standard: KQM Standards (2 fixed rolls of every substat and 20 placed), a tier
  * built piece by piece as the game makes artifacts, up to Perfect, the best the game can make, or
- * Custom per member: how many of the set's rolls land on wanted stats, 3- or 4-liners, average or
- * highest rolls, and any substat's rolls
+ * Custom per member: each substat's rolls as the player sets them, at average or highest values
  */
 
-/** A standard's name (Custom with its wanted rolls, and 3L / MAX / its set substats) */
+/** A standard's name (Custom with its rolls, and MAX; one saved as wanted rolls with its marks) */
 export function kqmStandardName(t: TFunction, standard: KqmStandard) {
+  const own = kqmOwnOf(standard)
+  if (own)
+    return t('teamOpt.kqm.customNamed', {
+      defaultValue: 'Custom ({{rolls}})',
+      rolls: [ownRollsTotal(own), ...kqmCustomMarks(t, standard)].join(' · '),
+    })
   const custom = kqmCustomOf(standard)
   if (custom) {
     const marks = kqmCustomMarks(t, standard)
@@ -64,6 +77,21 @@ const kqmStandardShort = (t: TFunction, standard: KqmStandard) =>
     : kqmStandardName(t, standard)
 /** What a standard's artifacts are, in a line */
 export function kqmStandardDetail(t: TFunction, standard: KqmStandard) {
+  const own = kqmOwnOf(standard)
+  if (own)
+    return [
+      ownRollsTotal(own)
+        ? t('teamOpt.kqm.ownDetail', {
+            defaultValue: '{{rolls}}: {{total}} of {{max}} rolls',
+            rolls: kqmOwnText(t, own),
+            total: ownRollsTotal(own),
+            max: kqmOwnRollsMax,
+          })
+        : t('teamOpt.kqm.ownDetailNone', 'No substat rolls set'),
+      ...(own.highest
+        ? [t('teamOpt.kqm.customDetailMax', 'every roll at its highest value')]
+        : []),
+    ].join(' · ')
   const custom = kqmCustomOf(standard)
   if (custom) {
     const limits = kqmCustomLimitsText(t, standard)
@@ -155,32 +183,32 @@ export function kqmStandardText(
       )
 }
 
+/** A run's builds, per member: where Custom's rolls start */
+export type KqmRunBuilds = Partial<Record<CharacterKey, KqmBuild>>
+
 /**
- * Custom's wanted rolls closest to a standard (Casual 20, KQMS about 30 with its fixed rolls,
- * Good 31, Great 36, Top 45): where its box starts
+ * A member's Custom rolls when Custom is picked: its own if it has them, else its build's in the
+ * last run (none without one), at the highest value with Perfect's
  */
-const customRollsFor = (standard: KqmStandard) =>
-  typeof standard === 'object'
-    ? standard.rolls
-    : typeof standard === 'number'
-      ? standard
-      : (
-          {
-            casual: 20,
-            kqms: 30,
-            good: 31,
-            great: 36,
-            top: 45,
-            perfect: 45,
-          } as const
-        )[standard]
+function ownRollsFor(standard: KqmStandard, build: KqmBuild | undefined) {
+  const own = kqmOwnOf(standard)
+  if (own) return own
+  const subs = build ? kqmBuildRollTotals(build) : {}
+  const highest = standard === 'perfect' || !!kqmCustomOf(standard)?.highest
+  const rolls = kqmStandardOf({ subs, ...(highest && { highest }) })
+  return kqmOwnOf(rolls) && !ownRollsProblem(kqmOwnOf(rolls)!)
+    ? rolls
+    : kqmStandardOf({ subs: {} })
+}
 
 /** Whether the standards are typed in, one box per member: Custom was picked, or a member is at one */
 export function useKqmCustom(
   kqm: Pick<TeamOptKqm, 'standard' | 'memberStandards'> | undefined,
   keys: readonly CharacterKey[]
 ) {
-  const typed = memberStandards(kqm, keys).some((s) => !!kqmCustomOf(s))
+  const typed = memberStandards(kqm, keys).some(
+    (s) => !!kqmCustomOf(s) || !!kqmOwnOf(s)
+  )
   const [picked, setPicked] = useState(typed)
   return [picked || typed, setPicked] as const
 }
@@ -207,11 +235,18 @@ function setMemberStandard(
   if (all.every((s) => sameKqmStandard(s, all[0]))) setAllStandards(o, all[0])
   else settings.memberStandards = next.memberStandards
 }
-/** Custom for every member, each at the wanted rolls closest to its standard */
-function setAllCustom(o: TeamOpt, keys: readonly CharacterKey[]) {
+/** Custom for every member, each at its build's rolls in the last run */
+function setAllCustom(
+  o: TeamOpt,
+  keys: readonly CharacterKey[],
+  builds: KqmRunBuilds | undefined
+) {
   const settings = (o.kqm ??= { ...defaultTeamOptKqm })
-  const all = memberStandards(settings, keys).map(customRollsFor)
-  if (all.every((n) => n === all[0])) setAllStandards(o, all[0] ?? 20)
+  const all = memberStandards(settings, keys).map((standard, i) =>
+    ownRollsFor(standard, builds?.[keys[i]])
+  )
+  if (all.every((s) => sameKqmStandard(s, all[0])))
+    setAllStandards(o, all[0] ?? kqmStandardOf({ subs: {} }))
   else {
     settings.standard = undefined
     settings.memberStandards = Object.fromEntries(
@@ -250,11 +285,10 @@ function standardItems(t: TFunction) {
     item(
       CUSTOM,
       t('teamOpt.kqm.standardCustom', 'Custom'),
-      t('teamOpt.kqm.customItemDetailFull', {
-        defaultValue:
-          'Set each member’s wanted rolls ({{min}} to {{max}}), 3- or 4-liners, average or max rolls, and any substat’s rolls',
-        ...KQM_CUSTOM_ROLLS,
-      })
+      t(
+        'teamOpt.kqm.customItemDetailOwn',
+        'Set each member’s rolls of every substat (starting from the last run’s builds); KQM picks the sets, main stats and weapons around them'
+      )
     ),
   ]
 }
@@ -263,12 +297,15 @@ function standardItems(t: TFunction) {
 export function KqmArtifactStandard({
   kqm,
   members,
+  builds,
   custom,
   setCustom,
   setTeamOpt,
 }: {
   kqm: TeamOptKqm | undefined
   members: readonly CharacterKey[]
+  /** The last run's builds: where Custom's rolls start */
+  builds?: KqmRunBuilds
   /** The standards are typed in, per member (`useKqmCustom`) */
   custom: boolean
   setCustom: (custom: boolean) => void
@@ -284,7 +321,7 @@ export function KqmArtifactStandard({
       <FieldLabel
         tip={t(
           'teamOpt.kqm.standardAllTipCustomFull',
-          'Sets every member’s artifacts; each can be changed in its row. KQM Standard is KQM’s own: 20 rolls placed for damage plus 2 of every substat, at most 2 a piece per stat. Casual, Good, Great, Top and Perfect are this site’s: each piece is built as the game makes one (4 different lines, never its main stat, and 4 or 5 upgrades); its useful rolls go on the stats the build wants, the rest on stats it does not use. A piece that cannot hold that many wanted lines (its main stat is one of them) has more random ones. Perfect is the best five artifacts the game can make. Custom: per member, how many of its rolls land on wanted stats (each piece an even share, the rest on stats it does not use), pieces that start with 3 or 4 lines, average or max rolls, and any substat’s rolls (exactly, or a range). A 4★ piece has 2 fewer rolls, each 0.8 of a 5★ one. Every roll is KQM’s average roll value (crit rate 3.31%, crit DMG 6.62%), except Perfect’s, at the highest. CV: the most crit value the five artifacts can reach, a crit circlet’s 62.2 included. Without a crit circlet it is the substats alone: Good 172, Great 205, Top 232.'
+          'Sets every member’s artifacts; each can be changed in its row. KQM Standard is KQM’s own: 20 rolls placed for damage plus 2 of every substat, at most 2 a piece per stat. Casual, Good, Great, Top and Perfect are this site’s: each piece is built as the game makes one (4 different lines, never its main stat, and 4 or 5 upgrades); its useful rolls go on the stats the build wants, the rest on stats it does not use. A piece that cannot hold that many wanted lines (its main stat is one of them) has more random ones. Perfect is the best five artifacts the game can make. Custom: per member, each substat’s rolls as you set them (starting from the last run’s builds), at average or max values; KQM picks the sets, main stats and weapons around them. A 4★ piece has 2 fewer rolls, each 0.8 of a 5★ one. Every roll is KQM’s average roll value (crit rate 3.31%, crit DMG 6.62%), except Perfect’s, at the highest. CV: the most crit value the five artifacts can reach, a crit circlet’s 62.2 included. Without a crit circlet it is the substats alone: Good 172, Great 205, Top 232.'
         )}
       >
         {t('teamOpt.kqm.standard', 'Artifacts')}
@@ -296,7 +333,7 @@ export function KqmArtifactStandard({
         onChange={(e) => {
           if (e.target.value === CUSTOM) {
             setCustom(true)
-            setTeamOpt((o) => setAllCustom(o, members))
+            setTeamOpt((o) => setAllCustom(o, members, builds))
             return
           }
           setCustom(false)
@@ -334,6 +371,7 @@ export function KqmMemberStandard({
   characterKey,
   members,
   kqm,
+  builds,
   custom,
   setCustom,
   setTeamOpt,
@@ -341,13 +379,14 @@ export function KqmMemberStandard({
   characterKey: CharacterKey
   members: readonly CharacterKey[]
   kqm: TeamOptKqm | undefined
+  /** The last run's builds: where Custom's rolls start */
+  builds?: KqmRunBuilds
   custom: boolean
   setCustom: (custom: boolean) => void
   setTeamOpt: (update: TeamOptUpdate) => void
 }) {
   const { t } = useTranslation('page_team')
   const standard = kqmMemberStandard(characterKey, kqm)
-  const rolls = customRollsFor(standard)
   const label = t('teamOpt.kqm.memberArtifacts', {
     defaultValue: '{{character}} artifacts',
     character: characterKey,
@@ -362,7 +401,7 @@ export function KqmMemberStandard({
         onChange={(e) => {
           if (e.target.value === CUSTOM) {
             setCustom(true)
-            setTeamOpt((o) => setAllCustom(o, members))
+            setTeamOpt((o) => setAllCustom(o, members, builds))
             return
           }
           setTeamOpt((o) =>
@@ -389,7 +428,13 @@ export function KqmMemberStandard({
   return (
     <KqmCustomField
       characterKey={characterKey}
-      standard={kqmCustomOf(standard) ? standard : rolls}
+      standard={standard}
+      label={
+        kqmCustomOf(standard)
+          ? `${kqmCustomOf(standard)!.rolls}`
+          : kqmStandardShort(t, standard)
+      }
+      build={builds?.[characterKey]}
       tip={kqmStandardDetail(t, standard)}
       onChange={(next) =>
         setTeamOpt((o) => setMemberStandard(o, members, characterKey, next))

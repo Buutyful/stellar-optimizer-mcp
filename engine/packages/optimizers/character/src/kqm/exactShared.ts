@@ -1,6 +1,7 @@
 import type { SubstatKey } from '@genshin-optimizer/gi/consts'
 import { allSubstatKeys } from '@genshin-optimizer/gi/consts'
 import type { KqmFormulaAnalysis } from './analyze.js'
+import { canBeat, NEG_INF } from './exactCrit.js'
 import type { KqmMains, KqmPiece, KqmRolls } from './pieces.js'
 import type { KqmProblem, KqmScore } from './problem.js'
 import { betterScore, DEFICIT_TOL, scoreAt } from './problem.js'
@@ -13,128 +14,16 @@ import {
   withRandomRolls,
 } from './tierPacking.js'
 
-export const NEG_INF: KqmScore = {
-  total: Number.NEGATIVE_INFINITY,
-  deficit: Number.POSITIVE_INFINITY,
-}
-
-/** Strict upper-bound test with tighter total margin than `betterScore` so ULP drift never prunes. */
-export const canBeat = (ub: KqmScore, inc: KqmScore) =>
-  ub.deficit < inc.deficit - DEFICIT_TOL ||
-  (ub.deficit <= inc.deficit + DEFICIT_TOL &&
-    ub.total > inc.total + Math.abs(inc.total) * 1e-13)
-
-/** Strict score comparison without `betterScore`'s 1e-12 tie tolerance, for discrete concave search. */
-const strictlyBetter = (a: KqmScore, b: KqmScore) =>
-  a.deficit < b.deficit - DEFICIT_TOL ||
-  (a.deficit <= b.deficit + DEFICIT_TOL && a.total > b.total)
-
-export interface CritOptim {
-  crCol: number
-  cdCol: number
-  crStep: number
-  cdStep: number
-  maxCr: number
-  maxCd: number
-  concave: boolean
-}
-
-/**
- * Finds the exact optimal `(rCr, rCd)` split with `rCr + rCd = total` (within `[loCr, hiCr]`).
- * When `isCrOk` is provided, returns the best feasible `rCr` (using concave outward scan when
- * `crit.concave` is proven, which is exact even if feasible `rCr` has gaps).
- */
-export function bestCritSplit(
-  problem: KqmProblem,
-  baseStats: Float64Array,
-  stats: Float64Array,
-  crit: CritOptim,
-  total: number,
-  isCrOk?: (rCr: number) => boolean
-): { rCr: number; score: KqmScore } | undefined {
-  const loCr = Math.max(0, total - crit.maxCd)
-  const hiCr = Math.min(total, crit.maxCr)
-  if (loCr > hiCr) return undefined
-
-  const evalAt = (rCr: number): KqmScore => {
-    const rCd = total - rCr
-    if (crit.crCol >= 0)
-      stats[crit.crCol] = baseStats[crit.crCol] + rCr * crit.crStep
-    if (crit.cdCol >= 0)
-      stats[crit.cdCol] = baseStats[crit.cdCol] + rCd * crit.cdStep
-    return scoreAt(problem, stats)
-  }
-
-  if (crit.concave) {
-    let lo = loCr
-    let hi = hiCr
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1
-      const s1 = evalAt(mid)
-      const s2 = evalAt(mid + 1)
-      if (strictlyBetter(s2, s1)) lo = mid + 1
-      else hi = mid
-    }
-    const peak = lo
-    if (!isCrOk || isCrOk(peak)) return { rCr: peak, score: evalAt(peak) }
-    let best: { rCr: number; score: KqmScore } | undefined
-    for (let r = peak - 1; r >= loCr; r--) {
-      if (isCrOk(r)) {
-        best = { rCr: r, score: evalAt(r) }
-        break
-      }
-    }
-    for (let r = peak + 1; r <= hiCr; r++) {
-      if (isCrOk(r)) {
-        const s = evalAt(r)
-        if (!best || betterScore(s, best.score)) best = { rCr: r, score: s }
-        break
-      }
-    }
-    return best
-  }
-
-  let best: { rCr: number; score: KqmScore } | undefined
-  for (let r = loCr; r <= hiCr; r++) {
-    if (isCrOk && !isCrOk(r)) continue
-    const s = evalAt(r)
-    if (!best || betterScore(s, best.score)) best = { rCr: r, score: s }
-  }
-  return best
-}
-
-/**
- * Exact upper bound over `(rCr, rCd)` with `rCr + rCd <= cBudget` when `CD` is proven monotone
- * non-decreasing. When `crMono` is false (e.g. shared Lunar/Stellar `(1 - p) * A + p * B`), keeps
- * `rCr` exact over `[0..min(maxCr, cBudget)]` and raises `rCd` to `min(maxCd, cBudget - rCr)`.
- */
-export function critBoxUpperBound(
-  problem: KqmProblem,
-  baseStats: Float64Array,
-  stats: Float64Array,
-  crit: CritOptim,
-  cBudget: number,
-  crMono: boolean
-): KqmScore {
-  if (cBudget < 0) return NEG_INF
-  if (crMono) {
-    const cMax = Math.min(crit.maxCr + crit.maxCd, cBudget)
-    const res = bestCritSplit(problem, baseStats, stats, crit, cMax)
-    return res ? res.score : NEG_INF
-  }
-  const hiCr = Math.min(crit.maxCr, cBudget)
-  let best = NEG_INF
-  for (let rCr = 0; rCr <= hiCr; rCr++) {
-    const rCd = Math.min(crit.maxCd, cBudget - rCr)
-    if (crit.crCol >= 0)
-      stats[crit.crCol] = baseStats[crit.crCol] + rCr * crit.crStep
-    if (crit.cdCol >= 0)
-      stats[crit.cdCol] = baseStats[crit.cdCol] + rCd * crit.cdStep
-    const s = scoreAt(problem, stats)
-    if (betterScore(s, best)) best = s
-  }
-  return best
-}
+export type { CritOptim, MixedErPair } from './exactCrit.js'
+export {
+  bestCritSplit,
+  buildMixedErFrontier,
+  canBeat,
+  critBoxUpperBound,
+  critCanBeat,
+  NEG_INF,
+  tightenMixedErFrontier,
+} from './exactCrit.js'
 
 /** Exact minimum ER rolls in `[0..maxEr]` that minimizes constraint deficit (monotone ER-only). */
 export function minErRollsForConstraint(
@@ -192,6 +81,19 @@ export function minErRollsForTarget(
   return lo
 }
 
+export function mergeMixedLayout(
+  totalPieces: number,
+  idx5: readonly number[],
+  layout5: readonly KqmPiece[],
+  idx4: readonly number[],
+  layout4: readonly KqmPiece[]
+): KqmPiece[] {
+  const merged: KqmPiece[] = new Array(totalPieces)
+  idx5.forEach((slot, i) => (merged[slot] = layout5[i]))
+  idx4.forEach((slot, i) => (merged[slot] = layout4[i]))
+  return merged
+}
+
 export function finishTierLayout(
   problem: KqmProblem,
   specs: readonly PieceSpec[],
@@ -199,8 +101,15 @@ export function finishTierLayout(
   col: readonly number[],
   rollVals: readonly number[],
   mains: KqmMains,
+  layout: KqmPiece[],
+  inexact?: boolean
+): {
+  rolls: KqmRolls
+  score: KqmScore
+  mains: KqmMains
   layout: KqmPiece[]
-): { rolls: KqmRolls; score: KqmScore; mains: KqmMains; layout: KqmPiece[] } {
+  inexact?: boolean
+} {
   const n = allSubstatKeys.length
   const total = new Float64Array(n)
   const one = new Float64Array(n)
@@ -220,6 +129,7 @@ export function finishTierLayout(
     score: scoreAt(problem, stats),
     mains,
     layout: withRandomRolls(layout, specs),
+    ...(inexact && { inexact: true }),
   }
 }
 
@@ -647,25 +557,38 @@ export function tightenCoupledBox(
   return true
 }
 
-/** Exact unpruned enumeration over all packable uniform roll vectors (non-monotone fallback). */
+/** Nodes visited at most by the non-monotone fallback before stopping with the best/Quick layout. */
+export const NON_MONO_NODES = 100_000
+
+/** Exhaustive enumeration over packable uniform roll vectors (non-monotone fallback, budgeted). */
 export function enumNonMonoUniform(
   problem: KqmProblem,
   packer: TierPacker,
   baseStats: Float64Array,
   cols: readonly number[],
   steps: readonly number[],
-  startIncumbent: KqmScore
-): { counts: Int32Array; score: KqmScore } | undefined {
+  startIncumbent: KqmScore,
+  /** Each stat's least and most rolls (Custom's set wanted rolls; absent: none) */
+  bounds?: { lo: ArrayLike<number>; hi: ArrayLike<number> },
+  nodeBudget = NON_MONO_NODES
+): { counts?: Int32Array; score: KqmScore; stopped: boolean } {
   const m = packer.statCount
   const stats = new Float64Array(baseStats)
   const cur = new Int32Array(m)
   const best = new Int32Array(m)
   let incumbent = startIncumbent
   let found = false
+  let nodes = 0
+  let stopped = false
   const sufMax = new Int32Array(m + 1)
   for (let k = m - 1; k >= 0; k--)
     sufMax[k] = sufMax[k + 1] + packer.maxRolls[k]
   const dfs = (k: number, rem: number) => {
+    if (stopped) return
+    if (++nodes > nodeBudget) {
+      stopped = true
+      return
+    }
     if (k === m) {
       if (rem !== 0 || !packer.isPackable(cur)) return
       const s = scoreAt(problem, stats)
@@ -676,20 +599,24 @@ export function enumNonMonoUniform(
       }
       return
     }
-    const loV = Math.max(0, rem - sufMax[k + 1])
+    const loV = Math.max(0, rem - sufMax[k + 1], bounds ? bounds.lo[k] : 0)
     const hiV = Math.min(rem, packer.maxRolls[k])
     const c = cols[k]
     for (let v = loV; v <= hiV; v++) {
       cur[k] = v
       if (c >= 0) stats[c] = baseStats[c] + v * steps[k]
       dfs(k + 1, rem - v)
+      if (stopped) return
     }
   }
   dfs(0, packer.totalRolls)
-  return found ? { counts: best, score: incumbent } : undefined
+  return { counts: found ? best : undefined, score: incumbent, stopped }
 }
 
-/** Exact unpruned enumeration over all packable `(R5, R4)` pairs (non-monotone mixed fallback). */
+/**
+ * Exhaustive enumeration over packable `(R5, R4)` pairs (non-monotone mixed fallback, budgeted),
+ * each stat's 5★ and 4★ rolls together within Custom's set wanted rolls (`bounds`) as it goes
+ */
 export function enumNonMonoMixed(
   problem: KqmProblem,
   packer5: TierPacker,
@@ -700,9 +627,10 @@ export function enumNonMonoMixed(
   scaleHi: number,
   scaleLo: number,
   startIncumbent: KqmScore,
-  /** Whether a pair of roll vectors keeps within Custom's set wanted rolls (absent: always) */
-  fits?: (r5: Int32Array, r4: Int32Array) => boolean
-): { r5: Int32Array; r4: Int32Array; score: KqmScore } | undefined {
+  /** Each stat's least and most rolls on both rarities together (Custom's set ones; absent: none) */
+  bounds?: { lo: ArrayLike<number>; hi: ArrayLike<number> },
+  nodeBudget = NON_MONO_NODES
+): { r5?: Int32Array; r4?: Int32Array; score: KqmScore; stopped: boolean } {
   const m = packer5.statCount
   const stats = new Float64Array(baseStats)
   const curR5 = new Int32Array(m)
@@ -711,6 +639,8 @@ export function enumNonMonoMixed(
   const bestR4 = new Int32Array(m)
   let incumbent = startIncumbent
   let found = false
+  let nodes = 0
+  let stopped = false
   const suf5 = new Int32Array(m + 1)
   const suf4 = new Int32Array(m + 1)
   for (let k = m - 1; k >= 0; k--) {
@@ -718,9 +648,13 @@ export function enumNonMonoMixed(
     suf4[k] = suf4[k + 1] + packer4.maxRolls[k]
   }
   const dfs4 = (k: number, rem4: number) => {
+    if (stopped) return
+    if (++nodes > nodeBudget) {
+      stopped = true
+      return
+    }
     if (k === m) {
       if (rem4 !== 0 || !packer4.isPackable(curR4)) return
-      if (fits && !fits(curR5, curR4)) return
       const s = scoreAt(problem, stats)
       if (betterScore(s, incumbent)) {
         incumbent = s
@@ -730,29 +664,53 @@ export function enumNonMonoMixed(
       }
       return
     }
-    const loV = Math.max(0, rem4 - suf4[k + 1])
-    const hiV = Math.min(rem4, packer4.maxRolls[k])
+    const loV = Math.max(
+      0,
+      rem4 - suf4[k + 1],
+      bounds ? bounds.lo[k] - curR5[k] : 0
+    )
+    const hiV = Math.min(
+      rem4,
+      packer4.maxRolls[k],
+      bounds ? bounds.hi[k] - curR5[k] : rem4
+    )
     const c = cols[k]
     for (let v = loV; v <= hiV; v++) {
       curR4[k] = v
       if (c >= 0)
         stats[c] = baseStats[c] + (curR5[k] * scaleHi + v * scaleLo) * rVals[k]
       dfs4(k + 1, rem4 - v)
+      if (stopped) return
     }
   }
   const dfs5 = (k: number, rem5: number) => {
+    if (stopped) return
+    if (++nodes > nodeBudget) {
+      stopped = true
+      return
+    }
     if (k === m) {
       if (rem5 !== 0 || !packer5.isPackable(curR5)) return
       dfs4(0, packer4.totalRolls)
       return
     }
-    const loV = Math.max(0, rem5 - suf5[k + 1])
+    const loV = Math.max(
+      0,
+      rem5 - suf5[k + 1],
+      bounds ? bounds.lo[k] - packer4.maxRolls[k] : 0
+    )
     const hiV = Math.min(rem5, packer5.maxRolls[k])
     for (let v = loV; v <= hiV; v++) {
       curR5[k] = v
       dfs5(k + 1, rem5 - v)
+      if (stopped) return
     }
   }
   dfs5(0, packer5.totalRolls)
-  return found ? { r5: bestR5, r4: bestR4, score: incumbent } : undefined
+  return {
+    r5: found ? bestR5 : undefined,
+    r4: found ? bestR4 : undefined,
+    score: incumbent,
+    stopped,
+  }
 }

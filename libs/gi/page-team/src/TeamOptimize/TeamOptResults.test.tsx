@@ -99,6 +99,7 @@ const mockDatabase = {
 
 vi.mock('@genshin-optimizer/common/database-ui', () => ({
   useDataManagerEntries: () => optConfigEntries,
+  useDataManagerValues: () => [],
 }))
 vi.mock('@genshin-optimizer/gi/db-ui', () => ({
   useDatabase: () => mockDatabase,
@@ -112,6 +113,14 @@ const mockSaveTeamResult = vi.fn()
 vi.mock('./apply', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   changedMembers: () => ['Sandrone'],
+  saveTargets: () => [
+    {
+      characterKey: 'Sandrone',
+      teamCharId: 'teamchar_sandrone',
+      updatable: false,
+      teamMade: false,
+    },
+  ],
   equipChanges: () => [],
   equipTeamResult: vi.fn(),
   saveTeamResult: (...args: unknown[]) => mockSaveTeamResult(...args),
@@ -336,10 +345,10 @@ describe('TeamOptResults ER requirement display', () => {
         />
       </ThemeProvider>
     )
-    // Sandrone (burst unused) shows ER 100%
-    expect(screen.getByText('ER 100%')).toBeTruthy()
+    // Sandrone (burst unused) needs ER 100%
+    expect(screen.getByText('ER ≥100%')).toBeTruthy()
     // Furina shows her calculated ER requirement above 100%
-    expect(screen.getAllByText(/^ER \d+(\.\d)?%$/).length).toBe(2)
+    expect(screen.getAllByText(/^ER ≥\d+(\.\d)?%$/).length).toBe(2)
   })
 
   it('shows manual Min ER (with weapon energy relief applied) and "No ER" when unset', () => {
@@ -373,7 +382,7 @@ describe('TeamOptResults ER requirement display', () => {
       </ThemeProvider>
     )
     // 180% - 26% Favonius relief = 154%
-    expect(screen.getByText('ER 154%')).toBeTruthy()
+    expect(screen.getByText('ER ≥154%')).toBeTruthy()
     expect(screen.getByText('No ER')).toBeTruthy()
   })
 

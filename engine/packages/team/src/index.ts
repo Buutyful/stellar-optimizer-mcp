@@ -6,6 +6,12 @@ export { databaseSnapshot } from './databaseSnapshot'
 export { calibrateDirectStats } from './directStats'
 export type { EnergyReplay } from './energyReplay'
 export { replayWithEnergy } from './energyReplay'
+export {
+  favoniusCritChances,
+  favoniusHolders,
+  teamFavoniusCrit,
+  withFavoniusCrit,
+} from './favoniusCrit'
 export type {
   FightApplications,
   PlayedHit,
@@ -18,6 +24,8 @@ export {
   stellarAttack,
   wardTimeOf,
 } from './fightApplications'
+export type { GearConflict } from './gearConflicts'
+export { memberGearConflicts, teamGearConflicts } from './gearConflicts'
 export { itemConditionals } from './itemConditionals'
 export { KQM_COUNTED, KQM_REPEATS, writtenKqmReplay } from './kqmReplay'
 export type { RunAttackState } from './lowHpUptime'
@@ -28,6 +36,12 @@ export {
   wolfsGravestoneStates,
   wolfsGravestoneUptime,
 } from './lowHpUptime'
+export type { BurstEvery } from './measuredCadence'
+export {
+  burstEveryMeasured,
+  measuredEnergy,
+  measuredEnergyAsync,
+} from './measuredCadence'
 export type { BonusStats, BuffRef, TeamOptMember } from './members'
 export {
   addBonusStats,
@@ -51,7 +65,7 @@ export {
 } from './ruleConditionals'
 export { tabStartsWithoutEnergy } from './teamEnemy'
 export { writtenTeamReplay } from './teamReplay'
-export type { TeamOptHit } from './teamRotationHits'
+export type { AttackHitData, TeamOptHit } from './teamRotationHits'
 export {
   attackDamageOutcomes,
   attackHitData,
@@ -102,6 +116,7 @@ export {
   simulateWritten,
   simulateWrittenAsync,
   teamBurstEvery,
+  writtenCopyShare,
   writtenSeconds,
   writtenWaits,
 } from './writtenRotation'

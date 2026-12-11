@@ -11,8 +11,10 @@ import {
   withRotationEnergy,
 } from '@genshin-optimizer/engine/energy'
 import type { KqmBuild } from '@genshin-optimizer/engine/optimizers/kqm'
+import { withScenarioBurstEvery } from '@genshin-optimizer/engine/optimizers/rotation'
 import type {
   FrameData,
+  RotationAction,
   RotationMember,
   RotationTemplate,
   SimHit,
@@ -38,6 +40,7 @@ import {
   simulateWritten,
   simulateWrittenAsync,
   teamBurstEvery,
+  writtenCopyShare,
   writtenSeconds,
   writtenWaits,
 } from '@genshin-optimizer/engine/team'
@@ -63,10 +66,13 @@ import {
   Checkbox,
   Divider,
   IconButton,
+  Link,
+  Menu,
+  MenuItem,
   Tooltip,
   Typography,
 } from '@mui/material'
-import type { ReactNode } from 'react'
+import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react'
 import {
   Fragment,
   startTransition,
@@ -78,15 +84,17 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react'
-import { useTranslation } from 'react-i18next'
+import { Trans, useTranslation } from 'react-i18next'
+import { AttackEditor } from './AttackEditor'
 import { useAttackInfo, variantColor } from './AttackName'
 import type { TeamBuff } from './buffs'
-import { useTeamBuffs } from './buffs'
+import { buffsForAttacker, useTeamBuffs } from './buffs'
+import { useDraftEnergy } from './draftEnergy'
 import { FrameDataPanel } from './FrameDataPanel'
 import { MemberAvatar } from './MemberAvatar'
 import { RotationCode } from './RotationCode'
 import { TemplatesButton } from './RotationTemplates'
-import type { TimelineMoment, TimelinePin } from './RotationTimeline'
+import type { TimelineMoment } from './RotationTimeline'
 import { laneColor, RotationTimeline, SHORT_SCREEN } from './RotationTimeline'
 import type { RotationTimingSettings } from './RotationTiming'
 import {
@@ -138,11 +146,9 @@ import {
 import { starterRotation, templateText } from './rotationText'
 import { teamQuickTokens, teamSyntaxRows } from './rotationWriterHints'
 import { TimelineDetailDialog } from './TimelineDetailDialog'
-import {
-  TimelineHitStats,
-  useMomentFigures,
-  useTimelineFigures,
-} from './TimelineFigures'
+import { useMomentFigures, useTimelineFigures } from './TimelineFigures'
+import type { AuraKey } from './timelineModel'
+import { aurasAt } from './timelineModel'
 import {
   Disclosure,
   focusSx,
@@ -158,7 +164,7 @@ import {
   useEnergyTimeline,
 } from './useEnergyTimeline'
 import type { TeamOptUpdate } from './useTeamOpt'
-import { kqmRotationView } from './useTeamOpt'
+import { kqmRotationView, useTeamOpt } from './useTeamOpt'
 
 /**
  * "Write rotation": the rotation as players write it ("Zibai E N1 E N4 Q …"), turned into each
@@ -166,6 +172,11 @@ import { kqmRotationView } from './useTeamOpt'
  * for the hits they cover. The page writes it inline; this gives the writer dialog (timeline, frame
  * data, opener) and the Undo toast both use.
  */
+
+/** A Burst among actions or their fallbacks, at any depth ("E?/Q", "[E? N1 : Q]", "[Q N1]?/[E? N2 : Q]") */
+const hasBurst = (actions: readonly RotationAction[]): boolean =>
+  actions.some((a) => a.kind === 'burst' || hasBurst(a.otherwise ?? []))
+
 export function useRotationWriter({
   teamId,
   members,
@@ -205,7 +216,10 @@ export function useRotationWriter({
   // what using a rotation replaced: undone for a few seconds, while the attacks are unchanged
   const [undo, setUndo] = useState<WriterUndo>()
   // (a rotation played again by itself: what changed, said in the toast instead)
-  const [replayed, setReplayed] = useState<string>()
+  const [replayed, setReplayed] = useState<{
+    message: string
+    detail: string
+  }>()
   // (each new toast: its time left starts again)
   const [toast, setToast] = useState(0)
   const setApplied = useCallback((next: WriterUndo | undefined) => {
@@ -320,6 +334,7 @@ export function useRotationWriter({
             `${names.find((n) => n.characterKey === k)?.name ?? k} C${was[k] ?? 0}→C${ownTeam.constellations[k] ?? 0}`
         )
       const changes: string[] = []
+      const attackChanges: string[] = []
       const fmt = (v: number | undefined) =>
         v === undefined ? '–' : `${Math.round(v * 10) / 10} s`
       if (Math.abs((beforeTime ?? 0) - (after?.rotationTime ?? 0)) > 0.05)
@@ -328,9 +343,9 @@ export function useRotationWriter({
         const a = beforeAttacks[m.characterKey]?.length ?? 0
         const b = after?.attacks?.[m.characterKey]?.length ?? 0
         if (a !== b)
-          changes.push(
-            t('teamOpt.writer.replayedAttacks', {
-              defaultValue: '{{name}} {{from}} → {{to}} attacks',
+          attackChanges.push(
+            t('teamOpt.writer.replayedAttack', {
+              defaultValue: '{{name}} {{from}} → {{to}}',
               name:
                 names.find((n) => n.characterKey === m.characterKey)?.name ??
                 m.characterKey,
@@ -339,6 +354,13 @@ export function useRotationWriter({
             })
           )
       }
+      if (attackChanges.length)
+        changes.push(
+          t('teamOpt.writer.replayedAttacks', {
+            defaultValue: 'Attacks: {{changes}}',
+            changes: attackChanges.join(' · '),
+          })
+        )
       const sameAttacks =
         JSON.stringify(beforeAttacks) === JSON.stringify(after?.attacks ?? {})
       if (sameAttacks && !changes.length) return
@@ -351,31 +373,23 @@ export function useRotationWriter({
       // time: nothing was changed by the user)
       const copied = readStored(database, copiedKey(rid)) !== null
       writeStored(database, copiedKey(rid), null)
-      setReplayed(
-        copied
-          ? t(
-              isKqm
-                ? 'teamOpt.writer.replayedKqm'
-                : 'teamOpt.writer.replayedFromKqm',
-              {
-                defaultValue: isKqm
-                  ? 'Rotation copied from Team optimize, played at the KQM constellations ({{cons}}) · {{changes}}'
-                  : 'Rotation copied from KQM Theorycrafting, played at your constellations ({{cons}}) · {{changes}}',
-                cons: members
-                  .map(
-                    (m) =>
-                      `${names.find((n) => n.characterKey === m.characterKey)?.name ?? m.characterKey} C${ownTeam.constellations[m.characterKey] ?? 0}`
-                  )
-                  .join(', '),
-                changes: changed,
-              }
-            )
-          : t('teamOpt.writer.replayedCons', {
-              defaultValue: '{{cons}}: rotation played again · {{changes}}',
+      setReplayed({
+        message: copied
+          ? isKqm
+            ? t(
+                'teamOpt.writer.copiedKqm',
+                'Rotation copied from Team optimize, played at the KQM constellations'
+              )
+            : t(
+                'teamOpt.writer.copiedFromKqm',
+                'Rotation copied from KQM Theorycrafting, played at your constellations'
+              )
+          : t('teamOpt.writer.replayedConsShort', {
+              defaultValue: '{{cons}}: rotation played again',
               cons: changedCons.join(', '),
-              changes: changed,
-            })
-      )
+            }),
+        detail: changed,
+      })
     }, 0)
     return () => {
       cancelled = true
@@ -453,17 +467,18 @@ export function useRotationWriter({
         sx={{ bottom: { xs: aboveBottomBar(8), sm: aboveBottomBar(24) } }}
         icon={<PlaylistAddCheckRoundedIcon />}
         message={
-          replayed ??
+          replayed?.message ??
           (undo?.replaced
             ? t('teamOpt.writer.replaced', 'Rotation replaced')
             : t('teamOpt.writer.appliedToast', 'Rotation added'))
         }
         detail={
-          undo?.handEdits &&
-          t(
-            'teamOpt.writer.handEditsReplaced',
-            'Your changes to its attacks were replaced.'
-          )
+          replayed?.detail ??
+          (undo?.handEdits &&
+            t(
+              'teamOpt.writer.handEditsReplaced',
+              'Your changes to its attacks were replaced.'
+            ))
         }
         actions={
           // (played again for new constellations: nothing to undo, the old attacks are for
@@ -688,6 +703,8 @@ export function insertWord(
   })
 }
 
+const noop = () => undefined
+
 function WriterModal({
   teamId,
   members,
@@ -719,6 +736,52 @@ function WriterModal({
   const { t } = useTranslation(['page_team', 'charNames_gen'])
   const database = useDatabase()
   const { gender } = useDBMeta()
+  // (a member's Burst cadence set by hand from its chip: the tab's ER calculator's, as its panel sets)
+  const writerTeam = useTeam(teamId)
+  const savedCalculator = kqm
+    ? kqm.energyCalculator
+    : writerTeam?.teamOpt?.energyCalculator
+  const [cadenceMenu, setCadenceMenu] = useState<{
+    key: CharacterKey
+    anchor: HTMLElement
+  }>()
+  const cadenceLabel = (every: number) =>
+    every <= 0
+      ? t('teamOpt.kqm.calc.unused', 'Unused')
+      : every === 1
+        ? t('teamOpt.kqm.calc.burstEvery1', 'Every')
+        : every === 2
+          ? t('teamOpt.kqm.calc.burstEvery2', 'Every 2nd')
+          : every === 3
+            ? t('teamOpt.kqm.calc.burstEvery3', 'Every 3rd')
+            : t('teamOpt.kqm.calc.burstEveryN', {
+                defaultValue: 'Every {{n}}th',
+                n: every,
+              })
+  const setCadence = (key: CharacterKey, every: number | undefined) =>
+    setTeamOpt((draft) => {
+      const calculator = kqm
+        ? draft.kqm?.energyCalculator
+        : draft.energyCalculator
+      const member = calculator?.members[key]
+      if (!calculator || !member) return
+      const next =
+        every === undefined
+          ? {
+              ...calculator,
+              members: {
+                ...calculator.members,
+                [key]: {
+                  ...member,
+                  edited: member.edited?.filter((f) => f !== 'burstEvery'),
+                },
+              },
+            }
+          : withScenarioBurstEvery(calculator, { [key]: every }, true)
+      return kqm
+        ? { ...draft, kqm: { ...draft.kqm!, energyCalculator: next } }
+        : { ...draft, energyCalculator: next }
+    })
   // the rotation in use, and a draft typed since (kept when the writer is closed without using it):
   // the tab's own (Team optimize's, or KQM's)
   const rid = rotationIdOf(teamId, kqm)
@@ -838,12 +901,51 @@ function WriterModal({
   const closing = useRef(false)
   const lastResult = useRef<ReturnType<typeof simulateWritten>>(undefined)
   const isKqm = !!kqm
-  // (members set to Burst every 2nd / 3rd rotation in the tab's ER calculator: played so, as its
-  // runs play them)
-  const savedTeamOpt = useTeam(teamId)?.teamOpt
-  const burstKey = JSON.stringify(
-    (kqm ? kqmBurstEvery(kqm) : teamBurstEvery(savedTeamOpt)) ?? {}
-  )
+  // (Automatic ER's Burst cadence, as its runs play it: the applied rotation's, or the draft's once
+  // "Refresh ER" works it out; until then the draft plays as written)
+  const savedSettings = useRotationSettings(rid)
+  const draftEnergy = useDraftEnergy({
+    teamId,
+    members,
+    names,
+    kqm,
+    ownTeam,
+    draft: {
+      text: deferred,
+      opener: deferredOpener,
+      timing: deferredTiming,
+      frameData: deferredFrameData,
+    },
+    applied: {
+      text: applied,
+      opener: savedOpener,
+      timing: savedSettings.timing,
+      frameData: savedSettings.frameData,
+    },
+  })
+  // ("Auto": the cadence worked out again for the rotation in use, as using it would)
+  const pickCadence = (key: CharacterKey, every: number | undefined) => {
+    setCadence(key, every)
+    if (every !== undefined) return
+    const rotation = {
+      text: applied,
+      opener: savedOpener,
+      timing: savedSettings.timing,
+      frameData: savedSettings.frameData,
+    }
+    void draftEnergy.workOut(rotation, `auto:${key}`).then((worked) => {
+      if (!worked) return
+      setTeamOpt((draft) =>
+        kqm
+          ? {
+              ...draft,
+              kqm: { ...draft.kqm!, energyCalculator: worked.calculator },
+            }
+          : { ...draft, energyCalculator: worked.calculator }
+      )
+    })
+  }
+  const burstKey = JSON.stringify(draftEnergy.burstEvery ?? {})
   const burstEvery = useMemo(
     () => JSON.parse(burstKey) as Partial<Record<CharacterKey, number>>,
     [burstKey]
@@ -926,19 +1028,22 @@ function WriterModal({
     return played
   }, [primed, playArgs, sacHolders])
   const result = sacHolders.length ? sacPreview?.result : basicResult
-  // (the moment pinned: the same in the timeline here and in the detailed window)
-  const [timelinePin, setTimelinePin] = useState<TimelinePin>()
+  // (the ER calculator counts a cadence per counted rotation, an opener counted from the start one
+  // of them: its Burst chips say it in the written rotation's copies)
+  const copyShare = writtenCopyShare(
+    deferredTiming,
+    !!result?.rotation?.opener?.length
+  )
   const [sacView, setSacView] = useState<'used' | 'skipped'>()
   const [sacEnergyOpen, setSacEnergyOpen] = useState(false)
-  // The timeline's rotations: the last one counted, or every one played (the opener before them)
-  // so that waits show where they happen. The whole play is played when asked for, in a task of
-  // its own after the preview's (never both in one), and is never counted (a single sample: what
-  // the timeline shows of the others too)
-  const [wholeAsked, setWholeAsked] = useState(false)
+  // The steady pace's timeline: every rotation played (the opener before them), the counted ones
+  // marked, so that waits show where they happen. The whole play is played in a task of its own
+  // after the preview's (never both in one), and is never counted (a single sample: what the
+  // timeline shows of the others too)
   const [whole, setWhole] = useState<ReturnType<typeof simulateWritten>>()
   const repeating = !!result?.counted && result.fromStart === undefined
   useEffect(() => {
-    if (!wholeAsked || !repeating || !primed) return undefined
+    if (!repeating || !primed) return undefined
     const id = setTimeout(() => {
       if (closing.current) return
       const played = simulateWritten({
@@ -951,8 +1056,8 @@ function WriterModal({
       startTransition(() => setWhole(played))
     }, 0)
     return () => clearTimeout(id)
-  }, [wholeAsked, repeating, primed, playArgs])
-  const wholeShown = wholeAsked && repeating && !!whole?.sim
+  }, [repeating, primed, playArgs])
+  const wholeShown = repeating && !!whole?.sim
   const shown = wholeShown ? whole : result
   const countedSim = result?.counted?.sim ?? result?.sim
   const sacSummary = useMemo(() => {
@@ -999,24 +1104,31 @@ function WriterModal({
   // with the ER calculator's timed method, Energy shown: the play from the start at each build's
   // ER, its Bursts waiting for their Energy (the last rotation of it, or all of it, as shown)
   const [energyOn, setEnergyOn] = useEnergyShown()
-  const { energy, available: energyAvailable } = useEnergyTimeline(
-    teamId,
-    primed ? playArgs : undefined,
-    { primed, kqm, overrides: kqmOverrides, shown: energyOn }
-  )
+  const {
+    energy,
+    available: energyAvailable,
+    untimed: energyUntimed,
+  } = useEnergyTimeline(teamId, primed ? playArgs : undefined, {
+    primed,
+    kqm,
+    overrides: kqmOverrides,
+    shown: energyOn,
+    draft: draftEnergy.outOfDate ? 'stale' : draftEnergy.energy,
+  })
   const energySim = useMemo(
-    () => energyShownSim(energy, repeating, wholeAsked),
-    [energy, repeating, wholeAsked]
+    () => energyShownSim(energy, repeating, true),
+    [energy, repeating]
   )
   const energyToggle = useMemo(
     () =>
-      energyAvailable ? { on: energyOn, onChange: setEnergyOn } : undefined,
-    [energyAvailable, energyOn, setEnergyOn]
+      energyAvailable
+        ? { on: energyOn, onChange: setEnergyOn, untimed: energyUntimed }
+        : undefined,
+    [energyAvailable, energyOn, setEnergyOn, energyUntimed]
   )
-  const timelineSim =
-    (!wholeShown && sacView ? examples[sacView] : undefined) ??
-    energySim ??
-    shown?.sim
+  // (a Sacrificial example asked for: that sample's play, its last rotation)
+  const sacExample = sacView ? examples[sacView] : undefined
+  const timelineSim = sacExample ?? energySim ?? shown?.sim
   const [sacEnergyPreview, setSacEnergyPreview] = useState<{
     args: typeof playArgs
     noReset?: Partial<Record<CharacterKey, number>>
@@ -1147,37 +1259,6 @@ function WriterModal({
     team,
     result,
   ])
-  const rotationsControl = useMemo(
-    () =>
-      repeating ? (
-        <Segmented
-          size="small"
-          aria-label={t('teamOpt.timeline.rotationsShown', 'Rotations shown')}
-          value={wholeAsked ? 'all' : 'last'}
-          onChange={(value) => {
-            // (a pinned moment is the other play's)
-            setTimelinePin(undefined)
-            setWholeAsked(value === 'all')
-            if (value !== 'all') setWhole(undefined)
-          }}
-          options={[
-            {
-              value: 'last',
-              label: t('teamOpt.timeline.lastRotation', 'Last rotation'),
-            },
-            {
-              value: 'all',
-              label: t('teamOpt.timeline.allRotations', 'All rotations'),
-              tip: t(
-                'teamOpt.timeline.allRotationsTip',
-                'Every rotation played, the opener first: waits show where they happen. The ones counted are marked.'
-              ),
-            },
-          ]}
-        />
-      ) : undefined,
-    [repeating, wholeAsked, t]
-  )
   // the detailed timeline's window
   const [detailOpen, setDetailOpen] = useState(false)
   // (what both timelines, the writer's and the detailed window's, are given)
@@ -1195,11 +1276,11 @@ function WriterModal({
     // (on the KQM tab, the KQM builds' effects: never the members' own)
     buffs: figures ? teamBuffs : kqmBuffs,
     damage: timelineFigures.damage,
-    renderHit,
+    measure,
+    onHit: openHit,
     onSelect: selectStep,
-    control: rotationsControl,
     countedFrom:
-      wholeShown || (energySim && wholeAsked && repeating)
+      !sacExample && (wholeShown || (energySim && repeating))
         ? STEADY_REPEATS - STEADY_COUNTED
         : undefined,
     energy: energySim ? energy : undefined,
@@ -1229,32 +1310,76 @@ function WriterModal({
     figures || !!kqmOverrides,
     figures ? undefined : kqmOverrides
   )
-  const renderHit = useCallback(
-    (hit: SimHit) => {
-      // (the KQM tab before its first builds: nothing to work a hit's damage out with)
-      if (!figures && !kqmOverrides)
-        return (
-          <Typography sx={type.label}>
-            {t(
-              'teamOpt.writer.hitNeedsBuilds',
-              'Its damage shows once KQM builds are generated.'
-            )}
-          </Typography>
-        )
-      const found = timelineFigures.attackOf?.(hit)
-      return (
-        found && (
-          <TimelineHitStats
-            teamId={teamId}
-            characterKey={found.characterKey}
-            attack={found.attack}
-            overrides={figures ? undefined : kqmOverrides}
-          />
-        )
-      )
-    },
-    [figures, kqmOverrides, timelineFigures, teamId, t]
+  // the play the result counts, every sample's hits with their damage: what the readout's DPS
+  // figures measure
+  const countedFigures = useTimelineFigures(
+    teamId,
+    result?.counted?.sim,
+    result?.own,
+    figures || !!kqmOverrides,
+    figures ? undefined : kqmOverrides,
+    { samples: true }
   )
+  const countedPlay = result?.counted?.sim
+  const countedDamage = countedFigures.damage
+  const measure = useMemo(
+    () =>
+      countedPlay && countedDamage
+        ? { sim: countedPlay, damage: countedDamage }
+        : undefined,
+    [countedPlay, countedDamage]
+  )
+  // a hit double-clicked on the timeline: its attack window, read only (as the KQM tab opens one)
+  const [teamOpt] = useTeamOpt(teamId)
+  const [openedHit, setOpenedHit] = useState<{
+    hit: SimHit
+    characterKey: CharacterKey
+    attack: TeamOptAttack
+    moment: { seconds: number; auras: AuraKey[] }
+  }>()
+  const openHit = useCallback(
+    (hit: SimHit) => {
+      const found = timelineFigures.attackOf?.(hit)
+      const sim = timelineSim ?? result?.sim
+      if (!found || !sim) return
+      setOpenedHit({
+        hit,
+        characterKey: found.characterKey,
+        attack: found.attack,
+        moment: {
+          seconds: (hit.t - sim.start) / 60,
+          auras: aurasAt(sim, hit.t),
+        },
+      })
+    },
+    [timelineFigures, timelineSim, result]
+  )
+  // (the opened member's hits in play order: the window steps through them)
+  const openedMember = openedHit?.characterKey
+  const memberHits = useMemo(() => {
+    const sim = timelineSim ?? result?.sim
+    const attackOf = timelineFigures.attackOf
+    if (!openedMember || !sim || !attackOf) return []
+    return sim.hits
+      .filter((h) => h.characterKey === openedMember && attackOf(h))
+      .sort((a, b) => a.t - b.t)
+  }, [openedMember, timelineSim, result, timelineFigures])
+  const openedIndex = openedHit ? memberHits.indexOf(openedHit.hit) : -1
+  const hitStepper =
+    openedIndex < 0
+      ? undefined
+      : {
+          index: openedIndex,
+          total: memberHits.length,
+          onPrev:
+            openedIndex > 0
+              ? () => openHit(memberHits[openedIndex - 1])
+              : undefined,
+          onNext:
+            openedIndex < memberHits.length - 1
+              ? () => openHit(memberHits[openedIndex + 1])
+              : undefined,
+        }
   // (a step's block: its timing opened; the latest toggle, which reads the panel's state)
   const toggleTimingRef = useRef(toggleTiming)
   toggleTimingRef.current = toggleTiming
@@ -1290,7 +1415,6 @@ function WriterModal({
       next.rotations !== timing.rotations ||
       next.countOpener !== timing.countOpener
     ) {
-      setTimelinePin(undefined)
       setWhole(undefined)
     }
     setTiming(next)
@@ -1804,41 +1928,123 @@ function WriterModal({
                         gap: 0.75,
                       }}
                     >
-                      {(result.loops ?? 1) > 1 &&
-                        keys
-                          .filter((k) => Math.round(burstEvery[k] ?? 1) >= 2)
-                          .map((k) => {
-                            const every = Math.round(burstEvery[k] ?? 1)
-                            const name =
-                              names.find((n) => n.characterKey === k)?.name ?? k
-                            return (
-                              <SettingChip
-                                key={k}
-                                label={t('teamOpt.writer.burstOf', {
-                                  defaultValue: '{{name}} Burst',
-                                  name,
-                                })}
-                                value={
-                                  every === 2
-                                    ? t(
-                                        'teamOpt.kqm.calc.burstEvery2',
-                                        'Every 2nd'
-                                      )
-                                    : t(
-                                        'teamOpt.kqm.calc.burstEvery3',
-                                        'Every 3rd'
-                                      )
-                                }
-                                edited
-                                tip={t('teamOpt.writer.burstEveryTip', {
-                                  defaultValue:
-                                    'From the ER calculator: {{name}} uses the Burst in 1 of every {{count}} rotations, as the optimizer plays it. The timeline shows them together; in the other rotations, a fallback written as Q/N3 plays instead.',
-                                  name,
-                                  count: every,
-                                })}
-                              />
-                            )
-                          })}
+                      {draftEnergy.outOfDate && (
+                        <SettingChip
+                          label={t('teamOpt.writer.erLabel', 'ER')}
+                          value={
+                            draftEnergy.working
+                              ? t('teamOpt.writer.erWorking', 'Working out…')
+                              : t(
+                                  'teamOpt.writer.erRefresh',
+                                  'Out of date · Refresh'
+                                )
+                          }
+                          edited
+                          onClick={
+                            draftEnergy.working
+                              ? undefined
+                              : draftEnergy.refresh
+                          }
+                          tip={t(
+                            'teamOpt.writer.erDraftTip',
+                            'Automatic ER and the Burst cadence are worked out for the rotation in use. This draft plays as written, without its Energy, until you refresh: then they are worked out for it, as they will be once you use it.'
+                          )}
+                        />
+                      )}
+                      {keys
+                        .filter((k) =>
+                          result.rotation?.steps.some(
+                            (step) =>
+                              step.characterKey === k && hasBurst(step.actions)
+                          )
+                        )
+                        .map((k) => {
+                          const name =
+                            names.find((n) => n.characterKey === k)?.name ?? k
+                          const member = savedCalculator?.members[k]
+                          const set = !!member?.edited?.includes('burstEvery')
+                          // (one set by hand shows at once, the draft's worked out or not)
+                          const every = Math.round(
+                            ((set ? member?.burstEvery : burstEvery[k]) ?? 1) *
+                              copyShare
+                          )
+                          return (
+                            <SettingChip
+                              key={k}
+                              label={t('teamOpt.writer.burstOf', {
+                                defaultValue: '{{name}} Burst',
+                                name,
+                              })}
+                              value={cadenceLabel(every)}
+                              edited={set}
+                              onClick={
+                                member
+                                  ? (event) =>
+                                      setCadenceMenu({
+                                        key: k,
+                                        anchor: event.currentTarget,
+                                      })
+                                  : undefined
+                              }
+                              tip={
+                                set
+                                  ? t('teamOpt.writer.burstEverySetTip', {
+                                      defaultValue:
+                                        'Set by you: {{name}} uses the Burst in 1 of every {{count}} rotations; in the others a fallback written as Q/N3 plays instead. Click to change it, or to go back to Auto.',
+                                      name,
+                                      count: Math.max(1, every),
+                                    })
+                                  : t('teamOpt.writer.burstEveryAutoTip', {
+                                      defaultValue:
+                                        'Auto: inferred from the rotation, a "Q?" or "Q/N3" every 2nd unless its cooldown allows it more rarely. Click to set {{name}}’s yourself.',
+                                      name,
+                                    })
+                              }
+                            />
+                          )
+                        })}
+                      <Menu
+                        anchorEl={cadenceMenu?.anchor}
+                        open={!!cadenceMenu}
+                        onClose={() => setCadenceMenu(undefined)}
+                      >
+                        {[undefined, 1, 2, 3].map((every) => {
+                          const key = cadenceMenu?.key
+                          const member = key && savedCalculator?.members[key]
+                          const set =
+                            !!member && !!member.edited?.includes('burstEvery')
+                          const selected =
+                            every === undefined
+                              ? !set
+                              : set &&
+                                Math.round(
+                                  (member?.burstEvery ?? 1) * copyShare
+                                ) === every
+                          return (
+                            <MenuItem
+                              key={every ?? 'auto'}
+                              selected={selected}
+                              onClick={() => {
+                                if (key)
+                                  pickCadence(
+                                    key,
+                                    every === undefined
+                                      ? undefined
+                                      : every / copyShare
+                                  )
+                                setCadenceMenu(undefined)
+                              }}
+                            >
+                              {every === undefined
+                                ? t(
+                                    'teamOpt.writer.burstAuto',
+                                    'Auto (inferred from the rotation)'
+                                  )
+                                : cadenceLabel(every)}
+                            </MenuItem>
+                          )
+                        })}
+                      </Menu>
                       <SettingChip
                         label={t('teamOpt.timing.swap', 'Swap time')}
                         value={`${timing.swapFrames ?? DEFAULT_SWAP_FRAMES} f`}
@@ -1867,7 +2073,7 @@ function WriterModal({
                         </Typography>
                       ))}
                       <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5 }}>
-                        {!wholeShown && examples.used && examples.skipped && (
+                        {examples.used && examples.skipped && (
                           <Segmented
                             size="small"
                             value={
@@ -1896,10 +2102,9 @@ function WriterModal({
                                 ),
                               },
                             ]}
-                            onChange={(value) => {
-                              setTimelinePin(undefined)
+                            onChange={(value) =>
                               setSacView(value as 'used' | 'skipped')
-                            }}
+                            }
                           />
                         )}
                         <Button
@@ -1913,16 +2118,14 @@ function WriterModal({
                           )}
                         </Button>
                       </Box>
-                      {!wholeShown &&
-                        sacView === 'skipped' &&
-                        examples.skipped && (
-                          <Typography sx={type.label}>
-                            {t(
-                              'teamOpt.writer.sacSkipReason',
-                              'The Skill was still on cooldown at E?.'
-                            )}
-                          </Typography>
-                        )}
+                      {sacView === 'skipped' && examples.skipped && (
+                        <Typography sx={type.label}>
+                          {t(
+                            'teamOpt.writer.sacSkipReason',
+                            'The Skill was still on cooldown at E?.'
+                          )}
+                        </Typography>
+                      )}
                       {sacEnergyOpen && !sacEnergy && (
                         <Typography role="status" sx={type.label}>
                           {t(
@@ -1997,12 +2200,7 @@ function WriterModal({
                       shown?.rotation ?? result.rotation,
                       timelineSim ?? result.sim
                     )}
-                    stats={detailOpen ? undefined : momentStats}
-                    effects={detailOpen ? undefined : momentEffects}
-                    onMoment={momentOn && !detailOpen ? setMoment : undefined}
                     onOpenDetail={openDetail}
-                    pinned={timelinePin}
-                    onPin={setTimelinePin}
                   />
                   {/* the detailed timeline: its own large window */}
                   <TimelineDetailDialog
@@ -2017,16 +2215,41 @@ function WriterModal({
                         timelineSim ?? result.sim
                       )}
                       detail
-                      // (a bar here: its step selected and its moment pinned; the window stays,
-                      // where the simple timeline's bar opens the step's timing)
+                      // (a bar double-clicked here: its step selected; the window stays, where
+                      // the simple timeline's bar opens the step's timing)
                       onSelect={setSelectedStep}
                       stats={momentStats}
                       effects={momentEffects}
                       onMoment={momentOn ? setMoment : undefined}
-                      pinned={timelinePin}
-                      onPin={setTimelinePin}
                     />
                   </TimelineDetailDialog>
+                  {openedHit && (
+                    <AttackEditor
+                      open
+                      readOnly
+                      overrides={figures ? undefined : kqmOverrides}
+                      onClose={() => setOpenedHit(undefined)}
+                      teamId={teamId}
+                      characterKey={openedHit.characterKey}
+                      data={teamData?.[openedHit.characterKey]?.target}
+                      attack={openedHit.attack}
+                      moment={openedHit.moment}
+                      stepper={hitStepper}
+                      buffs={buffsForAttacker(
+                        (figures ? teamBuffs : kqmBuffs) ?? [],
+                        openedHit.characterKey
+                      )}
+                      mainStatAssumptionLevel={teamOpt.assumeMaxMain ? 20 : 0}
+                      members={members}
+                      onField={
+                        (figures ? teamOpt.onField : teamOpt.kqm?.onField) ??
+                        openedHit.characterKey
+                      }
+                      onChange={noop}
+                      onDuplicate={noop}
+                      onRemove={noop}
+                    />
+                  )}
                 </WriterSection>
                 <WriterSection
                   title={t('teamOpt.writer.hitsTitle', 'Hits per rotation')}
@@ -2259,7 +2482,7 @@ function WaitsWarning({
         <InfoTooltipInline
           title={t(
             'teamOpt.writer.waitsTip',
-            'Played back to back, an action can still be on cooldown when the rotation reaches it again (a Burst used late in one rotation and early in the next): the team stands idle until it is ready. The time per rotation includes the waits, so they lower DPS. Use it later in the rotation, make the rotation longer, or write E? / Q? (or Q?/N4) to skip or replace it when not ready. The timeline shows each wait hatched; All rotations shows them where they happen.'
+            'Played back to back, an action can still be on cooldown when the rotation reaches it again (a Burst used late in one rotation and early in the next): the team stands idle until it is ready. The time per rotation includes the waits, so they lower DPS. Use it later in the rotation, make the rotation longer, or write E? / Q? (or Q?/N4) to skip or replace it when not ready. The timeline shows each wait hatched, where it happens.'
           )}
         />
       </Typography>
@@ -2278,8 +2501,8 @@ function SettingChip({
   label: string
   value: string
   edited: boolean
-  onClick?: () => void
-  /** What it is, on hover or focus (a chip without a click) */
+  onClick?: (event: ReactMouseEvent<HTMLElement>) => void
+  /** What it is, on hover or focus */
   tip?: string
 }) {
   const chip = (
@@ -3237,10 +3460,29 @@ function SyntaxSheet({
         </Box>
       </Box>
       <Typography sx={{ fontSize: 12, color: 'text.secondary', opacity: 0.8 }}>
-        {t(
-          'teamOpt.writer.syntax.credit',
-          'Automatic entry skills are included; actions not modelled are listed in the notes. Frame data: gcsim and kqmsim (AGPLv3).'
-        )}
+        <Trans
+          t={t}
+          i18nKey="teamOpt.writer.syntax.credit"
+          defaults="Automatic entry skills are included; actions not modelled are listed in the notes. Frame data: <gcsim>gcsim</gcsim> and <kqmsim>kqmsim</kqmsim> (AGPLv3)."
+          components={{
+            gcsim: (
+              <Link
+                href="https://github.com/genshinsim/gcsim"
+                target="_blank"
+                rel="noopener noreferrer"
+                color="inherit"
+              />
+            ),
+            kqmsim: (
+              <Link
+                href="https://github.com/KQM-git/kqmsim"
+                target="_blank"
+                rel="noopener noreferrer"
+                color="inherit"
+              />
+            ),
+          }}
+        />
       </Typography>
     </Box>
   )

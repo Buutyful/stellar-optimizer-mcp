@@ -4,7 +4,7 @@ import type { CritOptim } from './exactShared.js'
 import {
   bestCritSplit,
   canBeat,
-  critBoxUpperBound,
+  critCanBeat,
   minErRollsForConstraint,
   NEG_INF,
   tightenSimplex,
@@ -44,9 +44,8 @@ export function solveKqmsExact(
   const baseStats = problem.statsOf(
     kqmStatValues({ sets, mains, rolls: {} }, mainValues)
   )
-  const analysis = problem.dag
-    ? analyzeKqmFormula(problem.dag, baseStats, rollVals)
-    : undefined
+  const dag = problem.dag?.()
+  const analysis = dag ? analyzeKqmFormula(dag, baseStats, rollVals) : undefined
 
   const allActive = allSubstatKeys.filter(
     (k) => caps[k] > 0 && problem.scales.has(k)
@@ -181,23 +180,24 @@ export function solveKqmsExact(
   if (cutoff && canBranchKqms) {
     for (let i = 0; i < g; i++)
       setGroup(i, Math.min(groups[i].capTotal, targetSum))
-    const rootUb = critOpt
-      ? critBoxUpperBound(
+    const rootOk = critOpt
+      ? critCanBeat(
           problem,
           workBase,
           evalStats,
           critOpt,
           targetSum,
-          crMono
+          crMono,
+          cutoff
         )
-      : scoreAt(problem, evalStats)
-    if (!canBeat(rootUb, cutoff)) return undefined
+      : canBeat(scoreAt(problem, evalStats), cutoff)
+    if (!rootOk) return undefined
   }
 
   let incumbent: KqmScore = cutoff ?? NEG_INF
   let hasOwnBest = false
   const bestRolls = new Int32Array(allSubstatKeys.length)
-  if (!cutoff || cutoff.deficit > DEFICIT_TOL) {
+  if (!cutoff || cutoff.deficit > DEFICIT_TOL || canBranchKqms) {
     const warmCounts = new Int32Array(mAll)
     const stats = new Float64Array(baseStats)
     let warmScore = scoreAt(problem, stats)
@@ -265,7 +265,16 @@ export function solveKqmsExact(
     const cRem = targetSum - sumOuter
     if (cRem < 0 || cRem > maxCrit) return
     if (critOpt) {
-      const res = bestCritSplit(problem, workBase, evalStats, critOpt, cRem)
+      const res = bestCritSplit(
+        problem,
+        workBase,
+        evalStats,
+        critOpt,
+        cRem,
+        undefined,
+        crMono,
+        incumbent
+      )
       if (res && betterScore(res.score, incumbent)) {
         incumbent = res.score
         recordSolution(cur, res.rCr, cRem - res.rCr)
@@ -311,17 +320,18 @@ export function solveKqmsExact(
         return
       }
       for (let i = 0; i < g; i++) setGroup(i, hi[i])
-      const ub = critOpt
-        ? critBoxUpperBound(
+      const ok = critOpt
+        ? critCanBeat(
             problem,
             workBase,
             evalStats,
             critOpt,
             targetSum - sumLo,
-            crMono
+            crMono,
+            incumbent
           )
-        : scoreAt(problem, evalStats)
-      if (!canBeat(ub, incumbent)) return
+        : canBeat(scoreAt(problem, evalStats), incumbent)
+      if (!ok) return
 
       const mid = (lo[widest] + hi[widest]) >> 1
       const lLo = new Int32Array(lo)

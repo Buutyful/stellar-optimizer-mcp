@@ -35,6 +35,7 @@ import { CharacterCardStats } from '../card/CharacterCardStats'
 import { EquippedGrid } from '../EquippedGrid'
 import { TalentDropdown } from '../TalentDropdown'
 import { CharacterConstellationName, CharacterName } from '../Trans'
+import { CharacterBuilds } from './CharacterBuilds'
 import { LoadoutCard } from './LoadoutCard'
 import { TravelerGenderSelect } from './TravelerGenderSelect'
 
@@ -162,6 +163,7 @@ export function Content({ onClose }: { onClose?: () => void }) {
               </Grid>
             </Box>
             <EquipmentSection />
+            <CharacterBuilds />
             <InTeam />
           </Grid>
         </Grid>

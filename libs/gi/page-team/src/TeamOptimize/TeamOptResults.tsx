@@ -1,4 +1,7 @@
-import { useDataManagerEntries } from '@genshin-optimizer/common/database-ui'
+import {
+  useDataManagerEntries,
+  useDataManagerValues,
+} from '@genshin-optimizer/common/database-ui'
 import { aboveBottomBar, BootstrapTooltip } from '@genshin-optimizer/common/ui'
 import { objPathValue } from '@genshin-optimizer/common/util'
 import {
@@ -69,7 +72,6 @@ import {
   Button,
   ButtonBase,
   Checkbox,
-  Collapse,
   Dialog,
   DialogActions,
   DialogContent,
@@ -98,12 +100,13 @@ import {
   changedMembers,
   DEFAULT_BUILD_NAME_FORMAT,
   equipChanges,
-  equipTeamResult,
   formatSavedBuildName,
   inferBuildNameFormat,
   restoreTeamBuilds,
+  saveTargets,
   saveTeamResult,
   sharedWeaponCopies,
+  teamEquipUndoStatus,
   undoTeamEquip,
 } from './apply'
 import type { MemberGear } from './attackGroups'
@@ -116,6 +119,7 @@ import {
   tileSx,
 } from './bento'
 import type { TeamBuff } from './buffs'
+import { EquipDiffDialog } from './EquipDiffDialog'
 import { expandStore } from './expandStore'
 import type { CocoonEvaluations } from './fightTeam'
 import { fightTeamOf } from './fightTeam'
@@ -144,6 +148,7 @@ import { useResultDetails } from './ResultDetails'
 import { ResultLayoutSwitch } from './ResultLayoutSwitch'
 import { ResultSheet, SheetPictureDialog } from './ResultSheet'
 import { useResultView } from './resultView'
+import { SaveTargetList } from './SaveTargets'
 import { useSavedBuildNameFormat } from './savedBuildNameFormat'
 import { TcBuildGear } from './TcBuildGear'
 import { TeamCardDialog } from './TeamCardButton'
@@ -161,9 +166,6 @@ import {
 } from './ui'
 import { useTeamOpt } from './useTeamOpt'
 import { WeaponThumb } from './WeaponThumb'
-
-/** Open and close: the design's quick Collapse */
-const COLLAPSE_MS = 180
 
 /** What Equip or Save as builds did, in place of its button */
 function AppliedStatus({ children }: { children: ReactNode }) {
@@ -298,6 +300,9 @@ export function TeamOptResults({
   const [savedFormat, setSavedFormat] = useSavedBuildNameFormat()
   const [saveAnchor, setSaveAnchor] = useState<HTMLElement | null>(null)
   const [saveName, setSaveName] = useState('')
+  // (the popover's choices: the members to save, and those whose build gets the result)
+  const [saveMembers, setSaveMembers] = useState<CharacterKey[]>([])
+  const [saveUpdate, setSaveUpdate] = useState<CharacterKey[]>([])
   const [rememberFormat, setRememberFormat] = useState(false)
   const [editingFormat, setEditingFormat] = useState(false)
   const [formatDraft, setFormatDraft] = useState(savedFormat)
@@ -369,6 +374,14 @@ export function TeamOptResults({
     () => equipChanges(database, teamId, result),
     [database, teamId, result, team]
   )
+  // (what Save does per member: a build of this team's gets the result, else a new build)
+  const saveTargetList = useMemo(
+    () => saveTargets(database, teamId, result),
+    [database, teamId, result, team]
+  )
+  const teamMadeTargets = saveTargetList
+    .filter((target) => target.teamMade)
+    .map((target) => target.characterKey)
   // (shared weapons: who keeps each one another member would need a copy of)
   const weaponCopies = useMemo(
     () => sharedWeaponCopies(database, teamId, result),
@@ -983,7 +996,14 @@ export function TeamOptResults({
                         ...quickSx,
                       }}
                     >
-                      {t('teamOpt.result.compare', 'Compare with equipped')}
+                      {members.every(
+                        (m) => m.loadoutDatum.buildType === 'equipped'
+                      )
+                        ? t('teamOpt.result.compare', 'Compare with equipped')
+                        : t(
+                            'teamOpt.result.compareCurrent',
+                            'Compare with current builds'
+                          )}
                     </Typography>
                   }
                 />
@@ -1029,8 +1049,8 @@ export function TeamOptResults({
                         color="inherit"
                         startIcon={<CheckroomIcon />}
                         disabled={!toEquip.length || stale}
-                        aria-expanded={confirm}
-                        onClick={() => setConfirm((c) => !c)}
+                        aria-haspopup="dialog"
+                        onClick={() => setConfirm(true)}
                       >
                         {t('teamOpt.result.equip', 'Equip')}
                       </Button>
@@ -1092,14 +1112,26 @@ export function TeamOptResults({
                           <Tooltip
                             arrow
                             describeChild
-                            title={t('teamOpt.result.saveAsHint', {
-                              defaultValue:
-                                'Save as “{{name}}” for each changed member. Nothing moves between characters.',
-                              name: formatSavedBuildName(
-                                savedFormat,
-                                team?.name ?? ''
-                              ),
-                            })}
+                            title={
+                              teamMadeTargets.length
+                                ? t('teamOpt.result.saveUpdateAsHint', {
+                                    defaultValue:
+                                      'Updates the builds this team saved before ({{count}}) and saves the rest as “{{name}}”. Nothing moves between characters.',
+                                    count: teamMadeTargets.length,
+                                    name: formatSavedBuildName(
+                                      savedFormat,
+                                      team?.name ?? ''
+                                    ),
+                                  })
+                                : t('teamOpt.result.saveAsHint', {
+                                    defaultValue:
+                                      'Save as “{{name}}” for each changed member. Nothing moves between characters.',
+                                    name: formatSavedBuildName(
+                                      savedFormat,
+                                      team?.name ?? ''
+                                    ),
+                                  })
+                            }
                           >
                             <span>
                               <Button
@@ -1120,7 +1152,8 @@ export function TeamOptResults({
                                     formatSavedBuildName(
                                       savedFormat,
                                       team?.name ?? ''
-                                    )
+                                    ),
+                                    { update: teamMadeTargets }
                                   )
                                 }}
                               >
@@ -1160,6 +1193,12 @@ export function TeamOptResults({
                                 aria-haspopup="dialog"
                                 aria-expanded={!!saveAnchor}
                                 onClick={(e) => {
+                                  setSaveMembers(
+                                    saveTargetList.map(
+                                      (target) => target.characterKey
+                                    )
+                                  )
+                                  setSaveUpdate(teamMadeTargets)
                                   setSaveName(
                                     formatSavedBuildName(
                                       savedFormat,
@@ -1271,11 +1310,13 @@ export function TeamOptResults({
                                 } else if (rememberFormat && nameChanged) {
                                   setSavedFormat(inferredFormat)
                                 }
+                                if (!saveMembers.length) return
                                 saveTeamResult(
                                   database,
                                   teamId,
                                   result,
-                                  trimmedName
+                                  trimmedName,
+                                  { members: saveMembers, update: saveUpdate }
                                 )
                                 setSaveAnchor(null)
                               }}
@@ -1297,13 +1338,58 @@ export function TeamOptResults({
                                     lineHeight: 1.4,
                                   }}
                                 >
-                                  {t('teamOpt.result.saveCountHint', {
-                                    count: changed.length,
-                                    defaultValue:
-                                      'Creates {{count}} new builds used by this team. Equipped gear is untouched.',
-                                  })}
+                                  {(() => {
+                                    const updates = saveTargetList.filter(
+                                      (target) =>
+                                        target.updatable &&
+                                        saveMembers.includes(
+                                          target.characterKey
+                                        ) &&
+                                        saveUpdate.includes(target.characterKey)
+                                    ).length
+                                    const news = saveMembers.length - updates
+                                    if (!saveMembers.length)
+                                      return t(
+                                        'teamOpt.result.saveNone',
+                                        'Tick the members to save.'
+                                      )
+                                    if (updates && !news)
+                                      return t(
+                                        'teamOpt.result.saveUpdateOnly',
+                                        {
+                                          defaultValue_one:
+                                            'Updates {{count}} build of this team. Equipped gear is untouched.',
+                                          defaultValue_other:
+                                            'Updates {{count}} builds of this team. Equipped gear is untouched.',
+                                          count: updates,
+                                        }
+                                      )
+                                    return updates
+                                      ? t('teamOpt.result.saveUpdateHint', {
+                                          defaultValue_one:
+                                            'Updates {{updates}} and creates {{count}} new build used by this team. Equipped gear is untouched.',
+                                          defaultValue_other:
+                                            'Updates {{updates}} and creates {{count}} new builds used by this team. Equipped gear is untouched.',
+                                          updates,
+                                          count: news,
+                                        })
+                                      : t('teamOpt.result.saveCountHint', {
+                                          count: news,
+                                          defaultValue:
+                                            'Creates {{count}} new builds used by this team. Equipped gear is untouched.',
+                                        })
+                                  })()}
                                 </Typography>
                               </Box>
+                              {saveTargetList.length > 0 && (
+                                <SaveTargetList
+                                  targets={saveTargetList}
+                                  members={saveMembers}
+                                  update={saveUpdate}
+                                  onMembers={setSaveMembers}
+                                  onUpdate={setSaveUpdate}
+                                />
+                              )}
 
                               <TextField
                                 autoFocus
@@ -1612,7 +1698,7 @@ export function TeamOptResults({
                                   type="submit"
                                   size="small"
                                   variant="contained"
-                                  disabled={!trimmedName}
+                                  disabled={!trimmedName || !saveMembers.length}
                                   startIcon={<SaveIcon sx={{ fontSize: 16 }} />}
                                   sx={{
                                     ...giCtaSx,
@@ -1797,49 +1883,13 @@ export function TeamOptResults({
                 </Tooltip>
               </Box>
             </Box>
-            <Collapse
-              in={confirm && applied !== 'equip' && !stale}
-              timeout={COLLAPSE_MS}
-              unmountOnExit
-            >
-              <Notice
-                icon={<CheckroomIcon />}
-                actions={
-                  <>
-                    <Button
-                      size="small"
-                      variant="text"
-                      color="inherit"
-                      onClick={() => setConfirm(false)}
-                    >
-                      {t('teamOpt.result.cancel', 'Cancel')}
-                    </Button>
-                    <Button
-                      size="small"
-                      variant="contained"
-                      color="secondary"
-                      onClick={() => {
-                        equipTeamResult(database, teamId, result)
-                        setConfirm(false)
-                        setEquipped(true)
-                      }}
-                    >
-                      {t('teamOpt.result.equipConfirm', 'Equip')}
-                    </Button>
-                  </>
-                }
-              >
-                {t('teamOpt.result.equipWarnMove', {
-                  defaultValue:
-                    'Equips the new builds on {{count}} members. Artifacts and weapons move from whoever has them now, and a member on a saved build switches to its equipped build.',
-                  count: toEquip.length,
-                })}{' '}
-                <Names
-                  keys={toEquip.map((member) => member.characterKey)}
-                  gender={gender}
-                />
-              </Notice>
-            </Collapse>
+            <EquipDiffDialog
+              teamId={teamId}
+              result={result}
+              open={confirm && applied !== 'equip' && !stale}
+              onClose={() => setConfirm(false)}
+              onEquipped={() => setEquipped(true)}
+            />
           </Box>
           {sheet ? (
             <ResultSheet
@@ -2072,31 +2122,79 @@ function HeadPill({
   )
 }
 
+/** What Undo equip can put back now: everything, part of it (pieces moved since), or nothing */
+function useEquipUndo(teamId: string) {
+  const database = useDatabase()
+  const undo = useTeam(teamId)?.equipmentUndo
+  const arts = useDataManagerValues(database.arts)
+  const weapons = useDataManagerValues(database.weapons)
+  const builds = useDataManagerValues(database.builds)
+  const status = useMemo(
+    () =>
+      undo && arts && weapons && builds
+        ? teamEquipUndoStatus(database, undo)
+        : undefined,
+    [database, undo, arts, weapons, builds]
+  )
+  if (!undo || !status) return undefined
+  const left = status.total - status.conflicts.length
+  return {
+    status,
+    left,
+    partial: !!status.conflicts.length,
+    undo: () => undoTeamEquip(database, teamId, { partial: true }),
+    dismiss: () => database.teams.set(teamId, { equipmentUndo: undefined }),
+  }
+}
+
+function useEquipUndoText(state: ReturnType<typeof useEquipUndo>) {
+  const { t } = useTranslation('page_team')
+  if (!state) return undefined
+  const { status, left, partial } = state
+  return {
+    tip: !partial
+      ? t(
+          'teamOpt.result.undoEquipHelp',
+          'Restore the equipment and saved builds from before the last Equip action on this team.'
+        )
+      : left
+        ? t('teamOpt.result.undoEquipPartial', {
+            defaultValue:
+              '{{left}} of {{total}} changes can go back: {{moved}} were changed since. Undo puts back the rest and leaves those as they are.',
+            left,
+            total: status.total,
+            moved: status.conflicts.length,
+          })
+        : t(
+            'teamOpt.result.undoEquipNone',
+            'Everything Equip moved was changed since: nothing to put back.'
+          ),
+    label: !partial
+      ? t('teamOpt.result.undoEquip', 'Undo equip')
+      : left
+        ? t('teamOpt.result.undoEquipRest', {
+            defaultValue_one: 'Undo {{count}} change',
+            defaultValue_other: 'Undo {{count}} changes',
+            count: left,
+          })
+        : t('teamOpt.result.undoDismiss', 'Dismiss'),
+  }
+}
+
 /** Undo the last Equip on this team, as a pill on the figure's row */
 function EquipUndoPill({ teamId }: { teamId: string }) {
   const { t } = useTranslation('page_team')
-  const database = useDatabase()
-  const undo = useTeam(teamId)?.equipmentUndo
-  const [failed, setFailed] = useState(false)
-  if (!undo) return null
+  const state = useEquipUndo(teamId)
+  const text = useEquipUndoText(state)
+  if (!state || !text) return null
   return (
     <HeadPill
-      tone={failed ? 'warning' : 'neutral'}
+      tone={state.partial ? 'warning' : 'neutral'}
       icon={<UndoIcon />}
-      tip={
-        failed
-          ? t(
-              'teamOpt.result.undoEquipConflict',
-              'Gear or saved builds changed since equipping. Review the affected equipment before restoring it.'
-            )
-          : t(
-              'teamOpt.result.undoEquipHelp',
-              'Restore the equipment and saved builds from before the last Equip action on this team.'
-            )
-      }
+      tip={text.tip}
       action={{
-        label: t('teamOpt.result.undoEquip', 'Undo equip'),
-        onClick: () => setFailed(!undoTeamEquip(database, teamId)),
+        label: text.label,
+        onClick: () => (state.left ? state.undo() : state.dismiss()),
       }}
     >
       {t('teamOpt.result.equippedShort', 'Equipped')}
@@ -2105,29 +2203,19 @@ function EquipUndoPill({ teamId }: { teamId: string }) {
 }
 
 export function TeamEquipUndo({ teamId }: { teamId: string }) {
-  const { t } = useTranslation('page_team')
-  const database = useDatabase()
-  const undo = useTeam(teamId)?.equipmentUndo
-  const [failed, setFailed] = useState(false)
-  if (!undo) return null
+  const state = useEquipUndo(teamId)
+  const text = useEquipUndoText(state)
+  if (!state || !text) return null
   return (
     <Notice
       icon={<CheckroomIcon />}
       actions={
-        <Button onClick={() => setFailed(!undoTeamEquip(database, teamId))}>
-          {t('teamOpt.result.undoEquip', 'Undo equip')}
+        <Button onClick={() => (state.left ? state.undo() : state.dismiss())}>
+          {text.label}
         </Button>
       }
     >
-      {failed
-        ? t(
-            'teamOpt.result.undoEquipConflict',
-            'Gear or saved builds changed since equipping. Review the affected equipment before restoring it.'
-          )
-        : t(
-            'teamOpt.result.undoEquipHelp',
-            'Restore the equipment and saved builds from before the last Equip action on this team.'
-          )}
+      {text.tip}
     </Notice>
   )
 }
@@ -2457,14 +2545,21 @@ function MemberErPill({
   )
 
   const active = need !== undefined && need > 100
+  // (the ER the build reaches once its stats are in, as its stats window says; before that the
+  // requirement, marked as one)
   const label = isShort
     ? `${formatErPct(shortfall.value * 100)} / ${formatErPct(shortfall.min * 100)}`
-    : need !== undefined
+    : actualEr !== undefined
       ? t('teamOpt.result.erPill', {
           defaultValue: 'ER {{value}}',
-          value: formatErPct(need),
+          value: formatErPct(actualEr),
         })
-      : t('teamOpt.result.erNoneShort', 'No ER')
+      : need !== undefined
+        ? t('teamOpt.result.erPillNeed', {
+            defaultValue: 'ER ≥{{value}}',
+            value: formatErPct(need),
+          })
+        : t('teamOpt.result.erNoneShort', 'No ER')
 
   return (
     <Tooltip arrow title={tip}>
@@ -2763,22 +2858,9 @@ function MemberResult({
         </Tooltip>
       )}
       {!optimized && (
-        <Tooltip
-          arrow
-          title={
-            isTc
-              ? t('teamOpt.result.tcTip', 'A theorycraft build: run as it is')
-              : ''
-          }
-        >
-          <span>
-            <TagText>
-              {isTc
-                ? t('teamOpt.result.tcShort', 'TC')
-                : t('teamOpt.result.kept', 'Kept')}
-            </TagText>
-          </span>
-        </Tooltip>
+        <span>
+          <TagText>{t('teamOpt.result.kept', 'Kept')}</TagText>
+        </span>
       )}
     </Box>
   )
@@ -3439,24 +3521,46 @@ function MemberResult({
 }
 
 /** Opens the member's stats and damage (a modal): the card's foot */
-function ViewStatsButton({ onClick }: { onClick: () => void }) {
+export function ViewStatsButton({
+  onClick,
+  disabled,
+  compact,
+}: {
+  onClick: () => void
+  disabled?: boolean
+  /** A pill in the tile's corner (shown on hover), not the card's foot across it */
+  compact?: boolean
+}) {
   const { t } = useTranslation('page_team')
   return (
     <ButtonBase
       onClick={onClick}
+      disabled={disabled}
       aria-haspopup="dialog"
       sx={{
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
         gap: 0.5,
-        width: 'calc(100% + 24px)',
-        mx: -1.5,
-        mb: -1.5,
-        minHeight: 38,
-        borderTop: hairline,
-        borderBottomLeftRadius: 'inherit',
-        borderBottomRightRadius: 'inherit',
+        ...(compact
+          ? {
+              pl: 1.25,
+              pr: 0.75,
+              minHeight: 30,
+              borderRadius: 999,
+              border: `1px solid ${alpha(giTokens.parchment, 0.16)}`,
+              bgcolor: giTokens.panelRaised,
+              boxShadow: '0 6px 18px -6px rgba(0, 0, 0, .6)',
+            }
+          : {
+              width: 'calc(100% + 24px)',
+              mx: -1.5,
+              mb: -1.5,
+              minHeight: 38,
+              borderTop: hairline,
+              borderBottomLeftRadius: 'inherit',
+              borderBottomRightRadius: 'inherit',
+            }),
         color: 'text.secondary',
         fontSize: 12.5,
         fontWeight: 600,
@@ -3464,7 +3568,9 @@ function ViewStatsButton({ onClick }: { onClick: () => void }) {
         '& .view-stats-arrow': { transition: `transform .2s ${EASE}` },
         '&:hover': {
           color: 'text.primary',
-          bgcolor: alpha(giTokens.parchment, 0.045),
+          bgcolor: compact
+            ? giTokens.panelHover
+            : alpha(giTokens.parchment, 0.045),
         },
         '&:hover .view-stats-arrow': { transform: 'translateX(2px)' },
         '&:active': { bgcolor: alpha(giTokens.parchment, 0.07) },

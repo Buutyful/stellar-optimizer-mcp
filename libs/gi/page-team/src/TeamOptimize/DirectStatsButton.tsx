@@ -1,4 +1,4 @@
-import { type TeamOptMember } from '@genshin-optimizer/engine/team'
+import type { TeamOptMember } from '@genshin-optimizer/engine/team'
 import type { BuildTc } from '@genshin-optimizer/gi/db'
 import { type DirectStatKey, directStatKeys } from '@genshin-optimizer/gi/db'
 import { useDatabase, useDBMeta } from '@genshin-optimizer/gi/db-ui'
@@ -30,6 +30,12 @@ import {
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { BuildTcContext, type SetBuildTcAction } from '../BuildTcContext'
+import {
+  buildBeforeTc,
+  previousBuildDatum,
+} from '../CharacterDisplay/Tabs/TabTheorycraft/buildBeforeTc'
+import { characterLevelsText } from './BuildCharacterNotice'
+import { buildCharacterGap } from './buildCharacter'
 import { DirectStatsEnkaImport } from './DirectStatsEnkaImport'
 import { DirectStatsEquipment } from './DirectStatsEquipment'
 import {
@@ -147,6 +153,10 @@ function DirectStatsEditor({
   const { teamCharId, characterKey, loadoutDatum, isTc } = member
   const draft = edits[teamCharId] ?? initial[teamCharId]
   const restoreEquipped = equipped.has(teamCharId)
+  const backName = database.teams.getActiveBuildName({
+    ...loadoutDatum,
+    ...buildBeforeTc(database, loadoutDatum),
+  })
   const canRestore =
     isTc && !!database.buildTcs.get(loadoutDatum.buildTcId)?.directStats
   const pending = members.filter(
@@ -241,13 +251,18 @@ function DirectStatsEditor({
         if (id)
           team.loadoutData[index] = { ...slot, buildType: 'tc', buildTcId: id }
         else if (equipped.has(slot.teamCharId))
-          team.loadoutData[index] = { ...slot, buildType: 'equipped' }
+          team.loadoutData[index] = {
+            ...slot,
+            ...previousBuildDatum(buildBeforeTc(database, slot)),
+          }
       })
     })
     onClose()
   }
 
   const character = draft.build.character ?? database.chars.get(characterKey)
+  const page = database.chars.get(characterKey)
+  const pageGap = buildCharacterGap({ character }, page)
 
   return (
     <>
@@ -352,10 +367,11 @@ function DirectStatsEditor({
           >
             {restoreEquipped ? (
               <Alert severity="info">
-                {t(
-                  'teamOpt.directStats.equippedPending',
-                  'This member will use their equipped build when you apply the changes.'
-                )}
+                {t('teamOpt.directStats.backPending', {
+                  defaultValue:
+                    'This member goes back to {{name}} when you apply the changes.',
+                  name: backName,
+                })}
               </Alert>
             ) : (
               <Stack spacing={1.5}>
@@ -385,6 +401,68 @@ function DirectStatsEditor({
                     </Typography>
                   )}
                 </Stack>
+                {pageGap && page && character && (
+                  <Stack
+                    role="status"
+                    direction="row"
+                    alignItems="center"
+                    flexWrap="wrap"
+                    columnGap={1}
+                  >
+                    <Typography
+                      variant="body2"
+                      sx={{ color: 'warning.main', ...numSx }}
+                    >
+                      {t('teamOpt.directStats.pageGap', {
+                        defaultValue:
+                          'These stats are for {{build}}; the character page has {{page}}.',
+                        build: characterLevelsText(
+                          t,
+                          pageGap.build,
+                          pageGap.talents
+                        ),
+                        page: characterLevelsText(
+                          t,
+                          pageGap.page,
+                          pageGap.talents
+                        ),
+                      })}
+                    </Typography>
+                    <Button
+                      size="small"
+                      color="warning"
+                      onClick={() =>
+                        setEdits((current) => {
+                          const now = current[teamCharId] ?? initial[teamCharId]
+                          return {
+                            ...current,
+                            [teamCharId]: {
+                              ...now,
+                              build: {
+                                ...now.build,
+                                character: {
+                                  ...character,
+                                  constellation: page.constellation,
+                                  talent: { ...page.talent },
+                                },
+                              },
+                            },
+                          }
+                        })
+                      }
+                      sx={{ py: 0, minWidth: 0 }}
+                    >
+                      {t('teamOpt.buildCharacter.use', {
+                        defaultValue: 'Use {{page}}',
+                        page: characterLevelsText(
+                          t,
+                          pageGap.page,
+                          pageGap.talents
+                        ),
+                      })}
+                    </Button>
+                  </Stack>
+                )}
                 {error === teamCharId && (
                   <Alert severity="error">
                     {t(
@@ -436,7 +514,10 @@ function DirectStatsEditor({
           >
             {restoreEquipped
               ? t('teamOpt.directStats.undoEquipped', 'Keep direct stats')
-              : t('teamOpt.directStats.equipped', 'Use equipped build')}
+              : t('teamOpt.directStats.backTo', {
+                  defaultValue: 'Back to {{name}}',
+                  name: backName,
+                })}
           </Button>
         )}
         <Button color="inherit" onClick={onClose}>

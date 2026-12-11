@@ -1,6 +1,6 @@
 import { TeamOptCancelled } from '@genshin-optimizer/engine/optimizers/team'
 import type { TeamOptMember } from '@genshin-optimizer/engine/team'
-import type { ArtifactSetKey } from '@genshin-optimizer/gi/consts'
+import type { ArtifactSetKey, CharacterKey } from '@genshin-optimizer/gi/consts'
 import type { TeamOptKqm } from '@genshin-optimizer/gi/db'
 import type {
   KqmMains,
@@ -18,6 +18,7 @@ import { getCharEle } from '@genshin-optimizer/gi/stats'
 import {
   kqmCircletKeys,
   kqmGobletKeys,
+  kqmLockedSets,
   kqmSandsKeys,
   kqmSets,
 } from './kqmArtifacts'
@@ -30,6 +31,8 @@ export interface Problem extends KqmProblem {
   spec: KqmProblemSpec
   /** Each requirement's stat path */
   paths: string[][]
+  /** Each requirement's member */
+  members: CharacterKey[]
 }
 
 export type Score = KqmScore
@@ -52,10 +55,10 @@ export function compile(
   built: KqmBuiltProblem,
   standard: KqmStandard
 ): Problem {
-  const { paths, ...rest } = built
+  const { paths, members, ...rest } = built
   // (the artifact standard goes with the spec to the search workers)
   const spec: KqmProblemSpec = { id: `kqm${++problemCount}`, ...rest, standard }
-  return { ...kqmProblem(spec), spec, paths }
+  return { ...kqmProblem(spec), spec, paths, members }
 }
 
 /** Yields to the page now and then, so a long search keeps it responsive */
@@ -96,7 +99,9 @@ export function memberSpace(
   kqm: TeamOptKqm
 ): MemberSpace {
   const { characterKey } = member
-  const sets = kqmSets().filter((k) => !kqm.excludedSets?.includes(k))
+  const sets =
+    kqmLockedSets(characterKey, kqm) ??
+    kqmSets().filter((k) => !kqm.excludedSets?.includes(k))
   const goblet = kqmGobletKeys(getCharEle(characterKey))
   return {
     member,

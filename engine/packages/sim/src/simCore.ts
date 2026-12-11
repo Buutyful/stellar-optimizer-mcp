@@ -313,6 +313,8 @@ export function createSimCore(
     suppressCores(duration) {
       return reactions?.suppressCores?.(t, duration) ?? 0
     },
+    holdPolestarField: (duration) =>
+      reactions?.holdPolestarField?.(ctxAt(t, actor), t + duration),
     triggerHarmony() {
       reactions?.triggerForcedHarmony?.(ctxAt(t, actor), actor, (mHit) =>
         land({ ...mHit, onField: live.onField })
@@ -331,6 +333,10 @@ export function createSimCore(
     partyCount: (el) => members.filter((m) => elements[m] === el).length,
     normalSequence(length, count) {
       normalStrings?.(actor, length)
+      if (count > length)
+        notes.add(
+          `${actor}: N${count} is longer than the ${length}-hit Normal Attack string: the string starts again after N${length}.`
+        )
       const first = live.normalCounter % length
       live.normalCounter = (first + count) % length
       return first

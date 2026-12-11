@@ -225,6 +225,19 @@ export const kqmCustomMaxRolls = (liners?: number) => (liners === 3 ? 40 : 45)
 /** The most rolls one substat can get: a line and every upgrade on each of the five pieces */
 export const kqmLimitMax = 30
 
+/**
+ * KQM mode's Custom standard: each substat's rolls on the five artifacts, as the player sets
+ * them (KQM searches the sets, main stats and weapons around them), every roll at the average or
+ * the highest value
+ */
+export interface KqmOwnRolls {
+  subs: Partial<Record<SubstatKey, number>>
+  highest?: true
+}
+
+/** Custom's most rolls in all: five 5★ pieces of 9 */
+export const kqmOwnRollsMax = 45
+
 const wholeIn = (value: unknown, min: number, max: number) =>
   typeof value === 'number' &&
   Number.isInteger(value) &&
@@ -239,9 +252,10 @@ const wholeIn = (value: unknown, min: number, max: number) =>
  */
 export function kqmCustomValue(
   value: unknown
-): number | KqmCustomStandard | undefined {
+): number | KqmCustomStandard | KqmOwnRolls | undefined {
   if (typeof value !== 'object' || value === null)
     return wholeIn(value, kqmCustomRollRange.min, kqmCustomRollRange.max)
+  if ('subs' in value) return kqmOwnRollsValue(value)
   const { rolls, liners, highest, limits } = value as Record<string, unknown>
   const three = liners === 3
   const wanted = wholeIn(
@@ -272,4 +286,26 @@ export function kqmCustomValue(
     ...(highest === true && { highest: true as const }),
     ...(any && { limits: kept }),
   }
+}
+
+/**
+ * Saved Custom rolls, checked: each substat's a whole number up to `kqmLimitMax` (none kept at
+ * 0), at most `kqmOwnRollsMax` in all
+ */
+export function kqmOwnRollsValue(value: unknown): KqmOwnRolls | undefined {
+  if (typeof value !== 'object' || value === null) return undefined
+  const { subs, highest } = value as Record<string, unknown>
+  if (typeof subs !== 'object' || subs === null) return undefined
+  const kept: Partial<Record<SubstatKey, number>> = {}
+  let total = 0
+  for (const key of allSubstatKeys) {
+    const n = (subs as Record<string, unknown>)[key]
+    if (n === undefined || n === 0) continue
+    const rolls = wholeIn(n, 1, kqmLimitMax)
+    if (rolls === undefined) return undefined
+    kept[key] = rolls
+    total += rolls
+  }
+  if (total > kqmOwnRollsMax) return undefined
+  return { subs: kept, ...(highest === true && { highest: true as const }) }
 }

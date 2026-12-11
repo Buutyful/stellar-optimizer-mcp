@@ -1,16 +1,16 @@
+import { isFavonius } from '@genshin-optimizer/engine/energy'
 import { TeamOptCancelled } from '@genshin-optimizer/engine/optimizers/team'
 import { isSacrificialWeapon } from '@genshin-optimizer/engine/sim'
 import type { KqmPlayed } from '@genshin-optimizer/engine/team'
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import type {
-  KqmMains,
   KqmSetSearch,
   KqmSets,
   KqmSetTask,
 } from '@genshin-optimizer/gi/solver'
 import {
-  cappedRolls,
   compareScores,
+  DEFICIT_TOL,
   KqmSearchCancelled,
   queueKqmSetTasks,
   scoreOf,
@@ -21,10 +21,12 @@ import { kqmMainValues, kqmSetsId, kqmValues, pref } from './kqmArtifacts'
 import { buildKqmProblem } from './kqmBuild'
 import type { KqmRunProblems } from './kqmRunProblems'
 import type { KqmRunSettings } from './kqmRunSettings'
+import { createProblemScreener } from './kqmScreen'
 import {
   PROBLEMS_KEPT,
   SEARCHES_KEPT,
   SETS_SEARCHED,
+  SETTLE_AGAIN,
   TWO_PIECE_CLASSES,
   twoPieceClasses,
 } from './kqmSearchSizes'
@@ -220,14 +222,10 @@ export function createKqmRunSearches(
   const setCombos = (
     problem: Problem,
     space: MemberSpace,
-    current: KqmBuild
+    current: KqmBuild,
+    screen?: (sets: KqmSets) => Score
   ): KqmSets[] => {
-    const { rolls, standard } = current
-    const value = (sets: KqmSets) =>
-      scoreOf(
-        problem,
-        kqmValues({ sets, mains: current.mains, rolls, standard })
-      )
+    const value = screen ?? createProblemScreener(problem, current, space.mains)
     const kept = twoPieceClasses(
       space.two,
       (k) => value({ [k]: 2 }),
@@ -261,22 +259,18 @@ export function createKqmRunSearches(
   ): Promise<{ build: KqmBuild; score: Score }[]> => {
     const space = spaces.get(ck)!
     const current = state[ck]!
-    const evalPick = (sets: KqmSets, mains: KqmMains) =>
-      scoreOf(
-        problem,
-        kqmValues({
-          sets,
-          mains,
-          rolls: cappedRolls(current.rolls, mains, current.standard),
-          standard: current.standard,
-        })
-      )
-    const combos = setsList ?? setCombos(problem, space, current)
-    // sets screened with the current main stats and rolls
-    const screened = combos
-      .map((sets) => ({ sets, score: evalPick(sets, current.mains) }))
-      .sort((a, b) => compareScores(a.score, b.score))
-      .slice(0, setsKept)
+    const screen =
+      !setsList || setsList.length > setsKept
+        ? createProblemScreener(problem, current, space.mains)
+        : undefined
+    const combos = setsList ?? setCombos(problem, space, current, screen)
+    const screened =
+      combos.length <= setsKept
+        ? combos.map((sets) => ({ sets }))
+        : combos
+            .map((sets) => ({ sets, score: screen!(sets) }))
+            .sort((a, b) => compareScores(a.score, b.score))
+            .slice(0, setsKept)
     return Promise.all(
       screened.map(({ sets }) => setSearch(ck, problem, sets, counter))
     ).then((found) =>
@@ -557,11 +551,28 @@ export function createKqmRunSearches(
       const problem = await problemFor(j, own.weapon, next)
       if (!problem) continue
       const current = scoreOf(problem, kqmValues(own))
-      const [top] = await searchArtifacts(j, own.weapon, next, {
-        setsList: [own.sets],
-        setsKept: 1,
-        counter,
-      })
+      const search = (from: Partial<Record<CharacterKey, KqmBuild>>) =>
+        searchArtifacts(j, own.weapon, from, {
+          setsList: [own.sets],
+          setsKept: 1,
+          counter,
+        })
+      let [top] = await search(next)
+      // (a Favonius holder's requirement follows its own CRIT: a build found under its old one is
+      // scored under its own, and searched again from there while it misses it)
+      let asked = problem
+      for (let again = 0; top && isFavonius(own.weapon.key); again++) {
+        const mine = { ...next, [j]: top.build }
+        const itself = await problemFor(j, own.weapon, mine)
+        if (!itself) break
+        top = { build: top.build, score: scoreOf(itself, kqmValues(top.build)) }
+        if (top.score.deficit <= DEFICIT_TOL || itself === asked) break
+        if (again >= SETTLE_AGAIN) break
+        asked = itself
+        const [found] = await search(mine)
+        if (!found || !better(found.score, top.score)) break
+        top = found
+      }
       if (top && better(top.score, current)) {
         next[j] = top.build
         team[j] = top.build

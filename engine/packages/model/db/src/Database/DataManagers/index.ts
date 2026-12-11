@@ -3,8 +3,18 @@ import { cachedArtifact, validateArtifact } from './ArtifactDataManager'
 import type { BuildTc, BuildTcArtifactSlot } from './BuildTcDataManager'
 import { initCharTC, toBuildTc } from './BuildTcDataManager'
 
-export type { DirectStatKey, DirectStats } from './BuildTcDataManager'
-export { directStatKeys, directStatsSchema } from './BuildTcDataManager'
+export type {
+  BuildTcOrigin,
+  DirectStatKey,
+  DirectStats,
+} from './BuildTcDataManager'
+export {
+  buildTcKind,
+  buildTcOrigins,
+  directStatKeys,
+  directStatsSchema,
+} from './BuildTcDataManager'
+export { restorePreviousBuild } from './teamLoadouts'
 
 import type { ICachedCharacter } from './CharacterDataManager'
 import type {
@@ -78,6 +88,7 @@ import type {
   LoadoutDataExportSetting,
   LoadoutDatum,
   LoadoutExportSetting,
+  PreviousBuild,
   Team,
 } from './Team'
 import { defLoadoutExportSetting } from './Team'
@@ -100,6 +111,7 @@ import {
   validateTeamEnemy,
 } from './TeamEnemy'
 import type {
+  TeamEnergyCritHit,
   TeamEnergyEvent,
   TeamEnergyTimeline,
   TeamEnergyTrace,
@@ -114,6 +126,7 @@ import type {
   TeamOptEnergyMember,
   TeamOptEnergyRotationField,
   TeamOptKqm,
+  TeamOptLockedWeapon,
   TeamOptOpeningEnergy,
 } from './TeamOpt'
 import {
@@ -178,11 +191,13 @@ export type {
   PandoTeamConditional,
   PandoTeammateMember,
   PandoTeammates,
+  PreviousBuild,
   StatFilterSetting,
   StatFilters,
   Team,
   TeamCharacter,
   TeamEnemy,
+  TeamEnergyCritHit,
   TeamEnergyEvent,
   TeamEnergyTimeline,
   TeamEnergyTrace,
@@ -196,6 +211,7 @@ export type {
   TeamOptEnergyMember,
   TeamOptEnergyRotationField,
   TeamOptKqm,
+  TeamOptLockedWeapon,
   TeamOptOpeningEnergy,
   TeamRotation,
 }
