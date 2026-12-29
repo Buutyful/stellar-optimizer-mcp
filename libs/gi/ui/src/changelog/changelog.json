@@ -1,5 +1,12 @@
 [
   {
+    "version": "2.0.22",
+    "date": "2026-12-30",
+    "fixed": [
+      "**Search rotations.** A search no longer offers one rotation played twice as a longer, stronger one. How long a rotation may be is up to you: \"Longest rotation\" starts at 25 s."
+    ]
+  },
+  {
     "version": "2.0.21",
     "date": "2026-12-29",
     "improved": [

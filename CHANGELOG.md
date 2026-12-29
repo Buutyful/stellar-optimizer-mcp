@@ -4,6 +4,12 @@ Every release of [Stellar Optimizer](https://gi-beta73.github.io/). The app show
 (home page, and the version in the footer). Generated from
 `libs/gi/ui/src/changelog/changelog.json` by `tools/site/release.mjs`: edit that file, not this one.
 
+## [v2.0.22](https://github.com/s-naveen/stellar-optimizer/releases/tag/v2.0.22) (2026-12-30)
+
+### Fixed
+
+- **Search rotations.** A search no longer offers one rotation played twice as a longer, stronger one. How long a rotation may be is up to you: "Longest rotation" starts at 25 s.
+
 ## [v2.0.21](https://github.com/s-naveen/stellar-optimizer/releases/tag/v2.0.21) (2026-12-29)
 
 ### Improved
