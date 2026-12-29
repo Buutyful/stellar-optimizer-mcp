@@ -33,7 +33,7 @@ import { TeamOptCancelled, teamOptSetKey, UNPROVEN } from './solveTypes'
 import { teamStats } from './teamFormulas'
 import type { TeamSetup } from './teamSetup'
 import type { TeamState } from './teamState'
-import { bySlot, copyState, teamOptPool } from './teamState'
+import { bySlot, copyState } from './teamState'
 import type { TeamSteps } from './teamSteps'
 
 /** The most pairs of sets ranked: the best ones */
@@ -65,7 +65,6 @@ export function createSessionSearch(
   }
 ) {
   const {
-    allArts,
     artsIn,
     assign,
     currentIn,
@@ -76,6 +75,7 @@ export function createSessionSearch(
     members,
     optConfigs,
     order,
+    poolOf,
     problemIn,
     reoptimizeIn,
     solve,
@@ -176,14 +176,7 @@ export function createSessionSearch(
     const key = JSON.stringify(taken)
     const known = pools.get(ck)
     if (known?.key === key) return known.arts
-    const arts = teamOptPool(
-      allArts,
-      member,
-      optConfigs[ck]!,
-      teamOpt,
-      teamLocations,
-      new Set(taken)
-    )
+    const arts = poolOf(member, new Set(taken))
     pools.set(ck, { key, arts })
     return arts
   }
