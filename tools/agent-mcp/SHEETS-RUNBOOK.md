@@ -62,7 +62,7 @@ Do it once per character, for every team you will test, and show the user the ta
    - **Cooldowns and windows against the rotation length:** Danica's Anchor lasts 25 s, Odette's E
      has a 15 s cooldown and her Coda window is 6 s.
 4. **Where sources disagree** (member order, the carry's combo), check each variant with
-   `check_rotation`. Then run it Quick on the step's best team (section 5) and keep the better one.
+   `check_rotation`. Then run it on the step's best team (section 5) and keep the better one.
 5. **`check_rotation`:**
    - Fix every wait of 1 s or more.
    - Read the notes. Danica's "Storm Anchor ran out before a swap-in" means her Entry Skill missed a
@@ -97,6 +97,10 @@ What the Anastasya pass found (2026-12-06):
 - **Waits `check_rotation` found:** with Beidou or Qiqi the combo is too short for their Burst
   cooldown. `3[N3 D]` in place of the first `2[N3 D]` fixed it. One more `N2` at the end fixed
   Alyosha's Burst with Yae / Odette.
+- **Danica's opener:** write `Danica E Q` together at her place in the opener, not `Danica E` first and
+  `Danica Q` later (the published opener). Pressed early, her E has nothing to refresh when she comes
+  back for the Burst: a round of her particles is missing and her Energy Recharge target jumps (184%
+  → 120% with Alyosha / Mitya, 265% → 158% with Odette / Alyosha, 2026-12-29).
 - **Danica's energy:** her Burst costs 60 and its cooldown is 18 s. Her Entry Skill drops 15 energy
   of particles once per 16 s, so it plays every loop and she needs about 130–150% Energy Recharge.
   Pressing her Skill in the loop is never needed.
@@ -264,16 +268,15 @@ What to do:
     36 hypothetical weapons stay.
   - A character whose runs need other sets (another DPS set, Instructor on a support) needs them
     added to `--sets` first.
-- **Run Full directly.** On the four-set account a cold Full run takes 30–50 s, less than Quick took
-  on the full account. Quick halves it again (24 s against 48 s, same DPS), but every reported
-  number needs a Full run anyway.
+- **There is one search now** (since v2; it was Quick and Full). Times and the word "Full" below are
+  from before: on the four-set account a cold Full run took 30–50 s.
 - **The path's runs (2026-12-06):** 12 Full runs and 4 investments took 12 minutes on the
   four-set account. A Full run starting warm took 8–40 s, a new line-up 40–50 s, and
   `run_investment` with `budget: 2` about 30 s.
 - **Run the setup calls in parallel** (`check_rotation`, `open_team`, `set_character`,
   `team_options` on different teams), and do the rotation pass (section 2) before the first run, not
   between runs.
-- **Write the results here** (Quick/Full gap, minutes per run, account size), so the next character
+- **Write the results here** (minutes per run, account size), so the next character
   starts from numbers rather than guesses.
 
 ### Measured: Quick against Full (2026-12-06, Anastasya, Database 2)

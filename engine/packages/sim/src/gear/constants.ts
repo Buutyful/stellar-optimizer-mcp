@@ -22,6 +22,8 @@ export const REACTION_ELEMENTS: Record<string, string[]> = {
   quicken: ['dendro', 'electro'],
   aggravate: ['dendro', 'electro'],
   spread: ['dendro', 'electro'],
+  hyperbloom: ['dendro', 'electro'],
+  burgeon: ['dendro', 'pyro'],
   pyroSwirl: ['anemo', 'pyro'],
   hydroSwirl: ['anemo', 'hydro'],
   electroSwirl: ['anemo', 'electro'],
@@ -55,6 +57,14 @@ export const GLEAM_STATE = '18'
  */
 export const STARSPARK_SETS: Record<string, string> = {
   LegacyOfTheFirstChronicle: 'undyingRadiance',
+}
+
+/**
+ * Sets whose 4-piece conditional is on for a while after the wearer's Skill or Burst hits, off the
+ * field too: the conditional and its frames (one per line: the released build drops the beta ones)
+ */
+export const SKILL_BURST_HIT_SETS: Record<string, [string, number]> = {
+  PreludeOfTheKingfisherCanopy: ['set4', 600],
 }
 
 /** The weapons with Golden Majesty's stacks (kqmsim common/goldenmajesty.go) */

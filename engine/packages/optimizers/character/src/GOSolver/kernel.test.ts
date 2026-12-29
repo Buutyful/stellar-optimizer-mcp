@@ -16,6 +16,7 @@ import type { KernelData, KernelPlot, KernelSpec } from './kernel.js'
 import {
   compileKernel,
   kernelSource,
+  lastSlotRanges,
   newKernelState,
   testing,
 } from './kernel.js'
@@ -175,6 +176,16 @@ function same(a: unknown, b: unknown) {
   )
 }
 
+test('text where a number goes is refused, not run', () => {
+  const text = '0),(globalThis.textRan=true),(0' as unknown as number
+  const d = data(rng(3), [1, 1, 1, 1, 1])
+  for (const node of [constant(text), sum(dynRead('s0'), constant(text))])
+    expect(() =>
+      compileKernel(specOf([node as OptNode], 0, d, false, false))
+    ).toThrow(TypeError)
+  expect(globalThis).not.toHaveProperty('textRan')
+})
+
 describe('live statements', () => {
   test('are those an output reads, directly, through others, or from another group', () => {
     const line = (name: string, expr: string) => ({
@@ -308,5 +319,57 @@ describe('a kernel in parts', () => {
     for (const f of functions) expect(f.length).toBeLessThanOrEqual(8_000)
     const loop = source.slice(source.indexOf('return function kernel'))
     expect(loop.length).toBeLessThan(10_000)
+  })
+})
+
+describe('last-slot group bounds', () => {
+  test.each([
+    0,
+    Number.POSITIVE_INFINITY,
+  ])('agrees with exhaustive top four and tracks the final partial group (wholeChars %s)', (wholeChars) => {
+    const random = rng(921)
+    const d = data(random, [2, 3, 3, 4, 19])
+    const blocks = lastSlotRanges(d.A[4], 19, K)
+    expect(blocks?.length).toBe(4)
+    const nodes = [
+      sum(dynRead('s0'), prod(dynRead('s1'), dynRead('s2'))),
+      dynRead('s3'),
+    ]
+    const spec = { ...specOf(nodes, 1, d, false, true), wholeChars }
+    let skipped = 0
+    for (const min of [0, 1, 3, 8, -1]) {
+      const limited = { ...spec, mins: [min] }
+      const expected = run(
+        { ...limited, boundLevels: [] },
+        d,
+        Number.NEGATIVE_INFINITY,
+        false
+      )
+      const got = run(
+        limited,
+        { ...d, blocks },
+        Number.NEGATIVE_INFINITY,
+        false
+      )
+      same(got.topV, expected.topV)
+      same(got.topI, expected.topI)
+      expect(got.tested + got.skipped).toBe(2 * 3 * 3 * 4 * 19)
+      skipped +=
+        got.skipped - run(limited, d, Number.NEGATIVE_INFINITY, false).skipped
+    }
+    expect(skipped).toBeGreaterThan(0)
+  })
+  test('the same loop keeps independent minimums when searches overlap', () => {
+    const d = data(rng(92), [2, 2, 2, 2, 2])
+    const spec = specOf([dynRead('s0'), dynRead('s1')], 1, d, false, true)
+    const loose = compileKernel(spec)
+    const strict = compileKernel({ ...spec, mins: [100] })
+    spec.mins[0] = 100
+    const a = newKernelState(1, Number.NEGATIVE_INFINITY),
+      b = newKernelState(1, Number.NEGATIVE_INFINITY)
+    strict(d, b)
+    loose(d, a)
+    expect(b.topV[0]).toBe(Number.NEGATIVE_INFINITY)
+    expect(Number.isFinite(a.topV[0])).toBe(true)
   })
 })

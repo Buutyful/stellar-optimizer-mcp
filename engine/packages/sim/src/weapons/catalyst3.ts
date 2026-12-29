@@ -1,13 +1,15 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import { getCharEle } from '@genshin-optimizer/gi/stats'
+import { sameRef } from '../buffWindows'
 import type { SimContext, SimHit, SimSnapshot } from '../types'
-import type { WeaponApi, WeaponModule } from '../weaponEffects'
+import { isHpChange, type WeaponApi, type WeaponModule } from '../weaponEffects'
 
 /** The catalyst3 weapons' effects, as kqmsim and the game's text give them */
 export const catalyst3: WeaponModule[] = [
   {
-    // Shared HP-change stacks, as kqmsim cashflow/cashflow.go. The separate speed state
-    // awaits the shared simulator's Normal-only speed accessor (coordinator request).
+    // Shared HP-change stacks, as kqmsim cashflow/cashflow.go, once per 0.3 s (the game's 18 frames
+    // on the wielder's clock). The separate speed state awaits the shared simulator's Normal-only
+    // speed accessor (coordinator request).
     weapon: 'CashflowSupervision',
     custom: (api) => {
       const stacks = clockedState(api, 'CashflowSupervision', 'hpChanges')
@@ -26,21 +28,19 @@ export const catalyst3: WeaponModule[] = [
           if (!api.holds(k)) return
           if (isDamage(hit)) stacks.capture(ctx, hit, k, false)
           if (
-            hit.path[0] !== '_marker' ||
-            hit.path[1] !== 'hpChange' ||
+            !isHpChange(hit) ||
             hit.onField !== k ||
-            !api.ready(`cashflow.${k}`, ctx.characterFrame(k), 19)
+            !api.ready(`cashflow.${k}`, ctx.characterFrame(k), 18)
           )
             return
           const count = Math.min(3, Number(stacks.read(ctx, k)) + 1)
           stacks.set(ctx, k, String(count), 240)
-          if (api.wears(k))
-            speed.set(
-              ctx,
-              k,
-              count === 3 ? String(0.06 + 0.02 * api.refinement(k)) : '',
-              240
-            )
+          speed.set(
+            ctx,
+            k,
+            count === 3 ? String(0.06 + 0.02 * api.refinement(k)) : '',
+            240
+          )
         },
       }
     },
@@ -71,17 +71,16 @@ export const catalyst3: WeaponModule[] = [
         ctx.atCharacter(k, 180, (at) => {
           entry.end = Math.min(entry.end, at.now)
         })
-        if (api.wears(k))
-          ctx.atCharacter(k, 142, (at) => {
-            if (entries[entries.length - 1] !== entry) return
-            at.hit(0, {
-              characterKey: k,
-              path: ['_marker', 'weaponEnergy', 'JadefallsSplendor'],
-              tag: 'other',
-              element: 'physical',
-              label: "Jadefall's Splendor Energy",
-            })
+        ctx.atCharacter(k, 142, (at) => {
+          if (entries[entries.length - 1] !== entry) return
+          at.hit(0, {
+            characterKey: k,
+            path: ['_marker', 'weaponEnergy', 'JadefallsSplendor'],
+            tag: 'other',
+            element: 'physical',
+            label: "Jadefall's Splendor Energy",
           })
+        })
       }
       return {
         declare: () => regalia.declare(),
@@ -177,17 +176,17 @@ export const catalyst3: WeaponModule[] = [
           const k = hit.characterKey
           const own = ctx.characterFrame(k)
           if (
-            !api.wears(k) ||
+            !api.holds(k) ||
             !isDamage(hit) ||
             hit.tag !== 'normal' ||
             hit.onField !== k ||
             own <= (ready.get(k) ?? Number.NEGATIVE_INFINITY) ||
-            ctx.random() < 0.5
+            !api.roll(ctx, k, 0.5, (draw) => draw >= 0.5)
           )
             return
           ready.set(k, own + 1800)
           for (let i = 1; i <= 6; i++)
-            ctx.hit(i * 147 + 10, {
+            api.strike(ctx, i * 147 + 10, {
               characterKey: k,
               path: ['weapon:SkywardAtlas', 'dmg'],
               tag: 'other',
@@ -268,12 +267,12 @@ export const catalyst3: WeaponModule[] = [
       onHit(ctx, hit) {
         const k = hit.characterKey
         if (
-          api.wears(k) &&
+          api.holds(k) &&
           isDamage(hit) &&
           hit.onField === k &&
           api.ready(`ashgraven.${k}`, ctx.characterFrame(k), 901)
         )
-          ctx.hit(1, {
+          api.strike(ctx, 1, {
             characterKey: k,
             path: ['weapon:AshGravenDrinkingHorn', 'dmg'],
             tag: 'other',
@@ -301,17 +300,17 @@ export const catalyst3: WeaponModule[] = [
           const k = hit.characterKey
           const own = ctx.characterFrame(k)
           if (
-            !api.wears(k) ||
+            !api.holds(k) ||
             !isDamage(hit) ||
             (hit.tag !== 'normal' && hit.tag !== 'charged') ||
             hit.onField !== k ||
             own <= (ready.get(k) ?? Number.NEGATIVE_INFINITY) ||
-            ctx.random() >= 0.5 + 0.1 * api.refinement(k)
+            !api.roll(ctx, k, 0.5 + 0.1 * api.refinement(k))
           )
             return
           ready.set(k, own + 600)
           const cryo = ctx.isFrozen || ctx.absorb(['cryo']) === 'cryo'
-          ctx.hit(1, {
+          api.strike(ctx, 1, {
             characterKey: k,
             path: ['weapon:Frostbearer', cryo ? 'dmgOnCryoOp' : 'dmgAoe'],
             tag: 'other',
@@ -390,9 +389,8 @@ function clockedState(
         k,
         path,
         (snapshot
-          ? hit.snapshotStates?.find(
-              (s) => s.owner === k && s.path.join('.') === path.join('.')
-            )?.value
+          ? hit.snapshotStates?.find((s) => sameRef(s, { owner: k, path }))
+              ?.value
           : undefined) ?? live(ctx, k)
       ),
     set(ctx: SimContext, k: CharacterKey, value: string, duration: number) {

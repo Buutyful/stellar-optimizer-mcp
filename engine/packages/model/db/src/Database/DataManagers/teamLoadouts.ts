@@ -1,6 +1,12 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import type { ArtCharDatabase } from '../ArtCharDatabase'
-import type { LoadoutDatum, PreviousBuild } from './Team'
+import type {
+  ArtifactData,
+  BuildTypeKey,
+  LoadoutDatum,
+  PreviousBuild,
+} from './Team'
+import { buildTypeKeys } from './Team'
 
 /** What a slot remembers as its build before a theorycraft one: kept while it stays on theorycraft */
 function previousOf(datum: LoadoutDatum | undefined): unknown {
@@ -34,6 +40,37 @@ export function slotPreviousBuild(
     database.builds.get(buildId)?.characterKey === characterKey
     ? { buildType: 'real', buildId }
     : { buildType: 'equipped', buildId: '' }
+}
+
+/** What a slot compares its build with: one of the character's builds, else the equipped one */
+export function slotCompare(
+  database: ArtCharDatabase,
+  datum: Partial<LoadoutDatum>,
+  characterKey: CharacterKey
+): Pick<
+  LoadoutDatum,
+  'compare' | 'compareType' | 'compareBuildId' | 'compareBuildTcId'
+> {
+  const build = database.builds.get(datum.compareBuildId)
+  const buildTc = database.buildTcs.get(datum.compareBuildTcId)
+  const compareBuildId =
+    build?.characterKey === characterKey && build.weaponId
+      ? datum.compareBuildId!
+      : ''
+  const compareBuildTcId =
+    buildTc?.characterKey === characterKey ? datum.compareBuildTcId! : ''
+  const type = datum.compareType
+  const gone =
+    !type ||
+    !buildTypeKeys.includes(type) ||
+    (type === 'real' && !compareBuildId) ||
+    (type === 'tc' && !compareBuildTcId)
+  return {
+    compare: datum.compare === true,
+    compareType: gone ? 'equipped' : type,
+    compareBuildId,
+    compareBuildTcId,
+  }
 }
 
 /** A team's members on copies of their loadouts (one loadout in two slots: one copy) */
@@ -98,4 +135,67 @@ export function restorePreviousBuild(
     buildType: previous?.buildType ?? 'equipped',
     ...(previous?.buildType === 'real' && { buildId: previous.buildId }),
   })
+}
+
+/** A team with members always has one at its first place: the next one comes there */
+export function fillFirstPlace(loadoutData: (LoadoutDatum | undefined)[]) {
+  const index = loadoutData.findIndex((datum) => datum)
+  if (index <= 0) return
+  loadoutData[0] = loadoutData[index]
+  loadoutData[index] = undefined
+}
+
+/** A member's artifacts in brief: how many of each set, and the main stats that vary */
+export function loadoutArtifactData(
+  database: ArtCharDatabase,
+  loadoutDatum: LoadoutDatum
+): ArtifactData {
+  if (loadoutDatum.buildType === 'tc') {
+    const buildTc = database.buildTcs.get(loadoutDatum.buildTcId)
+    if (!buildTc) return { setNum: {}, mains: {} }
+    const { sets, slots } = buildTc.artifact
+    return {
+      setNum: sets,
+      mains: {
+        sands: slots.sands.statKey,
+        goblet: slots.goblet.statKey,
+        circlet: slots.circlet.statKey,
+      },
+    }
+  }
+  const artifacts = database.teams.getLoadoutArtifacts(loadoutDatum)
+  const setNum: NonNullable<ArtifactData['setNum']> = {}
+  for (const art of Object.values(artifacts))
+    if (art) setNum[art.setKey] = (setNum[art.setKey] ?? 0) + 1
+  return {
+    setNum,
+    mains: {
+      sands: artifacts.sands?.mainStatKey,
+      goblet: artifacts.goblet?.mainStatKey,
+      circlet: artifacts.circlet?.mainStatKey,
+    },
+  }
+}
+
+/** Calls back when a member's saved or theorycraft build, or a piece of its gear, changes */
+export function followBuild(
+  database: ArtCharDatabase,
+  buildType: BuildTypeKey,
+  buildId: string,
+  buildTcId: string,
+  callback: () => void
+): () => void {
+  if (buildType === 'tc') return database.buildTcs.follow(buildTcId, callback)
+  const build = buildType === 'real' ? database.builds.get(buildId) : undefined
+  if (!build) return () => {}
+  const unfollows = [
+    database.builds.follow(buildId, callback),
+    ...(build.weaponId
+      ? [database.weapons.follow(build.weaponId, callback)]
+      : []),
+    ...Object.values(build.artifactIds).flatMap((id) =>
+      id ? [database.arts.follow(id, callback)] : []
+    ),
+  ]
+  return () => unfollows.forEach((unfollow) => unfollow())
 }

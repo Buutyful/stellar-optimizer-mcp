@@ -1,6 +1,9 @@
 import { deepClone, layeredAssignment } from '@genshin-optimizer/common/util'
 import type { RotationEnergy } from '@genshin-optimizer/engine/energy'
-import { enemyFreezeImmune } from '@genshin-optimizer/engine/fight'
+import {
+  enemyFreezeImmune,
+  startsWithoutEnergy,
+} from '@genshin-optimizer/engine/fight'
 import type { KqmBuild } from '@genshin-optimizer/engine/optimizers/kqm'
 import {
   backgroundTeamReplay,
@@ -9,12 +12,18 @@ import {
   kqmSimGear,
 } from '@genshin-optimizer/engine/optimizers/kqm'
 import type { TeamOptRunRotation } from '@genshin-optimizer/engine/optimizers/team'
+import {
+  previewMeasurement,
+  previewRotation,
+  teamEnergyOf,
+} from '@genshin-optimizer/engine/optimizers/team'
 import type {
   FrameData,
   RotationMember,
   RotationTimingSettings,
 } from '@genshin-optimizer/engine/sim'
 import {
+  firstRotations,
   HEXEREI_CHARACTERS,
   rotationAttacks,
   rotationBuffDefaults,
@@ -25,21 +34,19 @@ import type {
   WrittenRotation,
 } from '@genshin-optimizer/engine/team'
 import {
-  KQM_COUNTED,
   KQM_REPEATS,
   kqmBurstEvery,
   measuredEnergy,
-  measuredEnergyAsync,
   parseFrameData,
   parseTiming,
   perRotation,
+  playedRotation,
   simTeamOf,
   simulateWritten,
   simulateWrittenAsync,
-  tabStartsWithoutEnergy,
   teamBurstEvery,
   teamOptMembers,
-  writtenEnergy,
+  withOwnStates,
   writtenKqmReplay,
 } from '@genshin-optimizer/engine/team'
 import type { CharacterKey, GenderKey } from '@genshin-optimizer/gi/consts'
@@ -55,6 +62,7 @@ import type { Database, WriterUndo } from './rotationStore'
 import {
   attacksPrint,
   cadenceKey,
+  changedMembers,
   consKey,
   draftKey,
   editedByHand,
@@ -62,6 +70,8 @@ import {
   frameDataKey,
   kqmRotationId,
   manualAttacksKey,
+  membersKey,
+  membersPrint,
   openerDraftKey,
   openerKey,
   playedKey,
@@ -71,11 +81,14 @@ import {
   storageKey,
   timedGearPrintPrefix,
   timingKey,
+  untimedRotation,
   writeStored,
   writtenRotationOf,
 } from './rotationStore'
+import { loggedFailure } from './runFailure'
 import type { TeamOptUpdate } from './useTeamOpt'
 import { kqmRotationUpdate } from './useTeamOpt'
+import { yieldToPage } from './yieldToPage'
 
 /**
  * The tab's ER calculator "Burst: Every 2nd / 3rd" (Team optimize's or KQM's), played as its runs
@@ -125,19 +138,32 @@ export function cadenceReplay(
 const tabEnemyOf = (team: Team | undefined, kqm?: boolean) =>
   kqm ? (team?.teamOpt?.kqm?.enemy ?? team) : team
 
+/** A fight that starts with no Energy, in a print */
+const EMPTY_START = 'burstless'
+/** …as printed while rotations counted from the start still had their first one's Bursts */
+const EMPTY_START_BEFORE = 'empty'
+
 /**
  * What a tab's enemy does to its reactions, as a rotation was played on it: whether it can be
- * frozen and its innate aura
+ * frozen, its innate aura, and members' HP at the start (only when set, so older prints still match)
  */
 export function enemyPrint(team: Team | undefined, kqm?: boolean) {
   const enemy = tabEnemyOf(team, kqm)
-  return JSON.stringify([enemyFreezeImmune(enemy), enemy?.innateAura ?? null])
+  const startHp = enemy?.fightSettings?.startHp
+  const empty = startsWithoutEnergy(enemy)
+  return JSON.stringify([
+    enemyFreezeImmune(enemy),
+    enemy?.innateAura ?? null,
+    ...(startHp ? [startHp] : []),
+    ...(empty ? [EMPTY_START] : []),
+  ])
 }
 
 /**
  * Whether a tab's saved attacks are to be played again on its enemy as it is now (its freezing or
- * innate aura changed since): "record" for a rotation played before the enemy was saved with it,
- * on an enemy without an innate aura (as every enemy was then)
+ * innate aura changed since, or its first rotation from no Energy was played with Bursts): "record"
+ * for a rotation played before the enemy was saved with it, on an enemy without an innate aura (as
+ * every enemy was then)
  */
 export function enemyReplay(
   database: Database,
@@ -147,9 +173,19 @@ export function enemyReplay(
   const rid = rotationIdOf(teamId, kqm)
   if (!readStored(database, storageKey(rid))?.trim()) return undefined
   const team = database.teams.get(teamId)
+  const enemy = tabEnemyOf(team, kqm)
   const played = readStored(database, enemyKey(rid))
-  if (played === enemyPrint(team, kqm)) return undefined
-  if (played === null && !tabEnemyOf(team, kqm)?.innateAura) return 'record'
+  const print = enemyPrint(team, kqm)
+  if (played === print) return undefined
+  const hadFirstBursts =
+    startsWithoutEnergy(enemy) &&
+    firstRotations(parseTiming(readStored(database, timingKey(rid)))) !==
+      undefined
+  if (!hadFirstBursts) {
+    if (played === null && !enemy?.innateAura) return 'record'
+    if (played === print.replace(EMPTY_START, EMPTY_START_BEFORE))
+      return undefined
+  }
   if (
     readStored(database, manualAttacksKey(rid)) === '1' ||
     editedByHand(database, teamId, kqm)
@@ -178,7 +214,8 @@ export function applySavedRotation(
   let result: WrittenRotation | undefined
   try {
     result = simulateWritten(playback.options)
-  } catch {
+  } catch (error) {
+    loggedFailure(error)
     return false
   }
   return playback.apply(result)
@@ -191,35 +228,154 @@ export function applySavedRotation(
 export async function applySavedRotationAsync(
   database: Database,
   teamId: string,
-  settings: SavedRotationSettings
+  settings: SavedRotationSettings,
+  cancelled: () => boolean = () => false
 ): Promise<boolean> {
-  const playback = savedRotationPlayback(database, teamId, settings)
-  if (!playback) return false
+  const use = await playRotation(
+    settings.kqm,
+    () => savedRotationPlayback(database, teamId, settings),
+    cancelled
+  )
+  return !!use?.()
+}
+
+/**
+ * A rotation played as a tab's saved one (`applySavedRotationAsync`), with nothing saved yet: what
+ * uses it, once its text, settings and Burst cadence are the tab's. Undefined: it does not play
+ */
+export async function playGivenRotation(
+  database: Database,
+  teamId: string,
+  settings: SavedRotationSettings,
+  given: GivenRotation
+): Promise<(() => boolean) | undefined> {
+  // (the page draws between the press, the play and the save: one after the other they would hold it)
+  await yieldToPage()
+  return playRotation(
+    settings.kqm,
+    () => rotationPlayback(database, teamId, settings, given),
+    undefined,
+    yieldToPage
+  )
+}
+
+async function playRotation(
+  kqm: boolean | undefined,
+  playbackNow: () => ReturnType<typeof rotationPlayback>,
+  cancelled: () => boolean = () => false,
+  /** Before what was played is used */
+  pause?: () => Promise<void>
+): Promise<(() => boolean) | undefined> {
+  const playback = playbackNow()
+  if (!playback) return undefined
   let result: WrittenRotation | undefined
   try {
-    result = await simulateWrittenAsync(playback.options, () => false)
-  } catch {
-    return false
+    result = kqm
+      ? (await previewRotation(playback.options, cancelled))?.result
+      : await simulateWrittenAsync(playback.options, cancelled)
+  } catch (error) {
+    loggedFailure(error)
+    return undefined
   }
+  await pause?.()
+  if (!result?.sim || cancelled() || playbackNow()?.inputs !== playback.inputs)
+    return undefined
+  return () => playback.apply(result)
+}
+
+/**
+ * Whether a team's saved rotation is an older import never played here: its writer plays it
+ * once, if its attacks were never edited
+ */
+export function unplayedImport(
+  database: Database,
+  teamId: string,
+  kqm?: boolean
+) {
+  if (kqm || !database.teams.get(teamId)?.importedFrom) return false
+  const rid = rotationIdOf(teamId, kqm)
+  const played = readStored(database, playedKey(rid))
+  return (
+    !!played &&
+    !played.startsWith(timedGearPrintPrefix) &&
+    readStored(database, manualAttacksKey(rid)) !== '1' &&
+    !editedByHand(database, teamId)
+  )
+}
+
+/**
+ * Team optimize's saved attacks brought up to date as its writer does on opening: played again
+ * when the members' gear or constellations, the Burst cadence or the enemy changed since they were
+ * played, or a rotation was played before it kept what it is read with now (`unplayedImport`,
+ * `untimedRotation`); else the prints are kept. For a page that reads them without opening the
+ * writer (the team's, its members'). True when they were played again.
+ */
+export async function refreshSavedRotation(
+  database: Database,
+  teamId: string,
+  settings: { i18n: i18n; gender: GenderKey }
+): Promise<boolean> {
+  const rid = rotationIdOf(teamId)
+  const cadence = cadenceReplay(database, teamId)
+  if (cadence === 'record')
+    writeStored(
+      database,
+      cadenceKey(rid),
+      cadencePrint(tabBurstEvery(database, teamId))
+    )
+  const enemy = enemyReplay(database, teamId)
+  if (enemy === 'record')
+    writeStored(database, enemyKey(rid), enemyPrint(database.teams.get(teamId)))
+  const changed = changedMembers(database, teamId)
   if (
-    savedRotationPlayback(database, teamId, settings)?.inputs !==
-    playback.inputs
+    cadence !== 'replay' &&
+    enemy !== 'replay' &&
+    !changed &&
+    !unplayedImport(database, teamId) &&
+    !untimedRotation(database, teamId)
   )
     return false
-  return playback.apply(result)
+  const members = membersPrint(database, teamId)
+  const played = await applySavedRotationAsync(database, teamId, settings)
+  // (one that can't be played keeps its attacks: not tried again before something else changes)
+  if (!played && changed && members === membersPrint(database, teamId))
+    writeStored(database, membersKey(rid), members)
+  return played
+}
+
+/** A rotation to play for a tab, its settings as saved, and how often each Burst is used in it */
+interface GivenRotation {
+  text: string
+  opener: string
+  timing: RotationTimingSettings
+  frameData: FrameData
+  burstEvery: Partial<Record<CharacterKey, number>> | undefined
 }
 
 function savedRotationPlayback(
   database: Database,
   teamId: string,
-  { kqm, i18n, gender }: SavedRotationSettings
+  settings: SavedRotationSettings
 ) {
-  const rid = rotationIdOf(teamId, kqm)
-  const { text, opener } = writtenRotationOf(database, rid)
-  if (!text.trim() || readStored(database, manualAttacksKey(rid)) === '1')
-    return undefined
-  const timing = parseTiming(readStored(database, timingKey(rid)))
-  const frameData = parseFrameData(readStored(database, frameDataKey))
+  const rid = rotationIdOf(teamId, settings.kqm)
+  if (readStored(database, manualAttacksKey(rid)) === '1') return undefined
+  const { text, opener, timing } = writtenRotationOf(database, rid)
+  return rotationPlayback(database, teamId, settings, {
+    text,
+    opener,
+    timing: parseTiming(timing),
+    frameData: parseFrameData(readStored(database, frameDataKey)),
+    burstEvery: tabBurstEvery(database, teamId, settings.kqm),
+  })
+}
+
+function rotationPlayback(
+  database: Database,
+  teamId: string,
+  { kqm, i18n, gender }: SavedRotationSettings,
+  { text, opener, timing, frameData, burstEvery }: GivenRotation
+) {
+  if (!text.trim()) return undefined
   const members = teamOptMembers(database, teamId)
   const team = simTeamFor(
     members,
@@ -228,7 +384,6 @@ function savedRotationPlayback(
       ? (database.teams.get(teamId)?.teamOpt?.kqm ?? defaultTeamOptKqm)
       : undefined
   )
-  const burstEvery = tabBurstEvery(database, teamId, kqm)
   return {
     inputs: JSON.stringify([
       text,
@@ -238,6 +393,7 @@ function savedRotationPlayback(
       team,
       members.map((m) => m.characterKey),
       burstEvery,
+      enemyPrint(database.teams.get(teamId), kqm),
     ]),
     options: {
       kqm,
@@ -259,7 +415,7 @@ function savedRotationPlayback(
     apply(result: WrittenRotation | undefined) {
       if (!result?.sim) return false
       const setStored = (update: TeamOptUpdate) =>
-        database.teams.set(teamId, (t) => {
+        database.teams.initializeSettings(teamId, (t) => {
           const draft = structuredClone(t.teamOpt ?? initTeamOpt())
           t.teamOpt = update(draft) ?? draft
         })
@@ -277,6 +433,7 @@ function savedRotationPlayback(
         frameData,
         kqm,
         constellations: team.constellations,
+        preserveDraft: true,
         recordUndo: false,
       })
       return true
@@ -285,7 +442,7 @@ function savedRotationPlayback(
 }
 
 /** The members' names as the parser matches them (any language) */
-export function useMemberNames(members: TeamOptMember[]) {
+export function useMemberNames(members: readonly TeamOptMember[]) {
   const { i18n } = useTranslation('charNames_gen')
   const { gender } = useDBMeta()
   const rosterKey = members.map((m) => m.characterKey).join(',')
@@ -448,7 +605,7 @@ export function teamRotationEnergy(
     burstEvery: Partial<Record<CharacterKey, number>> | undefined
   ) => {
     const playArgs = teamEnergyPlay(args, burstEvery)
-    return playArgs && teamEnergyOf(args, playArgs, simulateWritten(playArgs))
+    return playArgs && teamEnergyOf(playArgs, simulateWritten(playArgs))
   }
   return args.burstEvery
     ? at(args.burstEvery)
@@ -459,27 +616,23 @@ export function teamRotationEnergy(
       )
 }
 
-/** `teamRotationEnergy`, yielding between the sampled timelines (the page stays responsive) */
+/**
+ * `teamRotationEnergy`, including the sampled timelines and cadence search, in the preview worker;
+ * with the rotation's length with Sacrificial Skill resets when they change it
+ */
 export async function teamRotationEnergyAsync(
   args: TeamRotationEnergyArgs,
   isCancelled: () => boolean
-): Promise<{ energy: RotationEnergy; rotationTime: number } | undefined> {
-  const at = async (
-    burstEvery: Partial<Record<CharacterKey, number>> | undefined
-  ) => {
-    const playArgs = teamEnergyPlay(args, burstEvery)
-    if (!playArgs || isCancelled()) return undefined
-    const played = await simulateWrittenAsync(playArgs, isCancelled)
-    return isCancelled() ? undefined : teamEnergyOf(args, playArgs, played)
-  }
-  const worked = args.burstEvery
-    ? await at(args.burstEvery)
-    : await measuredEnergyAsync(
-        args.members.map((m) => m.characterKey),
-        at,
-        args.fixed
-      )
-  return isCancelled() ? undefined : worked
+): Promise<
+  | {
+      energy: RotationEnergy
+      rotationTime: number
+      sacrificialRotationTime?: number
+    }
+  | undefined
+> {
+  const playArgs = teamEnergyPlay(args, args.burstEvery)
+  return playArgs && previewMeasurement(playArgs, args.fixed, isCancelled)
 }
 
 function teamEnergyPlay(
@@ -521,25 +674,6 @@ function teamEnergyPlay(
     samples: 32,
     burstEvery,
     sacrificial: false,
-  }
-}
-
-function teamEnergyOf(
-  { database, teamId }: TeamRotationEnergyArgs,
-  playArgs: NonNullable<ReturnType<typeof teamEnergyPlay>>,
-  played: ReturnType<typeof simulateWritten> | undefined
-) {
-  if (!played?.sim || played.sim.frames <= 0) return undefined
-  const counted = played.fromStart ?? played.countedRotations ?? KQM_COUNTED
-  return {
-    energy: writtenEnergy(
-      played.sim,
-      counted,
-      playArgs,
-      played.fromStart === undefined,
-      tabStartsWithoutEnergy(database, teamId)
-    ),
-    rotationTime: Math.round((played.sim.frames / 60 / counted) * 10) / 10,
   }
 }
 
@@ -695,13 +829,13 @@ async function playTimedSetEffects(
 }
 
 /**
- * `teamTimedSetEffects`, worked out after the page paints (`now`: for the Optimize gear dialog),
- * or ahead once the page is idle (`idle`: so that the dialog opens on it); undefined until then
+ * `teamTimedSetEffects`, worked out after the page paints (for the Optimize gear dialog, while
+ * `isWanted`); undefined until then
  */
 export function useTimedSetEffects(
   teamId: string,
   teamOpt: TeamOpt,
-  when: 'now' | 'idle' | 'never' = 'now'
+  isWanted: boolean
 ) {
   const database = useDatabase()
   const { gender } = useDBMeta()
@@ -710,29 +844,43 @@ export function useTimedSetEffects(
     timedSetEffects.get(timedKey(teamId, teamOpt))
   )
   useEffect(() => {
-    if (when === 'never') return undefined
+    if (!isWanted) return undefined
     let cancelled = false
-    const start = () => {
+    const id = setTimeout(() => {
       void teamTimedSetEffects(database, gender, i18n, teamId, teamOpt).then(
         (next) => {
           if (!cancelled) setTimed(next)
         }
       )
-    }
-    if (when === 'now' || typeof requestIdleCallback !== 'function') {
-      const id = setTimeout(start, when === 'now' ? 0 : 3000)
-      return () => {
-        cancelled = true
-        clearTimeout(id)
-      }
-    }
-    const id = requestIdleCallback(start, { timeout: 8000 })
+    }, 0)
     return () => {
       cancelled = true
-      cancelIdleCallback(id)
+      clearTimeout(id)
     }
-  }, [database, gender, i18n, teamId, teamOpt, when])
+  }, [database, gender, i18n, teamId, teamOpt, isWanted])
   return timed
+}
+
+/** Works `useTimedSetEffects` out ahead, once the page is idle: the dialog then opens on it */
+export function useTimedSetsAhead(
+  teamId: string,
+  teamOpt: TeamOpt,
+  isWanted: boolean
+) {
+  const database = useDatabase()
+  const { gender } = useDBMeta()
+  const { i18n } = useTranslation('charNames_gen')
+  useEffect(() => {
+    if (!isWanted) return undefined
+    const start = () =>
+      void teamTimedSetEffects(database, gender, i18n, teamId, teamOpt)
+    if (typeof requestIdleCallback !== 'function') {
+      const id = setTimeout(start, 3000)
+      return () => clearTimeout(id)
+    }
+    const id = requestIdleCallback(start, { timeout: 8000 })
+    return () => cancelIdleCallback(id)
+  }, [database, gender, i18n, teamId, teamOpt, isWanted])
 }
 
 /** Each member's set conditions the attacks decide (states and limits) */
@@ -780,6 +928,8 @@ export function applyWritten({
   frameData,
   kqm,
   constellations,
+  playedCadence,
+  preserveDraft = false,
   recordUndo = true,
 }: {
   database: Database
@@ -798,6 +948,10 @@ export function applyWritten({
   kqm?: boolean
   /** The constellations it was played at (a change plays it again: `useRotationWriter`) */
   constellations: Partial<Record<CharacterKey, number>>
+  /** A preview may already have measured its own frequency while the tab still has the old one. */
+  playedCadence?: Partial<Record<CharacterKey, number>>
+  /** Replaying the saved rotation updates its attacks without submitting the writer's edits. */
+  preserveDraft?: boolean
   /** Saved replays have no undo UI. */
   recordUndo?: boolean
 }): WriterUndo | undefined {
@@ -812,7 +966,8 @@ export function applyWritten({
   const before = database.teams.get(teamId)
   const snapshot = recordUndo
     ? {
-        teamOpt: before?.teamOpt ? structuredClone(before.teamOpt) : undefined,
+        // Cached teams are deeply frozen. Undo can retain the previous attack list by reference.
+        teamOpt: before?.teamOpt,
         teamConditional: structuredClone(before?.conditional ?? {}),
         charConditionals: Object.fromEntries(
           members.map((m) => [
@@ -827,9 +982,11 @@ export function applyWritten({
             storageKey(rid),
             manualAttacksKey(rid),
             draftKey(rid),
+            openerDraftKey(rid),
             openerKey(rid),
             timingKey(rid),
             consKey(rid),
+            membersKey(rid),
             cadenceKey(rid),
             enemyKey(rid),
             playedKey(rid),
@@ -874,28 +1031,43 @@ export function applyWritten({
       layeredAssignment(values, [m.characterKey, 'lockHomework'], 'on')
       teamChar.conditional = values
     })
-  const attacks = kqm
-    ? perRotation(
-        rotationAttacks(sim, (owner, path) => {
-          const d = defaults.find(
-            (x) => x.owner === owner && x.path.join('.') === path.join('.')
-          )
-          return d ? d.value : own(owner, path)
-        }),
-        rotations
-      )
-    : result.attacks
+  // Team optimize's attacks list the buffs the rotation times wherever they are on: the members'
+  // switches for them, now or changed later, don't count
+  const played = kqm ? undefined : playedRotation(result, keys)
+  const timed = played?.rotationBuffs
+  const attacks =
+    played?.attacks ??
+    perRotation(
+      rotationAttacks(sim, (owner, path) => {
+        const d = defaults.find(
+          (x) => x.owner === owner && x.path.join('.') === path.join('.')
+        )
+        return d ? d.value : own(owner, path)
+      }),
+      rotations
+    )
   const seconds = sim.frames / 60 / rotations
   const unsupported = sim.unsupported
+  // (attacks entered by hand for a member the simulation can't play: with the switches they counted)
+  const kept = attacksNow()
   const update = (o: TeamOpt) => {
     for (const k of keys)
       if (!unsupported.includes(k)) o.attacks[k] = attacks[k] ?? []
+      else if (timed && kept[k])
+        o.attacks[k] = kept[k].map((attack) =>
+          withOwnStates(attack, timed, ({ owner, path }) =>
+            own(owner, [...path])
+          )
+        )
+    if (timed) o.rotationBuffs = timed
     if (seconds) o.rotationTime = Math.round(seconds * 10) / 10
   }
   // (the setter is the tab's: on the KQM tab it changes KQM's rotation, `kqmRotationUpdate`)
   setTeamOpt(update)
-  writeStored(database, draftKey(rid), null)
-  writeStored(database, openerDraftKey(rid), null)
+  if (!preserveDraft) {
+    writeStored(database, draftKey(rid), null)
+    writeStored(database, openerDraftKey(rid), null)
+  }
   const after = attacksNow()
   database.teams.setRotationFields(rid, {
     Text: text,
@@ -903,7 +1075,10 @@ export function applyWritten({
     Opener: opener,
     Timing: JSON.stringify(timing),
     Cons: JSON.stringify(constellations),
-    Cadence: cadencePrint(tabBurstEvery(database, teamId, kqm)),
+    Members: kqm ? null : membersPrint(database, teamId, timing),
+    Cadence: cadencePrint(
+      playedCadence ?? tabBurstEvery(database, teamId, kqm)
+    ),
     Enemy: enemyPrint(database.teams.get(teamId), kqm),
     Played: (kqm ? '' : timedGearPrintPrefix) + attacksPrint(after),
   })

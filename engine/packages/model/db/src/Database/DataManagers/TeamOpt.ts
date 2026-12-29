@@ -44,11 +44,14 @@ export interface TeamOptBuffLimit {
   hits: number
 }
 
-/** A buff (a conditional that is on) in another of its states for an attack */
-export interface TeamOptBuffState {
+/** A conditional, by whose it is and its path, e.g. `['Anastasya', 'accolades']` */
+export interface TeamOptBuffRef {
   owner: TeamOptBuffOwner
-  /** The conditional's path, e.g. `['Anastasya', 'accolades']` */
   path: string[]
+}
+
+/** A buff (a conditional that is on) in another of its states for an attack */
+export interface TeamOptBuffState extends TeamOptBuffRef {
   /** Its state during the attack, e.g. `'on'` instead of the rotation's `'loveSeal'` */
   value: string
 }
@@ -84,7 +87,7 @@ export interface TeamOptAttack {
     /** Added to the attacker's total stat instead of its premod one (a buff the sheet gives as a total). */
     level?: 'total'
     /** The buff it snapshots: off for the attack, it adds nothing. */
-    buff?: Omit<TeamOptBuffState, 'value'>
+    buff?: TeamOptBuffRef
     onField: CharacterKey
     states: TeamOptBuffState[]
   }[]
@@ -104,6 +107,12 @@ export interface TeamOptAttack {
 export interface TeamOpt {
   /** Each member's attacks in one rotation */
   attacks: Partial<Record<CharacterKey, TeamOptAttack[]>>
+  /**
+   * The kit and team buffs the written rotation times: on only where an attack lists them, whatever
+   * the members' own switches say (gear's are in every attack). Absent: attacks entered by hand, or
+   * played before these were kept, which count the switches
+   */
+  rotationBuffs?: TeamOptBuffRef[]
   /** Members whose current build is kept as it is */
   keep: CharacterKey[]
   /** Also take artifacts equipped on characters outside the team */
@@ -117,6 +126,8 @@ export interface TeamOpt {
   useExcludedArts: boolean
   /** Artifacts this team's optimization never uses (ids) */
   excludedArts: string[]
+  /** The excluded artifacts (the members' own too) are kept in the lists but used; absent: left out */
+  excludedArtsOff?: boolean
   levelLow: number
   levelHigh: number
   /** Count every main stat at +20 */
@@ -160,15 +171,15 @@ export interface TeamOpt {
   bonusStats?: Partial<
     Record<CharacterKey | 'team', Partial<Record<InputPremodKey, number>>>
   >
+  /**
+   * The extra buffs are off: neither `bonusStats` nor the members' own bonus stats count, while
+   * both stay saved (absent: on)
+   */
+  extraBuffsOff?: boolean
   /** How long one rotation takes (seconds): damage is then shown per second (DPS) */
   rotationTime?: number
   /** How many team builds to find, best first (2 to 5); absent: 1 */
   topN?: number
-  /**
-   * Search every artifact (exact); absent: Quick, which first narrows each slot to the artifacts
-   * that can matter (it may rarely miss the best build, by a little)
-   */
-  fullSearch?: boolean
   /**
    * Where the members' Energy Recharge requirements come from: the ER calculator (`energyCalculator`,
    * worked out for the weapons each build holds), or each member's own Optimize settings
@@ -204,6 +215,7 @@ export const teamOptEnergyRotationFields = [
   'catchShares',
   'turretCatchShares',
   'favoniusCatchShares',
+  'shimenawaProcs',
 ] as const
 
 export type TeamOptEnergyRotationField =
@@ -249,6 +261,11 @@ export interface TeamOptEnergyMember {
   turretCatchShares?: Partial<Record<CharacterKey, number>>
   /** The same for its Favonius triggers' particles, unless `favoniusCatchBy` is set by hand */
   favoniusCatchShares?: Partial<Record<CharacterKey, number>>
+  /**
+   * Shimenawa's Reminiscence triggers a rotation the written rotation played for the member, worn
+   * or a candidate set: a build wearing its 4 pieces loses 15 Energy with each
+   */
+  shimenawaProcs?: number
   /** Inputs set by hand: the written rotation no longer fills them in */
   edited?: TeamOptEnergyRotationField[]
 }
@@ -307,6 +324,8 @@ export interface TeamOptKqm {
   rotationTime?: number
   /** The KQM tab's own extra buffs (food, a blessing...); Team optimize's are `TeamOpt.bonusStats` */
   bonusStats?: TeamOpt['bonusStats']
+  /** The KQM tab's own extra buffs are off (`TeamOpt.extraBuffsOff`) */
+  extraBuffsOff?: boolean
   /** The KQM tab's own default on-field member; Team optimize's is `TeamOpt.onField` */
   onField?: CharacterKey
   /**
@@ -328,12 +347,6 @@ export interface TeamOptKqm {
   constellations?: Partial<Record<CharacterKey, number>>
   /** The members' talent levels (all three; absent: 9, as KQM's guides) */
   talents?: 9 | 10
-  /**
-   * Full search: every allowed weapon and set in every round. Absent: a quick search, where after
-   * the first round each member keeps only the weapons and sets near its best (the rest are listed
-   * as screened out, not ranked)
-   */
-  fullSearch?: boolean
   /**
    * The artifact standard (absent: KQM Standards); Custom: each substat's rolls (`KqmOwnRolls`),
    * or saved before those, how many of the set's 45 rolls land on wanted stats (a number, or

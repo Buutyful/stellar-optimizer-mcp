@@ -6,6 +6,13 @@ import {
 import { DBLocalStorage } from './DBLocalStorage'
 import type { DBStorage, StorageType } from './DBStorage'
 import { SandboxStorage } from './SandboxStorage'
+import {
+  JOURNAL_KEY,
+  keepJournal,
+  outdateJournal,
+  savedJournal,
+  setJournal,
+} from './storageJournal'
 
 /*
  * The app's storage: the active database's entries and the other databases' copies
@@ -22,7 +29,7 @@ import { SandboxStorage } from './SandboxStorage'
  * Changes are saved as they are made. A browser can drop a write still under way when the page
  * closes, so then (and when the page is hidden) what is not confirmed saved also goes to a small
  * journal in localStorage (written at once), put into IndexedDB first thing at the next start.
- * Only the tab that saved last keeps a journal.
+ * Only the tab that saved last keeps a journal, and what another tab saves since goes from it.
  *
  * Several tabs can be open, and they keep each other up to date: each save is sent to the others
  * (a BroadcastChannel), which hold it as it is now (`applyRemote`, nothing saved again) and tell
@@ -43,8 +50,6 @@ const BACKUP = 'backup'
  */
 export const MOVED_KEY = 'go_storage'
 const MOVED = 'indexeddb'
-/** In localStorage: the changes a page had not confirmed saved when it closed (or was hidden) */
-const JOURNAL_KEY = 'go_storage_journal'
 /** In localStorage: the tab that saved last (its id): only it keeps a journal */
 const TAB_KEY = 'go_storage_tab'
 /** In localStorage: the site's build that last opened here (`build`) */
@@ -53,8 +58,16 @@ const BUILD_KEY = 'go_storage_build'
 const OWN_KEYS = [MOVED_KEY, JOURNAL_KEY, TAB_KEY, BUILD_KEY]
 /** How long opening IndexedDB may take before the app gives up on it */
 const OPEN_TIMEOUT_MS = 10000
+/**
+ * Data that would not open or be read are tried again after each of these (ms): Firefox keeps a
+ * big value in a file of its own, which a virus scanner can hold for a moment
+ */
+const AGAIN_MS = [300, 1000, 2500]
 /** When moving, how long an older tab (told this one opened) has to stop writing to localStorage */
 const OLDER_TAB_MS = 100
+
+/** Whether the app has kept data here before (known before its storage is open) */
+export const hasStoredData = () => readLocal(MOVED_KEY) === MOVED
 
 export type AppStorageKind = 'indexeddb' | 'localStorage'
 
@@ -128,6 +141,13 @@ export interface OpenAppStorageOptions {
    * which stopped others as they opened, do not tell theirs saves)
    */
   build?: string
+  /**
+   * The data are in IndexedDB, which takes long to open (10 s): it is waited for all the same, as
+   * nothing else has them
+   */
+  onSlow?: (error: Error) => void
+  /** Whether the app can go on without a value that can't be read, as it can be found again */
+  isSpare?: (key: string) => boolean
   storageType?: StorageType
 }
 export interface OpenedAppStorage {
@@ -146,10 +166,12 @@ export async function openAppStorage({
   keepLocal,
   newTabKey,
   build,
+  onSlow,
+  isSpare,
   storageType,
 }: OpenAppStorageOptions): Promise<OpenedAppStorage> {
   const hadNewTabKey = newTabKey ? readLocal(newTabKey) !== null : false
-  const moved = readLocal(MOVED_KEY) === MOVED
+  const moved = hasStoredData()
   const newBuild = build !== undefined && readLocal(BUILD_KEY) !== build
   // (the data still in localStorage, or a new build: older tabs stop now, none of them may write
   // while the data move or without telling this one)
@@ -173,6 +195,7 @@ export async function openAppStorage({
       : new BroadcastChannel(`${name}:saves`)
   const announce = () => announceSave(tab, newTabKey, !!channel)
   const share = (batch: KVBatch) => {
+    outdateJournal(tab, batch)
     try {
       channel?.postMessage({ tab, batch } satisfies SaveMessage)
     } catch (e) {
@@ -187,7 +210,9 @@ export async function openAppStorage({
 
   let db: IDBDatabase
   try {
-    db = await openDatabase(name)
+    db = moved
+      ? await tryAgain(() => openDatabase(name, onSlow))
+      : await openDatabase(name)
   } catch (e) {
     if (moved) throw new StorageUnavailableError(e)
     console.error(e)
@@ -209,7 +234,9 @@ export async function openAppStorage({
     } else {
       // (moved before: localStorage is never read for them again. Any still there, left by a
       // start that stopped before tidying, or written since by an older version, go)
-      const left = meta.keys.filter((key) => readLocal(key) !== null)
+      const left = meta.keys.filter(
+        (key) => !keepLocal(key) && readLocal(key) !== null
+      )
       if (left.length || !moved) removeLocal(left.map((key) => [key, '']))
     }
   } catch (e) {
@@ -230,7 +257,9 @@ export async function openAppStorage({
     // (another tab saving as this one reads: read again, after its write)
     for (let read = 0; read < 3; read++) {
       const seen = newTabKey && readLocal(newTabKey)
-      entries = await readAll(db)
+      entries = await tryAgain((isLast) =>
+        readAll(db).catch((e) => readEach(db, e, isLast ? isSpare : undefined))
+      )
       if (!newTabKey || readLocal(newTabKey) === seen) break
     }
   } catch (e) {
@@ -244,8 +273,8 @@ export async function openAppStorage({
       announce,
       share,
       stopped: () => storage.stopped,
-      // (the active database's own copy, refreshed as a tab opens: its data are saved already)
-      quiet: (key) => key === `extraDatabase_${storage.getDBIndex()}`,
+      // (its data are saved already)
+      quiet: (key) => key === ownCopyKey(storage.getDBIndex()),
     }),
     storageType
   )
@@ -258,7 +287,8 @@ export async function openAppStorage({
   appStorage = storage
   appKind = 'indexeddb'
   keepFromEviction()
-  if (typeof window !== 'undefined') keepJournal(storage, tab)
+  if (typeof window !== 'undefined')
+    keepJournal(storage, tab, () => readLocal(TAB_KEY) === tab)
   return { storage, kind: appKind, moved: count }
 }
 
@@ -301,9 +331,15 @@ export function announcingBackend(
       if (told) announce()
       const written = backend.write(batch)
       // (a failed save is tried again with newer changes: sent then)
-      if (told) written.then(() => share(batch), () => undefined)
+      if (told)
+        written.then(
+          () => share(batch),
+          () => undefined
+        )
       return written
     },
+    replace: (key, from, to) =>
+      backend.replace?.(key, from, to) ?? Promise.resolve(),
   }
 }
 
@@ -327,85 +363,9 @@ function announceSave(
   }
 }
 
-interface Journal {
-  tab: string
-  at: number
-  clear: boolean
-  entries: [string, string | null][]
-}
-
-/**
- * Keeps this tab's journal: when the page closes or is hidden, what is not confirmed saved goes to
- * localStorage (written at once: a write to IndexedDB started as the page closes is dropped); as
- * saves are confirmed, it shrinks, and goes when everything is saved
- */
-function keepJournal(storage: DBCachedStorage, tab: string) {
-  let kept = false
-  const own = () => {
-    try {
-      return (
-        (
-          JSON.parse(
-            localStorage.getItem(JOURNAL_KEY) ?? 'null'
-          ) as Journal | null
-        )?.tab === tab
-      )
-    } catch {
-      return false
-    }
-  }
-  const update = () => {
-    // (a tab that another one took over, or an older one: never)
-    if (storage.stopped || readLocal(TAB_KEY) !== tab) return
-    const unsaved = storage.unsavedChanges()
-    try {
-      if (unsaved) {
-        localStorage.setItem(
-          JOURNAL_KEY,
-          JSON.stringify({ tab, at: Date.now(), ...unsaved } satisfies Journal)
-        )
-        kept = true
-      } else if (kept) {
-        if (own()) localStorage.removeItem(JOURNAL_KEY)
-        kept = false
-      }
-    } catch (e) {
-      console.error(e)
-    }
-  }
-  const leave = () => {
-    void storage.flush()
-    update()
-  }
-  window.addEventListener('pagehide', leave)
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') leave()
-  })
-  storage.follow(() => {
-    if (kept) update()
-  })
-}
-
 /** Puts a journal's changes into IndexedDB (in one transaction), then removes it; the changes put in */
 async function replayJournal(db: IDBDatabase): Promise<KVBatch | undefined> {
-  const raw = readLocal(JOURNAL_KEY)
-  if (!raw) return undefined
-  let journal: Journal | undefined
-  try {
-    const parsed = JSON.parse(raw) as Journal
-    if (
-      Array.isArray(parsed.entries) &&
-      parsed.entries.every(
-        (e) =>
-          Array.isArray(e) &&
-          typeof e[0] === 'string' &&
-          (typeof e[1] === 'string' || e[1] === null)
-      )
-    )
-      journal = parsed
-  } catch {
-    // (unreadable: nothing to put in)
-  }
+  const journal = savedJournal()
   if (journal) {
     const tx = db.transaction(KV, 'readwrite')
     const kv = tx.objectStore(KV)
@@ -415,11 +375,7 @@ async function replayJournal(db: IDBDatabase): Promise<KVBatch | undefined> {
       else kv.put(value, key)
     await completion(tx)
   }
-  try {
-    localStorage.removeItem(JOURNAL_KEY)
-  } catch {
-    // (put in again next start: the same values)
-  }
+  setJournal(undefined)
   return journal && { clear: journal.clear, entries: journal.entries }
 }
 
@@ -555,10 +511,69 @@ async function readAll(db: IDBDatabase): Promise<[string, string][]> {
   return keys.map((key, i) => [String(key), String(values[i])])
 }
 
-function openDatabase(name: string): Promise<IDBDatabase> {
+/** The active database's own copy, from when it was last left: not read while it is active */
+const ownCopyKey = (dbIndex: string | number) => `extraDatabase_${dbIndex}`
+
+/**
+ * Every entry read on its own, as one that can't be read (`cause`) fails them all. Throws when
+ * there are such entries, unless the app can do without them.
+ */
+async function readEach(
+  db: IDBDatabase,
+  cause: unknown,
+  isSpare?: OpenAppStorageOptions['isSpare']
+): Promise<[string, string][]> {
+  const store = db.transaction(KV, 'readonly').objectStore(KV)
+  const entries = new Map<string, string>()
+  const unread: string[] = []
+  await Promise.all(
+    (await request(store.getAllKeys())).map(
+      (key) =>
+        new Promise<void>((resolve) => {
+          const req = store.get(key)
+          req.onsuccess = () => {
+            entries.set(String(key), String(req.result))
+            resolve()
+          }
+          req.onerror = (event) => {
+            // (else the error ends the transaction, and the reads after it)
+            event.preventDefault()
+            unread.push(String(key))
+            resolve()
+          }
+        })
+    )
+  )
+  const ownCopy = ownCopyKey(entries.get('dbIndex') ?? 1)
+  const missing = unread.filter((key) => key !== ownCopy)
+  if (!missing.length) return [...entries]
+  const names = new Set(missing.map((key) => key.replace(/\d+$/, '#')).sort())
+  const why = `${cause instanceof Error ? cause.message : String(cause)} (${[...names].join(', ')})`
+  if (!isSpare || !missing.every(isSpare)) throw new Error(why)
+  console.error(new Error(`Left out what could not be read: ${why}`))
+  return [...entries]
+}
+
+async function tryAgain<T>(
+  attempt: (isLast: boolean) => Promise<T>
+): Promise<T> {
+  for (const wait of AGAIN_MS)
+    try {
+      return await attempt(false)
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, wait))
+    }
+  return attempt(true)
+}
+
+/** Rejects when it takes too long, or only says so where the caller waits (`onSlow`) */
+function openDatabase(
+  name: string,
+  onSlow?: (error: Error) => void
+): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(
-      () => reject(new Error('Opening took too long')),
+      () => (onSlow ?? reject)(new Error('Opening took too long')),
       OPEN_TIMEOUT_MS
     )
     const fail = (e: unknown) => {
@@ -627,6 +642,16 @@ class IdbBackend implements KVBackend {
     for (const [key, value] of entries)
       if (value === null) kv.delete(key)
       else kv.put(value, key)
+    await completion(tx)
+  }
+  async replace(key: string, from: string, to: string) {
+    const db = await this.connection()
+    const tx = db.transaction(KV, 'readwrite')
+    const kv = tx.objectStore(KV)
+    const saved = kv.get(key)
+    saved.onsuccess = () => {
+      if (saved.result === from) kv.put(to, key)
+    }
     await completion(tx)
   }
   async clearBackup() {

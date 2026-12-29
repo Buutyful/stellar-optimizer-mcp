@@ -10,12 +10,12 @@ import type {
   WeaponKey,
 } from '@genshin-optimizer/gi/consts'
 import {
-  allArtifactSetKeys,
   allCharacterKeys,
   allElementWithPhyKeys,
   allMainStatKeys,
   allSubstatKeys,
   allWeaponKeys,
+  artifactSetKeyOf,
   artMaxLevel,
   artSlotMainKeys,
   validateCharLevelAsc,
@@ -98,6 +98,7 @@ export interface TeamLinkTeamJson {
     swapFrames?: number
     rotations?: 'steady' | number
     countOpener?: boolean
+    playerSkill?: 'pro' | 'normal' | 'casual'
   }
   enemy?: {
     level?: number
@@ -149,6 +150,7 @@ export interface TeamLinkProblem {
     | 'stat'
     | 'number'
     | 'boolean'
+    | 'choice'
     | 'element'
     | 'text'
     | 'url'
@@ -196,6 +198,7 @@ export interface TeamLinkTeam {
     swapFrames?: number
     rotations?: number
     countOpener?: boolean
+    playerSkill?: 'normal' | 'casual'
   }
   enemy?: Pick<
     Team,
@@ -570,7 +573,15 @@ function readTeam(raw: unknown, index: number): TeamLink['teams'][number] {
     } else {
       unused(
         rotation,
-        ['text', 'opener', 'ping', 'swapFrames', 'rotations', 'countOpener'],
+        [
+          'text',
+          'opener',
+          'ping',
+          'swapFrames',
+          'rotations',
+          'countOpener',
+          'playerSkill',
+        ],
         at,
         problems,
         index
@@ -589,6 +600,20 @@ function readTeam(raw: unknown, index: number): TeamLink['teams'][number] {
       }
       const counted = rotation['rotations']
       const countOpener = bool(rotation['countOpener'], `${at}.countOpener`)
+      const skill = rotation['playerSkill']
+      if (
+        skill !== undefined &&
+        skill !== 'pro' &&
+        skill !== 'normal' &&
+        skill !== 'casual'
+      )
+        problem({
+          level: 'warning',
+          code: 'choice',
+          at: `${at}.playerSkill`,
+          value: String(skill),
+          used: 'pro',
+        })
       team.rotation = {
         text: long(rotation['text'], 'text'),
         opener: long(rotation['opener'], 'opener'),
@@ -610,6 +635,9 @@ function readTeam(raw: unknown, index: number): TeamLink['teams'][number] {
           ? { rotations: num(counted, `${at}.rotations`, 1, 6, 1) }
           : {}),
         ...(countOpener ? { countOpener } : {}),
+        ...(skill === 'normal' || skill === 'casual'
+          ? { playerSkill: skill }
+          : {}),
       }
       if (!team.rotation.text) delete team.rotation
     }
@@ -805,16 +833,18 @@ function readBuild(
 
   const arts = isObject(m['artifacts']) ? m['artifacts'] : {}
   const sets: TeamLinkBuild['sets'] = {}
+  const worn: Record<string, number> = {}
   let pieces = 0
-  for (const [key, count] of Object.entries(
+  for (const [written, count] of Object.entries(
     isObject(arts['sets']) ? arts['sets'] : {}
   )) {
-    if (!(allArtifactSetKeys as readonly string[]).includes(key)) {
+    const key = artifactSetKeyOf(written)
+    if (!key) {
       problem({
         level: 'error',
         code: 'set',
-        at: `${at}.artifacts.sets.${key}`,
-        value: key,
+        at: `${at}.artifacts.sets.${written}`,
+        value: written,
       })
       return undefined
     }
@@ -828,14 +858,15 @@ function readBuild(
       problem({
         level: 'error',
         code: 'setCount',
-        at: `${at}.artifacts.sets.${key}`,
+        at: `${at}.artifacts.sets.${written}`,
         value: String(count),
       })
       return undefined
     }
     pieces += count
-    if (count >= 4) sets[key] = 4
-    else if (count >= 2) sets[key] = 2
+    const total = (worn[key] = (worn[key] ?? 0) + count)
+    if (total >= 4) sets[key] = 4
+    else if (total >= 2) sets[key] = 2
     else if (prayer) sets[key] = 1
   }
   if (pieces > 5) {

@@ -63,12 +63,24 @@ export function stygianPhaseName(t: TFunction, key: StygianPhaseKey) {
     stacks2: '2 stacks',
     stacks3: '3 stacks',
     normalMode: 'Normal mode',
+    turtled: 'Turtled up',
+    enragedOnce: 'Enraged once',
+    enraged: 'Enraged State',
   }
   return t(`page_team:enemyEditor.stygian.phase.${key}`, names[key])
 }
 
-/** What sets a phase apart: its RES other than 10% (all 10%: "All 10%") */
-export function StygianResSummary({ res }: { res: StygianRes }) {
+/**
+ * What sets a phase apart: its RES other than 10% (all 10%, or `whole`, to compare phases: "All 10%"
+ * too)
+ */
+export function StygianResSummary({
+  res,
+  whole,
+}: {
+  res: StygianRes
+  whole?: boolean
+}) {
   const { t } = useTranslation('page_team')
   // (the value most elements have: "All 70%" first, then the exceptions)
   const counts = new Map<number | 'immune', number>()
@@ -91,7 +103,7 @@ export function StygianResSummary({ res }: { res: StygianRes }) {
         fontVariantNumeric: 'tabular-nums',
       }}
     >
-      {common !== 10 || !others.length ? (
+      {whole || common !== 10 || !others.length ? (
         <span>
           {t('enemyEditor.stygian.all', {
             defaultValue: 'All {{value}}',

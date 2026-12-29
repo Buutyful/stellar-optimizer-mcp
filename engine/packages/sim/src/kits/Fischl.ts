@@ -4,13 +4,15 @@ import { defineKit } from '../types'
 import {
   GCSIM,
   type NormalHit,
-  type NormalWatcher,
-  newNormalWatcher,
   normalString,
   templateJump,
   turretParticles,
-  watchAction,
 } from './common'
+import {
+  type NormalWatcher,
+  newNormalWatcher,
+  watchAction,
+} from './normalWatcher'
 
 /* Adapted from gcsim (https://github.com/genshinsim/gcsim, AGPLv3), internal/characters/fischl, main as of 2026-11-10. */
 
@@ -117,17 +119,43 @@ function ozTicks(ctx: SimContext, s: FischlState, firstTick: number) {
   ctx.at(firstTick, tick)
 }
 
+/**
+ * C4: the Burst's form ends (its Oz spawns) and Fischl heals 20% of her Max HP, a frame later
+ * (kqmsim burst.go: buffs from the heal are not in Oz's snapshot)
+ */
+function c4Heal(ctx: SimContext) {
+  if (ctx.constellation('Fischl') < 4) return
+  ctx.hit(1, {
+    characterKey: 'Fischl',
+    path: ['_heal', 'constellation4', 'burstRegen'],
+    tag: 'other',
+    element: 'electro',
+    healTargets: ['Fischl'],
+    label: 'Her Pilgrimage of Bleak (C4 heal)',
+  })
+}
+
 /** Oz is on the field */
 const ozUp = (s: FischlState, t: number) => t >= s.ozStart && t < s.ozEnd
 
 /** gcsim's ozActive: set when the skill or burst starts (before Oz spawns) */
 const ozActive = (s: FischlState, t: number) => s.ozPending || ozUp(s, t)
 
+/** E waits for a new Oz no further away than this, rather than recall one about to leave */
+const SOON = 120
+
+/** When E can summon a new Oz: the skill ready, and the one out gone (his last frame) */
+const summonAt = (ctx: SimContext, s: FischlState) =>
+  s.ozPending
+    ? Number.POSITIVE_INFINITY
+    : Math.max(ctx.cooldownReadyAt('skill', 'Fischl'), s.ozEnd - 1)
+
 /**
- * E recalls Oz (the recast) while Oz is out and the skill is still on cooldown, or when written
- * "E[recast]" (gcsim's skill[recast=1]: any Oz out, the Burst's too). Otherwise, with the skill
- * ready, E summons a new Oz once the one out has left (gcsim's ActionReady: no summon while
- * ozActive), e.g. after a Sacrificial reset or with the Burst's Oz still up.
+ * E recalls Oz (the recast) while Oz is out and the skill is still on cooldown, with a new summon
+ * more than 2 s away, or when written "E[recast]" (gcsim's skill[recast=1]: any Oz out, the Burst's
+ * too). Otherwise E summons a new Oz once the skill is ready and the one out has left (gcsim's
+ * ActionReady: no summon while ozActive), e.g. after a Sacrificial reset or with the Burst's Oz
+ * still up.
  */
 const recastMode = (
   ctx: SimContext,
@@ -135,11 +163,19 @@ const recastMode = (
   action: { recast?: boolean }
 ) =>
   ozActive(s, ctx.now) &&
-  (!!action.recast || ctx.cooldownReadyAt('skill', 'Fischl') > ctx.now)
+  (!!action.recast ||
+    (ctx.cooldownReadyAt('skill', 'Fischl') > ctx.now &&
+      summonAt(ctx, s) - ctx.now > SOON))
 
 export const kit = defineKit({
   characterKey: 'Fischl',
   element: 'electro',
+  // (gcsim's oz: from the cast that summons him, ozActive; oz-duration: his frames left)
+  gcsimFields: {
+    oz: (ctx, s: FischlState) => (ozActive(s, ctx.now) ? 1 : 0),
+    'oz-duration': (ctx, s: FischlState) =>
+      ozUp(s, ctx.now) ? s.ozEnd - ctx.now : 0,
+  },
   source: `${GCSIM}/fischl`,
   init: (): FischlState => ({
     ozStart: Number.POSITIVE_INFINITY,
@@ -179,15 +215,18 @@ export const kit = defineKit({
       s.waitedForOz = true
       return Math.max(ctx.now, s.ozEnd - 1)
     }
-    return ozActive(s, ctx.now)
-      ? Math.min(skillReady, Math.max(ctx.now, s.recastReady))
-      : skillReady
+    if (!ozActive(s, ctx.now)) return skillReady
+    const summon = summonAt(ctx, s)
+    const recall = Math.max(ctx.now, s.recastReady)
+    if (summon - recall > SOON) return recall
+    s.waitedForOz = summon > skillReady
+    return summon
   },
   // C6: while Oz is up, it attacks with the active character's normal attacks (gcsim's watcher)
   onPartyAction(
     ctx,
     s: FischlState,
-    actor,
+    _actor,
     action,
     frames,
     normalStarts,
@@ -200,7 +239,7 @@ export const kit = defineKit({
       action,
       frames,
       {
-        delay: ctx.normalAnimationDelay(actor, 'yelan'),
+        delay: 'yelan',
         active: (c) => c.now < s.ozEnd,
         fire: (c) => {
           c.buff('Fischl', ['Fischl', 'lockC6Oz'], 'on', 0, 600, {
@@ -282,7 +321,9 @@ export const kit = defineKit({
           }
         }
         if (action.recast)
-          ctx.note('Fischl: E[recast] with no Oz out summons him (nothing to recall)')
+          ctx.note(
+            'Fischl: E[recast] with no Oz out summons him (nothing to recall)'
+          )
         else if (s.waitedForOz)
           ctx.note(
             'Fischl: E waited for the Oz out to leave before summoning a new one; E[recast] recalls him instead'
@@ -311,6 +352,8 @@ export const kit = defineKit({
       case 'burst': {
         ctx.hit(18, {
           path: ['burst', 'dmg'],
+          blunt: true,
+          poiseDamage: 150,
           tag: 'burst',
           element: 'electro',
           applies: true,
@@ -319,7 +362,7 @@ export const kit = defineKit({
           icdGroup: 'Fischl',
           label: 'Midnight Phantasmagoria',
         })
-        // C4: the extra burst hit, 8 frames in (its heal is not modelled)
+        // C4: the extra burst hit, 8 frames in
         if (ctx.constellation('Fischl') >= 4)
           ctx.hit(8, {
             path: ['constellation4', 'burstAdditionalDmg'],
@@ -339,6 +382,7 @@ export const kit = defineKit({
           if (s.burstOz !== id) return
           s.burstOz = 0
           startOz(c, s, 69, oz)
+          c4Heal(c)
         })
         return {
           cooldown: { key: 'burst', frames: 900 },
@@ -359,14 +403,11 @@ export const kit = defineKit({
     }
   },
   onHit(ctx, s: FischlState, hit) {
-    const isMark = hit.path[0] === '_reaction'
-    const isHyperbloom =
-      hit.path[0] === 'reaction' && hit.path[1] === 'hyperbloom'
-    if (!isMark && !isHyperbloom) return
+    if (hit.path[0] !== '_reaction') return
     const t = hit.t
     // (everything below needs Oz on the field)
     if (t < s.ozStart || t >= s.ozEnd) return
-    const reaction = isMark ? hit.path[1] : 'hyperbloom'
+    const reaction = hit.path[1]
     // Hexerei: Overload gives ATK, Electro-Charged / Lunar-Charged give EM, for 10 s (any member's)
     if (reaction === 'overloaded')
       ctx.buff('Fischl', ['Fischl', 'lockOverload'], 'on', 0, 600)
@@ -413,8 +454,9 @@ export const kit = defineKit({
     // tick 63 frames plus the swap delay after that (gcsim's burstShortOz, from the swap's start)
     if (s.burstOz === 0) return
     s.burstOz = 0
-    ctx.at(1, (c) =>
+    ctx.at(1, (c) => {
       startOz(c, s, 63 + c.swapFrames, ozFrames(c.constellation('Fischl')))
-    )
+      c4Heal(c)
+    })
   },
 })

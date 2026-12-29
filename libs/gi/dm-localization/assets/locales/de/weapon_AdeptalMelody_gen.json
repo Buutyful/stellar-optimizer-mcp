@@ -1,0 +1,32 @@
+{
+  "name": "Schilfrohr im Lied der Jahreszeiten",
+  "description": {},
+  "passiveName": "",
+  "passiveDescription": {
+    "0": {
+      "0": "Verleiht dem Träger beim Anwenden einer Elementarfähigkeit oder Spezialfähigkeit den Effekt „Melodie“, bei dem sich dessen ANG für 20 s um 20 % erhöht.",
+      "1": "Stellt dem Träger, wenn Truppenmitglieder ihren Standardangriff, heftigen Schlag oder Angriff aus dem Fall einsetzen, 2 Pkt. Elementarenergie wieder her und gewährt ihm den Effekt „Harmonie“, bei dem er für 4 s einen Elementar-SCH-Bonus von 20 % auf alle Elemente erhält, 2 s Abklingzeit.",
+      "2": "Verleiht, wenn es sich bei dem Träger um eine Liyue-Figur handelt und diese den Effekt „Melodie“ oder „Harmonie“ erhält, auch den anderen Figuren in der Truppe den entsprechenden Effekt. Keiner der beiden oben genannten Effekte ist stapelbar."
+    },
+    "1": {
+      "0": "Verleiht dem Träger beim Anwenden einer Elementarfähigkeit oder Spezialfähigkeit den Effekt „Melodie“, bei dem sich dessen ANG für 20 s um 25 % erhöht.",
+      "1": "Stellt dem Träger, wenn Truppenmitglieder ihren Standardangriff, heftigen Schlag oder Angriff aus dem Fall einsetzen, 2 Pkt. Elementarenergie wieder her und gewährt ihm den Effekt „Harmonie“, bei dem er für 4 s einen Elementar-SCH-Bonus von 27 % auf alle Elemente erhält, 2 s Abklingzeit.",
+      "2": "Verleiht, wenn es sich bei dem Träger um eine Liyue-Figur handelt und diese den Effekt „Melodie“ oder „Harmonie“ erhält, auch den anderen Figuren in der Truppe den entsprechenden Effekt. Keiner der beiden oben genannten Effekte ist stapelbar."
+    },
+    "2": {
+      "0": "Verleiht dem Träger beim Anwenden einer Elementarfähigkeit oder Spezialfähigkeit den Effekt „Melodie“, bei dem sich dessen ANG für 20 s um 30 % erhöht.",
+      "1": "Stellt dem Träger, wenn Truppenmitglieder ihren Standardangriff, heftigen Schlag oder Angriff aus dem Fall einsetzen, 2 Pkt. Elementarenergie wieder her und gewährt ihm den Effekt „Harmonie“, bei dem er für 4 s einen Elementar-SCH-Bonus von 34 % auf alle Elemente erhält, 2 s Abklingzeit.",
+      "2": "Verleiht, wenn es sich bei dem Träger um eine Liyue-Figur handelt und diese den Effekt „Melodie“ oder „Harmonie“ erhält, auch den anderen Figuren in der Truppe den entsprechenden Effekt. Keiner der beiden oben genannten Effekte ist stapelbar."
+    },
+    "3": {
+      "0": "Verleiht dem Träger beim Anwenden einer Elementarfähigkeit oder Spezialfähigkeit den Effekt „Melodie“, bei dem sich dessen ANG für 20 s um 35 % erhöht.",
+      "1": "Stellt dem Träger, wenn Truppenmitglieder ihren Standardangriff, heftigen Schlag oder Angriff aus dem Fall einsetzen, 2 Pkt. Elementarenergie wieder her und gewährt ihm den Effekt „Harmonie“, bei dem er für 4 s einen Elementar-SCH-Bonus von 41 % auf alle Elemente erhält, 2 s Abklingzeit.",
+      "2": "Verleiht, wenn es sich bei dem Träger um eine Liyue-Figur handelt und diese den Effekt „Melodie“ oder „Harmonie“ erhält, auch den anderen Figuren in der Truppe den entsprechenden Effekt. Keiner der beiden oben genannten Effekte ist stapelbar."
+    },
+    "4": {
+      "0": "Verleiht dem Träger beim Anwenden einer Elementarfähigkeit oder Spezialfähigkeit den Effekt „Melodie“, bei dem sich dessen ANG für 20 s um 40 % erhöht.",
+      "1": "Stellt dem Träger, wenn Truppenmitglieder ihren Standardangriff, heftigen Schlag oder Angriff aus dem Fall einsetzen, 2 Pkt. Elementarenergie wieder her und gewährt ihm den Effekt „Harmonie“, bei dem er für 4 s einen Elementar-SCH-Bonus von 48 % auf alle Elemente erhält, 2 s Abklingzeit.",
+      "2": "Verleiht, wenn es sich bei dem Träger um eine Liyue-Figur handelt und diese den Effekt „Melodie“ oder „Harmonie“ erhält, auch den anderen Figuren in der Truppe den entsprechenden Effekt. Keiner der beiden oben genannten Effekte ist stapelbar."
+    }
+  }
+}

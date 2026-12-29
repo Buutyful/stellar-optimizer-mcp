@@ -14,7 +14,7 @@ import {
   threshold,
 } from '@genshin-optimizer/gi/wr'
 import type { ArtifactBuildData, ArtifactsBySlot } from './common.js'
-import { pruneAll } from './common.js'
+import { pruneAll, unreachableConstraints } from './common.js'
 import {
   artSetPerm,
   exclusionToAllowed,
@@ -150,6 +150,40 @@ describe('common.ts', () => {
       expect(Object.keys(z.arts.base).length).toEqual(2)
       testFormulasEqual({ nodes: [node], arts }, z)
     })
+    test('shares one key across affine nodes that differ only by constant offset', () => {
+      const node = sum(
+        prod(
+          sum(0.1, dynRead('atk'), prod(1500, dynRead('atk_'))),
+          threshold(dynRead('glad'), 2, 1.2, 1)
+        ),
+        prod(
+          sum(0.25, dynRead('atk'), prod(1500, dynRead('atk_'))),
+          threshold(dynRead('clam'), 2, 1.3, 1)
+        )
+      )
+      const z = pruneAll(
+        [node],
+        [Number.NEGATIVE_INFINITY],
+        arts,
+        5,
+        {},
+        { reaffine: true }
+      )
+
+      expect(Object.keys(z.arts.base).length).toEqual(3)
+      testFormulasEqual({ nodes: [node], arts }, z)
+      // Idempotent on a second pass: keeps references identical.
+      const again = pruneAll(
+        z.nodes,
+        [Number.NEGATIVE_INFINITY],
+        z.arts,
+        5,
+        {},
+        { reaffine: true }
+      )
+      expect(again.nodes).toBe(z.nodes)
+      expect(again.arts).toBe(z.arts)
+    })
   })
 })
 
@@ -215,4 +249,38 @@ describe('artSetPerm with slot availability', () => {
       expect(pruned).toEqual(full)
     })
   }
+})
+
+describe('unreachableConstraints', () => {
+  it('names the minimums no build of the pool reaches, from the most each slot gives', () => {
+    const art = (id: string, values: Record<string, number>) => ({
+      id,
+      set: 'Adventurer' as const,
+      values,
+    })
+    const arts: ArtifactsBySlot = {
+      base: { enerRech_: 0.2 },
+      values: {
+        flower: [art('f1', { enerRech_: 0.1 }), art('f2', { critRate_: 0.1 })],
+        plume: [art('p1', { enerRech_: 0.1, critRate_: 0.1 })],
+        sands: [art('s1', { enerRech_: 0.5 })],
+        goblet: [],
+        circlet: [art('c1', { critRate_: 0.3 })],
+      },
+    }
+    const er = sum(1, dynRead('enerRech_'))
+    const cr = dynRead('critRate_')
+    expect(
+      unreachableConstraints(
+        [
+          { value: er, min: 9.99 },
+          { value: er, min: 1.85 },
+          { value: cr, min: 0.45 },
+          { value: cr, min: 0.6 },
+        ],
+        arts
+      )
+    ).toEqual([0, 3])
+    expect(unreachableConstraints([], arts)).toEqual([])
+  })
 })

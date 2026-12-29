@@ -81,6 +81,7 @@ function* teamRotationHitSteps(
     weapons,
     onField,
     bonusStats,
+    ownBonusStats,
   }: {
     /** Artifacts per member (data or real ones); members without an entry use their loadout's */
     arts?: Partial<Record<CharacterKey, ICachedArtifact[]>>
@@ -91,6 +92,8 @@ function* teamRotationHitSteps(
     onField?: CharacterKey
     /** Extra bonus stats per member (`teamOptBonusStats`) */
     bonusStats?: Partial<Record<CharacterKey, BonusStats>>
+    /** Whether the members' own bonus stats count (`teamOptExtraBuffs`) */
+    ownBonusStats?: boolean
   }
 ): Generator<void, Partial<Record<CharacterKey, TeamOptHit[][]>> | undefined> {
   const members = teamOptMembers(database, teamId)
@@ -103,6 +106,7 @@ function* teamRotationHitSteps(
     mainStatAssumptionLevel,
     weapons,
     bonusStats,
+    ownBonusStats,
   })
   const snapshotFor = snapshotReader(source)
   // one team calculation per group of hits (as `teamRotationNodes`), one group at a time: a team's
@@ -110,7 +114,7 @@ function* teamRotationHitSteps(
   const groups = new Map<
     string,
     {
-      excluded: BuffRef[]
+      excluded: readonly BuffRef[]
       states: readonly (BuffRef & { value: string })[]
       active: CharacterKey
       hits: {
@@ -154,6 +158,7 @@ function* teamRotationHitSteps(
       mainStatAssumptionLevel,
       weapons,
       bonusStats,
+      ownBonusStats,
     })
     const team = teamData?.[active]
       ? uiDataForTeam(
@@ -199,7 +204,9 @@ export function attackHitData(
     mainStatAssumptionLevel = 0,
     onField,
     bonusStats,
+    ownBonusStats,
     overrides,
+    rolls = false,
   }: {
     attack: TeamOptAttack
     characterKey: CharacterKey
@@ -208,8 +215,12 @@ export function attackHitData(
     onField?: CharacterKey
     /** Extra bonus stats per member (`teamOptBonusStats`) */
     bonusStats?: Partial<Record<CharacterKey, BonusStats>>
+    /** Whether the members' own bonus stats count (`teamOptExtraBuffs`) */
+    ownBonusStats?: boolean
     /** Other builds than the members' own (KQM theorycrafting's: `kqmTeamOverrides`) */
     overrides?: TeamDataOverrides
+    /** Also the hit's damage without and with a CRIT (`AttackHitData.rolls`) */
+    rolls?: boolean
   }
 ): AttackHitData | undefined {
   const members = teamOptMembers(database, teamId)
@@ -230,6 +241,7 @@ export function attackHitData(
     states: attack.states ?? [],
     mainStatAssumptionLevel,
     bonusStats: overrides?.bonusStats ?? bonusStats,
+    ownBonusStats: overrides?.ownBonusStats ?? ownBonusStats,
   })
   if (!teamData?.[active]) return undefined
   const ui = uiDataForTeam(
@@ -244,22 +256,34 @@ export function attackHitData(
     ...overrides,
     mainStatAssumptionLevel,
     bonusStats: overrides?.bonusStats ?? bonusStats,
+    ownBonusStats: overrides?.ownBonusStats ?? ownBonusStats,
   })
   const view = viewOf(ui)
   const snapshotFor = snapshotReader(source)
   // (the attacker's data with the attack's own layer: the stats shown are the ones its damage
   // takes, never the member's beside them)
   const own = team.data[0]
-  const target = team.child(
-    attackLayer(
-      attack,
-      member.teamChar.hitMode,
-      snapshotFor(characterKey, attack, own, view)
+  const snapshot = snapshotFor(characterKey, attack, own, view)
+  const layered = (hitMode: TeamOptAttack['hitMode']) =>
+    team.child(
+      attackLayer({ ...attack, hitMode }, member.teamChar.hitMode, snapshot)
     )
+  const target = team.child(
+    attackLayer(attack, member.teamChar.hitMode, snapshot)
   )
   const formula = attackFormula(own.display, attack)
   if (!attack.reactionContributors?.length)
-    return { target, hit: formula ? target.get(formula) : undefined }
+    return {
+      target,
+      hit: formula ? target.get(formula) : undefined,
+      ...(rolls &&
+        formula && {
+          rolls: {
+            normal: layered('hit').get(formula).value,
+            crit: layered('critHit').get(formula).value,
+          },
+        }),
+    }
   // (a shared reaction's damage is ranked from each contributor's own data)
   const contributions = reactionContributions(
     view,
@@ -288,10 +312,22 @@ export function attackHitData(
       }
     }
   )
+  // (shared: no contributor's hit a CRIT, or every one's)
+  const ranked = (hitMode: TeamOptAttack['hitMode']) =>
+    team.get(
+      rankedReactionNode(
+        contributions,
+        { ...attack, hitMode },
+        member.teamChar.hitMode
+      )
+    ).value
   return {
     target,
     hit,
     shared: { contributors, own: formula ? target.get(formula) : undefined },
+    ...(rolls && {
+      rolls: { normal: ranked('hit'), crit: ranked('critHit') },
+    }),
   }
 }
 
@@ -309,6 +345,8 @@ export interface AttackHitData {
     contributors: { characterKey: CharacterKey; damage: number }[]
     own: CalcResult | undefined
   }
+  /** With `rolls`: the hit's damage without a CRIT and with one (equal for one that cannot CRIT) */
+  rolls?: { normal: number; crit: number }
 }
 
 /**
@@ -369,6 +407,38 @@ export function momentTargets(
   return out
 }
 
+export type DamageRoll = { damage: number; probability: number }
+
+/** A hit's damage without a CRIT and with one, each as likely as its average damage says */
+export function critRolls(
+  base: number | undefined,
+  crit: number | undefined,
+  average: number | undefined
+): DamageRoll[] | undefined {
+  if (
+    typeof base !== 'number' ||
+    typeof crit !== 'number' ||
+    typeof average !== 'number'
+  )
+    return undefined
+  const chance =
+    crit === base
+      ? 0
+      : Math.max(0, Math.min(1, (average - base) / (crit - base)))
+  const rolls: DamageRoll[] = []
+  if (chance < 1) rolls.push({ damage: base, probability: 1 - chance })
+  if (chance > 0) rolls.push({ damage: crit, probability: chance })
+  return finiteRolls(rolls)
+}
+
+const finiteRolls = (rolls: DamageRoll[]) =>
+  rolls.length &&
+  rolls.every(
+    (r) => Number.isFinite(r.damage) && Number.isFinite(r.probability)
+  )
+    ? rolls
+    : undefined
+
 /** Damage rolls for mechanics with damage thresholds. Shared reactions roll each
  * contributor independently, exactly as the rotation objective does. */
 export function attackDamageOutcomes(
@@ -378,7 +448,7 @@ export function attackDamageOutcomes(
   characterKey: CharacterKey,
   attack: TeamOptAttack,
   overrides: TeamDataOverrides = {}
-): { damage: number; probability: number }[] | undefined {
+): DamageRoll[] | undefined {
   const member = teamOptMembers(database, teamId).find(
     (m) => m.characterKey === characterKey
   )
@@ -412,43 +482,26 @@ export function attackDamageOutcomes(
       snapshotFor,
       source
     )
-  const rolls: { damage: number; probability: number }[] = []
-  if (attack.reactionContributors?.length) {
-    reactionAttackNode(
-      view,
-      characterKey,
-      { ...attack, hitMode: 'avgHit' },
-      member.teamChar.hitMode,
-      snapshotFor,
-      source,
-      (damage, probability) => {
-        const d = value(damage),
-          p = value(probability)
-        if (typeof d === 'number' && typeof p === 'number' && p > 0)
-          rolls.push({ damage: d, probability: p })
-      }
+  if (!attack.reactionContributors?.length)
+    return critRolls(
+      value(nodeFor('hit')),
+      value(nodeFor('critHit')),
+      value(nodeFor('avgHit'))
     )
-  } else {
-    const base = value(nodeFor('hit')),
-      crit = value(nodeFor('critHit')),
-      average = value(nodeFor('avgHit'))
-    if (
-      typeof base !== 'number' ||
-      typeof crit !== 'number' ||
-      typeof average !== 'number'
-    )
-      return undefined
-    const chance =
-      crit === base
-        ? 0
-        : Math.max(0, Math.min(1, (average - base) / (crit - base)))
-    if (chance < 1) rolls.push({ damage: base, probability: 1 - chance })
-    if (chance > 0) rolls.push({ damage: crit, probability: chance })
-  }
-  return rolls.length &&
-    rolls.every(
-      (r) => Number.isFinite(r.damage) && Number.isFinite(r.probability)
-    )
-    ? rolls
-    : undefined
+  const rolls: DamageRoll[] = []
+  reactionAttackNode(
+    view,
+    characterKey,
+    { ...attack, hitMode: 'avgHit' },
+    member.teamChar.hitMode,
+    snapshotFor,
+    source,
+    (damage, probability) => {
+      const d = value(damage),
+        p = value(probability)
+      if (typeof d === 'number' && typeof p === 'number' && p > 0)
+        rolls.push({ damage: d, probability: p })
+    }
+  )
+  return finiteRolls(rolls)
 }

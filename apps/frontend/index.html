@@ -217,6 +217,21 @@
         color: rgba(236, 229, 216, 0.84);
         font-size: 17px;
         letter-spacing: 0.005em;
+        max-width: 34em;
+      }
+      /* (put there when the app doesn't come: libs/gi/usage/src/early.ts) */
+      .boot-tag button {
+        display: block;
+        margin: 18px auto 0;
+        padding: 9px 20px;
+        border: 0;
+        border-radius: 999px;
+        color: #08080a;
+        background: #ece5d8;
+        font: inherit;
+        font-size: 15px;
+        font-weight: 600;
+        cursor: pointer;
       }
       .boot-more {
         position: relative;
@@ -316,5 +331,11 @@
         </noscript>
       </main>
     </div>
+    <script>
+      // The scripts find each other through an import map, which older browsers don't read
+      if (!HTMLScriptElement.supports || !HTMLScriptElement.supports('importmap'))
+        document.querySelector('.boot-tag').textContent =
+          'This browser is too old to run it. It needs Safari 16.4, Chrome 111, Firefox 114 or newer.'
+    </script>
   </body>
 </html>

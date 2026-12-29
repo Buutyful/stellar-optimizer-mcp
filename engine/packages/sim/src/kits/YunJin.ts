@@ -2,9 +2,11 @@ import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import type { SimContext, SimCountedBuff, SimHit } from '../types'
 import { defineKit } from '../types'
 import {
+  enemyHitlag,
   GCSIM,
   type NormalHit,
   normalString,
+  rotationBuffsOf,
   shieldMarker,
   templateJump,
   withHitlag,
@@ -84,6 +86,7 @@ export const kit = defineKit({
   characterKey: 'YunJin',
   element: 'geo',
   source: `${GCSIM}/yunjin`,
+  simOnlyBuffs: rotationBuffsOf('YunJin', { c4: 4 }),
   init: (): YunJinState => ({ formationUntil: -1, stacks: new Map() }),
   // C6: a member under the Formation (stacks left) has Normal ATK SPD +12%
   normalAttackSpeed: (ctx, s: YunJinState, attacker) =>
@@ -137,6 +140,7 @@ export const kit = defineKit({
           icd: 'PoleExtraAttack',
           label: 'Charged Attack',
         })
+        enemyHitlag(ctx, 25)
         return {
           frames: 59,
           framesInto: { skill: 58, burst: 58, dash: 29, jump: 29, swap: 57 },

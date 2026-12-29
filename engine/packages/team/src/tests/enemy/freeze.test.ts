@@ -118,7 +118,7 @@ it('expires an unused Layla C4 on the recipient clock without letting skill dama
     },
     act: () => ({ frames: 1 }),
   }
-  const sim = run('Layla E W11', {
+  const sim = run('Layla E -> Kaeya W11', {
     members: ['Layla', 'Kaeya'],
     constellations: { Layla: 6 },
     kits: { Layla: kitModels.Layla, Kaeya: probe },
@@ -135,15 +135,12 @@ it('expires an unused Layla C4 on the recipient clock without letting skill dama
 
 it('targets Ganyu shards once per mark interval and models only collateral hits between them', () => {
   expect(annulusHitChance(0.5, 9.5, 2 + 2.5, 2.4)).toBeCloseTo(2 / 9)
-  const sim = run('Ganyu Q W17', { members: ['Ganyu'] })
+  // (a second Cryo member: alone, Ganyu's 7.4 Enlightened Burst rains giant shards instead)
+  const sim = run('Ganyu Q W17', { members: ['Ganyu', 'Rosaria'] })
   const hits = sim.hits.filter((h) => h.label === 'Celestial Shower')
   expect(hits).toHaveLength(18)
   expect(hits[0].t).toBe(130)
-  expect(
-    hits.every((h) =>
-      h.statSnapshots?.some((s) => s.stat === 'atk' && s.t === 0)
-    )
-  ).toBe(true)
+  expect(hits.every((h) => h.snapshotT === 0)).toBe(true)
 })
 it('applies Omen during Mona’s intact bubble and keeps Frozen damage from popping it early', () => {
   const sim = run('Mona Q W15', {

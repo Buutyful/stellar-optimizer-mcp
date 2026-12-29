@@ -20,6 +20,12 @@ export {
   splitScaleDmgNode,
   stellarTalentDmgNode,
 } from './characters/dataUtil'
+export {
+  betaKits,
+  type EnlightenedType,
+  enlightened,
+  enlightenedTypes,
+} from './characters/enlightened'
 export type { TravelerFormulas } from './characters/traveler'
 export { charData } from './charData'
 export type {
@@ -49,6 +55,7 @@ export {
   inactiveCharBuff,
   nonStackBuff,
 } from './sheetUtil'
+export type { WeaponChoice } from './weaponChoices'
 export { weaponFormulas } from './weapons'
 export { dataObjForWeaponSheet } from './weapons/dataUtil'
 export { reactionFormulas, resonanceFormulas }

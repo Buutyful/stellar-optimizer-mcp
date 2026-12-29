@@ -4,7 +4,11 @@ import {
   upgradeConstellationModes,
   withRotationEnergy,
 } from '@genshin-optimizer/engine/energy'
-import { TeamOptCancelled } from '@genshin-optimizer/engine/optimizers/team'
+import {
+  TeamOptCancelled,
+  TeamOptSettingsError,
+} from '@genshin-optimizer/engine/optimizers/team'
+import { isSacrificialWeapon } from '@genshin-optimizer/engine/sim'
 import type { KqmPlayed } from '@genshin-optimizer/engine/team'
 import {
   playedAttackStates,
@@ -16,7 +20,7 @@ import { defaultTeamOptKqm } from '@genshin-optimizer/gi/db'
 import type { KqmRunRequest } from './kqm'
 import { kqmMemberConstellation, kqmMemberStandard } from './kqmSettings'
 import { ticker } from './kqmSpace'
-import type { KqmRunArgs } from './kqmTypes'
+import type { KqmBuild, KqmRunArgs } from './kqmTypes'
 
 /**
  * A KQM run's settings: the team's members and KQM options, the rotation as played (replayed when
@@ -72,11 +76,14 @@ export function createKqmRunSettings({
   const attacksNow = () => played.value?.attacks ?? teamOpt.attacks
   const rotationTimeNow = () =>
     played.value?.rotationTime ?? teamOpt.rotationTime
+  /** Not rounded to 0.1 s: for comparing damage per second between plays */
+  const exactTimeNow = () => played.value?.exactTime ?? rotationTimeNow()
   // the calculator's settings as they fit the team now (members, rotation time, constellations
   // may have changed since they were saved)
   const calculatorFor = (
     rotationTime: number | undefined,
-    simulation = played.value
+    simulation = played.value,
+    asPlayed = false
   ) => {
     if (kqm.energySource !== 'calculator' || !kqm.energyCalculator)
       return undefined
@@ -90,11 +97,7 @@ export function createKqmRunSettings({
       teamOpt.onField ?? keys[0],
       kqmCons
     )
-    const energy =
-      simulation?.energy &&
-      (isRefit || simulation.energyRotationTime !== undefined)
-        ? simulation.energy
-        : undefined
+    const energy = isRefit || asPlayed ? simulation?.energy : undefined
     return {
       ...(energy
         ? withRotationEnergy(synced, keys, energy)
@@ -111,13 +114,47 @@ export function createKqmRunSettings({
   const calculator = {
     value: calculatorFor(played.value?.energyRotationTime ?? rotationTimeNow()),
   }
+  const calculators = new WeakMap<
+    KqmPlayed,
+    Map<boolean, ReturnType<typeof calculatorFor>>
+  >()
+  /**
+   * The calculator's settings for a team on a play (absent: the play now). With a Sacrificial
+   * weapon its inputs are the play's own, whose Energy leaves the resets out.
+   */
+  const calculatorOn = (
+    state: Partial<Record<CharacterKey, KqmBuild>>,
+    simulation?: KqmPlayed
+  ) => {
+    const asPlayed = Object.values(state).some((b) =>
+      isSacrificialWeapon(b.weapon.key)
+    )
+    const play = simulation ?? played.value
+    if (!play || (!simulation && !asPlayed)) return calculator.value
+    let known = calculators.get(play)
+    if (!known) calculators.set(play, (known = new Map()))
+    if (!known.has(asPlayed))
+      known.set(
+        asPlayed,
+        calculatorFor(
+          play.energyRotationTime ??
+            (simulation ? simulation.rotationTime : rotationTimeNow()),
+          play,
+          asPlayed
+        )
+      )
+    return known.get(asPlayed)
+  }
   if (kqm.energySource === 'calculator') {
     if (!calculator.value)
-      throw new Error(
+      throw new TeamOptSettingsError(
         'Configure the ER calculator before generating KQM builds.'
       )
     const estimate = calculateEnergyRecharge(keys, calculator.value)
-    if (estimate.errors.length) throw new Error(estimate.errors.join(' '))
+    if (estimate.errors.length)
+      throw new TeamOptSettingsError(
+        `In the ER calculator: ${estimate.errors.join(' ')}`
+      )
   }
 
   // KQM Theorycrafting is the KQM standard for the whole team: every member gets a KQM build
@@ -128,6 +165,8 @@ export function createKqmRunSettings({
     attacksNow,
     calculator,
     calculatorFor,
+    calculatorOn,
+    exactTimeNow,
     isRefit,
     keys,
     kqm,

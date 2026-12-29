@@ -90,7 +90,9 @@ export class DataEntryBase<
     if (!data) return
     this.data = data
     this.setCached(this.data)
-    this.listeners = []
+  }
+  copyCacheFrom(other: this) {
+    this.data = other.data
   }
   clearStorage() {
     this.database.storage.remove(this.toStorageKey())
@@ -100,6 +102,7 @@ export class DataEntryBase<
   }
 
   trigger(reason: TriggerString, object?: unknown) {
+    this.database.changes++
     this.listeners.forEach((cb) => cb(reason, object as CacheValue))
   }
   follow(callback: Callback<CacheValue>) {

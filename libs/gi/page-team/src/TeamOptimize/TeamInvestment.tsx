@@ -1,8 +1,11 @@
-import { InfoTooltipInline } from '@genshin-optimizer/common/ui'
-import type {
-  KqmBuild,
-  KqmResult,
-} from '@genshin-optimizer/engine/optimizers/kqm'
+import { section } from '@genshin-optimizer/common/react-util'
+import {
+  CardThemed,
+  Fold,
+  InfoTooltipInline,
+  ModalWrapper,
+} from '@genshin-optimizer/common/ui'
+import type { KqmResult } from '@genshin-optimizer/engine/optimizers/kqm'
 import { kqmTalentLevel } from '@genshin-optimizer/engine/optimizers/kqm'
 import type {
   ConsRotationHint,
@@ -34,17 +37,20 @@ import {
   simulateRotation,
 } from '@genshin-optimizer/engine/sim'
 import type { TeamOptMember } from '@genshin-optimizer/engine/team'
-import { teamOptBonusStats } from '@genshin-optimizer/engine/team'
-import { characterAsset, weaponAsset } from '@genshin-optimizer/gi/assets'
-import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import {
-  allTravelerKeys,
+  memberCharacter,
+  teamOptExtraBuffs,
+} from '@genshin-optimizer/engine/team'
+import { characterAsset, weaponAsset } from '@genshin-optimizer/gi/assets'
+import type { CharacterKey, WeaponKey } from '@genshin-optimizer/gi/consts'
+import {
   charKeyToLocGenderedCharKey,
   signatureWeapons,
 } from '@genshin-optimizer/gi/consts'
 import type { TeamOpt } from '@genshin-optimizer/gi/db'
 import { defaultTeamOptKqm } from '@genshin-optimizer/gi/db'
 import { useDatabase, useDBMeta, useTeam } from '@genshin-optimizer/gi/db-ui'
+import { useSimText } from '@genshin-optimizer/gi/i18n'
 import { getCharEle, getCharStat } from '@genshin-optimizer/gi/stats'
 import { giCtaSx, giTokens } from '@genshin-optimizer/gi/theme'
 import type { InvestmentChartData } from '@genshin-optimizer/gi/ui'
@@ -53,17 +59,13 @@ import {
   bentoActionTileSx,
   bentoTileInSx,
   bentoTileSx,
-  CardImageDialog,
   CharacterName,
-  COMPARE_CHART_HEIGHT,
-  COMPARE_CHART_WIDTH,
   kqmCardFace,
   MemberArt,
-  renderInvestmentChart,
-  safeName,
   TILE,
   WeaponName,
 } from '@genshin-optimizer/gi/ui'
+import { countRun } from '@genshin-optimizer/gi/usage'
 import AutoAwesomeRoundedIcon from '@mui/icons-material/AutoAwesomeRounded'
 import ChevronRightRoundedIcon from '@mui/icons-material/ChevronRightRounded'
 import EditNoteRoundedIcon from '@mui/icons-material/EditNoteRounded'
@@ -79,79 +81,87 @@ import {
   Button,
   ButtonBase,
   Checkbox,
-  Collapse,
-  Divider,
   FormControlLabel,
   IconButton,
   LinearProgress,
-  Popover,
   Skeleton,
   Tooltip,
   Typography,
 } from '@mui/material'
 import {
   Fragment,
+  type Ref,
   startTransition,
   useCallback,
   useEffect,
+  useImperativeHandle,
   useMemo,
   useRef,
   useState,
 } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useAgentInvestmentPanel } from '../agent/investmentPanel'
+import { picturedGameMode } from '../Enemy/gameMode'
+import { whenIdle } from '../whenIdle'
+import { ComboRotations, ConsRotations } from './ConsRotations'
+import { CopiesCalculator } from './CopiesCalculator'
 import {
-  type ComboRotation,
-  ComboRotations,
-  ConsRotations,
-  type ConsRotationTexts,
+  type ConsPoint,
+  comparisonScorer,
+  dpsOf,
+  energyRelief,
+  FREE_FIVE_STARS,
+  type InvestmentCap,
+  type InvestmentEval,
+  type InvestmentPath,
+  type InvestmentPlan,
+  type InvestmentPlanProgress,
+  type InvestmentState,
+  investmentScope,
+  investmentStateKey,
+  kqmInvestmentConcurrency,
+  MAX_CONS,
+  type MemberPoints,
+  planInvestments,
+  startInvestment,
+} from './consInvestment'
+import type { ComboRotation, ConsRotationTexts } from './consRotationTexts'
+import {
   comboRotationOf,
   consRotationOf,
   readComboRotations,
   readConsRotations,
   writeComboRotations,
   writeConsRotations,
-} from './ConsRotations'
-import { CopiesCalculator } from './CopiesCalculator'
-import {
-  type ConsPoint,
-  dpsOf,
-  energyRelief,
-  evaluateInventoryInvestment,
-  type InvestmentEval,
-  type InvestmentPath,
-  type InvestmentPlan,
-  type InvestmentPlanProgress,
-  type InvestmentState,
-  investmentStateKey,
-  kqmInvestmentConcurrency,
-  planInvestments,
-  refitConstellations,
-} from './consInvestment'
+} from './consRotationTexts'
+import { useFailureText } from './failureText'
 import { formatGain, formatRateFull } from './format'
-import { betaOf, shareStamp } from './KqmShareMenu'
+import { InvestmentLimitCells, limitColumns } from './InvestmentMemberLimits'
+import { betaOf, InvestmentPicture, shareStamp } from './KqmShareMenu'
 import { kqmStandardText } from './KqmStandard'
 import { MemberAvatar } from './MemberAvatar'
+import { DialogHead, floatSx, OptionTile, TileNote } from './OptionTile'
+import { shownLength, usePacedPlay } from './rotationLength'
 import {
   kqmRunRotation,
   teamRunRotation,
   useMemberNames,
 } from './rotationReplay'
+import type { RunFailure } from './runFailure'
+import { loggedFailure, whyOf } from './runFailure'
 import {
-  capsLabelSx,
   focusSx,
   hairline,
   insetSx,
   numSx,
   Panel,
   quickSx,
+  smallLabelSx,
   tokens,
   type,
 } from './ui'
 
-const FREE_FIVE_STARS = new Set<string>([...allTravelerKeys, 'Aloy'])
 const BUDGET_PRESETS = [1, 2, 3, 4, 6] as const
-const MAX_CONS = 6
 
 const isPullableFiveStar = (ck: CharacterKey) =>
   getCharStat(ck).rarity === 5 && !FREE_FIVE_STARS.has(ck)
@@ -163,17 +173,19 @@ type AutoRotationMap = Partial<
   Record<CharacterKey, Partial<Record<number, string>>>
 >
 
-interface CachedInvestment {
-  /** Evaluated states keyed by `${stateKey}::${modeTag}` */
-  evals: Map<string, InvestmentEval>
-  /** Discovered winning auto-adapted rotations per member/constellation */
+interface SavedPlan {
+  plan: InvestmentPlan
+  configKey: string
   autoRotations: AutoRotationMap
+}
+
+interface CachedInvestment {
+  context?: string
+  evals: Map<string, InvestmentEval>
+  last?: SavedPlan
+  preset?: SavedPlan
   /** Inventory mode: each member's Energy Recharge target with no copy added */
   baseEnergy?: Partial<Record<CharacterKey, number>>
-  last?: {
-    plan: InvestmentPlan
-    configKey: string
-  }
 }
 
 const resultCache = new WeakMap<object, CachedInvestment>()
@@ -181,11 +193,17 @@ const resultCache = new WeakMap<object, CachedInvestment>()
 function cacheFor(subject: object): CachedInvestment {
   let hit = resultCache.get(subject)
   if (!hit) {
-    hit = { evals: new Map(), autoRotations: {} }
+    hit = { evals: new Map() }
     resultCache.set(subject, hit)
   }
   return hit
 }
+
+/** The state as it was when it holds the same: the page isn't drawn again for it */
+const unlessSame =
+  <T,>(next: T) =>
+  (last: T): T =>
+    JSON.stringify(last) === JSON.stringify(next) ? last : next
 
 export interface TeamInvestmentProps {
   teamId: string
@@ -196,6 +214,7 @@ export interface TeamInvestmentProps {
   rotationTime?: number
   disabled?: boolean
   anchorId?: string
+  shareRef?: Ref<() => void>
 }
 
 /**
@@ -204,7 +223,7 @@ export interface TeamInvestmentProps {
  * signature weapon refinements, and optional conditional alternative rotations, streaming results live
  * from the parallel worker pool with zero layout shift.
  */
-export function TeamInvestment({
+export const TeamInvestment = section(function TeamInvestment({
   teamId,
   members,
   mode,
@@ -213,15 +232,17 @@ export function TeamInvestment({
   rotationTime,
   disabled = false,
   anchorId,
+  shareRef,
 }: TeamInvestmentProps) {
   const { t, i18n } = useTranslation([
     'page_team',
     'charNames_gen',
     'weaponNames_gen',
   ])
+  const simText = useSimText()
   const database = useDatabase()
   const { gender } = useDBMeta()
-  const team = useTeam(teamId)
+  const rotDoc = useTeam(teamId, (team) => team?.rotationDocuments?.[mode])
   const names = useMemberNames(members)
 
   const kqmResult = mode === 'kqm' ? (result as KqmResult) : undefined
@@ -242,18 +263,18 @@ export function TeamInvestment({
       t(`charNames_gen:${charKeyToLocGenderedCharKey(ck, gender)}`),
     [t, gender]
   )
+  /** Who misses a requirement, after its label (": Sandrone, Alyosha") */
+  const unmetWho = useCallback(
+    (members?: readonly CharacterKey[]) =>
+      members?.length ? `: ${members.map(charName).join(', ')}` : '',
+    [charName]
+  )
 
   const baseConsSig = keys
     .map((k) => {
       if (kqmResult) return kqmResult.constellations[k] ?? 0
       const m = members.find((x) => x.characterKey === k)
-      if (!m) return 0
-      return (
-        (m.isTc
-          ? database.buildTcs.get(m.loadoutDatum.buildTcId)?.character
-              ?.constellation
-          : database.chars.get(k)?.constellation) ?? 0
-      )
+      return (m && memberCharacter(database, m)?.constellation) ?? 0
     })
     .join(',')
   const baseCons = useMemo(
@@ -288,32 +309,72 @@ export function TeamInvestment({
       ? (kqmResult?.played?.rotationTime ?? rotationTime)
       : (invResult?.rotationTime ?? rotationTime)
 
-  const basePoint = useMemo(
-    (): ConsPoint => ({
+  const { pace: basePace } = usePacedPlay(
+    mode === 'kqm' ? kqmResult?.played : invResult
+  )
+  const baseLength = shownLength(baseSeconds, basePace)
+
+  const basePoint = useMemo((): ConsPoint => {
+    const unmetMembers = keys.filter((k) => {
+      const er = kqmResult?.energyRecharge[k]
+      return (
+        !!result.after.unmet[k]?.length ||
+        (!!er && er.value + 1e-6 < er.minimum)
+      )
+    })
+    return {
       team: result.after.total,
+      unmet: unmetMembers.length > 0,
+      ...(unmetMembers.length && { unmetMembers }),
       members: result.after.members,
       seconds: baseSeconds,
+      pace: basePace,
       builds: kqmResult?.builds ?? {},
-    }),
-    [result, baseSeconds, kqmResult]
-  )
+    }
+  }, [result, baseSeconds, basePace, kqmResult, keys])
   const baseDps = dpsOf(basePoint)
 
+  /** The 5★ each member's refinements are pulled on (Options): undefined its signature, null none */
+  const [pullWeapons, setPullWeapons] = useState<
+    Partial<Record<CharacterKey, WeaponKey | null>>
+  >({})
+  /** Each member's highest constellation and refinement pulled for (Options) */
+  const [caps, setCaps] = useState<
+    Partial<Record<CharacterKey, InvestmentCap>>
+  >({})
+  const pullWeaponOf = useCallback(
+    (ck: CharacterKey) =>
+      pullWeapons[ck] === null
+        ? undefined
+        : (pullWeapons[ck] ?? signatureWeapons[ck]),
+    [pullWeapons]
+  )
+  /** The weapons chosen in place of a signature, as the comparison's runs take them */
+  const chosenWeapons = useMemo(() => {
+    const chosen: Partial<Record<CharacterKey, WeaponKey>> = {}
+    for (const ck of keys) {
+      const key = pullWeapons[ck]
+      if (key && key !== signatureWeapons[ck]) chosen[ck] = key
+    }
+    return chosen
+  }, [keys, pullWeapons])
   const baseSig = useMemo(
     () =>
       keys.map((k, i) => {
         const w = baseWeapons[i]
-        return w && w.key === signatureWeapons[k] ? w.refinement : 0
+        return w && w.key === pullWeaponOf(k) ? w.refinement : 0
       }),
-    [keys, baseWeapons]
+    [keys, baseWeapons, pullWeaponOf]
   )
   const sigAvailable = useMemo(
     () =>
       keys.map(
         (k, i) =>
-          !!signatureWeapons[k] && isPullableFiveStar(k) && baseSig[i] < 5
+          !!pullWeaponOf(k) &&
+          (isPullableFiveStar(k) || !!chosenWeapons[k]) &&
+          baseSig[i] < 5
       ),
-    [keys, baseSig]
+    [keys, baseSig, pullWeaponOf, chosenWeapons]
   )
 
   const hasAnyFourStarRoom = useMemo(
@@ -357,6 +418,8 @@ export function TeamInvestment({
   useEffect(() => {
     if (lastTeamKey.current === teamKey) return
     lastTeamKey.current = teamKey
+    setPullWeapons({})
+    setCaps({})
     setIncluded(defaultIncluded)
     setIncludeFourStars(
       [...defaultIncluded].some((k) => getCharStat(k).rarity === 4)
@@ -364,7 +427,6 @@ export function TeamInvestment({
   }, [teamKey, defaultIncluded])
 
   // Conditional alternative rotations (persisted per team and tab scope)
-  const rotDoc = team?.rotationDocuments?.[mode]
   const teamText = rotDoc?.UseAttacks === '1' ? '' : (rotDoc?.Text ?? '')
 
   const [rotationsOf, setRotationsOf] = useState<
@@ -378,15 +440,19 @@ export function TeamInvestment({
     readComboRotations(database, teamId, mode)
   )
   const [autoRotations, setAutoRotations] = useState<AutoRotationMap>(() => ({
-    ...cacheFor(result).autoRotations,
+    ...cacheFor(result).last?.autoRotations,
   }))
   useEffect(() => {
-    setRotationsOf(
-      Object.fromEntries(
-        keys.map((k) => [k, readConsRotations(database, teamId, k, mode)])
+    startTransition(() => {
+      setRotationsOf(
+        unlessSame(
+          Object.fromEntries(
+            keys.map((k) => [k, readConsRotations(database, teamId, k, mode)])
+          )
+        )
       )
-    )
-    setCombosState(readComboRotations(database, teamId, mode))
+      setCombosState(unlessSame(readComboRotations(database, teamId, mode)))
+    })
   }, [database, teamId, mode, keys])
 
   const setRotations = (ck: CharacterKey, next: ConsRotationTexts) => {
@@ -443,7 +509,7 @@ export function TeamInvestment({
       frameData: {},
       names,
     }
-  }, [mode, database, gender, i18n, teamId, teamText, names])
+  }, [mode, database, gender, i18n, teamId, teamText, names, rotDoc])
 
   const memberHintsMap = useMemo(
     () =>
@@ -456,40 +522,74 @@ export function TeamInvestment({
     [keys, baseCons]
   )
 
-  const verifiedSuggestions = useMemo(() => {
-    const out: Partial<
-      Record<CharacterKey, Partial<Record<number, ConsRotationSuggestion[]>>>
-    > = {}
-    if (!teamText.trim()) return out
-    const simCtx = {
-      members: keys,
-      constellations: baseConsMap,
-      opener: savedRotMeta.opener,
-      timing: savedRotMeta.timing,
-      frameData: savedRotMeta.frameData,
-    }
-    for (const ck of keys) {
-      for (const hint of memberHintsMap[ck] ?? []) {
-        if (!isAutoAdaptableHint(hint)) continue
-        try {
-          const suggs = suggestConstellationRotations(
-            teamText,
-            names,
-            ck,
-            hint.cons,
-            simCtx
-          )
-          if (suggs.length) {
-            out[ck] ??= {}
-            out[ck]![hint.cons] = suggs
+  const suggestionsFor = useMemo(() => {
+    const memo = new Map<string, ConsRotationSuggestion[]>()
+    return (ck: CharacterKey, cons: number) => {
+      const key = ck + cons
+      const cached = memo.get(key)
+      if (cached) return cached
+      const hint = memberHintsMap[ck]?.find((h) => h.cons === cons)
+      if (!hint || !isAutoAdaptableHint(hint) || !teamText.trim()) return []
+      try {
+        const suggestions = suggestConstellationRotations(
+          teamText,
+          names,
+          ck,
+          cons,
+          {
+            members: keys,
+            constellations: baseConsMap,
+            opener: savedRotMeta.opener,
+            timing: savedRotMeta.timing,
+            frameData: savedRotMeta.frameData,
           }
-        } catch {
-          // ignore if simulation context isn't available
-        }
+        )
+        memo.set(key, suggestions)
+        return suggestions
+      } catch (error) {
+        console.error(error)
+        memo.set(key, [])
+        return []
       }
     }
-    return out
   }, [teamText, keys, baseConsMap, savedRotMeta, memberHintsMap, names])
+
+  // (each is a few simulations: one at a time when idle, never while the page is drawn)
+  const [unsuggested, setUnsuggested] = useState<{
+    of: typeof suggestionsFor
+    hints: ReadonlySet<string>
+  }>()
+  useEffect(() => {
+    const due = keys.flatMap((ck) =>
+      (memberHintsMap[ck] ?? [])
+        .filter(isAutoAdaptableHint)
+        .map((hint) => [ck, hint.cons] as const)
+    )
+    const hints = new Set<string>()
+    let cancel: (() => void) | undefined
+    const next = () => {
+      const hint = due.shift()
+      if (!hint) {
+        if (hints.size)
+          startTransition(() => setUnsuggested({ of: suggestionsFor, hints }))
+        return
+      }
+      const [ck, cons] = hint
+      if (!suggestionsFor(ck, cons).length) hints.add(ck + cons)
+      cancel = whenIdle(next, 2000)
+    }
+    if (due.length) cancel = whenIdle(next, 2000)
+    return () => cancel?.()
+  }, [suggestionsFor, keys, memberHintsMap])
+  const hasSuggestions = useCallback(
+    (ck: CharacterKey, hint: ConsRotationHint) =>
+      isAutoAdaptableHint(hint) &&
+      !(
+        unsuggested?.of === suggestionsFor &&
+        unsuggested.hints.has(ck + hint.cons)
+      ),
+    [unsuggested, suggestionsFor]
+  )
 
   const previewSimFor = useCallback(
     (ck: CharacterKey) => (cons: number, text: string) => {
@@ -509,6 +609,7 @@ export function TeamInvestment({
           repeats: 2,
           keep: 'middle',
           swapFrames: savedRotMeta.timing?.swapFrames,
+          playerSkill: savedRotMeta.timing?.playerSkill,
           frameData: savedRotMeta.frameData,
         })
         return {
@@ -599,7 +700,7 @@ export function TeamInvestment({
               ...builds,
               characters: { [ck]: { constellation: cons } },
               mainStatAssumptionLevel: setup.assumeMaxMain ? 20 : 0,
-              bonusStats: teamOptBonusStats(setup, keys),
+              ...teamOptExtraBuffs(setup, keys),
             },
             gear,
             saved,
@@ -653,42 +754,20 @@ export function TeamInvestment({
     (
       inc: Set<CharacterKey>,
       withSig: boolean,
-      with4: boolean
-    ): {
-      effective: boolean[]
-      maxCons: number[]
-      maxSig: number[]
-      totalRoom: number
-    } => {
-      const effective = keys.map((k, i) => {
-        if (FREE_FIVE_STARS.has(k)) return false
-        const is4 = getCharStat(k).rarity === 4
-        if (is4 && !with4) return false
-        const hasRoom = baseCons[i] < MAX_CONS || (withSig && sigAvailable[i])
-        return hasRoom && inc.has(k)
-      })
-      const nextMaxCons = keys.map((_, i) =>
-        effective[i] ? MAX_CONS : baseCons[i]
-      )
-      const nextMaxSig = keys.map((_, i) =>
-        effective[i] && withSig && sigAvailable[i] ? 5 : baseSig[i]
-      )
-      const room = keys.reduce(
-        (sum, _, i) =>
-          sum +
-          Math.max(0, nextMaxCons[i] - baseCons[i]) +
-          nextMaxSig[i] -
-          baseSig[i],
-        0
-      )
-      return {
-        effective,
-        maxCons: nextMaxCons,
-        maxSig: nextMaxSig,
-        totalRoom: room,
-      }
-    },
-    [keys, baseCons, baseSig, sigAvailable]
+      with4: boolean,
+      withCaps = true
+    ) =>
+      investmentScope({
+        keys,
+        baseCons,
+        baseSig,
+        sigAvailable,
+        included: inc,
+        withSig,
+        with4,
+        caps: withCaps ? caps : undefined,
+      }),
+    [keys, baseCons, baseSig, sigAvailable, caps]
   )
 
   const {
@@ -756,7 +835,7 @@ export function TeamInvestment({
           hint.cons,
           baseCons[i]
         )
-        const hasSuggs = !!verifiedSuggestions[ck]?.[hint.cons]?.length
+        const hasSuggs = hasSuggestions(ck, hint)
         const hasAuto = !!autoRotations[ck]?.[hint.cons]
         out.push({
           ...hint,
@@ -776,16 +855,12 @@ export function TeamInvestment({
     targetBudget,
     memberHintsMap,
     rotationsOf,
-    verifiedSuggestions,
+    hasSuggestions,
     autoRotations,
   ])
 
-  const hasAutoAdaptableHints = useMemo(
-    () =>
-      keys.some((ck) =>
-        Object.values(verifiedSuggestions[ck] ?? {}).some((s) => !!s?.length)
-      ),
-    [keys, verifiedSuggestions]
+  const hasAutoAdaptableHints = keys.some((ck) =>
+    memberHintsMap[ck]?.some(isAutoAdaptableHint)
   )
 
   const pendingHintCount = useMemo(
@@ -802,26 +877,33 @@ export function TeamInvestment({
     [inScopeHints, autoAdapt]
   )
 
-  const rotationsKey = useMemo(
-    () =>
-      JSON.stringify([
-        keys.map((k) => rotationsOf[k] ?? {}),
-        combos,
-        autoAdapt,
-      ]),
-    [keys, rotationsOf, combos, autoAdapt]
-  )
-  const configKey = useMemo(
-    () =>
-      JSON.stringify([
-        keys,
-        baseCons,
-        maxCons,
-        maxSig,
-        targetBudget,
-        rotationsKey,
-      ]),
-    [keys, baseCons, maxCons, maxSig, targetBudget, rotationsKey]
+  // Budget is kept on the plan itself. The same scope can switch to any
+  // completed level without serializing and parsing two configurations.
+  const configFor = (
+    limits: { maxCons: number[]; maxSig: number[] },
+    rotations: typeof rotationsOf,
+    combinations: ComboRotation[],
+    adapt: boolean
+  ) =>
+    JSON.stringify([
+      mode,
+      gender,
+      keys,
+      baseCons,
+      baseSig,
+      baseSeconds,
+      limits.maxCons,
+      limits.maxSig,
+      chosenWeapons,
+      keys.map((k) => rotations[k] ?? {}),
+      combinations,
+      adapt,
+    ])
+  const configKey = configFor(
+    { maxCons, maxSig },
+    rotationsOf,
+    combos,
+    autoAdapt
   )
 
   const [plan, setPlan] = useState<InvestmentPlan | undefined>(
@@ -832,29 +914,51 @@ export function TeamInvestment({
   )
   const [running, setRunning] = useState(false)
   const [progress, setProgress] = useState<InvestmentPlanProgress>()
-  const [error, setError] = useState<string>()
+  const failureText = useFailureText()
+  const [error, setError] = useState<RunFailure>()
   const [selectedBudget, setSelectedBudget] = useState(1)
-  const [shareOpen, setShareOpen] = useState(false)
+  const [share, setShare] = useState<{
+    preset: boolean
+    plan?: InvestmentPlan
+    points: MemberPoints
+  }>()
+  useImperativeHandle(
+    shareRef,
+    () => () => {
+      if (!disabled) setShare({ preset: true, points: {} })
+    },
+    [disabled]
+  )
   const cancelRef = useRef<() => void>(() => {})
 
   useEffect(() => {
     cancelRef.current()
-    setRunning(false)
-    setProgress(undefined)
-    setError(undefined)
-    const store = cacheFor(result)
-    setAutoRotations({ ...store.autoRotations })
-    const cached = store.last
-    setPlan(cached?.plan)
-    setPlanConfigKey(cached?.configKey)
-    if (cached?.plan) {
-      setSelectedBudget((b) =>
-        Math.max(1, Math.min(b, cached.plan.maxBudget || 1))
-      )
-    }
+    startTransition(() => {
+      setShare(undefined)
+      setRunning(false)
+      setProgress(undefined)
+      setError(undefined)
+      const cached = cacheFor(result).last
+      setAutoRotations(unlessSame({ ...cached?.autoRotations }))
+      setPlan(cached?.plan)
+      setPlanConfigKey(cached?.configKey)
+      if (cached?.plan) {
+        setSelectedBudget((b) =>
+          Math.max(1, Math.min(b, cached.plan.maxBudget || 1))
+        )
+      }
+    })
   }, [result])
 
-  useEffect(() => () => cancelRef.current(), [])
+  useEffect(() => {
+    if (disabled) {
+      cancelRef.current()
+      setShare(undefined)
+      setRunning(false)
+      setProgress(undefined)
+    }
+    return () => cancelRef.current()
+  }, [disabled])
 
   const resolveForState = useCallback(
     (
@@ -891,7 +995,7 @@ export function TeamInvestment({
         | undefined
 
       for (let i = 0; i < keys.length; i++) {
-        if (state.cons[i] <= baseCons[i]) continue
+        if (state.cons[i] === baseCons[i]) continue
         const ck = keys[i]
         const custom = consRotationOf(
           activeRotations[ck] ?? {},
@@ -939,17 +1043,14 @@ export function TeamInvestment({
         }
 
         // Otherwise provide simulator-verified candidates for deterministic rotation-changing cons
-        const ckSuggs = verifiedSuggestions[ck]
-        if (ckSuggs) {
+        if (!pendingAuto) {
           for (let c = state.cons[i]; c > baseCons[i]; c--) {
-            const suggs = ckSuggs[c]
+            const suggs = suggestionsFor(ck, c)
             if (suggs?.length) {
-              if (!pendingAuto) {
-                pendingAuto = {
-                  ck,
-                  cons: c,
-                  candidates: suggs.map((s) => s.text),
-                }
+              pendingAuto = {
+                ck,
+                cons: c,
+                candidates: suggs.map((s) => s.text),
               }
               break
             }
@@ -988,205 +1089,108 @@ export function TeamInvestment({
         autoTarget: undefined,
       }
     },
-    [
-      keys,
-      baseConsMap,
-      baseCons,
-      verifiedSuggestions,
-      teamText,
-      names,
-      t,
-      charName,
-    ]
+    [keys, baseConsMap, baseCons, suggestionsFor, teamText, names, t, charName]
   )
 
-  const modeTagOf = (res: ReturnType<typeof resolveForState>) =>
-    res.text
-      ? `rot:${res.text}`
-      : res.autoCandidates?.length
-        ? `auto:${res.autoCandidates.join('\0')}`
-        : 'base'
-
-  /** The rotation Team optimize played, for playing it again at other copies (inventory mode) */
-  const inventoryRotationMeta = () =>
-    mode === 'inventory'
-      ? (teamRunRotation(database, gender, i18n, teamId) ?? {
-          text: '',
-          opener: '',
-          timing: { edits: {} },
-          frameData: {},
-          names,
-        })
-      : undefined
-
-  /** The base's Energy Recharge targets, played as every raised point's are, for energyRelief */
-  const baseEnergyOf = async (
-    rotation: ReturnType<typeof inventoryRotationMeta>,
-    isCancelled: () => boolean
+  /**
+   * Opens this result's comparison on the worker pool: what it scored before (for a comparison or
+   * the copies calculator) still counts while nothing it depends on changed
+   */
+  const openRun = (
+    activeRotations: Partial<Record<CharacterKey, ConsRotationTexts>>,
+    activeCombos: readonly ComboRotation[],
+    /** Auto-adapted rotations to reuse; ones found are added to it */
+    activeAuto: AutoRotationMap,
+    useAutoAdapt: boolean,
+    isCancelled?: () => boolean
   ) => {
-    const store = cacheFor(result)
-    if (store.baseEnergy || mode !== 'inventory' || !invResult)
-      return store.baseEnergy
-    const point = await evaluateInventoryInvestment({
+    const run = startInvestment(
       database,
       teamId,
       gender,
-      members,
-      teamOpt: setup,
-      result: invResult,
-      cons: {},
-      rotation,
-      alwaysReplay: true,
-      isCancelled,
-    })
-    if (point?.energyNeeded && !isCancelled())
-      store.baseEnergy = point.energyNeeded
-    return point?.energyNeeded
-  }
-
-  /**
-   * One set of copies on this result: the damage formulas on the hits it played, a copy that
-   * changes the rotation played again (cached per result, so a comparison and the copies
-   * calculator share what either worked out)
-   */
-  const evaluateState = async (
-    state: InvestmentState,
-    context: {
-      rotations: Partial<Record<CharacterKey, ConsRotationTexts>>
-      combos: readonly ComboRotation[]
-      /** Auto-adapted rotations to reuse; ones found here are added to it */
-      autoRotations: AutoRotationMap
-      autoAdapt: boolean
-      rotation: ReturnType<typeof inventoryRotationMeta>
-      isCancelled: () => boolean
-    }
-  ): Promise<InvestmentEval | undefined> => {
+      { ...setup, rotationTime: baseSeconds },
+      savedRotMeta,
+      result,
+      mode,
+      chosenWeapons,
+      isCancelled
+    )
+    const context = JSON.stringify([
+      run.key,
+      mode,
+      gender,
+      keys,
+      baseCons,
+      baseSig,
+      chosenWeapons,
+      baseSeconds,
+      savedRotMeta,
+      {
+        ...setup,
+        attacks: undefined,
+        kqm: { ...setup.kqm, attacks: undefined },
+      },
+    ])
     const store = cacheFor(result)
-    const resolve = (s: InvestmentState) =>
-      resolveForState(
-        s,
-        context.rotations,
-        context.combos,
-        context.autoRotations,
-        context.autoAdapt
-      )
-    const res = resolve(state)
-    const compoundKey = `${investmentStateKey(state)}::${modeTagOf(res)}`
-    const hit = store.evals.get(compoundKey)
-    if (hit) return hit
-
-    const consOverrides: Partial<Record<CharacterKey, number>> = {}
-    const sigOverrides: Partial<Record<CharacterKey, number>> = {}
-    const startBuilds: Partial<Record<CharacterKey, KqmBuild>> = {}
-
-    for (let i = 0; i < keys.length; i++) {
-      const ck = keys[i]
-      if (state.cons[i] > baseCons[i]) {
-        consOverrides[ck] = state.cons[i]
-        const singleState: InvestmentState = {
-          cons: baseCons.map((b, j) => (j === i ? state.cons[i] : b)),
-          sig: [...baseSig],
-        }
-        const sBuild = store.evals.get(
-          `${investmentStateKey(singleState)}::${modeTagOf(resolve(singleState))}`
-        )?.point?.builds[ck]
-        if (sBuild) startBuilds[ck] = sBuild
-      }
-      if (state.sig[i] > baseSig[i]) sigOverrides[ck] = state.sig[i]
+    if (store.context !== context) {
+      store.context = context
+      store.evals = new Map()
+      store.last = store.preset = store.baseEnergy = undefined
     }
-
-    let point: ConsPoint | undefined
-    if (mode === 'kqm' && kqmResult) {
-      point = await refitConstellations({
-        database,
-        teamId,
-        gender,
-        i18n,
-        setup,
-        result: kqmResult,
-        cons: consOverrides,
-        signatures: Object.keys(sigOverrides).length ? sigOverrides : undefined,
-        start: startBuilds,
-        text: res.text,
-        autoCandidates: res.autoCandidates,
-        summaryOnly: true,
-        isCancelled: context.isCancelled,
-      })
-    } else if (invResult) {
-      point = await evaluateInventoryInvestment({
-        database,
-        teamId,
-        gender,
-        members,
-        teamOpt: setup,
-        result: invResult,
-        cons: consOverrides,
-        signatures: Object.keys(sigOverrides).length ? sigOverrides : undefined,
-        text: res.text,
-        autoCandidates: res.autoCandidates,
-        rotation: context.rotation,
-        isCancelled: context.isCancelled,
-      })
+    const scorer = comparisonScorer({
+      run,
+      keys,
+      baseCons,
+      baseSig,
+      baseSeconds,
+      cache: store.evals,
+      kqm: !!kqmResult,
+      resolve: (state) =>
+        resolveForState(
+          state,
+          activeRotations,
+          activeCombos,
+          activeAuto,
+          useAutoAdapt
+        ),
+      autoLabel: (ck, cons) =>
+        t('teamOpt.invest.autoRotBadge', {
+          defaultValue: 'Auto {{name}} C{{cons}} rot',
+          name: charName(ck),
+          cons,
+        }),
+      inherit: (ck, level, text) => {
+        activeAuto[ck] = { ...activeAuto[ck], [level]: text }
+      },
+    })
+    /** The base's Energy Recharge targets, played as every raised point's are, for `energyRelief` */
+    const baseEnergy = async () => {
+      if (mode === 'inventory')
+        store.baseEnergy ??= (
+          await run.evaluate({ cons: {}, alwaysReplay: true })
+        )?.energyNeeded
+      return store.baseEnergy
     }
-
-    if (!point || context.isCancelled()) return undefined
-    let finalLabel = res.label
-    let finalAuto = res.isAuto
-    let finalText = res.text
-    if (point.autoRotation && res.autoTarget) {
-      const { ck, cons: targetC } = res.autoTarget
-      context.autoRotations[ck] = {
-        ...(context.autoRotations[ck] ?? {}),
-        [targetC]: point.autoRotation,
-      }
-      store.autoRotations[ck] = {
-        ...(store.autoRotations[ck] ?? {}),
-        [targetC]: point.autoRotation,
-      }
-      finalText = point.autoRotation
-      finalAuto = true
-      finalLabel = t('teamOpt.invest.autoRotBadge', {
-        defaultValue: 'Auto {{name}} C{{cons}} rot',
-        name: charName(ck),
-        cons: targetC,
-      })
-    }
-    const ev: InvestmentEval = {
-      dps: dpsOf(point),
-      seconds: point.seconds,
-      rotationLabel: finalLabel,
-      autoAdapted: finalAuto,
-      rotationText: finalText,
-      unmet: point.unmet,
-      point,
-    }
-    store.evals.set(compoundKey, ev)
-    if (point.autoRotation) {
-      store.evals.set(
-        `${investmentStateKey(state)}::rot:${point.autoRotation}`,
-        ev
-      )
-    }
-    return ev
+    return { run, ...scorer, baseEnergy }
   }
 
-  /** The copies calculator's choice, with the panel's rotations and the auto-adapted ones found */
-  const evaluateCopies = (
-    state: InvestmentState,
-    isCancelled: () => boolean
+  /** One evaluation for the copies calculator, with the panel's rotations and the adapted ones found */
+  const calculateCopies = async <T,>(
+    isCancelled: () => boolean,
+    evaluate: (opened: ReturnType<typeof openRun>) => Promise<T>
   ) => {
-    const reuse: AutoRotationMap = {}
-    if (autoAdapt)
-      for (const [k, map] of Object.entries(cacheFor(result).autoRotations))
-        if (map) reuse[k as CharacterKey] = { ...map }
-    return evaluateState(state, {
-      rotations: rotationsOf,
+    const opened = openRun(
+      rotationsOf,
       combos,
-      autoRotations: reuse,
+      { ...autoRotations },
       autoAdapt,
-      rotation: inventoryRotationMeta(),
-      isCancelled,
-    })
+      isCancelled
+    )
+    try {
+      return await evaluate(opened)
+    } finally {
+      opened.run.close()
+    }
   }
   // (a new result puts the calculator back to its copies)
   const resultStamp = useMemo(() => {
@@ -1196,6 +1200,8 @@ export function TeamInvestment({
 
   /** Compares the pulls; settles with the plan, or why it stopped (undefined: none, or replaced) */
   const runComparison = async (overrides?: {
+    verify?: boolean
+    chart?: CharacterKey | 'team'
     budget?: number
     included?: Set<CharacterKey>
     includeSig?: boolean
@@ -1203,140 +1209,158 @@ export function TeamInvestment({
     autoAdapt?: boolean
     rotationsOf?: Partial<Record<CharacterKey, ConsRotationTexts>>
     combos?: ComboRotation[]
-    every?: boolean
   }): Promise<InvestmentPlan | string | undefined> => {
-    const nextInc = overrides?.included ?? included
-    const nextSig = overrides?.includeSig ?? includeSig
-    const next4 = overrides?.includeFourStars ?? includeFourStars
+    const chart = overrides?.chart
     const nextAutoAdapt = overrides?.autoAdapt ?? autoAdapt
     const activeRotations = overrides?.rotationsOf ?? rotationsOf
     const activeCombos = overrides?.combos ?? combos
-    const scope = computeScope(nextInc, nextSig, next4)
+    const scope = chart
+      ? computeScope(new Set(keys), false, true, false)
+      : computeScope(
+          overrides?.included ?? included,
+          overrides?.includeSig ?? includeSig,
+          overrides?.includeFourStars ?? includeFourStars
+        )
     const desired =
       overrides?.budget ??
       (budgetChoice === 'all' ? scope.totalRoom : budgetChoice)
-    const runBudget = Math.min(desired, scope.totalRoom)
-    if (runBudget <= 0 || disabled) return
+    const runBudget = chart
+      ? scope.totalRoom
+      : Math.min(desired, scope.totalRoom)
+    if ((!chart && runBudget <= 0) || disabled) return
+
     cancelRef.current()
     let cancelled = false
+    let run: ReturnType<typeof startInvestment> | undefined
     cancelRef.current = () => {
       cancelled = true
+      run?.close()
     }
+    const endRun = countRun('investment')
     setRunning(true)
     setError(undefined)
     setProgress(undefined)
 
     const store = cacheFor(result)
     const runAutoRotations: AutoRotationMap = {}
-    if (nextAutoAdapt) {
-      for (const [k, map] of Object.entries(store.autoRotations)) {
-        if (map) runAutoRotations[k as CharacterKey] = { ...map }
-      }
+    const runConfigKey = configFor(
+      scope,
+      activeRotations,
+      activeCombos,
+      nextAutoAdapt
+    )
+    const progressOf = (p: InvestmentPlanProgress) => {
+      if (!cancelled) startTransition(() => setProgress(p))
     }
-
-    const stateCache = new Map<string, InvestmentEval>()
-    for (const [compoundKey, ev] of store.evals) {
-      const sep = compoundKey.indexOf('::')
-      if (sep < 0) continue
-      const sKey = compoundKey.slice(0, sep)
-      const rTag = compoundKey.slice(sep + 2)
-      const [cStr, sigStr] = sKey.split('|')
-      if (!cStr || !sigStr) continue
-      const cons = cStr.split(',').map(Number)
-      const sig = [...sigStr].map(Number)
-      if (cons.length !== keys.length || sig.length !== keys.length) continue
-      const expected = modeTagOf(
-        resolveForState(
-          { cons, sig },
-          activeRotations,
-          activeCombos,
-          runAutoRotations,
-          nextAutoAdapt
-        )
-      )
-      if (rTag === expected) stateCache.set(sKey, ev)
-    }
-
-    const invRotMeta = inventoryRotationMeta()
-
     try {
-      const baseEnergy = await baseEnergyOf(invRotMeta, () => cancelled)
-      if (cancelled) return
-      const plannedBase: ConsPoint = baseEnergy
-        ? { ...basePoint, energyNeeded: baseEnergy }
-        : basePoint
-      const nextPlan = await planInvestments({
-        baseCons,
-        maxCons: scope.maxCons,
-        baseSig,
-        maxSig: scope.maxSig,
-        baseDps,
-        baseSeconds,
-        basePoint: plannedBase,
-        maxBudget: runBudget,
-        topK: 5,
-        margin: 0.015,
-        most: mode === 'inventory' ? 12 : 6,
-        every: overrides?.every,
-        concurrency: kqmInvestmentConcurrency(),
-        cache: stateCache,
-        isCancelled: () => cancelled,
-        onProgress: (p) => {
-          if (!cancelled) startTransition(() => setProgress(p))
-        },
-        onPartial: (partial) => {
-          if (cancelled) return
-          startTransition(() => {
-            setAutoRotations({ ...store.autoRotations })
-            setPlan((prev) => {
-              if (!prev || partial.maxBudget >= prev.maxBudget) {
-                setSelectedBudget((b) =>
-                  Math.max(1, Math.min(b, partial.maxBudget))
-                )
-                return partial
-              }
-              return prev
-            })
-          })
-        },
-        evaluate: (state) =>
-          evaluateState(state, {
-            rotations: activeRotations,
-            combos: activeCombos,
-            autoRotations: runAutoRotations,
-            autoAdapt: nextAutoAdapt,
-            rotation: invRotMeta,
-            isCancelled: () => cancelled,
-          }),
-      })
-
-      if (cancelled || !nextPlan) return
-      const activeRotationsKey = JSON.stringify([
-        keys.map((k) => activeRotations[k] ?? {}),
+      const opened = openRun(
+        activeRotations,
         activeCombos,
-        nextAutoAdapt,
-      ])
-      const runConfigKey = JSON.stringify([
-        keys,
-        baseCons,
-        scope.maxCons,
-        scope.maxSig,
-        runBudget,
-        activeRotationsKey,
-      ])
-      store.last = { plan: nextPlan, configKey: runConfigKey }
-      setAutoRotations({ ...store.autoRotations })
+        runAutoRotations,
+        nextAutoAdapt
+      )
+      run = opened.run
+      const { evaluate, onSingle, memberPoints } = opened
+      if (chart && chart !== 'team') {
+        const points = await memberPoints(
+          chart,
+          (level) =>
+            nextAutoAdapt &&
+            !!memberHintsMap[chart]?.some(
+              (h) => h.cons <= level && isAutoAdaptableHint(h)
+            ),
+          () => cancelled,
+          progressOf
+        )
+        if (cancelled) return
+        if (!points)
+          throw new Error(
+            t(
+              'teamOpt.invest.missingPoint',
+              'Could not evaluate this constellation.'
+            )
+          )
+        setShare(
+          (prev) =>
+            prev && { ...prev, points: { ...prev.points, [chart]: points } }
+        )
+        return
+      }
+      const cached = [store.last, store.preset].find(
+        (entry) =>
+          entry?.configKey === runConfigKey &&
+          entry.plan.maxBudget === runBudget
+      )
+      const known = overrides?.verify ? undefined : cached?.plan
+      // (its own Energy Recharge targets, for the paths that lower them)
+      const energyNeeded = known ? undefined : await opened.baseEnergy()
+      if (cancelled) return
+      const nextPlan =
+        known ??
+        (await planInvestments({
+          baseCons,
+          maxCons: scope.maxCons,
+          baseSig,
+          maxSig: scope.maxSig,
+          baseDps,
+          baseSeconds,
+          basePoint: energyNeeded ? { ...basePoint, energyNeeded } : basePoint,
+          maxBudget: runBudget,
+          most: overrides?.verify
+            ? Number.POSITIVE_INFINITY
+            : mode === 'inventory'
+              ? 12
+              : 6,
+          concurrency: kqmInvestmentConcurrency(),
+          isCancelled: () => cancelled,
+          onProgress: progressOf,
+          onSingle,
+          evaluate,
+          onPartial:
+            chart || overrides?.verify
+              ? undefined
+              : (partial) => {
+                  if (cancelled) return
+                  startTransition(() => {
+                    setAutoRotations({ ...runAutoRotations })
+                    setPlan(partial)
+                    setPlanConfigKey(undefined)
+                    setSelectedBudget((b) =>
+                      Math.max(1, Math.min(b, partial.maxBudget))
+                    )
+                  })
+                },
+        }))
+      if (cancelled || !nextPlan) return
+      const saved =
+        cached && !overrides?.verify
+          ? cached
+          : {
+              plan: nextPlan,
+              configKey: runConfigKey,
+              autoRotations: runAutoRotations,
+            }
+      if (chart) {
+        store.preset = saved
+        setShare((prev) => prev && { ...prev, plan: nextPlan })
+        return
+      }
+      store.last = saved
+      setAutoRotations({ ...saved.autoRotations })
       setPlan(nextPlan)
       setPlanConfigKey(runConfigKey)
       setSelectedBudget(runBudget)
-      setProgress(undefined)
       return nextPlan
     } catch (e) {
       if (cancelled || e instanceof TeamOptCancelled) return
-      const message = e instanceof Error ? e.message : String(e)
-      setError(message)
-      return message
+      const failure = loggedFailure(e)
+      endRun('failed', whyOf(failure))
+      setError(failure)
+      return failureText(failure)
     } finally {
+      endRun(cancelled ? 'stopped' : 'done')
+      run?.close()
+      run = undefined
       if (!cancelled) {
         setRunning(false)
         setProgress(undefined)
@@ -1344,19 +1368,7 @@ export function TeamInvestment({
     }
   }
 
-  const sameNonBudgetConfig = useMemo(() => {
-    if (!plan || !planConfigKey) return false
-    try {
-      const prev = JSON.parse(planConfigKey) as unknown[]
-      const curr = JSON.parse(configKey) as unknown[]
-      return (
-        JSON.stringify(prev.slice(0, 4)) === JSON.stringify(curr.slice(0, 4)) &&
-        prev[5] === curr[5]
-      )
-    } catch {
-      return false
-    }
-  }, [plan, planConfigKey, configKey])
+  const sameNonBudgetConfig = !!plan && planConfigKey === configKey
 
   // One-click budget handler: instant switch if already computed, or extends in place!
   const pickBudget = (choice: number | 'all') => {
@@ -1424,14 +1436,14 @@ export function TeamInvestment({
           includeSig: nextSig,
           includeFourStars: next4,
           autoAdapt: nextAdapt,
-          every: options.every,
+          verify: options.every,
         }),
       }
     },
     {
       running,
       plan,
-      error,
+      error: error && failureText(error),
       progress,
       scope: {
         keys,
@@ -1457,7 +1469,7 @@ export function TeamInvestment({
     const is4 = getCharStat(ck).rarity === 4
     let next4 = includeFourStars
     const nextInc = new Set(included)
-    if (is4 && !includeFourStars) {
+    if (is4 && !includeFourStars && !chosenWeapons[ck]) {
       next4 = true
       nextInc.add(ck)
     } else if (nextInc.has(ck)) {
@@ -1500,6 +1512,13 @@ export function TeamInvestment({
     : 1
   const activePaths = plan?.byBudget[activeBudget] ?? []
   const bestAtBudget = activePaths[0]
+  const coverage = plan?.coverage[activeBudget]
+  const remaining = plan
+    ? Object.values(plan.coverage).reduce(
+        (n, c) => n + c.total - c.evaluated,
+        0
+      )
+    : 0
   const unitLabel = baseSeconds
     ? t('teamOpt.kqm.dpsUnit', 'DPS')
     : t('teamOpt.kqm.dmgUnit', 'DMG')
@@ -1508,12 +1527,18 @@ export function TeamInvestment({
     (!includeSig && sigAvailable.some(Boolean) ? 1 : 0) +
     (!autoAdapt && hasAutoAdaptableHints ? 1 : 0) +
     (includeFourStars && hasAnyFourStarRoom ? 1 : 0) +
-    keys.filter((k) => defaultIncluded.has(k) !== included.has(k)).length
+    keys.filter((k) => defaultIncluded.has(k) !== included.has(k)).length +
+    keys.filter(
+      (k) =>
+        pullWeapons[k] !== undefined ||
+        caps[k]?.cons !== undefined ||
+        caps[k]?.refinement !== undefined
+    ).length
 
   // Best single +1 pull upgrade (to subtly highlight on the per-member strip)
   const bestSingleId = useMemo(() => {
     const top1 = plan?.byBudget[1]?.[0]
-    if (!top1) return undefined
+    if (!top1 || top1.newlyUnmet) return undefined
     for (let i = 0; i < keys.length; i++) {
       if (top1.sig[i] > baseSig[i]) return `${keys[i]}:r${top1.sig[i]}`
       if (top1.cons[i] > baseCons[i]) return `${keys[i]}:c${top1.cons[i]}`
@@ -1523,7 +1548,7 @@ export function TeamInvestment({
 
   // Share PNG chart data (KQM mode)
   const shareChartData = useMemo((): InvestmentChartData | undefined => {
-    if (mode !== 'kqm' || !plan || !kqmResult) return undefined
+    if (!share?.plan || !kqmResult) return undefined
     const baseCost = keys.reduce((n, k, i) => n + copiesOf(k, baseCons[i]), 0)
     const talents = kqmTalentLevel(setup.kqm)
     const standard = t('page_team:teamOpt.kqm.share.standardTalents', {
@@ -1537,29 +1562,43 @@ export function TeamInvestment({
         return [
           k,
           ...(b ? [b.weapon.key, ...Object.keys(b.sets)] : []),
-          ...(signatureWeapons[k] ? [signatureWeapons[k]!] : []),
+          ...(pullWeaponOf(k) ? [pullWeaponOf(k)!] : []),
         ]
       })
     )
     return {
-      title: t(
-        'page_team:teamOpt.invest.chartTitle',
-        'Team investment comparison'
-      ),
-      subtitle: t('page_team:teamOpt.kqm.share.investSubtitle', {
-        defaultValue: 'The best team DPS at each cost · {{standard}}',
-        standard,
+      title: share.preset
+        ? t('teamOpt.kqm.share.investTitle', 'Constellation investment')
+        : t(
+            'page_team:teamOpt.invest.chartTitle',
+            'Team investment comparison'
+          ),
+      subtitle: t('teamOpt.invest.chartSubtitle', {
+        defaultValue: 'Team {{unit}} at each cost · {{standard}}',
+        unit: unitLabel,
+        standard: [
+          picturedGameMode(t as never, setup.kqm?.energyCalculator),
+          standard,
+        ]
+          .filter(Boolean)
+          .join(' · '),
       }),
       members: keys.map((k) => ({
         ...kqmCardFace(k, gender),
         name: charName(k),
       })),
-      rows: plan.bestByCost.map((row) => ({
+      rows: share.plan.bestByCost.map((row) => ({
         cost: baseCost + row.cost,
         cons: row.cons,
         sig: row.sig,
         value: row.dps,
-        detail: formatRateFull(row.dps, undefined),
+        unmet: row.unmet,
+        detail: row.unmet
+          ? formatRateFull(row.dps, undefined) +
+            ' · ' +
+            t('teamOpt.invest.unmet', 'Requirements unmet') +
+            unmetWho(row.unmetMembers)
+          : formatRateFull(row.dps, undefined),
       })),
       beta: beta.length ? BETA_LABEL : undefined,
       labels: {
@@ -1568,15 +1607,15 @@ export function TeamInvestment({
           ? t('page_team:teamOpt.kqm.share.teamDps', 'Team DPS')
           : t('page_team:teamOpt.kqm.share.teamDmg', 'Team damage'),
         note: t(
-          'page_team:teamOpt.invest.chartNote',
-          'Cost counts 5★ pulls: base 5★ copies + 1 per extra constellation or signature refinement.'
+          'teamOpt.invest.chartCostNote',
+          'Cost includes base 5★ copies plus one step per extra constellation or signature refinement, including 4★ upgrades.'
         ),
         siteName: shareStamp(),
       },
     }
   }, [
-    mode,
-    plan,
+    share,
+    unitLabel,
     kqmResult,
     keys,
     baseCons,
@@ -1585,13 +1624,9 @@ export function TeamInvestment({
     baseSeconds,
     t,
     charName,
+    unmetWho,
+    pullWeaponOf,
   ])
-
-  const shareRender = useMemo(
-    () =>
-      shareChartData ? () => renderInvestmentChart(shareChartData) : undefined,
-    [shareChartData]
-  )
 
   if (!keys.length) return null
 
@@ -1617,11 +1652,14 @@ export function TeamInvestment({
     })
   })()
 
-  const progressPct = progress
-    ? progress.phase === 'singles'
-      ? (progress.done / Math.max(1, progress.total)) * 55
-      : 55 + ((progress.done + 0.5) / Math.max(1, progress.total)) * 45
-    : 6
+  const progressPct =
+    progress?.cost && progress.maxBudget
+      ? ((progress.cost - (progress.phase === 'singles' ? 0.85 : 0.45)) /
+          progress.maxBudget) *
+        100
+      : progress
+        ? (100 * progress.done) / Math.max(1, progress.total)
+        : 0
 
   /** Reusable Pull Budget segmented selector */
   const budgetSelector = totalRoom > 0 && (
@@ -1761,7 +1799,7 @@ export function TeamInvestment({
         }}
       >
         {items.map(({ key, ck, fromC, toC, fromR, toR }, idx) => {
-          const sigKey = toR > fromR ? signatureWeapons[ck] : undefined
+          const sigKey = toR > fromR ? pullWeaponOf(ck) : undefined
           return (
             <Fragment key={key}>
               {idx > 0 && (
@@ -1880,7 +1918,7 @@ export function TeamInvestment({
         )
     : []
 
-  const bestGain = Math.max(bestAtBudget?.gainPct ?? 0, 0.001)
+  const bestGain = Math.max(0.001, ...activePaths.map((p) => p.gainPct))
 
   const quietActionSx = {
     minHeight: 32,
@@ -1940,6 +1978,15 @@ export function TeamInvestment({
                 .join(' · '),
             })}
           </Typography>
+          {basePoint.unmet && (
+            <Typography variant="caption" color="warning.main">
+              {t(
+                'teamOpt.invest.baseUnmet',
+                'The starting team already misses a requirement'
+              )}
+              {unmetWho(basePoint.unmetMembers)}
+            </Typography>
+          )}
         </Box>
 
         {/* Header controls (Pulls pill moves into header once results exist) */}
@@ -2016,16 +2063,17 @@ export function TeamInvestment({
             </Button>
           </Tooltip>
 
-          {mode === 'kqm' && plan && shareRender && !running && (
+          {mode === 'kqm' && plan && !running && !rotationsChanged && (
             <Tooltip
               arrow
+              describeChild
               title={t('teamOpt.invest.sharePng', 'Share investment chart')}
             >
               <Button
                 size="small"
                 color="inherit"
                 startIcon={<IosShareRoundedIcon sx={{ fontSize: 16 }} />}
-                onClick={() => setShareOpen(true)}
+                onClick={() => setShare({ preset: false, plan, points: {} })}
                 sx={quietActionSx}
               >
                 {t('teamOpt.kqm.share.button', 'Share')}
@@ -2080,167 +2128,269 @@ export function TeamInvestment({
         </Box>
       </Box>
 
-      {/* ── Options Popover (smooth multi-toggle, applies once on close) */}
-      <Popover
+      {/* ── Options dialog (several changes apply once, on close) */}
+      <ModalWrapper
         open={!!optionsAnchor}
-        anchorEl={optionsAnchor}
         onClose={closeOptions}
-        anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
-        transformOrigin={{ vertical: 'top', horizontal: 'right' }}
-        slotProps={{
-          paper: {
-            sx: {
-              mt: 0.75,
-              p: 2,
-              width: 284,
-              borderRadius: tokens.radius.inset,
-              bgcolor: tokens.raised,
-              border: `1px solid ${tokens.hairlineStrong}`,
-              boxShadow: '0 14px 36px rgba(0, 0, 0, 0.5)',
-            },
-          },
-        }}
+        containerProps={{ maxWidth: 'md' }}
       >
-        <Typography sx={{ ...type.title, fontSize: 13.5, mb: 1 }}>
-          {t('teamOpt.invest.includeUpgrades', 'Include in comparison')}
-        </Typography>
-        <Box sx={{ display: 'grid', gap: 0.25 }}>
-          {sigAvailable.some(Boolean) && (
-            <FormControlLabel
-              control={
-                <Checkbox
-                  size="small"
-                  checked={includeSig}
-                  onChange={toggleSig}
-                />
-              }
-              label={
-                <Typography sx={{ fontSize: 13 }}>
-                  {t(
-                    'teamOpt.invest.includeSig',
-                    'Signature weapons R1–R5 (+1 pull each)'
+        <CardThemed sx={floatSx}>
+          <DialogHead
+            title={t('teamOpt.invest.optionsTitle', 'Investment options')}
+            info={t(
+              'teamOpt.invest.optionsHelp',
+              'What the comparison may pull: which upgrades it counts, and for each member how far it goes and which 5★ weapon it pulls.'
+            )}
+            onClose={closeOptions}
+          />
+          <Box
+            sx={{
+              px: { xs: 1.5, sm: 2.5 },
+              py: 2,
+              display: 'grid',
+              gap: 2.5,
+              maxHeight: { xs: 'calc(100dvh - 160px)', sm: '70vh' },
+              overflowY: 'auto',
+            }}
+          >
+            {(sigAvailable.some(Boolean) ||
+              hasAnyFourStarRoom ||
+              !!teamText.trim()) && (
+              <Box sx={{ display: 'grid', gap: 1 }}>
+                <Typography sx={type.label}>
+                  {t('teamOpt.invest.includeUpgrades', 'Include in comparison')}
+                </Typography>
+                <Box
+                  sx={{
+                    display: 'grid',
+                    gap: 1,
+                    gridTemplateColumns: {
+                      xs: '1fr',
+                      sm: 'repeat(auto-fit, minmax(220px, 1fr))',
+                    },
+                  }}
+                >
+                  {sigAvailable.some(Boolean) && (
+                    <OptionTile
+                      label={t(
+                        'teamOpt.invest.includeSigShort',
+                        '5★ weapon refinements'
+                      )}
+                      checked={includeSig}
+                      onChange={toggleSig}
+                      action={
+                        <TileNote>
+                          {t(
+                            'teamOpt.invest.includeSigNote',
+                            'R1–R5, one pull each'
+                          )}
+                        </TileNote>
+                      }
+                    />
                   )}
-                </Typography>
-              }
-              sx={{ m: 0 }}
-            />
-          )}
-          {hasAnyFourStarRoom && (
-            <FormControlLabel
-              control={
-                <Checkbox
-                  size="small"
-                  checked={includeFourStars}
-                  onChange={toggleFourStars}
-                />
-              }
-              label={
-                <Typography sx={{ fontSize: 13 }}>
-                  {t('teamOpt.invest.include4Star', '4★ constellations')}
-                </Typography>
-              }
-              sx={{ m: 0 }}
-            />
-          )}
-          {!!teamText.trim() && (
-            <FormControlLabel
-              control={
-                <Checkbox
-                  size="small"
-                  checked={autoAdapt}
-                  onChange={toggleAutoAdapt}
-                />
-              }
-              label={
-                <Box>
-                  <Typography sx={{ fontSize: 13, lineHeight: 1.25 }}>
-                    {t(
-                      'teamOpt.invest.autoAdaptCons',
-                      'Auto-adapt cons rotations'
-                    )}
-                  </Typography>
-                  <Typography sx={{ fontSize: 11, color: 'text.secondary' }}>
-                    {t(
-                      'teamOpt.invest.autoAdaptConsDesc',
-                      'Test extra skill/beam casts for cons like C1 +E'
-                    )}
-                  </Typography>
+                  {hasAnyFourStarRoom && (
+                    <OptionTile
+                      label={t(
+                        'teamOpt.invest.include4Star',
+                        '4★ constellations'
+                      )}
+                      checked={includeFourStars}
+                      onChange={toggleFourStars}
+                      action={
+                        <TileNote>
+                          {t(
+                            'teamOpt.invest.include4StarNote',
+                            'Counted as pulls too'
+                          )}
+                        </TileNote>
+                      }
+                    />
+                  )}
+                  {!!teamText.trim() && (
+                    <OptionTile
+                      label={t(
+                        'teamOpt.invest.autoAdaptCons',
+                        'Auto-adapt cons rotations'
+                      )}
+                      checked={autoAdapt}
+                      onChange={toggleAutoAdapt}
+                      action={
+                        <TileNote>
+                          {t(
+                            'teamOpt.invest.autoAdaptConsDesc',
+                            'Test extra skill/beam casts for cons like C1 +E'
+                          )}
+                        </TileNote>
+                      }
+                    />
+                  )}
                 </Box>
-              }
-              sx={{
-                m: 0,
-                alignItems: 'flex-start',
-                '& .MuiCheckbox-root': { pt: 0.375 },
-              }}
-            />
-          )}
-        </Box>
-        {(sigAvailable.some(Boolean) ||
-          hasAnyFourStarRoom ||
-          !!teamText.trim()) && (
-          <Divider sx={{ my: 1.25, borderColor: tokens.hairline }} />
-        )}
-        <Typography sx={{ ...type.title, fontSize: 13.5, mb: 0.75 }}>
-          {t('teamOpt.invest.membersPool', 'Members to pull for')}
-        </Typography>
-        <Box sx={{ display: 'grid', gap: 0.25 }}>
-          {keys.map((ck, i) => {
-            const free = FREE_FIVE_STARS.has(ck)
-            const maxed =
-              baseCons[i] >= MAX_CONS && !(includeSig && sigAvailable[i])
-            const on = effectiveIncluded[i]
-            return (
-              <FormControlLabel
-                key={ck}
-                disabled={free || maxed}
-                control={
-                  <Checkbox
-                    size="small"
-                    checked={on}
-                    onChange={() => toggleMember(ck)}
-                  />
-                }
-                label={
-                  <Box
-                    sx={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 0.75,
-                      fontSize: 13,
-                    }}
-                  >
-                    <MemberAvatar characterKey={ck} size={20} />
-                    <span>{charName(ck)}</span>
-                    <Typography
-                      component="span"
-                      sx={{ ...type.label, fontSize: 11.5, ...numSx }}
+              </Box>
+            )}
+            <Box sx={{ display: 'grid', gap: 0.5 }}>
+              <Typography sx={type.label}>
+                {t('teamOpt.invest.membersPool', 'Members to pull for')}
+              </Typography>
+              <Box
+                sx={{
+                  display: { xs: 'none', sm: 'grid' },
+                  gridTemplateColumns: limitColumns.sm,
+                  columnGap: 1.5,
+                  px: 1.25,
+                  pt: 0.5,
+                }}
+              >
+                {[
+                  t('teamOpt.invest.colMember', 'Member'),
+                  t('teamOpt.invest.colCons', 'Constellations'),
+                  t('teamOpt.invest.colWeapon', '5★ weapon pulled'),
+                  t('teamOpt.invest.colRefinement', 'Refinements'),
+                ].map((label) => (
+                  <Typography key={label} sx={{ ...type.label, fontSize: 11 }}>
+                    {label}
+                  </Typography>
+                ))}
+              </Box>
+              <Box
+                sx={{
+                  ...insetSx,
+                  display: 'grid',
+                  '& > * + *': { borderTop: hairline },
+                }}
+              >
+                {keys.map((ck, i) => {
+                  const free = FREE_FIVE_STARS.has(ck)
+                  const is4 = getCharStat(ck).rarity === 4
+                  const canPullWeapon =
+                    includeSig &&
+                    (baseSig[i] < 5 || pullWeapons[ck] !== undefined)
+                  const maxed =
+                    !canPullWeapon && (free || baseCons[i] >= MAX_CONS)
+                  const on =
+                    !maxed &&
+                    included.has(ck) &&
+                    !(is4 && !includeFourStars && !chosenWeapons[ck])
+                  return (
+                    <Box
+                      key={ck}
+                      sx={{
+                        display: 'grid',
+                        gridTemplateColumns: limitColumns,
+                        columnGap: 1.5,
+                        rowGap: 0.75,
+                        alignItems: 'center',
+                        px: 1.25,
+                        py: 1,
+                        opacity: on ? 1 : 0.6,
+                      }}
                     >
-                      C{baseCons[i]}
-                      {maxed ? ` · ${t('teamOpt.invest.maxed', 'Maxed')}` : ''}
-                    </Typography>
-                  </Box>
-                }
-                sx={{ m: 0 }}
-              />
-            )
-          })}
-        </Box>
-        {plan && (
-          <Box sx={{ display: 'flex', justifyContent: 'flex-end', mt: 1.5 }}>
+                      <FormControlLabel
+                        disabled={maxed}
+                        control={
+                          <Checkbox
+                            size="small"
+                            checked={on}
+                            onChange={() => toggleMember(ck)}
+                          />
+                        }
+                        label={
+                          <Box
+                            sx={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: 1,
+                              minWidth: 0,
+                            }}
+                          >
+                            <MemberAvatar characterKey={ck} size={26} />
+                            <Typography
+                              component="span"
+                              sx={{
+                                fontSize: 13.5,
+                                fontWeight: 600,
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                whiteSpace: 'nowrap',
+                              }}
+                            >
+                              {charName(ck)}
+                            </Typography>
+                            <Typography
+                              component="span"
+                              sx={{ ...type.label, fontSize: 11.5, ...numSx }}
+                            >
+                              C{baseCons[i]}
+                              {maxed
+                                ? ` · ${t('teamOpt.invest.maxed', 'Maxed')}`
+                                : ''}
+                            </Typography>
+                          </Box>
+                        }
+                        sx={{
+                          m: 0,
+                          minWidth: 0,
+                          gridColumn: { xs: '1 / -1', sm: 'auto' },
+                        }}
+                      />
+                      <InvestmentLimitCells
+                        characterKey={ck}
+                        baseCons={baseCons[i]}
+                        baseSig={baseSig[i]}
+                        consAllowed={!free && (!is4 || includeFourStars)}
+                        withSig={
+                          baseSig[i] < 5 || pullWeapons[ck] !== undefined
+                        }
+                        weaponsOn={includeSig}
+                        weapon={pullWeaponOf(ck)}
+                        cap={caps[ck] ?? {}}
+                        disabled={!on}
+                        onCap={(cap) => {
+                          optionsDirtyRef.current = true
+                          setCaps((prev) => ({ ...prev, [ck]: cap }))
+                        }}
+                        onWeapon={(weapon) => {
+                          optionsDirtyRef.current = true
+                          setPullWeapons((prev) => {
+                            const { [ck]: _, ...rest } = prev
+                            return weapon === signatureWeapons[ck] && weapon
+                              ? rest
+                              : { ...rest, [ck]: weapon ?? null }
+                          })
+                          setCaps((prev) => ({
+                            ...prev,
+                            [ck]: { ...prev[ck], refinement: undefined },
+                          }))
+                        }}
+                      />
+                    </Box>
+                  )
+                })}
+              </Box>
+            </Box>
+          </Box>
+          <Box
+            sx={{
+              display: 'flex',
+              justifyContent: 'flex-end',
+              px: { xs: 1.5, sm: 2.5 },
+              py: 1.5,
+              borderTop: hairline,
+            }}
+          >
             <Button
               size="small"
               variant="contained"
               onClick={closeOptions}
-              sx={{ ...giCtaSx, textTransform: 'none', fontSize: 12.5 }}
+              sx={{ ...giCtaSx, textTransform: 'none', fontSize: 13, px: 2.5 }}
             >
               {t('teamOpt.invest.done', 'Done')}
             </Button>
           </Box>
-        )}
-      </Popover>
+        </CardThemed>
+      </ModalWrapper>
 
       {/* ── Collapsible Conditional Alternative Rotations Editor */}
-      <Collapse in={rotationsOpen} unmountOnExit>
+      <Fold in={rotationsOpen} unmountOnExit>
         <Box
           ref={rotEditorRef}
           sx={{
@@ -2337,9 +2487,7 @@ export function TeamInvestment({
                   if (cur.text || cur.pinnedBase) return false
                   if (
                     autoAdapt &&
-                    (autoRotations[k]?.[h.cons] ||
-                      (isAutoAdaptableHint(h) &&
-                        !!verifiedSuggestions[k]?.[h.cons]?.length))
+                    (autoRotations[k]?.[h.cons] || hasSuggestions(k, h))
                   )
                     return false
                   return true
@@ -2461,9 +2609,7 @@ export function TeamInvestment({
               autoRotations={
                 autoAdapt ? autoRotations[activeRotTab] : undefined
               }
-              suggestionsOf={(c) =>
-                verifiedSuggestions[activeRotTab]?.[c] ?? []
-              }
+              suggestionsOf={(c) => suggestionsFor(activeRotTab, c)}
               previewSim={previewSimFor(activeRotTab)}
               onFindBest={
                 teamText.trim() ? findBestFor(activeRotTab) : undefined
@@ -2476,7 +2622,7 @@ export function TeamInvestment({
               teamText={teamText}
               names={names}
               gender={gender}
-              aboveOnly
+              aboveOnly={mode !== 'kqm'}
               onChange={(next) => setRotations(activeRotTab, next)}
               onSaveAndRun={
                 plan && !running
@@ -2491,12 +2637,12 @@ export function TeamInvestment({
             />
           )}
         </Box>
-      </Collapse>
+      </Fold>
 
       {/* ── Error state */}
       {error && (
         <Typography color="error" role="alert" sx={{ mt: 1.5, fontSize: 13 }}>
-          {error}
+          {failureText(error)}
         </Typography>
       )}
 
@@ -2529,11 +2675,11 @@ export function TeamInvestment({
             value={progressPct}
             sx={{
               height: 3,
-              borderRadius: 2,
+              borderRadius: 1,
               bgcolor: alpha(tokens.gold, 0.14),
               '& .MuiLinearProgress-bar': {
                 bgcolor: tokens.gold,
-                borderRadius: 2,
+                borderRadius: 1,
               },
             }}
           />
@@ -2578,7 +2724,7 @@ export function TeamInvestment({
         >
           <Box sx={{ minWidth: 0 }}>
             <Box sx={{ minWidth: 0 }}>
-              <Typography component="span" sx={capsLabelSx}>
+              <Typography component="span" sx={smallLabelSx}>
                 {t('teamOpt.invest.idleLabel', '5★ pulls')}
               </Typography>
               <Typography
@@ -2677,7 +2823,7 @@ export function TeamInvestment({
                               '{{name}} C{{cons}} alters rotation ({{cue}})',
                             name: charName(manualHints[0].characterKey),
                             cons: manualHints[0].cons,
-                            cue: manualHints[0].cue,
+                            cue: simText(manualHints[0].cue),
                           })}
                         </Typography>
                       )}
@@ -2777,15 +2923,21 @@ export function TeamInvestment({
                 <Typography
                   component="h3"
                   sx={{
-                    fontSize: 12,
-                    fontWeight: 650,
-                    letterSpacing: '0.04em',
-                    textTransform: 'uppercase',
+                    fontSize: 13,
+                    fontWeight: 600,
                     color: 'text.secondary',
                     mb: 1,
                   }}
                 >
-                  {t('teamOpt.invest.optimalOrder', 'Best path by pull count')}
+                  {remaining
+                    ? t(
+                        'teamOpt.invest.bestEvaluated',
+                        'Best evaluated path by pull count'
+                      )
+                    : t(
+                        'teamOpt.invest.optimalOrder',
+                        'Best path by pull count'
+                      )}
                 </Typography>
                 <Box
                   sx={{
@@ -2850,6 +3002,12 @@ export function TeamInvestment({
                         </Typography>
                         <Box sx={{ minWidth: 0 }}>
                           {renderUpgradeLine(row, active, false)}
+                          {row.unmet && (
+                            <Typography color="warning.main" variant="caption">
+                              {t('teamOpt.invest.unmet', 'Requirements unmet')}
+                              {unmetWho(row.unmetMembers)}
+                            </Typography>
+                          )}
                         </Box>
                         <Box sx={{ textAlign: 'right', ...numSx }}>
                           <Typography
@@ -2906,10 +3064,8 @@ export function TeamInvestment({
                 <Typography
                   component="h3"
                   sx={{
-                    fontSize: 12,
-                    fontWeight: 650,
-                    letterSpacing: '0.04em',
-                    textTransform: 'uppercase',
+                    fontSize: 13,
+                    fontWeight: 600,
                     color: 'text.secondary',
                   }}
                 >
@@ -2931,6 +3087,54 @@ export function TeamInvestment({
                 </Typography>
               </Box>
 
+              {coverage && (
+                <Box
+                  sx={{
+                    display: 'flex',
+                    gap: 1,
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    mb: 1,
+                  }}
+                >
+                  <Typography variant="caption" color="text.secondary">
+                    {t('teamOpt.invest.coverage', {
+                      defaultValue:
+                        'Evaluated {{count}} of {{total}} allocations',
+                      count: coverage.evaluated,
+                      total: coverage.total,
+                    })}
+                  </Typography>
+                  {bestAtBudget?.newlyUnmet && (
+                    <Typography variant="caption" color="warning.main">
+                      {t(
+                        'teamOpt.invest.noFeasible',
+                        'No evaluated allocation meets all requirements.'
+                      )}
+                    </Typography>
+                  )}
+                  {!!remaining &&
+                    remaining <= 48 &&
+                    !running &&
+                    !rotationsChanged && (
+                      <Button
+                        size="small"
+                        onClick={() =>
+                          void runComparison({
+                            budget: plan.maxBudget,
+                            verify: true,
+                          })
+                        }
+                      >
+                        {t('teamOpt.invest.verify', {
+                          defaultValue: 'Check all budgets ({{count}} left)',
+                          count: remaining,
+                        })}
+                      </Button>
+                    )}
+                </Box>
+              )}
+
               <Box
                 sx={{
                   ...insetSx,
@@ -2939,7 +3143,7 @@ export function TeamInvestment({
                 }}
               >
                 {activePaths.map((path, idx) => {
-                  const isWinner = idx === 0
+                  const isWinner = idx === 0 && !path.newlyUnmet
                   const gainBarPct =
                     path.gainPct > 0
                       ? Math.max(
@@ -2947,10 +3151,11 @@ export function TeamInvestment({
                           Math.min(100, (path.gainPct / bestGain) * 100)
                         )
                       : 0
+                  const length = shownLength(path.seconds, path.pace)
                   const timeDiff =
-                    path.seconds &&
-                    baseSeconds &&
-                    Math.abs(path.seconds - baseSeconds) >= 0.15
+                    length &&
+                    baseLength &&
+                    Math.abs(length - baseLength) >= 0.15
                   return (
                     <Box
                       key={investmentStateKey(path)}
@@ -3114,9 +3319,7 @@ export function TeamInvestment({
                                     )}
                                     <span>
                                       {path.rotationLabel}
-                                      {path.seconds
-                                        ? ` · ${path.seconds.toFixed(1)}s`
-                                        : ''}
+                                      {length ? ` · ${length.toFixed(1)}s` : ''}
                                     </span>
                                   </ButtonBase>
                                 </Tooltip>
@@ -3124,7 +3327,7 @@ export function TeamInvestment({
                               {!path.rotationLabel && unconfiguredHint && (
                                 <Tooltip
                                   arrow
-                                  title={`${unconfiguredHint.summary} — ${unconfiguredHint.cue}`}
+                                  title={`${simText(unconfiguredHint.summary)} — ${simText(unconfiguredHint.cue)}`}
                                 >
                                   <ButtonBase
                                     onClick={() =>
@@ -3171,17 +3374,24 @@ export function TeamInvestment({
                                     color: 'text.secondary',
                                   }}
                                 >
-                                  {baseSeconds?.toFixed(1)}s →{' '}
-                                  {path.seconds?.toFixed(1)}s
+                                  {baseLength?.toFixed(1)}s →{' '}
+                                  {length?.toFixed(1)}s
                                 </Typography>
                               )}
                               {path.unmet && (
                                 <Tooltip
                                   arrow
-                                  title={t(
-                                    'teamOpt.invest.erUnmetTip',
-                                    'A member missed an ER/stat target with this upgrade (e.g. swapping off an ER weapon).'
-                                  )}
+                                  title={
+                                    path.newlyUnmet
+                                      ? t(
+                                          'teamOpt.invest.erUnmetTip',
+                                          'A member missed an ER/stat target with this upgrade (e.g. swapping off an ER weapon).'
+                                        )
+                                      : t(
+                                          'teamOpt.invest.erUnmetBeforeTip',
+                                          'Your starting team misses this ER/stat target too, so it does not count against this upgrade.'
+                                        )
+                                  }
                                 >
                                   <Box
                                     component="span"
@@ -3201,6 +3411,7 @@ export function TeamInvestment({
                                       'teamOpt.invest.erShortfall',
                                       'ER unmet'
                                     )}
+                                    {unmetWho(path.unmetMembers)}
                                   </Box>
                                 </Tooltip>
                               )}
@@ -3332,10 +3543,8 @@ export function TeamInvestment({
               <Typography
                 component="h3"
                 sx={{
-                  fontSize: 12,
-                  fontWeight: 650,
-                  letterSpacing: '0.04em',
-                  textTransform: 'uppercase',
+                  fontSize: 13,
+                  fontWeight: 600,
                   color: 'text.secondary',
                   mb: 1,
                 }}
@@ -3356,7 +3565,7 @@ export function TeamInvestment({
                 {evaluatedMembers.map(({ ck, index, sigMap, consMap }) => {
                   const baseC = baseCons[index]
                   const baseR = baseSig[index]
-                  const sigKey = signatureWeapons[ck]
+                  const sigKey = pullWeaponOf(ck)
                   const consLevels = Object.keys(consMap)
                     .map(Number)
                     .sort((a, b) => a - b)
@@ -3372,6 +3581,8 @@ export function TeamInvestment({
                     stepGain: number
                     showStep: boolean
                     dps: number
+                    unmet?: boolean
+                    unmetMembers?: CharacterKey[]
                     rot?: string
                     rotText?: string
                     autoAdapted?: boolean
@@ -3395,6 +3606,8 @@ export function TeamInvestment({
                       stepGain: prevSigDps > 0 ? ev.dps / prevSigDps - 1 : 0,
                       showStep: r > baseR + 1,
                       dps: ev.dps,
+                      unmet: ev.unmet,
+                      unmetMembers: ev.unmetMembers,
                       rot: ev.rotationLabel,
                     })
                     prevSigDps = ev.dps
@@ -3438,6 +3651,8 @@ export function TeamInvestment({
                       stepGain: step,
                       showStep: c > baseC + 1,
                       dps: ev.dps,
+                      unmet: ev.unmet,
+                      unmetMembers: ev.unmetMembers,
                       rot: ev.rotationLabel,
                       rotText: ev.rotationText,
                       autoAdapted: autoOwn,
@@ -3451,7 +3666,7 @@ export function TeamInvestment({
                       key={ck}
                       sx={{
                         ...bentoTileSx,
-                        borderRadius: '16px',
+                        borderRadius: '12px',
                         overflow: 'hidden',
                         minWidth: 0,
                         display: 'flex',
@@ -3557,8 +3772,12 @@ export function TeamInvestment({
                                   <div>
                                     {entry.sub ?? entry.label}:{' '}
                                     {formatRateFull(entry.dps, undefined)}{' '}
-                                    {unitLabel} ({formatGain(entry.gainVsBase)}{' '}
-                                    vs base)
+                                    {unitLabel} (
+                                    {t('teamOpt.invest.gainVsBase', {
+                                      defaultValue: '{{gain}} vs base',
+                                      gain: formatGain(entry.gainVsBase),
+                                    })}
+                                    )
                                   </div>
                                   {entry.showStep && (
                                     <div>
@@ -3572,8 +3791,8 @@ export function TeamInvestment({
                                   {diffLine && <div>{diffLine}</div>}
                                   {entry.needsRotHint && (
                                     <div>
-                                      {entry.needsRotHint.summary} —{' '}
-                                      {entry.needsRotHint.cue}
+                                      {simText(entry.needsRotHint.summary)} —{' '}
+                                      {simText(entry.needsRotHint.cue)}
                                     </div>
                                   )}
                                 </Box>
@@ -3618,6 +3837,18 @@ export function TeamInvestment({
                                   }}
                                 >
                                   {entry.label}
+                                  {entry.unmet && (
+                                    <WarningAmberRoundedIcon
+                                      color="warning"
+                                      titleAccess={
+                                        t(
+                                          'teamOpt.invest.unmet',
+                                          'Requirements unmet'
+                                        ) + unmetWho(entry.unmetMembers)
+                                      }
+                                      sx={{ fontSize: 14 }}
+                                    />
+                                  )}
                                 </Typography>
                                 <Box
                                   sx={{
@@ -3848,28 +4079,58 @@ export function TeamInvestment({
         baseMembers={basePoint.members}
         charName={charName}
         unitLabel={unitLabel}
-        evaluate={evaluateCopies}
+        evaluate={(state, isCancelled) =>
+          calculateCopies(isCancelled, ({ evaluate }) =>
+            evaluate(state, undefined, true)
+          )
+        }
         baseEnergy={(isCancelled) =>
-          baseEnergyOf(inventoryRotationMeta(), isCancelled)
+          calculateCopies(isCancelled, ({ baseEnergy }) => baseEnergy())
         }
         disabled={disabled}
         resetKey={`${teamKey}|${resultStamp}`}
       />
 
       {/* Shareable PNG chart dialog (KQM mode) */}
-      {shareOpen && shareRender && (
-        <CardImageDialog
-          title={t('teamOpt.invest.chartTitle', 'Team investment comparison')}
-          alt={t('teamOpt.invest.chartTitle', 'Team investment comparison')}
-          fileName={`${safeName(team?.name || 'team')}-investment`}
-          aspectRatio={`${COMPARE_CHART_WIDTH} / ${COMPARE_CHART_HEIGHT}`}
-          render={shareRender}
-          onClose={() => setShareOpen(false)}
+      {share && kqmResult && (
+        <InvestmentPicture
+          teamId={teamId}
+          members={members}
+          result={kqmResult}
+          setup={setup}
+          characterKey={keys[0]}
+          rotationTime={baseSeconds}
+          basePoint={basePoint}
+          teamData={shareChartData}
+          plan={share.plan}
+          points={share.points}
+          rotationsOf={rotationsOf}
+          combos={combos}
+          running={running}
+          progress={progressText}
+          error={error && failureText(error)}
+          onGenerate={(chart) => void runComparison({ chart })}
+          onEdit={(view) => {
+            setShare(undefined)
+            setRotTab(view === 'team' ? 'combos' : view)
+            setRotationsOpen(true)
+            requestAnimationFrame(() =>
+              rotEditorRef.current?.scrollIntoView?.({ behavior: 'smooth' })
+            )
+          }}
+          onClose={() => {
+            setShare(undefined)
+            if (running) {
+              cancelRef.current()
+              setRunning(false)
+              setProgress(undefined)
+            }
+          }}
         />
       )}
     </Panel>
   )
-}
+})
 
 /**
  * The team as portraits beside the idle card's headline: their constellation now; the members
@@ -3900,7 +4161,7 @@ function InvestLineup({
           key={characterKey}
           sx={(theme) => ({
             ...bentoActionTileSx(theme, false, 80 + i * 70),
-            borderRadius: '16px',
+            borderRadius: '12px',
             height: { xs: 96, sm: 116 },
             cursor: 'default',
             opacity: included ? 1 : 0.4,

@@ -10,7 +10,7 @@ export {
 export { getBuildTcArtifactData, getBuildTcWeaponData } from './buildTcData'
 export { formulaString } from './debug'
 export { ddx, zero_deriv } from './differentiate'
-export { dynamicData } from './dynamic'
+export { dynamicData, dynamicDataOf } from './dynamic'
 export {
   active,
   common,
@@ -35,13 +35,16 @@ export {
   forEachNodes,
   mapFormulas,
 } from './internal'
+export { mergeTerms } from './mergeTerms'
 export type { OptNode } from './optimization'
 export {
   allOperations,
   assignReads,
   constantFold,
   constantFolder,
+  MAX_OPERANDS,
   mergeIdentical,
+  numberText,
   optimize,
   optimizeFolded,
   precompute,
@@ -50,7 +53,15 @@ export {
 } from './optimization'
 export type { StellarVariants } from './reaction'
 export { lunarDmgNode, reactions, stellarDmgNode } from './reaction'
-export { statFilterToNumNode } from './statFilters'
+export { statFilterMinimum, statFilterToNumNode } from './statFilters'
+export {
+  FormulaTape,
+  grown,
+  TapeFiller,
+  tapeOperations,
+  tapeValues,
+} from './tape'
+export { collectTerms } from './tapeTerms'
 export type {
   _Input,
   _StrictInput,

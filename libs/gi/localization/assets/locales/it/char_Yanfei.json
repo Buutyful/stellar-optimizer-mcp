@@ -1,0 +1,39 @@
+{
+  "seals": [
+    "0 sigilli",
+    "1 sigillo",
+    "2 sigilli",
+    "3 sigilli",
+    "4 sigilli"
+  ],
+  "perSeal": "(per sigillo)",
+  "maxSeals": "Numero massimo di Sigilli scarlatti",
+  "charged": {
+    "0": "DAN con 0 sigilli",
+    "1": "DAN con 1 sigillo",
+    "2": "DAN con 2 sigilli",
+    "3": "DAN con 3 sigilli",
+    "4": "DAN con 4 sigilli"
+  },
+  "burst": {
+    "grantMax": "Conferisce il numero massimo di Sigilli scarlatti"
+  },
+  "passive1": {
+    "sealsConsumed": "Sigilli consumati usando un attacco caricato"
+  },
+  "passive2": {
+    "key": "DAN da Sguardo di fuoco",
+    "probabilisticSuffix": "(con il tasso di CRIT incluso)"
+  },
+  "c1": {
+    "sealChargedStam_": "Riduzione del consumo di vigore dell'attacco caricato"
+  },
+  "c6": {
+    "maxSealInc": "Aumento del numero max di Sigilli scarlatti"
+  },
+  "enlightened": {
+    "chargedMult": "DAN da attacco caricato (dell'originale)",
+    "sealedVerdict": "<strong>Verdetto sigillato</strong> (numero massimo di Sigilli scarlatti raggiunto)",
+    "c6CritRatePerSeal": "Tasso di CRIT attacco caricato per Sigillo scarlatto consumato"
+  }
+}

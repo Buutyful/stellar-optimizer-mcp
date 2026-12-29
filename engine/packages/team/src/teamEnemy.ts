@@ -2,6 +2,7 @@ import {
   enemyFreezeImmune,
   startsWithoutEnergy,
 } from '@genshin-optimizer/engine/fight'
+import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import type {
   ArtCharDatabase,
   InnateAura,
@@ -9,7 +10,7 @@ import type {
 } from '@genshin-optimizer/gi/db'
 
 /** The enemy a tab's damage is for: the team's, or on the KQM tab its own (else the team's) */
-function tabEnemy(
+export function tabEnemy(
   database: ArtCharDatabase,
   teamId: string,
   kqm?: boolean,
@@ -40,6 +41,24 @@ export function tabEnemyInnateAura(
   teamOpt?: Pick<TeamOpt, 'kqm'>
 ): InnateAura | undefined {
   return tabEnemy(database, teamId, kqm, teamOpt)?.innateAura
+}
+
+/**
+ * Members' HP at the start on a tab, as shares of Max HP (kqmsim's start_hp%), from its enemy's
+ * fight settings (as `tabEnemyFreezeImmune` finds them); unset members start full
+ */
+export function tabStartHp(
+  database: ArtCharDatabase,
+  teamId: string,
+  kqm?: boolean,
+  teamOpt?: Pick<TeamOpt, 'kqm'>
+): Partial<Record<CharacterKey, number>> | undefined {
+  const percent = tabEnemy(database, teamId, kqm, teamOpt)?.fightSettings
+    ?.startHp
+  if (!percent) return undefined
+  return Object.fromEntries(
+    Object.entries(percent).map(([key, value]) => [key, (value ?? 100) / 100])
+  )
 }
 
 /** The tab's own enemy and starting energy. */

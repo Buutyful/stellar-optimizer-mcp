@@ -14,6 +14,8 @@ import { ArtCharDatabase, defaultTeamOptKqm } from '@genshin-optimizer/gi/db'
 import { describe, expect, it } from 'vitest'
 import { optimizeTeamKqm } from '../kqm'
 
+import { expectKqms, run, setup } from './kqmTestTeam'
+
 const file = process.env['KQM_DB']
 describe.skipIf(!file)('KQM mode on a real export', () => {
   it('runs', async () => {
@@ -73,9 +75,9 @@ describe.skipIf(!file)('KQM mode on a real export', () => {
       teamOpt,
       onStep: (s) => {
         steps++
-        if (s.stage) return
+        if (s.count) return
         console.log(
-          `  ${((performance.now() - t0) / 1000).toFixed(1)}s ${s.phase} r${s.round} ${s.characterKey}`
+          `  ${((performance.now() - t0) / 1000).toFixed(1)}s ${s.stage} ${s.characterKey ?? ''}`
         )
       },
     })
@@ -125,3 +127,36 @@ describe.skipIf(!file)('KQM mode on a real export', () => {
     }
   }, 900_000)
 })
+
+it('Ayaka and Shenhe', async () => {
+  const times: number[] = []
+  for (let i = 0; i < 6; i++) {
+    const { database, teamId, teamOpt } = setup()
+    const start = performance.now()
+    const result = (await run(database, teamId, teamOpt))!
+    const elapsed = performance.now() - start
+    if (i) times.push(Math.round(elapsed))
+    expectKqms(result)
+    expect(result.after.total).toBeCloseTo(444041.3458474413, 6)
+  }
+  console.log('Runs (ms)', times, 'median', [...times].sort((a, b) => a - b)[2])
+})
+
+it.skipIf(!process.env['TEAM_BENCH'])(
+  'Ayaka and Shenhe with Great artifacts',
+  async () => {
+    const times: number[] = []
+    for (let i = 0; i < 6; i++) {
+      const { database, teamId, teamOpt } = setup()
+      teamOpt.kqm = { ...teamOpt.kqm!, standard: 'great' }
+      const start = performance.now()
+      const result = (await run(database, teamId, teamOpt))!
+      const elapsed = Math.round(performance.now() - start)
+      if (i) times.push(elapsed)
+      expect(result.after.unmet).toEqual({})
+      expect(result.after.total).toBeCloseTo(533885.51444306, 6)
+      console.log(JSON.stringify({ i, elapsed, total: result.after.total }))
+    }
+    console.log('Great median (ms)', times.sort((a, b) => a - b)[2])
+  }
+)

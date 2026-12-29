@@ -2,17 +2,29 @@ import {
   useDataManagerEntries,
   useDataManagerValues,
 } from '@genshin-optimizer/common/database-ui'
-import { CardThemed, ModalWrapper } from '@genshin-optimizer/common/ui'
+import {
+  CardThemed,
+  ModalWrapper,
+  SuspenseTooltip,
+} from '@genshin-optimizer/common/ui'
 import { teamOptPool } from '@genshin-optimizer/engine/optimizers/team'
 import type { TeamOptMember } from '@genshin-optimizer/engine/team'
 import { teamOptWeaponCandidates } from '@genshin-optimizer/engine/team'
-import type { ArtifactSlotKey, MainStatKey } from '@genshin-optimizer/gi/consts'
+import type {
+  ArtifactSlotKey,
+  CharacterKey,
+  MainStatKey,
+} from '@genshin-optimizer/gi/consts'
 import {
   allArtifactSlotKeys,
   artSlotMainKeys,
   charKeyToLocGenderedCharKey,
 } from '@genshin-optimizer/gi/consts'
-import type { StatFilters, TeamOpt } from '@genshin-optimizer/gi/db'
+import type {
+  ArtCharDatabase,
+  StatFilters,
+  TeamOpt,
+} from '@genshin-optimizer/gi/db'
 import type { TeamCharacterContextObj } from '@genshin-optimizer/gi/db-ui'
 import {
   TeamCharacterContext,
@@ -25,6 +37,7 @@ import { SlotIcon } from '@genshin-optimizer/gi/svgicons'
 import { giCtaSx } from '@genshin-optimizer/gi/theme'
 import type { TeamData } from '@genshin-optimizer/gi/ui'
 import { CharacterName, WeaponName } from '@genshin-optimizer/gi/ui'
+import { useCounted } from '@genshin-optimizer/gi/usage'
 import BoltIcon from '@mui/icons-material/Bolt'
 import CalculateOutlinedIcon from '@mui/icons-material/CalculateOutlined'
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
@@ -51,6 +64,7 @@ import { ActiveBuildLine } from '../BuildSwitcher'
 import MainStatSelectionCard from '../CharacterDisplay/Tabs/TabOptimize/Components/MainStatSelectionCard'
 import { AutoRankToggle } from './AutoRankToggle'
 import { formatDamage } from './format'
+import { sacrificialTimeNote } from './KqmEnergyCalculator'
 import { MemberAvatar } from './MemberAvatar'
 import { AnimatedNumber } from './motion'
 import { DialogHead } from './OptionTile'
@@ -71,6 +85,7 @@ import {
   focusSx,
   hairline,
   insetSx,
+  memberName,
   numSx,
   PanelHeader,
   quickSx,
@@ -112,9 +127,11 @@ export function RunDialog({
   evaluateOnly?: boolean
 }) {
   const { t } = useTranslation(['page_team', 'charNames_gen'])
+  useCounted('run-window', open)
   const database = useDatabase()
+  const { gender } = useDBMeta()
   // (the set effects the rotation times in a run: their switches play no part)
-  const timed = useTimedSetEffects(teamId, teamOpt, open ? 'now' : 'never')
+  const timed = useTimedSetEffects(teamId, teamOpt, open)
   const artifacts = useDataManagerValues(database.arts)
   const configEntries = useDataManagerEntries(database.optConfigs)
   const inventoryWeapons = useDataManagerValues(database.weapons)
@@ -200,28 +217,11 @@ export function RunDialog({
   const eligible = toOptimize.every(
     (member) => !!pools[member.characterKey]?.size
   )
-  const weaponCounts = useMemo(() => {
-    if (!teamOpt.optimizeWeapons) return {}
-    const taken = new Set(
-      members
-        .filter((member) => !toOptimize.includes(member))
-        .map((member) => member.weaponId)
-    )
-    return Object.fromEntries(
-      toOptimize.map((member) => [
-        member.characterKey,
-        teamOptWeaponCandidates(
-          database,
-          member,
-          member.weaponId,
-          teamOpt,
-          locations,
-          taken
-        ).length,
-      ])
-    )
+  const weaponCounts = useMemo(
+    () => otherWeaponCounts(database, members, toOptimize, teamOpt, locations),
     // A weapon can be added or edited from inside the chooser.
-  }, [database, inventoryWeapons, locations, members, teamOpt, toOptimize])
+    [database, inventoryWeapons, locations, members, teamOpt, toOptimize]
+  )
   const asItIs = !!evaluateOnly && !toOptimize.length
   const energy = useTeamEnergy(teamId, members, teamOpt, setTeamOpt)
   const canStart =
@@ -232,7 +232,7 @@ export function RunDialog({
     ? t('teamOpt.kqm.calc.openingBlocked', {
         defaultValue:
           '{{character}} can’t charge their Burst by {{time}} s. Move the Burst later or add particles before the cast.',
-        character: t(`charNames_gen:${energy.blockedBurst[0]}`),
+        character: memberName(t, energy.blockedBurst[0], gender),
         time: energy.blockedBurst[1].castTime?.toFixed(1),
       })
     : asItIs
@@ -305,7 +305,7 @@ export function RunDialog({
               title={t('teamOpt.runDialog.members', 'Members')}
               info={t(
                 'teamOpt.runDialog.scopeHint',
-                'Raw artifact combinations are counted before set rules and Quick pruning. More weapon candidates add work. Narrow the pool or keep a member’s current build to shorten the search.'
+                'Raw artifact combinations are counted before set rules. More weapon candidates add work. Narrow the pool or keep a member’s current build to shorten the search.'
               )}
               actions={
                 <>
@@ -404,55 +404,24 @@ export function RunDialog({
               rowGap: 1,
             }}
           >
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-              <FieldLabel
-                tip={t(
-                  'teamOpt.run.searchTip',
-                  'Quick narrows each slot to the artifacts that can matter and searches in full only the weapons a quick estimate puts near the best: much faster, and it rarely misses the best build (by a little when it does). Full searches every artifact and every weapon.'
-                )}
-              >
-                {t('teamOpt.kqm.search', 'Search')}
-              </FieldLabel>
-              <Segmented
-                size="small"
-                aria-label={t('teamOpt.kqm.search', 'Search')}
-                value={teamOpt.fullSearch ? 'full' : 'quick'}
-                onChange={(search) =>
-                  setTeamOpt((o) => {
-                    if (search === 'full') o.fullSearch = true
-                    else delete o.fullSearch
-                  })
-                }
-                options={[
-                  {
-                    value: 'quick',
-                    label: t('teamOpt.kqm.searchQuick', 'Quick'),
-                  },
-                  {
-                    value: 'full',
-                    label: t('teamOpt.kqm.searchFull', 'Full'),
-                  },
-                ]}
-              />
-            </Box>
-            <Box
-              aria-hidden
-              sx={{
-                display: { xs: 'none', sm: 'block' },
-                width: '1px',
-                height: 20,
-                bgcolor: tokens.hairlineStrong,
-              }}
-            />
             <AutoRankToggle
               label={t('teamOpt.run.autoRank', 'Auto-rank equipment')}
             />
             <Box sx={{ flexGrow: 1 }} />
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
               {/* (phones: the title bar's close is the cancel) */}
-              <Button color="inherit" size="small" onClick={resetSetup}>
-                {t('teamOpt.run.resetSetup', 'Reset edits')}
-              </Button>
+              <Tooltip
+                arrow
+                describeChild
+                title={t(
+                  'teamOpt.run.resetSetupTip',
+                  'Undo the changes made since this window opened'
+                )}
+              >
+                <Button color="inherit" size="small" onClick={resetSetup}>
+                  {t('teamOpt.run.resetSetup', 'Reset edits')}
+                </Button>
+              </Tooltip>
               <Button color="inherit" size="small" onClick={onClose}>
                 {t('teamOpt.editor.close', 'Close')}
               </Button>
@@ -515,6 +484,38 @@ export function RunDialog({
   )
 }
 
+/**
+ * Per optimized member, the weapons a run may give it besides its own (with none, it keeps its
+ * own); none with weapons off
+ */
+export function otherWeaponCounts(
+  database: ArtCharDatabase,
+  members: readonly TeamOptMember[],
+  toOptimize: readonly TeamOptMember[],
+  teamOpt: TeamOpt,
+  locations: ReadonlySet<string>
+): Partial<Record<CharacterKey, number>> {
+  if (!teamOpt.optimizeWeapons) return {}
+  const taken = new Set(
+    members
+      .filter((member) => !toOptimize.includes(member))
+      .map((member) => member.weaponId)
+  )
+  return Object.fromEntries(
+    toOptimize.map((member) => [
+      member.characterKey,
+      teamOptWeaponCandidates(
+        database,
+        member,
+        member.weaponId,
+        teamOpt,
+        locations,
+        taken
+      ).filter((weapon) => weapon.id !== member.weaponId).length,
+    ])
+  )
+}
+
 const mainSlots = ['sands', 'goblet', 'circlet'] as const
 const slotNames = { sands: 'Sands', goblet: 'Goblet', circlet: 'Circlet' }
 
@@ -523,11 +524,11 @@ const slotNames = { sands: 'Sands', goblet: 'Goblet', circlet: 'Circlet' }
  * (wide), two lines (narrower), stacked (phones). The cells name themselves where there is no
  * header row.
  */
-const WIDE = '@container (min-width: 1000px)'
+const WIDE = '@container (min-width: 1060px)'
 const MID = '@container (min-width: 600px)'
 const wideColumns = {
   display: 'grid',
-  gridTemplateColumns: '256px 128px 124px minmax(0, 1fr) 96px 32px',
+  gridTemplateColumns: '256px 156px 152px minmax(0, 1fr) 96px 32px',
   gridTemplateAreas: '"member sets effects mains er req"',
 } as const
 const rowSx = {
@@ -577,8 +578,8 @@ function MembersHead() {
       <FieldLabel
         sx={{ gridArea: 'effects' }}
         tip={t(
-          'teamOpt.member.noEffectsHint',
-          'Set effects count only when on: click to turn them on'
+          'teamOpt.member.effectsTip',
+          'Effects that need a condition follow your rotation, or what the team attacks with. Click to set some by hand.'
         )}
       >
         {t('teamOpt.member.effects', 'Set effects')}
@@ -661,7 +662,7 @@ function MemberRunRow({
   const teamChar = database.teamChars.get(teamCharId) ?? member.teamChar
   const optConfig = useOptConfig(teamChar.optConfigId)
   const kept = isTc || teamOpt.keep.includes(characterKey)
-  const requirements = useRequirements(member, teamData, timed)
+  const requirements = useRequirements(teamId, member, teamData, timed)
   const sets = requirements.find((r) => r.kind === 'sets')
   const effects = requirements.find((r) => r.kind === 'effects')
   // (its minimum ER has its own box on the line)
@@ -810,13 +811,7 @@ function MemberRunRow({
               </Box>
               {meta}
               {!kept && weaponCount !== undefined && (
-                <Box component="span" sx={{ display: 'block' }}>
-                  {t(
-                    'teamOpt.runDialog.weaponCandidates',
-                    '{{count}} weapon candidates at start',
-                    { count: weaponCount }
-                  )}
-                </Box>
+                <WeaponCandidates count={weaponCount} />
               )}
             </Typography>
           </Box>
@@ -828,6 +823,7 @@ function MemberRunRow({
                 <CellLabel>{t('teamOpt.member.sets', 'Sets')}</CellLabel>
                 <RequirementTag
                   req={sets}
+                  characterName={characterName}
                   onClick={() => setSettings('sets')}
                 />
               </Box>
@@ -839,6 +835,7 @@ function MemberRunRow({
                 </CellLabel>
                 <RequirementTag
                   req={effects}
+                  characterName={characterName}
                   onClick={() => setSettings('sets')}
                 />
               </Box>
@@ -923,6 +920,7 @@ function MemberRunRow({
                           ? (energy.targets[characterKey] ?? 100)
                           : Number.NaN
                     }
+                    sacrificialTimes={energy.sacrificialTimes}
                   />
                 </Box>
                 <ErWeaponHint
@@ -941,6 +939,13 @@ function MemberRunRow({
           </>
         )}
       </Box>
+      {!kept && (
+        <OptimizeTabLimits
+          characterName={characterName}
+          optConfigId={teamChar.optConfigId}
+          manualEr={!energy.calculated}
+        />
+      )}
       {expanded && teamCharContext && (
         <Suspense fallback={<Skeleton height={120} sx={{ mx: 2 }} />}>
           <MemberCustomize
@@ -965,8 +970,127 @@ function MemberRunRow({
   )
 }
 
+/**
+ * Where a member's limits come from: its loadout's Optimize-tab settings, the ones the dialog edits
+ * (the sets, main stats and minimums set there), and a way to clear them
+ */
+export function OptimizeTabLimits({
+  characterName,
+  optConfigId,
+  manualEr,
+}: {
+  characterName: string
+  optConfigId: string
+  /** ER is Manual: its own minimum ER counts */
+  manualEr: boolean
+}) {
+  const { t } = useTranslation('page_team')
+  const database = useDatabase()
+  const optConfig = useOptConfig(optConfigId)
+  if (!optConfig) return null
+  const sets = Object.values(optConfig.artSetExclusion).some((n) => n?.length)
+  const mainStats = mainSlots.some((slot) => {
+    const keys = optConfig.mainStatKeys[slot]
+    return keys.length > 0 && keys.length < artSlotMainKeys[slot].length
+  })
+  const minEr =
+    manualEr &&
+    (optConfig.statFilters[ER_PATH]?.find((f) => !f.disabled)?.value ??
+      BASE_ER) > BASE_ER
+  const constraints = Object.entries(optConfig.statFilters).some(
+    ([path, filters]) => path !== ER_PATH && filters.some((f) => !f.disabled)
+  )
+  const limits = [
+    sets && t('teamOpt.runDialog.limitSets', 'sets'),
+    mainStats && t('teamOpt.runDialog.limitMainStats', 'main stats'),
+    minEr && t('teamOpt.runDialog.limitMinEr', 'Min ER'),
+    constraints && t('teamOpt.runDialog.limitConstraints', 'constraints'),
+  ].filter(Boolean)
+  if (!limits.length) return null
+  const clear = () =>
+    database.optConfigs.set(optConfigId, {
+      ...(sets && { artSetExclusion: {} }),
+      ...(mainStats && {
+        mainStatKeys: {
+          sands: [...artSlotMainKeys.sands],
+          goblet: [...artSlotMainKeys.goblet],
+          circlet: [...artSlotMainKeys.circlet],
+        },
+      }),
+      // (an Automatic ER team keeps its manual minimum for Manual)
+      statFilters: Object.fromEntries(
+        Object.entries(optConfig.statFilters).filter(([path]) =>
+          path === ER_PATH ? !minEr : !constraints
+        )
+      ),
+    })
+  return (
+    <Box
+      sx={{
+        ...type.label,
+        fontSize: 12,
+        display: 'flex',
+        alignItems: 'center',
+        flexWrap: 'wrap',
+        columnGap: 1,
+        px: 2,
+        pb: 1,
+        mt: -0.5,
+      }}
+    >
+      <span>
+        {t('teamOpt.runDialog.fromOptimizeTab', {
+          defaultValue: 'From {{character}}’s Optimize tab: {{limits}}',
+          character: characterName,
+          limits: limits.join(', '),
+        })}
+      </span>
+      <Tooltip
+        arrow
+        describeChild
+        title={t(
+          'teamOpt.runDialog.clearLimitsTip',
+          'Allows every set and main stat and removes these minimums, here and on the Optimize tab: they are the same settings. Reset edits undoes it.'
+        )}
+      >
+        <Button
+          size="small"
+          color="inherit"
+          onClick={clear}
+          aria-label={t('teamOpt.runDialog.clearLimitsNamed', {
+            defaultValue: 'Clear {{character}}’s limits',
+            character: characterName,
+          })}
+          sx={{ minWidth: 0, py: 0, px: 0.75, fontSize: 12 }}
+        >
+          {t('teamOpt.runDialog.clearLimits', 'Clear')}
+        </Button>
+      </Tooltip>
+    </Box>
+  )
+}
+
+/** The weapons a run may give a member besides its own (with none, it keeps its own) */
+export function WeaponCandidates({ count }: { count: number }) {
+  const { t } = useTranslation('page_team')
+  return (
+    <Box component="span" sx={{ display: 'block' }}>
+      {count
+        ? t('teamOpt.runDialog.otherWeapons', {
+            defaultValue_one: '{{count}} other weapon to try',
+            defaultValue_other: '{{count}} other weapons to try',
+            count,
+          })
+        : t(
+            'teamOpt.runDialog.keepsWeapon',
+            'Keeps its own weapon: no other to try'
+          )}
+    </Box>
+  )
+}
+
 /** A member's stat constraints (minimums besides ER): their count on the button, the editor on a click */
-function RequirementsButton({
+export function RequirementsButton({
   characterName,
   minimums,
   onClick,
@@ -978,7 +1102,7 @@ function RequirementsButton({
   const { t } = useTranslation('page_team')
   const label = t('teamOpt.member.constraints', 'Constraints')
   return (
-    <Tooltip
+    <SuspenseTooltip
       arrow
       title={
         <Box sx={{ py: 0.25 }}>
@@ -1042,7 +1166,7 @@ function RequirementsButton({
           </Box>
         )}
       </IconButton>
-    </Tooltip>
+    </SuspenseTooltip>
   )
 }
 
@@ -1054,20 +1178,33 @@ const BASE_ER = 100
  * A member's minimum Energy Recharge, on its line: the same requirement as its Optimize settings
  * (empty: none). Saved when the field is left or Enter is pressed.
  */
-function MinErField({
+export function MinErField({
   characterName,
   optConfigId,
   statFilters,
   calculated,
+  sacrificialTimes,
 }: {
   characterName: string
   optConfigId: string
   statFilters: StatFilters
   /** Automatic ER: the calculator's target for it, shown (not typed); NaN: it has none */
   calculated?: number
+  /**
+   * Automatic ER: the calculator's rotation length, played without Sacrificial Skill resets, and
+   * the rotation's with them
+   */
+  sacrificialTimes?: { seconds: number; withResets: number }
 }) {
   const { t } = useTranslation('page_team')
   const database = useDatabase()
+  const sacrificialNote =
+    sacrificialTimes &&
+    sacrificialTimeNote(
+      t,
+      sacrificialTimes.seconds,
+      sacrificialTimes.withResets
+    )
   const saved = statFilters[ER_PATH]?.find((f) => !f.disabled)?.value
   // (every character has 100% ER: no minimum reads as 100)
   const shown =
@@ -1091,15 +1228,24 @@ function MinErField({
       <Tooltip
         arrow
         title={
-          Number.isNaN(calculated)
-            ? t(
-                'teamOpt.energy.autoMissing',
-                'The ER calculator cannot work out a target yet: open Calculate ER to finish it.'
-              )
-            : t(
+          Number.isNaN(calculated) ? (
+            t(
+              'teamOpt.energy.autoMissing',
+              'The ER calculator cannot work out a target yet: open Calculate ER to finish it.'
+            )
+          ) : (
+            <>
+              {t(
                 'teamOpt.energy.autoTarget',
                 'Worked out by the ER calculator for the weapons each build holds. Choose Manual to set your own.'
-              )
+              )}
+              {sacrificialNote && (
+                <Box component="span" sx={{ display: 'block', mt: 0.5 }}>
+                  {sacrificialNote}
+                </Box>
+              )}
+            </>
+          )
         }
       >
         <Box
@@ -1238,7 +1384,7 @@ function ErWeaponHint({
     )
   )
   return (
-    <Tooltip arrow title={tip}>
+    <SuspenseTooltip arrow title={tip}>
       <Box
         component="span"
         sx={{
@@ -1263,7 +1409,7 @@ function ErWeaponHint({
               er: fmt(higher.target),
             })}
       </Box>
-    </Tooltip>
+    </SuspenseTooltip>
   )
 }
 

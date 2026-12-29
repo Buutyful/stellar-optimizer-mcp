@@ -1,6 +1,21 @@
 export type { InvestRotationMeta } from './investment'
 export { runInvestmentJob } from './investment'
-export { compareTeamKqm, optimizeTeamKqm } from './kqm'
+export type {
+  InvestmentEval,
+  InvestmentPath,
+  InvestmentPlan,
+  InvestmentPlanProgress,
+  InvestmentState,
+} from './investmentPlan'
+export {
+  investmentAllocationCounts,
+  investmentAllocations,
+  investmentStateKey,
+  planInvestments,
+} from './investmentPlan'
+export type { InvestResult } from './investmentResult'
+export { investmentWeapon } from './investmentWeapon'
+export { optimizeTeamKqm } from './kqm'
 export {
   kqmArtData,
   kqmArtifactStats,
@@ -16,6 +31,7 @@ export {
   kqmValues,
 } from './kqmArtifacts'
 export {
+  createInvestmentRun,
   kqmBuildThreads,
   kqmBuildThreadsAuto,
   kqmBuildThreadsMax,
@@ -25,7 +41,19 @@ export {
   runInvestmentInPool,
   setKqmBuildThreads,
 } from './kqmBuildPool'
+export type { KqmMeasuredEnergy } from './kqmEnergy'
+export { kqmAutomaticCalculator, kqmEnergyInput } from './kqmEnergy'
+export type { KqmQuickRun } from './kqmQuickRun'
+export { kqmQuickRun } from './kqmQuickRun'
 export { backgroundKqmReplay, backgroundTeamReplay } from './kqmReplayClient'
+export type { KqmRunner, KqmTriedRun } from './kqmRunClient'
+export {
+  followKqmRuns,
+  isKqmRunning,
+  kqmRunner,
+  pickTeamKqm,
+  runTeamKqm,
+} from './kqmRunClient'
 export { kqmTeamSensitivity } from './kqmSensitivity'
 export {
   hasFreeConstellation,
@@ -53,6 +81,7 @@ export type {
   KqmOption,
   KqmRanking,
   KqmResult,
+  KqmStage,
   KqmStep,
   KqmTeamOption,
   KqmWeapon,

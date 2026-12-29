@@ -1,5 +1,10 @@
 import { useBoolState } from '@genshin-optimizer/common/react-util'
-import { BootstrapTooltip, CardThemed } from '@genshin-optimizer/common/ui'
+import {
+  BootstrapTooltip,
+  notePendingNavigation,
+  useTips,
+} from '@genshin-optimizer/common/ui'
+import { artifactDefIcon, weaponAsset } from '@genshin-optimizer/gi/assets'
 import type {
   ArtifactSetKey,
   ArtifactSlotKey,
@@ -9,53 +14,62 @@ import type {
 } from '@genshin-optimizer/gi/consts'
 import {
   charKeyToLocCharKey,
+  charKeyToLocGenderedCharKey,
   getCharLevelString,
 } from '@genshin-optimizer/gi/consts'
-import type { ArtifactData } from '@genshin-optimizer/gi/db'
+import type { ArtifactData, LoadoutDatum, Team } from '@genshin-optimizer/gi/db'
 import {
+  useBuildTc,
   useCharacter,
   useDatabase,
   useDBMeta,
   useTeam,
   useTeamChar,
 } from '@genshin-optimizer/gi/db-ui'
-import { coreStats, getCharEle } from '@genshin-optimizer/gi/stats'
+import {
+  coreStats,
+  getCharEle,
+  weaponHasRefinement,
+} from '@genshin-optimizer/gi/stats'
 import { ElementIcon, StatIcon } from '@genshin-optimizer/gi/svgicons'
-import { giTokens } from '@genshin-optimizer/gi/theme'
 import AddIcon from '@mui/icons-material/Add'
 import BookmarkRoundedIcon from '@mui/icons-material/BookmarkRounded'
 import CallSplitRoundedIcon from '@mui/icons-material/CallSplitRounded'
 import DeleteForeverIcon from '@mui/icons-material/DeleteForever'
+import DriveFileRenameOutlineRoundedIcon from '@mui/icons-material/DriveFileRenameOutlineRounded'
 import ScienceIcon from '@mui/icons-material/Science'
+import { Box, Skeleton, styled, Tooltip, Typography } from '@mui/material'
+import { visuallyHidden } from '@mui/utils'
+import type { HTMLAttributes, ReactNode } from 'react'
 import {
-  alpha,
-  Box,
-  ButtonBase,
-  IconButton,
-  Skeleton,
-  Tooltip,
-  Typography,
-} from '@mui/material'
-import type { ReactNode } from 'react'
-import { lazy, Suspense, useMemo, useState } from 'react'
+  Fragment,
+  lazy,
+  Suspense,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { useTranslation } from 'react-i18next'
-import { iconAsset } from '../../util'
-import {
-  ArtifactSetTooltip,
-  ArtifactSlotName,
-  quickTooltipProps,
-} from '../artifact'
+import { Link as RouterLink } from 'react-router-dom'
+import { iconAsset, kqmTheorycraftingEnabled } from '../../util'
+import { ArtifactSetTooltipContent, ArtifactSlotName } from '../artifact'
 import { defaultLoadoutNumber, LoadoutName } from '../character/LoadoutName'
 import { CharacterName } from '../character/Trans'
+import { oncePerTheme } from '../gear/GearCard'
+import { WeaponName } from '../weapon/WeaponTrans'
+import { hasRotation } from './currentDps'
+import { TeamOptimizeIcon, TheorycraftIcon } from './icons'
+import { tileRadius } from './itemTile'
+import { RenameField } from './RenameField'
 import {
-  darkChip,
-  memberCardSx,
-  rarityBg,
-  SetThumb,
-  strip,
-  tileRadius,
-  WeaponThumb,
-} from './itemTile'
+  ROW_WIDTH,
+  teamCardStyles,
+  teamLinksStyles,
+  teamResonanceStyles,
+} from './teamCardStyles'
+import { type TeamCostPart, teamCost } from './teamCost'
+import { useMemberDrag } from './useMemberDrag'
 
 const TeamDelModal = lazy(() =>
   import('./TeamDelModal.js').then((m) => ({ default: m.TeamDelModal }))
@@ -72,13 +86,99 @@ const WeaponDetails = lazy(() =>
  * constellation), with its weapon and artifact sets on one row beneath and its main stats under
  * that. The loadout and build are in the tile's tooltip.
  */
+const compact = new Intl.NumberFormat('en-US', {
+  notation: 'compact',
+  maximumSignificantDigits: 3,
+})
+/** 277,552 → 278K */
+const compactDps = (dps: number) => compact.format(dps)
+
+const sameMembers = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length && [...a].sort().join() === [...b].sort().join()
+
+/**
+ * A team's DPS as its last Team optimize result and its last KQM run found it, and with the builds
+ * it had when it was last open; each while the team still has the members it was found with (a
+ * rotation without a length: none)
+ */
+export function teamDps(
+  database: ReturnType<typeof useDatabase>,
+  teamId: string,
+  members: readonly string[]
+): { teamOpt?: number; kqm?: number; current?: number } {
+  const dpsOf = (
+    summary:
+      | { total: number; rotationTime?: number; members: readonly string[] }
+      | undefined
+  ) =>
+    summary?.rotationTime && sameMembers(summary.members, members)
+      ? summary.total / summary.rotationTime
+      : undefined
+  return {
+    teamOpt: dpsOf(database.teamOptResults.getSummary(teamId)),
+    kqm: dpsOf(database.teamKqmResults.getSummary(teamId)),
+    // (reads the team's settings, which are left packed until needed)
+    get current() {
+      return hasRotation(database, teamId)
+        ? dpsOf(database.teamOptResults.getCurrent(teamId))
+        : undefined
+    },
+  }
+}
+
+/** The characters in a team, in its order */
+export const teamMemberKeys = (
+  database: ReturnType<typeof useDatabase>,
+  loadoutData: Team['loadoutData']
+): CharacterKey[] =>
+  loadoutData.flatMap((datum) => {
+    const key =
+      datum?.teamCharId && database.teamChars.get(datum.teamCharId)?.key
+    return key ? [key] : []
+  })
+
+/**
+ * A team card's height by its width: its tiles are square, the rest is of a fixed height (less
+ * with the smaller gear of narrow tiles, `memberCardSx`)
+ */
+export function teamCardHeight(width: number) {
+  const tile = (width - 32 - 30) / 4
+  return tile + (tile > 128 ? 263 : tile > 114 ? 257 : 243)
+}
+
+/** `teamCardHeight` of a card with `row` */
+export const teamRowHeight = (width: number) =>
+  width < ROW_WIDTH ? teamCardHeight(width) : 136
+
+/** A link with a DPS says by its icon alone which optimizer it is (its name is still read out) */
+export const teamLinkIconsSx = {
+  '& [data-found] .team-link-label': visuallyHidden,
+} as const
+
+const TeamCardRoot = styled('div')(oncePerTheme(teamCardStyles))
+
 export function TeamCard({
   teamId,
   onClick,
   bgt,
+  row = false,
+  showCost = false,
+  showCurrentDps = false,
+  handle,
+  onMoveMembers,
 }: {
   teamId: string
   bgt?: 'light' | 'dark'
+  /** On one row where it has the room */
+  row?: boolean
+  /** What it costs in limited 5★ copies, beside its name */
+  showCost?: boolean
+  /** Its DPS with its current builds beside its name (`working`: about to be, where it has none) */
+  showCurrentDps?: boolean | 'working'
+  /** Before the name: what moves the card in a list */
+  handle?: ReactNode
+  /** Its members can be moved: they are now in this order (false: they can't be) */
+  onMoveMembers?: (members: string[]) => boolean
   onClick: (cid?: CharacterKey) => void
 }) {
   const team = useTeam(teamId)!
@@ -89,230 +189,408 @@ export function TeamCard({
   if (showDel && !delMounted) setDelMounted(true)
   const { t } = useTranslation(['page_team', 'page_teams'])
   const deleteLabel = t('page_team:teamSettings.deleteBtn')
-  const memberKeys = loadoutData.flatMap((datum) => {
-    const key =
-      datum?.teamCharId && database.teamChars.get(datum.teamCharId)?.key
-    return key ? [key] : []
+  const renameLabel = t('page_teams:card.rename', 'Rename')
+  const [rename, setRename] = useState<'open' | 'endedByKey'>()
+  const pen = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (rename === 'endedByKey') pen.current?.focus()
+  }, [rename])
+  const memberKeys = teamMemberKeys(database, loadoutData)
+  const { partyProps, cardProps, movable } = useMemberDrag({
+    ids: loadoutData.map((datum) => datum?.teamCharId),
+    onMove: onMoveMembers,
   })
   const parentTeam = team.versionOf
     ? database.teams.get(team.versionOf)
     : undefined
+  const dps = teamDps(database, teamId, memberKeys)
+  const cost =
+    showCost && memberKeys.length ? teamCost(database, teamId) : undefined
   const versionCount = !parentTeam
     ? database.teams.keys.filter(
         (id) => id !== teamId && database.teams.get(id)?.versionOf === teamId
       ).length
     : 0
 
+  const tips = useTips({
+    parts: '[data-tip]',
+    contentOf: (part) => (
+      <TeamTip teamId={teamId} movable={movable} part={part.dataset['tip']!} />
+    ),
+    touch: true,
+  })
+
   return (
-    <CardThemed
-      bgt={bgt}
-      data-team-card=""
-      sx={{
-        height: '100%',
-        display: 'flex',
-        flexDirection: 'column',
-        containerType: 'inline-size',
-        transition: 'outline-color 120ms ease',
-        // a narrow team card: resonances as icons only
-        '@container (max-width: 440px)': {
-          '& .tm-res-name': { display: 'none' },
-        },
-        '&:hover, &:focus-within': { outlineColor: giTokens.hairlineStrong },
-        // the delete action only shows where it is wanted (always on touch screens)
-        '& .team-card-delete': { opacity: 0, transition: 'opacity 120ms ease' },
-        '&:hover .team-card-delete, &:focus-within .team-card-delete': {
-          opacity: 1,
-        },
-        '@media (hover: none)': { '& .team-card-delete': { opacity: 1 } },
-      }}
-    >
-      {/* the team's name opens the team; its description sits under it */}
-      <Box
-        sx={{
-          display: 'flex',
-          alignItems: 'flex-start',
-          gap: 0.5,
-          px: 2,
-          pt: 1.5,
-          pb: 1.25,
-        }}
-      >
-        <ButtonBase
-          onClick={() => onClick()}
-          sx={{
-            flexGrow: 1,
-            minWidth: 0,
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'flex-start',
-            textAlign: 'left',
-            borderRadius: 1,
-            '&:hover .team-card-name': { color: giTokens.goldLight },
-            '&.Mui-focusVisible': {
-              outline: `2px solid ${giTokens.gold}`,
-              outlineOffset: 2,
-            },
-          }}
-        >
-          <Box
-            sx={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 0.75,
-              maxWidth: '100%',
-            }}
-          >
-            <Typography
-              className="team-card-name"
-              component="span"
-              noWrap
-              sx={{
-                minWidth: 0,
-                fontWeight: 650,
-                fontSize: '1.125rem',
-                lineHeight: 1.35,
-                transition: 'color 120ms ease',
+    <TeamCardRoot data-team-card="" data-bgt={bgt} data-row={row || undefined}>
+      <div className="team-card-body">
+        {/* the team's name opens the team; its description after it */}
+        <div className="team-card-head">
+          {handle}
+          {rename === 'open' && (
+            <RenameField
+              name={name}
+              label={t('page_team:team.name')}
+              onDone={(name, byKey) => {
+                if (name) database.teams.set(teamId, { name })
+                setRename(byKey ? 'endedByKey' : undefined)
               }}
-            >
-              {name}
-            </Typography>
-            {parentTeam && (
-              <Tooltip
-                title={t('page_teams:card.versionOf', {
-                  defaultValue: 'Version of {{name}}',
-                  name: parentTeam.name,
-                })}
-              >
-                <Box
-                  component="span"
-                  sx={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 0.35,
-                    px: 0.75,
-                    height: 20,
-                    borderRadius: 999,
-                    border: `1px solid ${giTokens.hairline}`,
-                    bgcolor: alpha(giTokens.parchment, 0.04),
-                    color: 'text.secondary',
-                    fontSize: '0.7rem',
-                    fontWeight: 600,
-                    flexShrink: 0,
-                  }}
-                >
-                  <CallSplitRoundedIcon sx={{ fontSize: 12 }} />
-                  {t('page_teams:card.versionBadge', 'Version')}
-                </Box>
-              </Tooltip>
-            )}
-            {versionCount > 0 && (
-              <Tooltip
-                title={t('page_teams:card.versionsCount', {
-                  defaultValue: '{{count}} versions in KQM Theorycrafting',
-                  count: versionCount,
-                })}
-              >
-                <Box
-                  component="span"
-                  sx={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 0.35,
-                    px: 0.75,
-                    height: 20,
-                    borderRadius: 999,
-                    border: `1px solid ${giTokens.hairline}`,
-                    bgcolor: alpha(giTokens.parchment, 0.04),
-                    color: 'text.secondary',
-                    fontSize: '0.7rem',
-                    fontWeight: 600,
-                    fontVariantNumeric: 'tabular-nums',
-                    flexShrink: 0,
-                  }}
-                >
-                  <CallSplitRoundedIcon sx={{ fontSize: 12 }} />
-                  {versionCount}
-                </Box>
-              </Tooltip>
-            )}
-          </Box>
-          {!!description && (
-            <Typography
-              component="span"
-              noWrap
-              title={description}
-              sx={{
-                maxWidth: '100%',
-                fontSize: '0.8125rem',
-                color: 'text.secondary',
-              }}
-            >
-              {description}
-            </Typography>
-          )}
-        </ButtonBase>
-        {delMounted && (
-          <Suspense fallback={null}>
-            <TeamDelModal
-              teamId={teamId}
-              show={showDel}
-              onHide={onHideDel}
-              onDel={(): void => {}}
+              sx={{ fontSize: '1.125rem', fontWeight: 650 }}
             />
-          </Suspense>
-        )}
-        <Tooltip title={deleteLabel}>
-          <IconButton
-            className="team-card-delete"
-            size="small"
-            onClick={onShowDel}
-            aria-label={deleteLabel}
-            sx={{
-              alignSelf: 'center',
-              color: 'text.secondary',
-              '&:hover': { color: 'error.main' },
-            }}
+          )}
+          <button
+            type="button"
+            className="team-card-open"
+            hidden={rename === 'open'}
+            onClick={() => onClick()}
           >
-            <DeleteForeverIcon fontSize="small" />
-          </IconButton>
-        </Tooltip>
-        <TeamResonance characterKeys={memberKeys} />
-      </Box>
-      {/* the party: member cards of one height, tiles aligned at the top */}
-      <Box
-        sx={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
-          alignItems: 'stretch',
-          columnGap: 1.25,
-          px: 2,
-          pb: 2,
-        }}
-      >
-        {loadoutData.map((loadoutDatum, i) => {
-          const teamCharId = loadoutDatum?.teamCharId
-          const characterKey =
-            teamCharId && database.teamChars.get(teamCharId)?.key
-          return characterKey ? (
-            <Suspense key={`${i}_${teamCharId}`} fallback={<MemberSkeleton />}>
-              <Member
-                characterKey={characterKey}
+            <span className="team-card-title">
+              <span className="team-card-names">
+                <span className="team-card-name">{name}</span>
+                {parentTeam && (
+                  <Tooltip
+                    title={t('page_teams:card.versionOf', {
+                      defaultValue: 'Variant of {{name}}',
+                      name: parentTeam.name,
+                    })}
+                  >
+                    <span className="team-card-chip">
+                      <CallSplitRoundedIcon />
+                      {t('page_teams:card.versionBadge', 'Variant')}
+                    </span>
+                  </Tooltip>
+                )}
+                {versionCount > 0 && (
+                  <Tooltip
+                    title={t('page_teams:card.versionsCount', {
+                      defaultValue_one:
+                        '{{count}} variant in KQM Theorycrafting',
+                      defaultValue_other:
+                        '{{count}} variants in KQM Theorycrafting',
+                      count: versionCount,
+                    })}
+                  >
+                    <span className="team-card-chip">
+                      <CallSplitRoundedIcon />
+                      {versionCount}
+                    </span>
+                  </Tooltip>
+                )}
+                {showCurrentDps && !!memberKeys.length && (
+                  <CurrentDps
+                    dps={dps.current}
+                    rotation={hasRotation(database, teamId)}
+                    working={showCurrentDps === 'working'}
+                  />
+                )}
+                {cost && (
+                  <BootstrapTooltip
+                    placement="top"
+                    disableInteractive
+                    title={<TeamCostParts parts={cost.parts} />}
+                  >
+                    <span className="team-card-chip" data-team-cost="">
+                      {t('page_teams:card.cost', {
+                        defaultValue: 'Cost {{cost}}',
+                        cost: cost.total,
+                      })}
+                    </span>
+                  </BootstrapTooltip>
+                )}
+              </span>
+              {!!description && (
+                <span className="team-card-description" title={description}>
+                  {description}
+                </span>
+              )}
+            </span>
+          </button>
+          {delMounted && (
+            <Suspense fallback={null}>
+              <TeamDelModal
                 teamId={teamId}
-                teamName={name}
-                teamCharId={teamCharId}
-                onClick={() => onClick(characterKey)}
+                show={showDel}
+                onHide={onHideDel}
+                onDel={(): void => {}}
               />
             </Suspense>
-          ) : (
-            <EmptySlot
-              key={`${i}_empty`}
-              label={t('page_teams:card.addMember', 'Add a member')}
-              onClick={() => onClick()}
-            />
-          )
-        })}
+          )}
+          {rename !== 'open' && (
+            <button
+              ref={pen}
+              type="button"
+              className="team-card-action"
+              onClick={() => setRename('open')}
+              title={renameLabel}
+              aria-label={renameLabel}
+            >
+              <DriveFileRenameOutlineRoundedIcon />
+            </button>
+          )}
+          <button
+            type="button"
+            className="team-card-action"
+            data-danger=""
+            onClick={onShowDel}
+            title={deleteLabel}
+            aria-label={deleteLabel}
+          >
+            <DeleteForeverIcon />
+          </button>
+        </div>
+        <div
+          {...partyProps}
+          {...tips.on}
+          className="team-card-party"
+          data-movable={movable || undefined}
+        >
+          {loadoutData.map((loadoutDatum, i) => {
+            const teamCharId = loadoutDatum?.teamCharId
+            const characterKey =
+              teamCharId && database.teamChars.get(teamCharId)?.key
+            return characterKey ? (
+              // (by the member, not the place: moved, it is the same card)
+              <Suspense key={teamCharId} fallback={<MemberSkeleton />}>
+                <Member
+                  {...cardProps(teamCharId)}
+                  characterKey={characterKey}
+                  teamId={teamId}
+                  teamName={name}
+                  teamCharId={teamCharId}
+                  onClick={() => onClick(characterKey)}
+                />
+              </Suspense>
+            ) : (
+              <button
+                key={`${i}_empty`}
+                type="button"
+                className="team-member team-member-empty"
+                onClick={() => onClick()}
+                aria-label={t('page_teams:card.addMember', 'Add a member')}
+              >
+                <span className="team-member-tile">
+                  <span>
+                    <AddIcon />
+                  </span>
+                  <span />
+                </span>
+              </button>
+            )
+          })}
+        </div>
+        {!!memberKeys.length && (
+          <div
+            className="team-card-foot"
+            data-dps={
+              [dps.teamOpt, dps.kqm].filter((v) => v !== undefined).length
+            }
+          >
+            <TeamResonance characterKeys={memberKeys} />
+            <TeamLinks teamId={teamId} dps={dps} />
+          </div>
+        )}
+        {tips.element}
+      </div>
+    </TeamCardRoot>
+  )
+}
+
+/** What a part of the card (its `data-tip`) is about */
+function TeamTip({
+  teamId,
+  movable,
+  part,
+}: {
+  teamId: string
+  movable: boolean
+  part: string
+}) {
+  const database = useDatabase()
+  const { t } = useTranslation('statKey_gen')
+  const [kind, key, more] = part.split(':')
+  if (kind === 'set')
+    return (
+      <ArtifactSetTooltipContent
+        setKey={key as ArtifactSetKey}
+        numInSet={+more}
+      />
+    )
+  if (kind === 'main')
+    return (
+      <Box sx={{ fontSize: '0.8125rem' }}>
+        <Box component="span" sx={{ color: 'text.secondary' }}>
+          <ArtifactSlotName slotKey={key as ArtifactSlotKey} />
+        </Box>{' '}
+        {t(more)}
       </Box>
-    </CardThemed>
+    )
+  const datum = database.teams.getLoadoutDatum(teamId, key)
+  if (!datum) return null
+  return kind === 'weapon' ? (
+    <Suspense
+      fallback={<Skeleton variant="rectangular" width={280} height={140} />}
+    >
+      <WeaponDetails weapon={database.teams.getLoadoutWeapon(datum)} />
+    </Suspense>
+  ) : (
+    <MemberSummary teamId={teamId} teamCharId={key} movable={movable} />
+  )
+}
+
+/** A team's DPS with its current builds, or why there is none */
+function CurrentDps({
+  dps,
+  rotation,
+  working,
+}: {
+  dps: number | undefined
+  rotation: boolean
+  working: boolean
+}) {
+  const { t } = useTranslation('page_teams')
+  if (dps === undefined && rotation && !working) return null
+  const [text, tip] =
+    dps !== undefined
+      ? [
+          t('card.currentDps', {
+            defaultValue: 'Current {{dps}}',
+            dps: compactDps(dps),
+          }),
+          t('card.currentDpsTip', 'DPS with the builds the team has now'),
+        ]
+      : rotation
+        ? [t('card.currentDpsWorking', 'Current …'), undefined]
+        : [
+            t('card.noRotation', 'No rotation'),
+            t(
+              'card.noRotationTip',
+              'Write its rotation in Team optimize to see its DPS'
+            ),
+          ]
+  return (
+    <Tooltip placement="top" title={tip}>
+      <span
+        className="team-card-chip"
+        data-team-current-dps={dps === undefined ? '' : 'found'}
+      >
+        {text}
+      </span>
+    </Tooltip>
+  )
+}
+
+/** What a team's cost is made of: a line for each character and weapon that counts */
+function TeamCostParts({ parts }: { parts: TeamCostPart[] }) {
+  const { t } = useTranslation('page_teams')
+  const { gender } = useDBMeta()
+  return (
+    <Suspense fallback={<Skeleton variant="text" width={160} />}>
+      <Box sx={{ maxWidth: 260, py: 0.25, fontSize: '0.8125rem' }}>
+        {t(
+          'card.costTip',
+          'Limited 5★ copies: 1 for each character or weapon, and 1 more for each constellation or refinement above the first'
+        )}
+        {!!parts.length && (
+          <Box
+            sx={{
+              mt: 0.75,
+              display: 'grid',
+              gridTemplateColumns: '1fr auto',
+              columnGap: 2,
+              rowGap: 0.25,
+              fontVariantNumeric: 'tabular-nums',
+            }}
+          >
+            {parts.map((part, i) => (
+              <Fragment key={i}>
+                <span>
+                  {'character' in part ? (
+                    <>
+                      <CharacterName
+                        characterKey={part.character}
+                        gender={gender}
+                      />{' '}
+                      C{part.constellation}
+                    </>
+                  ) : (
+                    <>
+                      <WeaponName weaponKey={part.weapon} /> R{part.refinement}
+                    </>
+                  )}
+                </span>
+                <span>{part.copies}</span>
+              </Fragment>
+            ))}
+          </Box>
+        )}
+      </Box>
+    </Suspense>
+  )
+}
+
+const TeamLinksRoot = styled('div')(oncePerTheme(teamLinksStyles))
+/** Straight to the team's optimizers, each with the DPS its last run found */
+export function TeamLinks({
+  teamId,
+  dps,
+  short,
+  fill,
+}: {
+  teamId: string
+  dps: ReturnType<typeof teamDps>
+  /** For a line with little room: "Optimize" */
+  short?: boolean
+  /** On a phone, as wide as its row */
+  fill?: boolean
+}) {
+  const { t } = useTranslation('page_teams')
+  const tips = useTips({
+    parts: '[data-team-dps]',
+    contentOf: (part) => part.dataset['teamDps'],
+    touch: true,
+  })
+  const link = (
+    page: string,
+    icon: ReactNode,
+    label: string,
+    dps: number | undefined,
+    from: string
+  ) => (
+    <RouterLink
+      to={`/teams/${teamId}/${page}`}
+      onClick={() => notePendingNavigation()}
+      data-found={dps !== undefined || undefined}
+    >
+      {icon}
+      <span className="team-link-label">{label}</span>
+      {dps !== undefined && (
+        <span data-team-dps={from}>
+          {compactDps(dps)}
+          <span className="team-link-unit"> {t('card.dpsUnit', 'DPS')}</span>
+        </span>
+      )}
+    </RouterLink>
+  )
+  return (
+    <TeamLinksRoot {...tips.on} data-fill={fill || undefined}>
+      {link(
+        'optimize',
+        <TeamOptimizeIcon />,
+        short
+          ? t('card.optimize', 'Optimize')
+          : t('card.teamOptimize', 'Team optimize'),
+        dps.teamOpt,
+        t('card.teamOptDps', 'Team optimize’s last result')
+      )}
+      {kqmTheorycraftingEnabled &&
+        link(
+          'kqm',
+          <TheorycraftIcon />,
+          t('card.kqmTab', 'KQM'),
+          dps.kqm,
+          t('card.kqmDps', 'KQM Theorycrafting’s last run')
+        )}
+      {tips.element}
+    </TeamLinksRoot>
   )
 }
 
@@ -325,12 +603,34 @@ const resonanceByElement: Partial<Record<ElementKey, string>> = {
   geo: 'EnduringRock',
   dendro: 'SprawlingGreenery',
 }
+const TeamResonanceRoot = styled('div')(oncePerTheme(teamResonanceStyles))
 /**
  * The party's elemental resonances (a full party of four): two of an element, or four different
- * elements (Protective Canopy). Each is a chip in its element's colour; its effect is the tooltip.
+ * elements (Protective Canopy), each with its effect as the tooltip.
  */
-function TeamResonance({ characterKeys }: { characterKeys: CharacterKey[] }) {
+export function TeamResonance({
+  characterKeys,
+}: {
+  characterKeys: CharacterKey[]
+}) {
   const { t } = useTranslation('elementalResonance_gen')
+  const tips = useTips({
+    parts: '[data-resonance]',
+    contentOf: (part) => {
+      const key = part.dataset['resonance']
+      return (
+        <Box sx={{ maxWidth: 280, py: 0.25 }}>
+          <Typography sx={{ fontSize: '0.875rem', fontWeight: 600 }}>
+            {t(`${key}.name`)}
+          </Typography>
+          <Typography sx={{ mt: 0.5, fontSize: '0.8125rem', lineHeight: 1.5 }}>
+            {t(`${key}.desc`)}
+          </Typography>
+        </Box>
+      )
+    },
+    touch: true,
+  })
   if (characterKeys.length < 4) return null
   const tally: Partial<Record<ElementKey, number>> = {}
   for (const key of characterKeys) {
@@ -349,84 +649,21 @@ function TeamResonance({ characterKeys }: { characterKeys: CharacterKey[] }) {
           }))
   if (!resonances.length) return null
   return (
-    <Box
-      sx={{
-        display: 'flex',
-        gap: 0.5,
-        flexShrink: 0,
-        alignSelf: 'center',
-      }}
-    >
-      {resonances.map(({ key, elements }) => {
-        const single = new Set(elements).size === 1 ? elements[0] : undefined
-        return (
-          <BootstrapTooltip
-            key={key}
-            placement="top"
-            disableInteractive
-            {...quickTooltipProps}
-            title={
-              <Box sx={{ maxWidth: 280, py: 0.25 }}>
-                <Typography sx={{ fontSize: '0.875rem', fontWeight: 600 }}>
-                  {t(`${key}.name`)}
-                </Typography>
-                <Typography
-                  sx={{ mt: 0.5, fontSize: '0.8125rem', lineHeight: 1.5 }}
-                >
-                  {t(`${key}.desc`)}
-                </Typography>
-              </Box>
-            }
-          >
-            <Box
-              data-resonance={key}
-              sx={(theme) => {
-                const color = single
-                  ? theme.palette[single].main
-                  : giTokens.parchment
-                return {
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 0.5,
-                  height: 26,
-                  px: 0.875,
-                  borderRadius: '13px',
-                  bgcolor: alpha(color, 0.12),
-                  border: `1px solid ${alpha(color, 0.28)}`,
-                  color: single ? color : giTokens.parchment,
-                  fontSize: '0.75rem',
-                  fontWeight: 600,
-                  whiteSpace: 'nowrap',
-                  cursor: 'default',
-                }
-              }}
-            >
-              <Box
-                component="span"
-                sx={{ display: 'flex', fontSize: 14, gap: '1px' }}
-              >
-                {(single ? [single] : elements).map((ele, i) => (
-                  <Box
-                    key={`${ele}${i}`}
-                    component="span"
-                    sx={(theme) => ({
-                      display: 'flex',
-                      color: theme.palette[ele].main,
-                    })}
-                  >
-                    <ElementIcon
-                      ele={ele}
-                      iconProps={{ fontSize: 'inherit' }}
-                    />
-                  </Box>
-                ))}
-              </Box>
-              <span className="tm-res-name">{t(`${key}.name`)}</span>
-            </Box>
-          </BootstrapTooltip>
-        )
-      })}
-    </Box>
+    <TeamResonanceRoot {...tips.on}>
+      {resonances.map(({ key, elements }) => (
+        <div key={key} data-resonance={key}>
+          <span className="tm-res-elements">
+            {[...new Set(elements)].map((ele) => (
+              <span key={ele} data-element={ele}>
+                <ElementIcon ele={ele} iconProps={{ fontSize: 'inherit' }} />
+              </span>
+            ))}
+          </span>
+          <span className="tm-res-name">{t(`${key}.name`)}</span>
+        </div>
+      ))}
+      {tips.element}
+    </TeamResonanceRoot>
   )
 }
 
@@ -435,21 +672,20 @@ function Member({
   teamId,
   teamName,
   teamCharId,
-  onClick,
+  ...props
 }: {
   characterKey: CharacterKey
   teamId: string
   teamName: string
   teamCharId: string
-  onClick: () => void
-}) {
+} & HTMLAttributes<HTMLButtonElement>) {
   const database = useDatabase()
-  const character = useCharacter(characterKey)
   const { gender } = useDBMeta()
   const { t } = useTranslation(['page_team', 'page_teams', 'charNames_gen'])
   const { name: loadoutName } = useTeamChar(teamCharId)!
   const loadoutDatum = database.teams.getLoadoutDatum(teamId, teamCharId)!
-  const buildName = database.teams.getActiveBuildName(loadoutDatum)
+  const { buildType } = loadoutDatum
+  const levels = useMemberLevels(characterKey, loadoutDatum)
   const weapon = useMemo(
     () => database.teams.getLoadoutWeapon(loadoutDatum),
     [loadoutDatum, database]
@@ -459,225 +695,138 @@ function Member({
     [database, loadoutDatum]
   )
   const element = getCharEle(characterKey)
-  const rarity = coreStats.char.data[charKeyToLocCharKey(characterKey)].rarity
   // a loadout keeps its default name ("Mitya Loadout") unless the user renamed it
-  const customLoadout = defaultLoadoutNumber(loadoutName, characterKey) !== 0
+  const customLoadout =
+    defaultLoadoutNumber(loadoutName, characterKey) === undefined
   const sets = setsOf(artifactData)
 
   return (
-    <ButtonBase
+    <button
+      {...props}
+      type="button"
+      className="team-member"
       data-member={characterKey}
-      onClick={onClick}
+      data-element={element}
       aria-label={t('page_teams:card.openMember', {
         defaultValue: 'Open {{name}} in {{team}}',
-        name: t(`charNames_gen:${characterKey}`),
+        name: t(
+          `charNames_gen:${charKeyToLocGenderedCharKey(characterKey, gender)}`
+        ),
         team: teamName,
       })}
-      sx={(theme) => memberCardSx(theme.palette[element].main)}
     >
-      <BootstrapTooltip
-        placement="top"
-        disableInteractive
-        {...quickTooltipProps}
-        title={
-          <MemberSummary
-            characterKey={characterKey}
-            loadoutName={loadoutName}
-            buildName={buildName}
-          />
-        }
-      >
-        {/* the tile */}
-        <Box
-          className="team-member-tile"
-          sx={{
-            position: 'relative',
-            borderRadius: tileRadius,
-            overflow: 'hidden',
-            boxShadow: '0 4px 12px rgba(0, 0, 0, 0.35)',
-          }}
+      <span className="team-member-tile" data-tip={`member:${teamCharId}`}>
+        <span
+          className="tm-picture"
+          data-rarity={
+            coreStats.char.data[charKeyToLocCharKey(characterKey)].rarity
+          }
         >
-          <Box
-            sx={{
-              position: 'relative',
-              aspectRatio: '1 / 1',
-              background: rarityBg[rarity] ?? rarityBg[4],
-            }}
-          >
-            <Box
-              component="img"
-              loading="lazy"
-              alt=""
-              src={iconAsset(characterKey, gender)}
-              sx={{
-                position: 'absolute',
-                inset: 0,
-                width: '100%',
-                height: '100%',
-                objectFit: 'contain',
-                objectPosition: 'bottom',
-              }}
-            />
-            <Box
-              aria-hidden
-              className="tm-element"
-              sx={(theme) => ({
-                position: 'absolute',
-                top: 6,
-                left: 6,
-                width: 28,
-                height: 28,
-                display: 'grid',
-                placeItems: 'center',
-                borderRadius: '50%',
-                bgcolor: darkChip,
-                color: theme.palette[element].main,
-                fontSize: 19,
-              })}
+          <img loading="lazy" alt="" src={iconAsset(characterKey, gender)} />
+          <span aria-hidden className="tm-element">
+            <ElementIcon ele={element} iconProps={{ fontSize: 'inherit' }} />
+          </span>
+          {/* on a saved build, of its own gear or theorycraft (Equipped: no mark) */}
+          {buildType !== 'equipped' && (
+            <span
+              className="tm-build"
+              data-build={buildType}
+              role="img"
+              aria-label={t('page_teams:card.onSaved', 'On a saved build')}
             >
-              <ElementIcon ele={element} iconProps={{ fontSize: 'inherit' }} />
-            </Box>
-            {/* on a saved build, of its own gear or theorycraft (Equipped: no mark) */}
-            {loadoutDatum.buildType !== 'equipped' && (
-              <Box
-                className="tm-build"
-                role="img"
-                aria-label={t('page_teams:card.onSaved', 'On a saved build')}
-                sx={{
-                  position: 'absolute',
-                  top: 6,
-                  right: 6,
-                  width: 24,
-                  height: 24,
-                  display: 'grid',
-                  placeItems: 'center',
-                  borderRadius: '50%',
-                  bgcolor: darkChip,
-                  color:
-                    loadoutDatum.buildType === 'real' ? '#7fb0ea' : '#c49bf0',
-                  fontSize: 15,
-                }}
-              >
-                {loadoutDatum.buildType === 'real' ? (
-                  <BookmarkRoundedIcon fontSize="inherit" />
-                ) : (
-                  <ScienceIcon fontSize="inherit" />
-                )}
-              </Box>
-            )}
-            {character && (
-              <Box
-                className="tm-cons"
-                sx={{
-                  position: 'absolute',
-                  bottom: 6,
-                  right: 6,
-                  px: 0.75,
-                  borderRadius: '10px',
-                  bgcolor: darkChip,
-                  color: giTokens.parchment,
-                  fontSize: '0.75rem',
-                  fontWeight: 700,
-                  lineHeight: '20px',
-                  fontVariantNumeric: 'tabular-nums',
-                }}
-              >
-                C{character.constellation}
-              </Box>
-            )}
-          </Box>
-          {/* the element's colour between the art and the level */}
-          <Box
-            aria-hidden
-            sx={(theme) => ({
-              height: 3,
-              bgcolor: theme.palette[element].main,
-            })}
-          />
-          <Box
-            sx={{
-              bgcolor: strip.bg,
-              color: strip.text,
-              textAlign: 'center',
-              fontSize: '0.8125rem',
-              fontWeight: 700,
-              lineHeight: `${strip.height}px`,
-              fontVariantNumeric: 'tabular-nums',
-            }}
-          >
-            {character
-              ? t('page_teams:card.level', {
-                  defaultValue: 'Lv. {{level}}',
-                  level: character.level,
-                })
-              : '—'}
-          </Box>
-        </Box>
-      </BootstrapTooltip>
-      {/* what the member brings */}
-      <Box
-        sx={{
-          pt: 1,
-          px: 0.5,
-          flexGrow: 1,
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 1,
-        }}
-      >
-        <Typography
-          noWrap
-          sx={{ fontSize: '0.9375rem', fontWeight: 600, lineHeight: 1.3 }}
-        >
+              {buildType === 'real' ? (
+                <BookmarkRoundedIcon fontSize="inherit" />
+              ) : (
+                <ScienceIcon fontSize="inherit" />
+              )}
+            </span>
+          )}
+          {levels && <span className="tm-cons">C{levels.constellation}</span>}
+        </span>
+        <span aria-hidden className="tm-line" />
+        <span className="tm-level">
+          {levels
+            ? t('page_teams:card.level', {
+                defaultValue: 'Lv. {{level}}',
+                level: levels.level,
+              })
+            : '—'}
+        </span>
+      </span>
+      <span className="team-member-gear">
+        <span className="tm-name">
           {customLoadout ? (
-            <LoadoutName name={loadoutName} characterKey={characterKey} />
+            loadoutName
           ) : (
             <CharacterName characterKey={characterKey} gender={gender} />
           )}
-        </Typography>
-        <Box
-          className="tm-gear"
-          sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}
-        >
-          <BootstrapTooltip
-            placement="top"
-            disableInteractive
-            {...quickTooltipProps}
-            title={
-              <Suspense
-                fallback={
-                  <Skeleton variant="rectangular" width={280} height={140} />
-                }
-              >
-                <WeaponDetails weapon={weapon} />
-              </Suspense>
-            }
+        </span>
+        <span className="tm-gear">
+          <span
+            className="tm-weapon"
+            data-weapon=""
+            data-rarity={coreStats.weapon.data[weapon.key]?.rarity ?? 1}
+            data-tip={`weapon:${teamCharId}`}
           >
-            <Box data-weapon="">
-              <WeaponThumb weapon={weapon} />
-            </Box>
-          </BootstrapTooltip>
-          {/* a 2+2 pair overlaps a little, so it fits beside the weapon */}
-          <Box
-            className="tm-sets"
-            sx={{ display: 'flex', '& > * + *': { ml: '-8px' } }}
-          >
+            <img
+              loading="lazy"
+              alt=""
+              src={weaponAsset(weapon.key, weapon.ascension >= 2)}
+            />
+            {weaponHasRefinement(weapon.key) && (
+              <span className="tm-badge">R{weapon.refinement}</span>
+            )}
+          </span>
+          <span className={sets.length > 1 ? 'tm-sets tm-pair' : 'tm-sets'}>
             {sets.map(([set, num]) => (
-              <ArtifactSetTooltip key={set} setKey={set} numInSet={num}>
-                <Box data-set="">
-                  <SetThumb
-                    set={set}
-                    num={sets.length === 1 ? num : undefined}
-                  />
-                </Box>
-              </ArtifactSetTooltip>
+              <span
+                key={set}
+                className="tm-set"
+                data-set=""
+                data-tip={`set:${set}:${num}`}
+              >
+                <img loading="lazy" alt="" src={artifactDefIcon(set)} />
+                {/* (a 2+2 pair needs no count) */}
+                {sets.length === 1 && <span className="tm-badge">{num}</span>}
+              </span>
             ))}
-          </Box>
-        </Box>
-        <MainStats mains={artifactData.mains} />
-      </Box>
-    </ButtonBase>
+          </span>
+        </span>
+        {/* sands, goblet and circlet, as the game's stat icons */}
+        <span className="tm-mains">
+          {mainSlots.map((slot) => {
+            const statKey = artifactData.mains?.[slot] as
+              | MainStatKey
+              | undefined
+            return (
+              statKey && (
+                <span
+                  key={slot}
+                  className="tm-main"
+                  data-tip={`main:${slot}:${statKey}`}
+                >
+                  <StatIcon
+                    statKey={statKey}
+                    iconProps={{ fontSize: 'inherit' }}
+                  />
+                </span>
+              )
+            )
+          })}
+        </span>
+      </span>
+    </button>
   )
+}
+
+/** As the team plays the character: a theorycraft build can have levels of its own */
+function useMemberLevels(
+  characterKey: CharacterKey,
+  { buildType, buildTcId }: LoadoutDatum
+) {
+  const character = useCharacter(characterKey)
+  const buildTc = useBuildTc(buildType === 'tc' ? buildTcId : '')
+  return buildTc?.character ?? character
 }
 
 /** The member's sets that count: 4-piece, or each 2-piece */
@@ -688,70 +837,24 @@ function setsOf({ setNum = {} }: ArtifactData): [ArtifactSetKey, 2 | 4][] {
 }
 
 const mainSlots = ['sands', 'goblet', 'circlet'] as const
-/** Sands, goblet and circlet main stats, as the game's stat icons, each with its name on hover */
-function MainStats({ mains = {} }: { mains: ArtifactData['mains'] }) {
-  const { t } = useTranslation('statKey_gen')
-  return (
-    <Box
-      sx={{
-        display: 'flex',
-        gap: 0.5,
-        minHeight: 28,
-      }}
-    >
-      {mainSlots.map((slot) => {
-        const statKey = mains?.[slot] as MainStatKey | undefined
-        if (!statKey) return null
-        return (
-          <BootstrapTooltip
-            key={slot}
-            placement="top"
-            disableInteractive
-            {...quickTooltipProps}
-            title={
-              <Box sx={{ fontSize: '0.8125rem' }}>
-                <Box component="span" sx={{ color: 'text.secondary' }}>
-                  <ArtifactSlotName slotKey={slot as ArtifactSlotKey} />
-                </Box>{' '}
-                {t(statKey)}
-              </Box>
-            }
-          >
-            <Box
-              className="tm-main"
-              sx={{
-                width: 28,
-                height: 28,
-                display: 'grid',
-                placeItems: 'center',
-                borderRadius: '8px',
-                bgcolor: alpha(giTokens.parchment, 0.06),
-                color: alpha(giTokens.parchment, 0.85),
-                fontSize: 17,
-              }}
-            >
-              <StatIcon statKey={statKey} iconProps={{ fontSize: 'inherit' }} />
-            </Box>
-          </BootstrapTooltip>
-        )
-      })}
-    </Box>
-  )
-}
 
 /** The tile's tooltip: who it is, level, constellation, talents, loadout and build */
 function MemberSummary({
-  characterKey,
-  loadoutName,
-  buildName,
+  teamId,
+  teamCharId,
+  movable,
 }: {
-  characterKey: CharacterKey
-  loadoutName: string
-  buildName: string
+  teamId: string
+  teamCharId: string
+  /** It can be dragged to another place */
+  movable: boolean
 }) {
   const { t } = useTranslation('page_teams')
+  const database = useDatabase()
   const { gender } = useDBMeta()
-  const character = useCharacter(characterKey)
+  const { name: loadoutName, key: characterKey } = useTeamChar(teamCharId)!
+  const datum = database.teams.getLoadoutDatum(teamId, teamCharId)!
+  const levels = useMemberLevels(characterKey, datum)
   const row = (label: ReactNode, value: ReactNode) => (
     <Box sx={{ display: 'flex', gap: 1.5, fontSize: '0.8125rem' }}>
       <Box component="span" sx={{ color: 'text.secondary', minWidth: 64 }}>
@@ -775,15 +878,15 @@ function MemberSummary({
       <Typography sx={{ fontWeight: 650, fontSize: '0.9375rem', mb: 0.25 }}>
         <CharacterName characterKey={characterKey} gender={gender} />
       </Typography>
-      {character && (
+      {levels && (
         <>
           {row(
             t('card.levelLabel', 'Level'),
-            `${getCharLevelString(character.level, character.ascension)}, C${character.constellation}`
+            `${getCharLevelString(levels.level, levels.ascension)}, C${levels.constellation}`
           )}
           {row(
             t('card.talents', 'Talents'),
-            `${character.talent.auto} / ${character.talent.skill} / ${character.talent.burst}`
+            `${levels.talent.auto} / ${levels.talent.skill} / ${levels.talent.burst}`
           )}
         </>
       )}
@@ -791,45 +894,21 @@ function MemberSummary({
         t('card.loadout', 'Loadout'),
         <LoadoutName name={loadoutName} characterKey={characterKey} />
       )}
-      {row(t('card.build', 'Build'), buildName)}
-    </Box>
-  )
-}
-
-function EmptySlot({ label, onClick }: { label: string; onClick: () => void }) {
-  return (
-    <ButtonBase
-      onClick={onClick}
-      aria-label={label}
-      sx={{
-        ...memberCardSx(giTokens.parchment),
-        borderStyle: 'dashed',
-        borderColor: giTokens.hairlineStrong,
-        background: 'transparent',
-      }}
-    >
-      <Box
-        sx={{
-          borderRadius: tileRadius,
-          color: 'text.secondary',
-          display: 'flex',
-          flexDirection: 'column',
-        }}
-      >
-        <Box
-          sx={{ aspectRatio: '1 / 1', display: 'grid', placeItems: 'center' }}
+      {row(t('card.build', 'Build'), database.teams.getActiveBuildName(datum))}
+      {movable && (
+        <Typography
+          sx={{ mt: 0.25, fontSize: '0.75rem', color: 'text.secondary' }}
         >
-          <AddIcon />
-        </Box>
-        <Box sx={{ height: strip.height + 3 }} />
-      </Box>
-    </ButtonBase>
+          {t('card.moveMember', 'Drag to move in the team')}
+        </Typography>
+      )}
+    </Box>
   )
 }
 
 function MemberSkeleton() {
   return (
-    <Box>
+    <Box className="team-member-loading">
       <Skeleton
         variant="rectangular"
         sx={{

@@ -1,12 +1,15 @@
 import type { ActionResult, SimContext } from '../types'
 import { defineKit } from '../types'
 import {
+  enemyHitlag,
   GCSIM,
   type NormalHit,
   normalString,
   particleMarker,
+  pausedBy,
   shieldMarker,
   templateJump,
+  triggeredHitlag,
   withHitlag,
 } from './common'
 
@@ -132,18 +135,22 @@ export const kit = defineKit({
           icd: 'normal',
           label: 'Charged Attack (3)',
         })
-        return {
-          frames: 52,
-          framesInto: {
-            normal: 43,
-            charged: 52,
-            skill: 43,
-            burst: 43,
-            dash: 38,
-            jump: 38,
-            swap: 37,
+        return pausedBy(
+          ctx,
+          {
+            frames: 52,
+            framesInto: {
+              normal: 43,
+              charged: 52,
+              skill: 43,
+              burst: 43,
+              dash: 38,
+              jump: 38,
+              swap: 37,
+            },
           },
-        }
+          { hitmarks: [37], hitlag: [10] }
+        )
       case 'skill': {
         if (!action.hold) {
           // Tail-Flicking Flying Kick (tap)
@@ -181,6 +188,63 @@ export const kit = defineKit({
             cooldown: { key: 'skill', frames: 8 * 60, delay: 12 },
           }
           return withHitlag(result, { hitmarks: [14], hitlag: [4] })
+        }
+        // gcsim's short hold (skill[short_hold=1]): one parcel, then the kick (skillShortHold)
+        if (action.short) {
+          ctx.hit(17, {
+            path: ['skill', 'parcelDmg'],
+            tag: 'skill',
+            element: 'dendro',
+            applies: true,
+            icd: 'skillHold',
+            label: 'Urgent Neko Parcel',
+          })
+          ctx.at(17, (c2) => {
+            const own = c2.characterFrame('Kirara')
+            if (own < s.rollUntil) return
+            s.rollUntil = own + 241
+            particleMarker(c2, 0, 'Collision particle', 'Collision')
+          })
+          ctx.hit(48, {
+            path: ['skill', 'strikeDmg'],
+            tag: 'skill',
+            element: 'dendro',
+            applies: true,
+            icd: 'none',
+            label: 'Flipclaw Strike',
+          })
+          particleMarker(ctx, 48, 'Kick particles', 'Final Kick')
+          skillShield(ctx, s)
+          ctx.atCharacter('Kirara', 26, (c2) => {
+            s.shieldUntil = c2.now + SHIELD_DURATION
+            shieldMarker(
+              c2,
+              0,
+              SHIELD_DURATION,
+              'Shield of Safe Transport (A1)'
+            )
+          })
+          c6Buff(ctx)
+          return pausedBy(
+            ctx,
+            {
+              cooldown: {
+                key: 'skill',
+                frames: Math.round(8.2 * 60),
+                delay: 27,
+              },
+              frames: 79,
+              framesInto: {
+                normal: 72,
+                skill: 75,
+                burst: 74,
+                dash: 74,
+                jump: 74,
+                swap: 72,
+              },
+            },
+            { hitmarks: [48], hitlag: [10] }
+          )
         }
         // Urgent Neko Parcel (hold): a hit every 30 frames from 16 (up to the hold's end)
         const duration = HOLD_DURATION
@@ -221,23 +285,27 @@ export const kit = defineKit({
           shieldMarker(c2, 0, SHIELD_DURATION, 'Shield of Safe Transport (A1)')
         })
         c6Buff(ctx)
-        return {
-          cooldown: {
-            key: 'skill',
-            frames: 8 * 60 + (duration / 30) * 12,
-            delay: 14 + duration,
+        return pausedBy(
+          ctx,
+          {
+            cooldown: {
+              key: 'skill',
+              frames: 8 * 60 + (duration / 30) * 12,
+              delay: 14 + duration,
+            },
+            frames: 668,
+            framesInto: {
+              normal: 659,
+              charged: 668,
+              skill: 662,
+              burst: 663,
+              dash: 662,
+              jump: 663,
+              swap: 663,
+            },
           },
-          frames: 668,
-          framesInto: {
-            normal: 659,
-            charged: 668,
-            skill: 662,
-            burst: 663,
-            dash: 662,
-            jump: 663,
-            swap: 663,
-          },
-        }
+          { hitmarks: [duration + 36], hitlag: [10] }
+        )
       }
       case 'burst': {
         // Secret Art: Surprise Dispatch: the box hit at 38 frames
@@ -259,7 +327,7 @@ export const kit = defineKit({
             ? (ctx.calculate('Kirara', ['total', 'hp']) ?? 16000)
             : 0
         const cardamoms = 6 + Math.min(Math.floor(hp / 8000), 4)
-        for (let i = 0; i < 2; i++)
+        for (let i = 0; i < 2; i++) {
           ctx.hit(180, {
             path: ['burst', 'explosionDmg'],
             tag: 'burst',
@@ -269,7 +337,9 @@ export const kit = defineKit({
             snapshotDelay: MINE_SNAPSHOT,
             label: 'Cat Grass Cardamom',
           })
-        for (let i = 0; i < cardamoms - 2; i++)
+          enemyHitlag(ctx, 180)
+        }
+        for (let i = 0; i < cardamoms - 2; i++) {
           ctx.hit(800 + 18 * i, {
             path: ['burst', 'explosionDmg'],
             tag: 'burst',
@@ -279,6 +349,8 @@ export const kit = defineKit({
             snapshotDelay: MINE_SNAPSHOT,
             label: 'Cat Grass Cardamom (expired)',
           })
+          enemyHitlag(ctx, 800 + 18 * i)
+        }
         c6Buff(ctx)
         return {
           cooldown: { key: 'burst', frames: 15 * 60 },
@@ -323,5 +395,6 @@ export const kit = defineKit({
       icd: 'burst',
       label: 'Steed of Skanda (C4)',
     })
+    triggeredHitlag(ctx, 'Kirara', 0, 4, 'Steed of Skanda (C4) hitlag')
   },
 })

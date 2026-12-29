@@ -132,6 +132,15 @@
       "0": "Hiển thị vị trí <strong>đặc sản xung quanh khu vực Liyue</strong> trên bản đồ nhỏ."
     }
   },
+  "lockedPassive": {
+    "name": "Khải Huyền - Thệ Hỏa",
+    "description": {
+      "0": "Sau khi hoàn thành <strong>Khải Huyền Bí Lục - Vén Sương</strong>, Yanfei sẽ trở thành nhân vật <strong>Khải Huyền - Hiển Dương</strong>.",
+      "1": "<br/>",
+      "2": "<tooltip ns=tooltips_gen baseKey18=11420001 values=[]><strong>Tiểu Hợp Nghi</strong></tooltip>: Trọng Kích sẽ gây 240% sát thương gốc. Ngoài ra, khi số Đan Hỏa Ấn đang mang đạt đến giới hạn, Yanfei sẽ nhận hiệu quả <strong>Đóng Ấn Luận Định</strong>: Sát thương Trọng Kích gây ra lần sau sẽ nhận 20% <pyro>Buff Sát Thương Nguyên Tố Hỏa</pyro>.",
+      "3": "<tooltip ns=tooltips_gen baseKey18=11420002 values=[]><strong>Đại Hợp Nghi</strong></tooltip>: Nhận 30% <pyro>Buff Sát Thương Nguyên Tố Hỏa</pyro>."
+    }
+  },
   "constellation1": {
     "name": "Được Nước Làm Tới",
     "description": {
@@ -170,6 +179,11 @@
     "name": "Điều Khoản Đi Kèm",
     "description": {
       "0": "Số lượng tối đa của Đan Hỏa Ấn mà Yanfei sở hữu tăng thêm 1."
+    },
+    "upgradedDescription": {
+      "0": "Số lượng Đan Hoả Ấn tối đa mà Yanfei có thể sở hữu tăng thêm 1.",
+      "1": "Khi Yanfei không sở hữu Đan Hoả Ấn, nếu Tấn Công Thường trúng kẻ địch, hoặc khi hiệu ứng Bỏng Cháy ban Đan Hoả Ấn cho Yanfei, sẽ ban thêm cho Yanfei 1 Đan Hoả Ấn.",
+      "2": "Ngoài ra, mỗi Đan Hoả Ấn bị tiêu hao sẽ khiến Tỷ Lệ Bạo Kích của Trọng Kích lần đó tăng 5%."
     }
   }
 }

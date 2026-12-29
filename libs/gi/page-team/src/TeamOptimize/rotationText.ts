@@ -6,7 +6,7 @@ import {
 } from '@genshin-optimizer/engine/sim'
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 
-/** Assemble a draft from the current roster using the same parts as the template search. */
+/** A plain rotation of the team: each support's usual steps, then the main DPS's */
 export function starterRotation(
   names: RotationMember[],
   main = names[0]?.characterKey
@@ -51,4 +51,13 @@ export function templateText(
     at = end(last.to)
   }
   return out + text.slice(at)
+}
+
+/** Every step is a member's (a team's KQM rotation stays as written when a member is replaced) */
+export function fitsTeam(text: string, names: RotationMember[]) {
+  const { s, parts } = writtenParts(text, names)
+  return parts.every(
+    ({ head, from, to, notesTo = from }) =>
+      !!head || notesTo >= to || s[notesTo] === '{'
+  )
 }

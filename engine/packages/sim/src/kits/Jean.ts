@@ -1,6 +1,18 @@
+import {
+  type ParticleWatch,
+  particleWatch,
+  watchParticles,
+  watchSkillUse,
+} from '../particleWatch'
 import { defineKit } from '../types'
 
-import { GCSIM, type NormalHit, normalString, templateJump } from './common'
+import {
+  GCSIM,
+  type NormalHit,
+  normalString,
+  renewedBuff,
+  templateJump,
+} from './common'
 
 /* Adapted from gcsim (https://github.com/genshinsim/gcsim, AGPLv3), internal/characters/jean, main as of 2026-11-10. */
 
@@ -50,26 +62,51 @@ const jeanNormals: NormalHit[] = [
 /** Gale Blade held for this long (frames) when the rotation says hE: gcsim's C1 needs 1 s */
 const HOLD = 60
 
-/** Particles reach the party 100 frames after the hit that makes them (gcsim's ParticleDelay) */
-const PARTICLE_DELAY = 100
-// Not modelled: A1 healing, Self Swirl, C6 (damage taken), and A4's Energy. C1's Gale Blade bonus
-// is on for a held hE. C2: any particle picked up while she is on the field (gcsim's
-// OnParticleReceived), hers included.
+interface JeanState {
+  /** A1's heal chance accumulated over her Normal Attack hits (the expected heals) */
+  a1Chance: number
+  /** C2: the party's particle pickups */
+  particles: ParticleWatch
+}
+
+/** A1 (Wind Companion): each Normal Attack hit heals the party at this chance (kqmsim asc.go) */
+const A1_CHANCE = 0.5
+
+// Not modelled: Self Swirl, C6 (damage taken), and A4's Energy. C1's Gale Blade bonus is on for a
+// held hE. C2: any particle picked up while she is on the field (gcsim's OnParticleReceived), hers
+// included.
 export const kit = defineKit({
   characterKey: 'Jean',
   element: 'anemo',
   source: `${GCSIM}/jean`,
-  onHit(ctx, _s, hit) {
+  init: (): JeanState => ({ a1Chance: 0, particles: particleWatch() }),
+  onHit(ctx, s: JeanState, hit) {
+    // A1: her Normal Attack hits heal the party for 15% of her ATK at a 50% chance; the expected
+    // heals, the chance accumulated over the hits
+    if (hit.characterKey === 'Jean' && hit.path[0] === 'normal') {
+      s.a1Chance += A1_CHANCE
+      if (s.a1Chance >= 1 - 1e-9) {
+        s.a1Chance -= 1
+        ctx.hit(0, {
+          path: ['_heal', 'passive1', 'a1Regen'],
+          tag: 'other',
+          element: 'anemo',
+          weight: ctx.members.length,
+          label: 'Wind Companion (A1 heal)',
+        })
+      }
+    }
     // C2: a particle picked up while Jean is on the field: the party's ATK SPD +15% for 15 s
-    if (
-      hit.path[0] !== '_particle' ||
-      ctx.onField !== 'Jean' ||
-      ctx.constellation('Jean') < 2
-    )
-      return
-    ctx.buff('Jean', ['Jean', 'c2'], 'on', 0, 900, { hitlag: 'recipient' })
-    for (const member of ctx.members)
-      ctx.modifyAttackSpeed('JeanC2', 0.15, 900, member)
+    if (ctx.constellation('Jean') < 2) return
+    watchParticles(ctx, s.particles, hit, (c) => {
+      if (c.onField !== 'Jean') return
+      c.buff('Jean', ['Jean', 'c2'], 'on', 0, 900, { hitlag: 'recipient' })
+      for (const member of c.members)
+        c.modifyAttackSpeed('JeanC2', 0.15, 900, member)
+    })
+  },
+  onPartyAction(_ctx, s: JeanState, actor, action) {
+    watchSkillUse(s.particles, actor, action)
   },
   act(ctx, _s, action, previous) {
     switch (action.kind) {
@@ -89,7 +126,6 @@ export const kit = defineKit({
           ctx
         )
       case 'charged':
-        // (gcsim: needs a normal attack right before it; not checked here)
         ctx.hit(36, {
           path: ['charged', 'dmg'],
           tag: 'charged',
@@ -121,13 +157,15 @@ export const kit = defineKit({
           label: hold ? 'Gale Blade (held)' : 'Gale Blade',
         })
         // its particles: 2, and 1 more two times in three
-        ctx.hit(hitmark + PARTICLE_DELAY, {
+        ctx.hit(hitmark + ctx.particleDelay('Jean'), {
           path: ['_particle', 'anemo'],
           tag: 'other',
           element: 'anemo',
           weight: 2.67,
           label: 'Gale Blade (particles)',
         })
+        // Holding it takes 20 a second
+        if (hold) ctx.at(hold, (c) => c.stamina.spend((20 * hold) / 60))
         return {
           cooldown: { key: 'skill', frames: 360, delay: hitmark - 2 },
           frames: 46 + hold,
@@ -190,7 +228,7 @@ export const kit = defineKit({
         // C4: enemies in the field have Anemo RES -40%: refreshed by each field tick (every 1 s)
         // for 1.2 s, from just before activation to the last tick's 1.2 s
         if (ctx.constellation('Jean') >= 4)
-          ctx.buff('Jean', ['Jean', 'c4'], 'on', 39, 673)
+          renewedBuff(ctx, 'Jean', ['Jean', 'c4'], 'on', [39, 640], 72, 'enemy')
         return {
           cooldown: { key: 'burst', frames: 1200, delay: 38 },
           frames: 90,

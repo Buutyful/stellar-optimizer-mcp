@@ -1,4 +1,7 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
+import { createAuraStates } from './auraStates'
+import { sameRef } from './buffWindows'
+import { coreReach } from './coreReach'
 import { createDendroCores } from './dendroCores'
 import { createMoondriftReactions } from './moondriftReactions'
 import { createPolestarField } from './polestarField'
@@ -20,6 +23,9 @@ const DECAYING_MODS: readonly Mod[] = [
 ]
 /** The auras Burning's fuel speeds up */
 const DENDRO_MODS: readonly Mod[] = ['dendro', 'quicken']
+/** What Anemo and Geo react with, in this order */
+const SWIRLED = ['electro', 'pyro', 'hydro', 'cryo', 'frozen'] as const
+const CRYSTALLIZED = ['electro', 'hydro', 'cryo', 'pyro', 'frozen'] as const
 
 export function elementalReactions({
   members,
@@ -30,6 +36,7 @@ export function elementalReactions({
   watch,
   freezeImmune = false,
   innateAura,
+  noCryoResonance = false,
 }: ReactionOptions): RotationReactions & {
   moondriftsAt: (t: number) => number
   verdantDewAt: (t: number) => number
@@ -63,16 +70,14 @@ export function elementalReactions({
     transformative,
     mark,
     offGcd,
-
     dewBoosts,
-
     stackIcd,
-
     tryFreeze,
     tryAggravate,
     trySpread,
     blunt,
     attachOrRefill,
+    peekAura,
   } = core
   const {
     conductRadianceEnd,
@@ -88,6 +93,7 @@ export function elementalReactions({
     { bountiful }
   )
   const { stellarSwirl, stellarSwirlEnd } = createStellarSwirl(core)
+  const auraStates = createAuraStates(core, noCryoResonance)
   const { alive, forcedHarmony, tryLunarCrystallize } =
     createMoondriftReactions(core, { elements, members })
 
@@ -431,8 +437,8 @@ export function elementalReactions({
       )
       removeMod('burning')
       set('burning', 50, a.hit.characterKey)
+      // (the hit isn't used up: its element stays on the enemy as well)
       mark(ctx, a.hit.characterKey, 'burning')
-      a.reacted = true
       if (burningTickSrc === -1) {
         burningTickSrc = ctx.now
         const src = burningTickSrc
@@ -498,15 +504,19 @@ export function elementalReactions({
       element as SimHit['element'],
       a.hit
     )
-    if (offGcd(`swirl${element}`, a.hit.t, 6))
+    if (offGcd(`swirl${element}`, a.hit.t, 6)) {
+      const owner = a.hit.characterKey
       transformative(
         ctx,
         1,
-        a.hit.characterKey,
+        owner,
         `${element}Swirl`,
         element as SimHit['element'],
         `Swirl (${element[0].toUpperCase()}${element.slice(1)})`
       )
+      // the spread element hits the area 4 frames later: Dendro Cores too
+      ctx.at(5, (c) => hitCores(c, element, owner))
+    }
     if (m === 'electro' && a.dur > ZERO && aura('hydro') > ZERO) {
       trySwirl(ctx, a, 'hydro')
       // Native cleans up immediately after double Swirl. The target can still be in hitlag;
@@ -584,18 +594,10 @@ export function elementalReactions({
         tryElectroCharged(ctx, a)
         break
       case 'anemo':
-        trySwirl(ctx, a, 'electro')
-        trySwirl(ctx, a, 'pyro')
-        trySwirl(ctx, a, 'hydro')
-        trySwirl(ctx, a, 'cryo')
-        trySwirl(ctx, a, 'frozen')
+        for (const m of SWIRLED) trySwirl(ctx, a, m)
         break
       case 'geo':
-        tryCrystallize(ctx, a, 'electro')
-        tryCrystallize(ctx, a, 'hydro')
-        tryCrystallize(ctx, a, 'cryo')
-        tryCrystallize(ctx, a, 'pyro')
-        tryCrystallize(ctx, a, 'frozen')
+        for (const m of CRYSTALLIZED) tryCrystallize(ctx, a, m)
         break
       case 'dendro':
         trySpread(a)
@@ -616,6 +618,8 @@ export function elementalReactions({
           (element === 'cryo' && aura('frozen') > ZERO)
       )
     },
+    hasAuraAt: (t, el) =>
+      peekAura(el, t - frame, frozenFrames, burningTickSrc > -1),
     radianceAt: (t) =>
       t < conductRadianceEnd()
         ? 'conduct'
@@ -645,11 +649,8 @@ export function elementalReactions({
     // gcsim's ruptureDendroCores: a core's duration drops to 1, so it blooms on the next frame
     ruptureCores,
     suppressCores,
-    triggerForcedHarmony: (
-      ctx: SimContext,
-      owner: CharacterKey,
-      emitSync?: (hit: SimHit) => void
-    ) => forcedHarmony(ctx, owner, emitSync),
+    bloom,
+    triggerForcedHarmony: forcedHarmony,
     consumeDewAt,
     onHit(ctx, hit) {
       // (reaction markers are not attacks; kit markers that apply an element are, e.g. Xingqiu's
@@ -666,87 +667,23 @@ export function elementalReactions({
       // reacts (enemy.attack runs after ApplyAttackMods), so the hit itself sees the aura it lands
       // on: a hit that Swirls or melts the Cryo away still counts it, one that freezes the enemy
       // does not count it Frozen yet. Later hits see the aura after the reaction.
-      const auraValues = () => {
-        const frozen = aura('frozen') > ZERO
-        const cryo = aura('cryo') > ZERO || frozen
-        const sets = ctx.sets(hit.characterKey)
-        const strayer = (sets['BlizzardStrayer'] ?? 0) >= 4
-        return {
-          cryo: cryo ? 'on' : '',
-          strayer: frozen ? 'frozen' : cryo ? 'cryo' : '',
-          hasStrayer: strayer,
-          // Lavawalker / Thundersoother (gcsim AuraContains): the enemy affected by Pyro (or
-          // Burning) / Electro
-          lavawalker:
-            (sets['Lavawalker'] ?? 0) >= 4
-              ? aura('pyro') > ZERO || aura('burning') > ZERO
-                ? 'on'
-                : ''
-              : undefined,
-          thundersoother:
-            (sets['Thundersoother'] ?? 0) >= 4
-              ? aura('electro') > ZERO
-                ? 'on'
-                : ''
-              : undefined,
-        }
-      }
+      const own = auraStates.ofHit(ctx, hit)
+      // These attack modifiers belong to this damage event, not the last aura state later
+      // in the frame (ordinary attachments are deferred until damage callbacks).
+      hit.states = [
+        ...(hit.states ?? []).filter((s) => !own.some((a) => sameRef(a, s))),
+        ...own,
+      ]
       // the team's state from now on (after this hit's reaction)
-      const auraStates = () => {
-        const v = auraValues()
-        ctx.state('team', ['resonance', 'ShatteringIce'], v.cryo)
-        if (v.hasStrayer)
-          ctx.state(hit.characterKey, ['BlizzardStrayer', 'state'], v.strayer)
-      }
-      // this hit's own attack modifiers: the aura before its reaction
-      {
-        const v = auraValues()
-        const states: NonNullable<SimHit['states']> = [
-          {
-            owner: 'team',
-            path: ['resonance', 'ShatteringIce'],
-            value: v.cryo,
-          },
-        ]
-        if (v.hasStrayer)
-          states.push({
-            owner: hit.characterKey,
-            path: ['BlizzardStrayer', 'state'],
-            value: v.strayer,
-          })
-        if (v.lavawalker !== undefined)
-          states.push({
-            owner: hit.characterKey,
-            path: ['Lavawalker', 'state'],
-            value: v.lavawalker,
-          })
-        if (v.thundersoother !== undefined)
-          states.push({
-            owner: hit.characterKey,
-            path: ['Thundersoother', 'state'],
-            value: v.thundersoother,
-          })
-        // These attack modifiers belong to this damage event, not the last aura state later
-        // in the frame (ordinary attachments are deferred until damage callbacks).
-        hit.states = [
-          ...(hit.states ?? []).filter(
-            (s) =>
-              !states.some(
-                (a) =>
-                  a.owner === s.owner && a.path.join('.') === s.path.join('.')
-              )
-          ),
-          ...states,
-        ]
-      }
+      const keepStates = () => auraStates.update(ctx, hit.characterKey)
       if (lunarCrystallize && hit.triggersHarmony)
         forcedHarmony(ctx, hit.characterKey)
       shatterCheck(ctx, hit)
-      if (!hit.applies) return auraStates()
+      if (!hit.applies) return keepStates()
       // Physical hits with durability count in their ICD tag too (gcsim), but don't react
       if (hit.element === 'physical') {
         if ((hit.durability ?? 25) > 0) passesIcd(hit)
-        return auraStates()
+        return keepStates()
       }
       const a: Attack = {
         hit,
@@ -754,9 +691,9 @@ export function elementalReactions({
         dur: hit.durability ?? 25,
         reacted: false,
       }
-      if (a.dur <= 0) return auraStates()
-      hitCores(ctx, a)
-      if (!passesIcd(hit)) return auraStates()
+      if (a.dur <= 0) return keepStates()
+      hitCores(ctx, a.element, hit.characterKey, coreReach(hit))
+      if (!passesIcd(hit)) return keepStates()
       // the Polestar Field's stacks: Cryo/Electro applications (0.1 s ICD per member)
       if (
         hit.t < polestarFieldEnd() &&
@@ -771,7 +708,7 @@ export function elementalReactions({
       react(ctx, a)
       // (amplifying and additive reactions flag the hit itself; kits still see them as marks)
       if (hit.reaction) mark(ctx, hit.characterKey, hit.reaction)
-      auraStates()
+      keepStates()
       const application = (before: Record<string, number>) => {
         attachOrRefill(a)
         // (gcsim logs the application before its delay-0 quicken-bloom task runs)

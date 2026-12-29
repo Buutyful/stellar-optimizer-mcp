@@ -1,5 +1,5 @@
 import type { TriggerString } from '@genshin-optimizer/common/database'
-import { deepClone, objKeyMap } from '@genshin-optimizer/common/util'
+import { deepFreeze, objKeyMap } from '@genshin-optimizer/common/util'
 import type {
   ArtifactSlotKey,
   CharacterKey,
@@ -18,15 +18,22 @@ import type { ICharacter, IGOOD } from '@genshin-optimizer/gi/good'
 import { parseCharacter } from '@genshin-optimizer/gi/good'
 import { coreStats } from '@genshin-optimizer/gi/stats'
 import type { ArtCharDatabase } from '../ArtCharDatabase'
+import { DataManager } from '../DataManager'
+import type { IGO, ImportResult } from '../exim'
 
 export interface ICachedCharacter extends ICharacter {
   equippedArtifacts: Record<ArtifactSlotKey, string>
   equippedWeapon: string
 }
 
-import { DataManager } from '../DataManager'
-import type { IGO, ImportResult } from '../exim'
-import { GOSource } from '../exim'
+/** A character as it is saved: without what the other managers say of it (its gear) */
+const savedCharacter = ({
+  key,
+  level,
+  ascension,
+  talent,
+  constellation,
+}: ICharacter): ICharacter => ({ key, level, ascension, talent, constellation })
 
 export class CharacterDataManager extends DataManager<
   CharacterKey,
@@ -50,35 +57,45 @@ export class CharacterDataManager extends DataManager<
   }
   override toCache(storageObj: ICharacter, id: CharacterKey): ICachedCharacter {
     const oldChar = this.get(id)
+    if (oldChar) {
+      return {
+        equippedArtifacts: oldChar.equippedArtifacts,
+        equippedWeapon: oldChar.equippedWeapon,
+        ...storageObj,
+      }
+    }
+    const locKey = charKeyToLocCharKey(id)
+    const equippedArtifacts = objKeyMap(allArtifactSlotKeys, () => '')
+    const artsData = this.database.arts?.data
+    if (artsData) {
+      let found = 0
+      for (const artKey in artsData) {
+        const a = artsData[artKey]
+        if (a && a.location === locKey && !equippedArtifacts[a.slotKey]) {
+          equippedArtifacts[a.slotKey] = a.id
+          if (++found === 5) break
+        }
+      }
+    }
+    let equippedWeapon = ''
+    const weaponsData = this.database.weapons?.data
+    if (weaponsData) {
+      for (const wKey in weaponsData) {
+        const w = weaponsData[wKey]
+        if (w && w.location === locKey) {
+          equippedWeapon = w.id
+          break
+        }
+      }
+    }
     return {
-      equippedArtifacts: oldChar
-        ? oldChar.equippedArtifacts
-        : objKeyMap(
-            allArtifactSlotKeys,
-            (sk) =>
-              Object.values(this.database.arts?.data ?? {}).find(
-                (a) =>
-                  a?.location === charKeyToLocCharKey(id) && a.slotKey === sk
-              )?.id ?? ''
-          ),
-      equippedWeapon: oldChar
-        ? oldChar.equippedWeapon
-        : (Object.values(this.database.weapons?.data ?? {}).find(
-            (w) => w?.location === charKeyToLocCharKey(id)
-          )?.id ?? ''),
+      equippedArtifacts,
+      equippedWeapon,
       ...storageObj,
     }
   }
   override deCache(char: ICachedCharacter): ICharacter {
-    const { key, level, ascension, talent, constellation } = char
-    const result: ICharacter = {
-      key,
-      level,
-      ascension,
-      talent,
-      constellation,
-    }
-    return result
+    return savedCharacter(char)
   }
   override toStorageKey(key: CharacterKey): string {
     return `char_${key}`
@@ -136,6 +153,11 @@ export class CharacterDataManager extends DataManager<
     return super.remove(key)
   }
 
+  /** What a character wears is not saved with it: the items say who wears them */
+  private setWorn(key: CharacterKey, char: ICachedCharacter) {
+    this.hold(key, deepFreeze(char))
+    this.trigger(key, 'update', char)
+  }
   /**
    * **Caution**:
    * This does not update the `location` on artifact
@@ -149,9 +171,10 @@ export class CharacterDataManager extends DataManager<
     const setEq = (k: CharacterKey) => {
       const char = super.get(k)
       if (!char) return
-      const equippedArtifacts = deepClone(char.equippedArtifacts)
-      equippedArtifacts[slotKey] = artid
-      super.setCached(k, { ...char, equippedArtifacts })
+      this.setWorn(k, {
+        ...char,
+        equippedArtifacts: { ...char.equippedArtifacts, [slotKey]: artid },
+      })
     }
     if (key === 'Traveler') allTravelerKeys.forEach((k) => setEq(k))
     else setEq(key)
@@ -169,57 +192,49 @@ export class CharacterDataManager extends DataManager<
     const setEq = (k: CharacterKey) => {
       const char = super.get(k)
       if (!char) return
-      super.setCached(k, { ...char, equippedWeapon })
+      this.setWorn(k, { ...char, equippedWeapon })
     }
     if (key === 'Traveler') allTravelerKeys.forEach((k) => setEq(k))
     else setEq(key)
   }
 
-  hasDup(char: ICharacter, isGO: boolean) {
-    const db = this.getStorage(char.key)
-    if (!db) return false
-    if (isGO) {
-      return JSON.stringify(db) === JSON.stringify(char)
-    } else {
-      let { key, level, constellation, ascension, talent } = db
-      const dbGOOD = { key, level, constellation, ascension, talent }
-      ;({ key, level, constellation, ascension, talent } = char)
-      const charGOOD = { key, level, constellation, ascension, talent }
-      return JSON.stringify(dbGOOD) === JSON.stringify(charGOOD)
-    }
-  }
   triggerCharacter(key: LocationCharacterKey, reason: TriggerString) {
     if (key === 'Traveler')
       allTravelerKeys.forEach((ck) => this.trigger(ck, reason, this.get(ck)))
     else this.trigger(key, reason, this.get(key))
   }
-  override importGOOD(good: IGOOD & IGO, result: ImportResult) {
-    result.characters.beforeMerge = this.values.length
+  protected override *importSteps(
+    good: IGOOD & IGO,
+    { characters: counter, ignoreDups, keepCharNotInImport }: ImportResult
+  ): Generator<void> {
+    const before = this.keys
+    counter.beforeMerge = before.length
+    const entries = good.characters
+    if (!Array.isArray(entries) || !entries.length)
+      return yield* this.missingSteps(before, true, counter)
+    counter.import = entries.length
 
-    const source = good.source ?? 'Unknown'
-    const characters = good[this.dataKey]
-    if (Array.isArray(characters) && characters?.length) {
-      result.characters.import = characters.length
-      const idsToRemove = new Set(this.keys)
-      characters.forEach((c) => {
-        if (!c.key) result.characters.invalid.push(c as ICharacter)
-        idsToRemove.delete(c.key)
-        if (
-          this.hasDup({ ...initialCharacter(c.key), ...c }, source === GOSource)
-        )
-          result.characters.unchanged.push(c as ICharacter)
-        else this.set(c.key, c)
-      })
-
-      // Somnia shouldn't be removed on import.
-      idsToRemove.delete('Somnia')
-
-      const idtoRemoveArr = Array.from(idsToRemove)
-      if (result.keepCharNotInImport || result.ignoreDups)
-        result.characters.notInImport = idtoRemoveArr.length
-      else idtoRemoveArr.forEach((k) => this.remove(k))
-      result.characters.unchanged = []
-    } else result.characters.notInImport = this.values.length
+    const saved = (char: ICharacter) => JSON.stringify(savedCharacter(char))
+    const inFile = new Set<CharacterKey>()
+    for (const entry of entries) {
+      const here = this.get(entry?.key)
+      const char = this.validate({ ...here, ...entry })
+      if (char) {
+        inFile.add(char.key)
+        if (here && saved(here) === saved(char)) counter.unchanged.push(char)
+        else {
+          this.set(char.key, char)
+          if (here) counter.changed.push(char)
+        }
+      } else counter.invalid.push(entry)
+      yield
+    }
+    // (Somnia is not in the game: only our own files have it)
+    yield* this.missingSteps(
+      before.filter((key) => key !== 'Somnia' && !inFile.has(key)),
+      keepCharNotInImport || ignoreDups,
+      counter
+    )
   }
 }
 

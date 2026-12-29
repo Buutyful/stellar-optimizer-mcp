@@ -6,6 +6,7 @@ import { SandboxStorage } from '@genshin-optimizer/common/database'
 import {
   mainPart,
   mainPartSuggestions,
+  rotationTemplates,
   supportPart,
   supportPartSuggestions,
 } from '@genshin-optimizer/engine/sim'
@@ -35,6 +36,7 @@ import {
 import {
   createVersion,
   editVersion,
+  followVersionSettings,
   KQM_SHARED,
   kqmSharedKey,
   makeOriginal,
@@ -132,6 +134,36 @@ describe('KQM versions', () => {
     // (it is listed with its original, and its original is found from it)
     expect(versionsOf(database, teamId)).toEqual([id])
     expect(versionRoot(database, id)).toBe(teamId)
+  })
+
+  it('a member swapped in plays its part in the first rotation too, where the one it replaces had a step', () => {
+    const { database, teamId } = setup()
+    const rid = kqmRotationId(teamId)
+    const openerOf = (from: CharacterKey) =>
+      writtenRotationOf(
+        database,
+        kqmRotationId(
+          createVersion(
+            database,
+            teamId,
+            [{ from, to: 'KaedeharaKazuha' }],
+            names
+          )
+        )
+      ).opener
+    const part = supportPart('KaedeharaKazuha')
+    expect(part).toMatch(/\bQ\b/)
+    database.teams.setRotationField(rid, 'Opener', 'Rosaria E -> Mavuika E')
+    expect(openerOf('Rosaria')).toBe(`KaedeharaKazuha ${part} -> Mavuika E`)
+    expect(openerOf('Bennett')).toBe('Rosaria E -> Mavuika E')
+
+    // (its Burst only once it is ready, in a fight that starts without Energy)
+    database.teams.set(teamId, (team) => {
+      team.fightSettings = { ...team.fightSettings, fullEnergy: false }
+    })
+    expect(openerOf('Rosaria')).toBe(
+      `KaedeharaKazuha ${part.replace(/\bQ\b/g, 'Q?')} -> Mavuika E`
+    )
   })
 
   it('two members at once, and a version of a version is the original’s', () => {
@@ -247,6 +279,33 @@ describe('KQM versions', () => {
     expect(database.teams.get(second)!.teamOpt!.kqm!.standard).toBe('top')
     // (an original's own changes are not pushed anywhere)
     expect(pushVersionSettings(database, teamId, names)).toBe(false)
+  })
+
+  it('flushes the latest pending replay before running the original', async () => {
+    const { database, teamId } = setup()
+    const id = createVersion(
+      database,
+      teamId,
+      [{ from: 'Rosaria', to: 'Xilonen' }],
+      names
+    )
+    const stop = followVersionSettings(database, id, names)
+    for (const rotations of [2, 6])
+      database.teams.setRotationField(
+        kqmRotationId(id),
+        'Timing',
+        JSON.stringify({ edits: {}, rotations })
+      )
+    syncVersion(database, teamId, names)
+    const applied = database.teams.get(teamId)!.teamOpt!.kqm!
+    expect(Object.keys(applied.attacks!).length).toBeGreaterThan(0)
+    expect(
+      JSON.parse(writtenRotationOf(database, kqmRotationId(teamId)).timing!)
+        .rotations
+    ).toBe(6)
+    stop()
+    await Promise.resolve()
+    expect(database.teams.get(teamId)!.teamOpt!.kqm).toEqual(applied)
   })
 
   it('takes the rotation chosen for it, on both tabs', () => {
@@ -891,7 +950,6 @@ describe('batch team combinations (up to 8 characters)', () => {
     const auto = comboAutoRotation(
       database,
       teamId,
-      MEMBERS,
       [{ from: 'Rosaria', to: 'Furina' }],
       names,
       {
@@ -900,9 +958,37 @@ describe('batch team combinations (up to 8 characters)', () => {
         mainDps: 'Mavuika',
       }
     )
-    expect(auto.source).toBe('swapped')
     expect(auto.text).toContain('Furina E')
     expect(auto.text).toContain('Mavuika Q 6[C2D]')
+
+    // One taking the main DPS's place plays its own main part in the original's order, in a team
+    // with a built-in rotation too, unless its steps were written by hand
+    const built = rotationTemplates.find(
+      (tm) => tm.members.length === 4 && !tm.members.includes('Mavuika')
+    )!
+    const swaps = swapsForCombo(MEMBERS, built.members, 'Mavuika')
+    const main = swaps.find((s) => s.from === 'Mavuika')!.to
+    expect(main).toBe(built.characterKey)
+    const partOverrides = { [main]: 'E' }
+    const usual = comboAutoRotation(database, teamId, swaps, names, {
+      partOverrides,
+      mainDps: 'Mavuika',
+    })
+    expect(usual.text).toContain(`${main} ${mainPart(main)}`)
+    const byHand = comboAutoRotation(database, teamId, swaps, names, {
+      partOverrides,
+      userEditedParts: new Set([main]),
+      mainDps: 'Mavuika',
+    })
+    expect(byHand.text).toContain(`${main} E`)
+    expect(byHand.text).not.toContain(`${main} ${mainPart(main)}`)
+
+    // A team with nothing written gives none
+    for (const field of ['Text', 'Opener'] as const)
+      database.teams.setRotationField(kqmRotationId(teamId), field, '')
+    expect(
+      comboAutoRotation(database, teamId, swaps, names, { mainDps: 'Mavuika' })
+    ).toEqual({ text: '', opener: '' })
 
     // Suggests common teammates for Mavuika not already in the pool
     const suggestions = suggestedPoolAdditions(MEMBERS, 'Mavuika', 6)

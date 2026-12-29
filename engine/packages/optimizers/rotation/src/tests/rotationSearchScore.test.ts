@@ -1,10 +1,15 @@
 import { SandboxStorage } from '@genshin-optimizer/common/database'
+import { objKeyMap } from '@genshin-optimizer/common/util'
 import {
   defaultEnergyCalculator,
   updateEnergyCalcMember,
 } from '@genshin-optimizer/engine/energy'
 import { optimizeTeamKqm } from '@genshin-optimizer/engine/optimizers/kqm'
-import { evaluateTeamRotation } from '@genshin-optimizer/engine/optimizers/team'
+import {
+  evaluateTeamRotation,
+  teamOptResultGear,
+} from '@genshin-optimizer/engine/optimizers/team'
+import type { PlayerSkill } from '@genshin-optimizer/engine/sim'
 import {
   parseFrameData,
   parseTiming,
@@ -12,7 +17,11 @@ import {
   teamOptMembers,
   writtenTeamReplay,
 } from '@genshin-optimizer/engine/team'
-import type { CharacterKey } from '@genshin-optimizer/gi/consts'
+import type { ArtifactSetKey, CharacterKey } from '@genshin-optimizer/gi/consts'
+import {
+  allArtifactSlotKeys,
+  artSlotMainKeys,
+} from '@genshin-optimizer/gi/consts'
 import type { LoadoutDatum, TeamOpt } from '@genshin-optimizer/gi/db'
 import { ArtCharDatabase, initTeamOpt } from '@genshin-optimizer/gi/db'
 import { describe, expect, it } from 'vitest'
@@ -23,6 +32,12 @@ import { teamRotationSearchSetup } from '../rotationSearchTeam'
 
 const ayaka: CharacterKey = 'KamisatoAyaka'
 const shenhe: CharacterKey = 'Shenhe'
+
+/** Without the last digits: they depend on the order damage was added up in */
+const rounded = <T>(score: T): T =>
+  JSON.parse(JSON.stringify(score), (_, value) =>
+    typeof value === 'number' ? Number(value.toPrecision(12)) : value
+  )
 
 describe('a rotation search’s player', () => {
   it('scores the same when what it keeps starts over before every rotation', async () => {
@@ -83,8 +98,19 @@ describe('a rotation search’s player', () => {
     for (const text of texts) {
       const score = kept(text)
       expect(score?.dps).toBeGreaterThan(0)
-      expect(anew(text)).toEqual(score)
+      expect(rounded(anew(text))).toEqual(rounded(score))
     }
+
+    // (the tab's timing plays every candidate: how it's played, and the swap time its ping sets;
+    // counted from the start, so no Burst cooldown wait absorbs it)
+    const timed = (timing: Partial<ReturnType<typeof parseTiming>>) =>
+      rotationScorer(database, {
+        ...setup,
+        timing: { ...parseTiming(null), rotations: 1, ...timing },
+      })(texts[3])!.time
+    const pro = timed({})
+    expect(timed({ playerSkill: 'casual' })).toBeGreaterThan(pro)
+    expect(timed({ swapFrames: 30, pingMs: 250 })).toBeGreaterThan(pro)
   })
 
   it('Team optimize’s player counts a rotation as its tab does: played with the members’ own gear and the build’s set and weapon effects, its damage with the build', () => {
@@ -109,7 +135,24 @@ describe('a rotation search’s player', () => {
         lock: false,
       })
     }
-    // (the build's weapon, not the one Ayaka holds)
+    const pieces = (setKey: ArtifactSetKey, location: '' | 'Shenhe') =>
+      objKeyMap(allArtifactSlotKeys, (slotKey) =>
+        database.arts.new({
+          setKey,
+          slotKey,
+          level: 20,
+          rarity: 5,
+          mainStatKey: artSlotMainKeys[slotKey][0],
+          location,
+          lock: false,
+          substats: [
+            { key: 'critRate_', value: 7.8 },
+            { key: 'critDMG_', value: 15.5 },
+            { key: 'atk_', value: 5.8 },
+          ],
+        })
+      )
+    // (the build's weapon and pieces, not the ones Ayaka has)
     const mistsplitter = database.weapons.get(
       database.weapons.new({
         key: 'MistsplitterReforged',
@@ -136,7 +179,14 @@ describe('a rotation search’s player', () => {
       timing: parseTiming(null),
       frameData: parseFrameData(null),
     }
-    const overrides = { arts: {}, weapons: { [ayaka]: mistsplitter } }
+    const overrides = teamOptResultGear(database, teamId, {
+      builds: {
+        [ayaka]: pieces('BlizzardStrayer', ''),
+        [shenhe]: pieces('NoblesseOblige', 'Shenhe'),
+      },
+      weapons: { [ayaka]: mistsplitter.id },
+    })
+    expect(overrides.arts[ayaka]).toHaveLength(5)
     const score = rotationScorer(
       database,
       teamRotationSearchSetup(
@@ -146,7 +196,13 @@ describe('a rotation search’s player', () => {
         names,
         teamOpt,
         overrides,
-        { [ayaka]: { weapon: 'MistsplitterReforged', refinement: 1 } },
+        {
+          [ayaka]: {
+            weapon: 'MistsplitterReforged',
+            refinement: 1,
+            sets: { BlizzardStrayer: 5 },
+          },
+        },
         saved
       )
     )
@@ -165,7 +221,10 @@ describe('a rotation search’s player', () => {
       gear: {
         [ayaka]: {
           ...simTeamOf(members, database).gear[ayaka],
-          candidates: { sets: [], weapons: ['MistsplitterReforged'] },
+          candidates: {
+            sets: ['BlizzardStrayer'],
+            weapons: ['MistsplitterReforged'],
+          },
         },
         [shenhe]: {
           ...simTeamOf(members, database).gear[shenhe],
@@ -183,7 +242,7 @@ describe('a rotation search’s player', () => {
     expect(played.exactTime).toBeGreaterThan(0)
     expect(scored.dps).toBeCloseTo(total / played.exactTime!, 6)
     // Offset plays shift swapFrames without corrupting nominal cached results
-    const shifted = score(text, 4)!
+    const shifted = score(text, { swapOffset: 4 })!
     expect(shifted.dps).toBeGreaterThan(0)
     expect(shifted.time).toBeGreaterThanOrEqual(scored.time)
     expect(score(text)).toEqual(scored)
@@ -193,6 +252,45 @@ describe('a rotation search’s player', () => {
       attacks: played.attacks,
     })!.total
     expect(total).not.toBeCloseTo(own, 0)
+  })
+
+  it('tells what its player leaves out each time for being late', () => {
+    const members: CharacterKey[] = ['Bennett', 'HuTao']
+    const database = new ArtCharDatabase(1, new SandboxStorage({}))
+    for (const key of members)
+      database.chars.set(key, {
+        key,
+        level: 90,
+        ascension: 6,
+        talent: { auto: 9, skill: 9, burst: 9 },
+        constellation: 0,
+      })
+    const teamId = database.teams.new({
+      loadoutData: members.map((key) => ({
+        teamCharId: database.teamChars.new(key),
+      })) as LoadoutDatum[],
+    })
+    const names = members.map((key) => ({ characterKey: key, name: key }))
+    const leftOutAt = (playerSkill: PlayerSkill) =>
+      rotationScorer(
+        database,
+        teamRotationSearchSetup(
+          database,
+          teamId,
+          'F',
+          names,
+          initTeamOpt(),
+          { arts: {}, weapons: {} },
+          {},
+          {
+            opener: '',
+            timing: { ...parseTiming(null), playerSkill },
+            frameData: parseFrameData(null),
+          }
+        )
+      )('Bennett E Q -> HuTao E 9[N2 CA J] -> Bennett W10')!.leftOut
+    expect(leftOutAt('pro')).toBeUndefined()
+    expect(leftOutAt('casual')).toEqual([24, 25, 26, 27, 28, 29])
   })
 
   it('respects the team’s saved ER calculator settings (enemy particles and burstEvery) instead of defaults', () => {
@@ -353,24 +451,38 @@ describe('a rotation search’s player', () => {
     // Both have non-ER weapons, so artifact ER (51.8 + 15) is excluded from floor -> floor = 100
     expect(prices[ayaka]?.roll).toBeGreaterThan(0)
     expect(prices[ayaka]?.floor).toBeCloseTo(100, 1)
-    expect(prices[ayaka]?.saveScale).toBeLessThan(1)
     expect(prices[shenhe]?.roll).toBeGreaterThan(0)
-    // (the most its pieces can add, 15 and 51.8, and its ER Sands, freed below 166.8 − 51.8)
+    // (the most its pieces can add, 15 and 51.8)
     expect(prices[ayaka]?.cap).toBeCloseTo(166.8, 1)
-    expect(prices[ayaka]?.sandsFree).toBeCloseTo(115, 1)
-    const cost = erCostOf(prices)
-    const baseScore = { dps: 0, time: 20, er: { [ayaka]: 140 }, warnings: [] }
-    const low = cost(
-      { dps: 0, time: 20, er: { [ayaka]: 120 }, warnings: [] },
-      baseScore
+    const changes = (of: typeof prices) => {
+      const at = (need: number) => ({
+        dps: 0,
+        time: 20,
+        er: { [ayaka]: need },
+        warnings: [],
+      })
+      const cost = (need: number) => erCostOf(of)(at(need), at(140))
+      return { less: cost(140) - cost(120), more: cost(160) - cost(140) }
+    }
+    // Its artifacts tell what a need costs: 20% less frees as much as 20% more takes
+    const { less, more } = changes(prices)
+    expect(more).toBeGreaterThan(0)
+    expect(less).toBeCloseTo(more)
+
+    // (with weapons optimized they don't: a lower need counts for less, more of it once it frees
+    // the ER Sands, below 166.8 − 51.8)
+    const weaponsToo = await teamErPrices(
+      database,
+      teamId,
+      'F',
+      { ...teamOpt, optimizeWeapons: true },
+      { builds: builds as never, weapons: weapons as never }
     )
-    const high = cost(
-      { dps: 0, time: 20, er: { [ayaka]: 160 }, warnings: [] },
-      baseScore
-    )
-    const baseCost = cost(baseScore, baseScore)
-    // Raising ER by +20% costs more than lowering ER by -20% credits (asymmetric inventory pricing)
-    expect(high - baseCost).toBeGreaterThan((baseCost - low) * 2)
+    expect(weaponsToo[ayaka]?.steps).toBeUndefined()
+    expect(weaponsToo[ayaka]?.saveScale).toBeLessThan(1)
+    expect(weaponsToo[ayaka]?.sandsFree).toBeCloseTo(115, 1)
+    const rolls = changes(weaponsToo)
+    expect(rolls.more).toBeGreaterThan(rolls.less * 2)
 
     // (kept members are not re-optimized: their needs cost nothing, and can't pass what they have)
     const keptPrices = await teamErPrices(
@@ -383,5 +495,70 @@ describe('a rotation search’s player', () => {
     expect(keptPrices[ayaka]?.roll).toBeGreaterThan(0)
     expect(keptPrices[shenhe]?.roll).toBe(0)
     expect(keptPrices[shenhe]?.cap).toBe(keptPrices[shenhe]?.floor)
+
+    // (it lets the page paint before its first evaluation and between its long steps: a search
+    // started by a click shows it running at once)
+    let pauses = 0
+    const paused = teamErPrices(
+      database,
+      teamId,
+      'F',
+      teamOpt,
+      { builds: builds as never, weapons: weapons as never },
+      async () => {
+        pauses++
+      }
+    )
+    expect(pauses).toBe(1)
+    const pausedPrices = await paused
+    // (team data, its stats, the inventory's reach, then two per member)
+    expect(pauses).toBe(7)
+    expect(pausedPrices).toEqual(prices)
+
+    // (a flower of another set with more of it: what the team deals less with that, but for what
+    // the builds found for a rotation make up elsewhere)
+    const other = database.arts.new({
+      setKey: 'NoblesseOblige',
+      slotKey: 'flower',
+      level: 20,
+      rarity: 5,
+      mainStatKey: 'hp',
+      location: '',
+      lock: false,
+      substats: [
+        { key: 'enerRech_', value: 35 },
+        { key: 'hp_', value: 5 },
+        { key: 'def', value: 20 },
+        { key: 'def_', value: 7 },
+      ],
+    })
+    const dealt = (flower: string) =>
+      evaluateTeamRotation(database, teamId, 'F', {
+        arts: Object.fromEntries(
+          Object.entries(builds).map(([key, build]) => [
+            key,
+            Object.values(key === ayaka ? { ...build, flower } : build).map(
+              (id) => database.arts.get(id)!
+            ),
+          ])
+        ),
+        weapons: Object.fromEntries(
+          Object.entries(weapons).map(([key, id]) => [
+            key,
+            database.weapons.get(id)!,
+          ])
+        ),
+        attacks: teamOpt.attacks,
+      })!.total
+    const { steps } = (
+      await teamErPrices(database, teamId, 'F', teamOpt, {
+        builds: builds as never,
+        weapons: weapons as never,
+      })
+    )[ayaka]!
+    expect(steps!.map(({ er }) => Math.round(er))).toEqual([167, 187])
+    expect(steps![0].cost).toBe(0)
+    const had = dealt(builds[ayaka]['flower'])
+    expect(steps![1].cost).toBeCloseTo((0.96 * had - dealt(other)) / 20, 3)
   })
 })

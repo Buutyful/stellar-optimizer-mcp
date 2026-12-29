@@ -6,9 +6,16 @@ import {
   useOptimisticValue,
 } from '@genshin-optimizer/common/ui'
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
+import { charKeyToLocGenderedCharKey } from '@genshin-optimizer/gi/consts'
 import { useDatabase, useDBMeta, useTeam } from '@genshin-optimizer/gi/db-ui'
 import { giTokens } from '@genshin-optimizer/gi/theme'
-import { CharacterName, CharIconSide, TeamIcon } from '@genshin-optimizer/gi/ui'
+import {
+  CharacterName,
+  CharIconSide,
+  TeamIcon,
+  TeamOptimizeIcon,
+  TheorycraftIcon,
+} from '@genshin-optimizer/gi/ui'
 import ArrowBackRoundedIcon from '@mui/icons-material/ArrowBackRounded'
 import BorderColorIcon from '@mui/icons-material/BorderColor'
 import CloseIcon from '@mui/icons-material/Close'
@@ -30,39 +37,37 @@ import {
   useMediaQuery,
 } from '@mui/material'
 import { visuallyHidden } from '@mui/utils'
-import type { ReactNode } from 'react'
-import { useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link as RouterLink, useNavigate } from 'react-router-dom'
 import { kqmTheorycraftingEnabled } from './featureFlags'
 import { TeamActions } from './TeamActions'
-import { TeamOptimizeIcon, TheorycraftIcon } from './TeamOptimize/icons'
 import { DrawnCheck } from './TeamOptimize/motion'
 import { BetaBadge } from './TeamOptimize/ui'
 import { useKqmProgress, useKqmRunning } from './TeamOptimize/useKqmRun'
-export default function TeamCharacterSelector({
+export default memo(function TeamCharacterSelector({
   teamId,
   characterKey,
   tab = '',
   teamBuildMode,
-  actions,
 }: {
   teamId: string
   characterKey?: CharacterKey
   tab?: string
   /** The open team build workflow. */
   teamBuildMode?: 'inventory' | 'kqm'
-  /** more header actions, before the team's (e.g. the open member's build card) */
-  actions?: ReactNode
 }) {
-  const { t } = useTranslation(['page_team', 'ui'])
-  const compact = useMediaQuery((theme: Theme) => theme.breakpoints.down('sm'))
+  const { t } = useTranslation(['page_team', 'ui', 'charNames_gen'])
+  // (four names and the team's two tabs take about this much in one row)
+  const compact = useMediaQuery((theme: Theme) => theme.breakpoints.down(1040))
+  const narrow = useMediaQuery((theme: Theme) => theme.breakpoints.down('lg'))
   const navigate = useNavigate()
   const database = useDatabase()
 
   const { gender } = useDBMeta()
-  const team = useTeam(teamId)!
-  const { loadoutData } = team
+  const name = useTeam(teamId, (team) => team?.name)
+  const description = useTeam(teamId, (team) => team?.description)
+  const loadoutData = useTeam(teamId, (team) => team?.loadoutData) ?? []
   const [showEditor, onShowEditor, onHideEditor] = useBoolState()
   const [selected, select] = useOptimisticValue<string | number>(
     teamBuildMode === 'kqm'
@@ -115,7 +120,7 @@ export default function TeamCharacterSelector({
             minWidth: 0,
           }}
         >
-          {team.name}
+          {name}
         </Typography>
         <Tooltip title={t('team.editNameDesc')}>
           <IconButton
@@ -127,34 +132,35 @@ export default function TeamCharacterSelector({
             <BorderColorIcon fontSize="small" />
           </IconButton>
         </Tooltip>
-        {!!team.description && (
+        {!!description && (
           <Typography
             color="text.secondary"
             noWrap
             sx={{ ml: 1, minWidth: 0, display: { xs: 'none', md: 'block' } }}
           >
-            {team.description}
+            {description}
           </Typography>
         )}
         <Box sx={{ flexGrow: 1 }} />
-        {actions}
-        <TeamActions teamId={teamId} />
+        <TeamActions
+          teamId={teamId}
+          builds={!teamBuildMode}
+          kqm={teamBuildMode === 'kqm'}
+        />
       </Box>
       {/* members: pills; the open one is gold, like the active nav item */}
       <Tabs
         value={selected}
         // the clicked pill turns gold at once; the member renders in the navigation's transition
         onChange={(_e, clicked: string | number) => select(clicked)}
-        // (phones: every tab in view, in two rows, never scrolled off: the members as their
-        // avatars, then Team optimize and KQM)
-        variant={compact ? 'standard' : 'scrollable'}
-        scrollButtons="auto"
+        // (every tab in view, in two rows if need be, never scrolled off; where there is little room
+        // the members are their avatars)
         TabIndicatorProps={{ sx: { display: 'none' } }}
         sx={{
           minHeight: 0,
           '& .MuiTabs-flexContainer': {
             gap: { xs: 0.75, sm: 1 },
-            flexWrap: { xs: 'wrap', sm: 'nowrap' },
+            flexWrap: 'wrap',
           },
         }}
       >
@@ -162,12 +168,7 @@ export default function TeamCharacterSelector({
           icon={<GroupsIcon />}
           iconPosition="start"
           value={'team'}
-          label={
-            compact
-              ? t('teamSettings.tab.teamShort', 'Team')
-              : t('teamSettings.tab.team')
-          }
-          aria-label={t('teamSettings.tab.team')}
+          label={t('teamSettings.tab.teamShort', 'Team')}
           onClick={() => navigate(`/teams/${teamId}/`)}
           sx={memberTabSx}
         />
@@ -186,8 +187,7 @@ export default function TeamCharacterSelector({
               }
               sx={(theme) => ({
                 ...memberTabSx(theme),
-                // (phones: the avatar alone, its name read out)
-                ...(compact && { minWidth: 0, px: 1 }),
+                ...(compact && { minWidth: 0, px: { xs: 0.5, sm: 1 } }),
               })}
               iconPosition="start"
               value={teamCharKey ?? ind}
@@ -198,9 +198,16 @@ export default function TeamCharacterSelector({
                   ? undefined
                   : t('teamSettings.tab.char', { count: ind + 1 })
               }
+              title={
+                compact && teamCharKey
+                  ? t(
+                      `charNames_gen:${charKeyToLocGenderedCharKey(teamCharKey, gender)}`
+                    )
+                  : undefined
+              }
               label={
                 teamCharKey ? (
-                  // (phones: the avatar alone; its name still read out)
+                  // (its name is read out where only the avatar shows)
                   <Box
                     component="span"
                     sx={compact ? visuallyHidden : undefined}
@@ -236,7 +243,7 @@ export default function TeamCharacterSelector({
             value="kqm"
             label={
               <>
-                {compact
+                {narrow
                   ? t('teamOpt.kqm.shortTab', 'KQM')
                   : t('teamOpt.kqm.tab', 'KQM Theorycrafting')}
                 <BetaBadge
@@ -257,7 +264,7 @@ export default function TeamCharacterSelector({
       </Tabs>
     </Box>
   )
-}
+})
 
 /**
  * The KQM tab's icon, or while a KQM run of the team is in progress (it goes on on other pages
@@ -273,7 +280,7 @@ function KqmTabIcon({
 }) {
   const { t } = useTranslation('page_team')
   const running = useKqmRunning(teamId)
-  const step = useKqmProgress(teamId)
+  const { step, progress } = useKqmProgress(teamId)
   // a run that just finished (seen running here): a check blooms in for a moment
   const [finished, setFinished] = useState(false)
   const wasRunning = useRef(running)
@@ -311,7 +318,7 @@ function KqmTabIcon({
       </Box>
     )
   if (!running) return <TheorycraftIcon className={className} />
-  const percent = Math.round((step?.progress ?? 0) * 100)
+  const percent = Math.round(progress * 100)
   return (
     <Box
       component="span"
@@ -341,7 +348,11 @@ function KqmTabIcon({
           defaultValue: 'KQM builds running: {{percent}}%',
           percent,
         })}
-        sx={{ color: 'primary.main' }}
+        sx={{
+          color: 'primary.main',
+          // (1% a step: easing each would draw the page on every frame of a run)
+          '& .MuiCircularProgress-circleDeterminate': { transition: 'none' },
+        }}
       />
     </Box>
   )
@@ -358,7 +369,7 @@ const iconSlotSx = {
 } as const
 
 /**
- * A member (or "Team settings") pill. The open one is gold with the same tint as the active nav
+ * A member (or "Team") pill. The open one is gold with the same tint as the active nav
  * item; the others are quiet outlined pills (the avatar carries the character).
  */
 function memberTabSx(theme: Theme) {

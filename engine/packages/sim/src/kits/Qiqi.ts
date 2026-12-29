@@ -1,11 +1,13 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import type { SimContext } from '../types'
 import { defineKit } from '../types'
+import { isReactionEvent } from '../weaponEffects'
 import {
   flatEnergy,
   KQMSIM,
   type NormalHit,
   normalString,
+  rotationBuffsOf,
   templateJump,
   turretParticles,
   turretReady,
@@ -123,6 +125,8 @@ export const kit = defineKit({
   onStart(ctx) {
     ctx.state('Qiqi', ['Qiqi', 'lockRevelation'], 'on')
     ctx.state('Qiqi', ['Qiqi', 'QiqiLk'], '')
+    // (A1 goes to the members that trigger it: a1Recipient below, not the sheet's switch)
+    ctx.state('Qiqi', ['Qiqi', 'QiqiA1'], '')
   },
   act(ctx, s: QiqiState, action, previous) {
     switch (action.kind) {
@@ -230,13 +234,6 @@ export const kit = defineKit({
             statSnapshots,
           })
           heraldParticles(c2, s)
-          c2.hit(0, {
-            path: ['_marker', 'hitlag'],
-            tag: 'other',
-            element: 'physical',
-            animationPause: 7,
-            label: 'Qiqi Herald initial hitlag',
-          })
           c2.at(64, (c3) => tick(c3, 60))
           // the active member's regen: at the initial hit, then every 4.5 s while Herald lasts
           // (kqmsim qiqi/skill.go:68, :159)
@@ -251,6 +248,14 @@ export const kit = defineKit({
             t.at(270, regen)
           }
           regen(c2)
+        })
+        // (queued by the cast: it pauses whatever she is doing by then)
+        ctx.hit(32, {
+          path: ['_marker', 'hitlag'],
+          tag: 'other',
+          element: 'physical',
+          animationPause: 7,
+          label: 'Qiqi Herald initial hitlag',
         })
         // Revelation (gcsim's default): her E cooldown is 15 s
         return withHitlag(
@@ -348,7 +353,7 @@ export const kit = defineKit({
   },
   // (her Burst alone gives Glimpse of Mystery: none counted is off on every hit, whatever her
   // loadout's C6 switch says)
-  simOnlyBuffs: (c) => (c >= 6 ? [['Qiqi', 'QiqiC6']] : []),
+  simOnlyBuffs: rotationBuffsOf('Qiqi', { a1Recipient: 0, QiqiC6: 6 }),
   // C6 (Revelation): each Glimpse of Mystery stack adds 600% of Qiqi's ATK to the next direct
   // Stellar-Conduct / Stellar Swirl hit of the active character (not Qiqi), within 12 s
   countedBuffs(hits, c) {
@@ -390,6 +395,18 @@ export const kit = defineKit({
       ['Qiqi', 'lockStellarRadianceSc'],
       ctx.radiance === 'conduct' ? 'on' : ctx.radiance === 'swirl' ? 'ss' : ''
     )
+    // A1: the active member triggering a reaction while Herald of Frost is up gets +20% Incoming
+    // Healing for 8 s, on or off the field (kqmsim asc.go: on that member's clock)
+    if (
+      isReactionEvent(hit) &&
+      hit.characterKey === hit.onField &&
+      hit.t >= s.heraldStart &&
+      hit.t < s.heraldEnd
+    )
+      ctx.buff('Qiqi', ['Qiqi', 'a1Recipient'], 'on', 0, 480, {
+        recipient: hit.characterKey,
+        hitlag: 'recipient',
+      })
     if (!hit.path[0].startsWith('_')) {
       // Herald of Frost: her Normal and Charged hits heal the party (kqmsim qiqi/skill.go:240)
       if (

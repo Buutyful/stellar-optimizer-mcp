@@ -1,4 +1,3 @@
-import { SandboxStorage } from '@genshin-optimizer/common/database'
 import { setTeamOptWorkerIdle } from '@genshin-optimizer/engine/optimizers/team'
 import type { RotationTemplate } from '@genshin-optimizer/engine/sim'
 import {
@@ -13,8 +12,12 @@ import {
   allArtifactSlotKeys,
   ascensionMaxLevel,
 } from '@genshin-optimizer/gi/consts'
-import type { ICachedCharacter } from '@genshin-optimizer/gi/db'
-import { ArtCharDatabase } from '@genshin-optimizer/gi/db'
+import type {
+  ArtCharDatabase,
+  ICachedCharacter,
+  ImportResult,
+  MergeResultCounter,
+} from '@genshin-optimizer/gi/db'
 import type {
   TeamLinkJson,
   TeamLinkMemberJson,
@@ -41,10 +44,17 @@ import {
   teamSummary,
   wholeNumber,
 } from './common'
+import {
+  cryoResonanceOf,
+  losesCryoResonance,
+  setCryoResonance,
+} from './cryoResonance'
 import { investmentResults, runInvestment } from './investment'
 import { checkRotation, rotationParts } from './rotationCheck'
+import { searchTeamRotations } from './rotationSearch'
 import { compareRuns, withTeamRecord } from './runHistory'
 import { runTeamOptimize, teamOptions, teamResults } from './teamOpt'
+import { readBoolean } from './teamOptions'
 import { addWeapon, agentWeaponIds, listWeapons, removeWeapon } from './weapons'
 
 export type { AgentContext } from './common'
@@ -133,8 +143,31 @@ const status: Command = ({ database, gender, route }) => {
   }
 }
 
+const GEAR = ['weapons', 'artifacts'] as const
+
+const counterSummary = (counter: MergeResultCounter<unknown>) =>
+  counter.import
+    ? {
+        inFile: counter.import,
+        new: counter.new.length,
+        changed: counter.changed.length + counter.upgraded.length,
+        unchanged: counter.unchanged.length,
+        removed: counter.remove.length,
+        keptNotInFile: counter.notInImport,
+        ...(counter.invalid.length ? { invalid: counter.invalid.length } : {}),
+      }
+    : 'none in the file: left as they are'
+
+/** Whether a file lacks more than half of a kind of gear here: a partial inventory (`UploadCard`) */
+const isPartial = (result: ImportResult) =>
+  GEAR.some(
+    (kind) =>
+      result[kind].import &&
+      result[kind].remove.length * 2 > result[kind].beforeMerge
+  )
+
 /** A GOOD file (a scanner's, or the site's own database export) imported as the upload card does */
-const importDatabase: Command = (context, args) => {
+const importDatabase: Command = async (context, args) => {
   const data = args['data']
   if (
     typeof data !== 'object' ||
@@ -142,29 +175,47 @@ const importDatabase: Command = (context, args) => {
     (data as { format?: unknown }).format !== 'GOOD'
   )
     throw new AgentCommandError('Not a GOOD file (format must be "GOOD")')
-  const keepItems = args['keepItemsNotInFile'] === true
+  const keepAsked = readBoolean(args, 'keepItemsNotInFile')
+  const keepEquipped = readBoolean(args, 'keepEquipped') ?? false
   const keepCharacters = args['keepCharactersNotInFile'] !== false
   const { database } = context
   const before = databaseCounts(database)
-  const storage = new SandboxStorage()
-  storage.copyFrom(database.storage)
-  const imported = new ArtCharDatabase(database.dbIndex, storage)
-  const result = imported.importGOOD(
-    data as Parameters<ArtCharDatabase['importGOOD']>[0],
-    keepItems,
-    keepCharacters,
-    false
-  )
-  if (!result) throw new AgentCommandError('The file is not a valid GOOD file')
-  imported.swapStorage(database)
+  const importInto = (keepItems: boolean) => {
+    const imported = database.clone()
+    const result = imported.importGOOD(
+      data as Parameters<ArtCharDatabase['importGOOD']>[0],
+      keepItems,
+      keepCharacters,
+      false,
+      keepEquipped
+    )
+    return { imported, result }
+  }
+  let { imported, result } = importInto(keepAsked ?? false)
+  const partial = keepAsked === undefined && isPartial(result)
+  if (partial) ({ imported, result } = importInto(true))
+  imported.takeStorageFrom(database)
   context.replaceDatabase(imported)
-  imported.toExtraLocalDB()
+  // (the copy to go back to is an extra: the import stands without it)
+  await imported
+    .toExtraLocalDBAsync()
+    .catch((error) =>
+      console.error('Failed to save database backup copy', error)
+    )
   if (args['show'] !== false) context.navigate('/characters')
   return {
     before,
     after: databaseCounts(imported),
-    keptItemsNotInFile: keepItems,
+    characters: counterSummary(result.characters),
+    weapons: counterSummary(result.weapons),
+    artifacts: counterSummary(result.artifacts),
+    keptItemsNotInFile: result.keepWepArtiNotInImport,
     keptCharactersNotInFile: keepCharacters,
+    ...(partial
+      ? {
+          note: 'The file has less than half of the gear here, so it was taken as a partial inventory and nothing was removed (keepItemsNotInFile: false removes what it lacks)',
+        }
+      : {}),
   }
 }
 
@@ -312,6 +363,10 @@ const openTeam: Command = async (context, args) => {
     source: link.source,
   })
   if (!teamId) throw new AgentCommandError('The team could not be saved')
+  const countsResonance =
+    readBoolean(args, 'cryoResonance') ?? !losesCryoResonance(order)
+  if (!countsResonance) await setCryoResonance(context, teamId, false)
+  const cryoResonance = cryoResonanceOf(database, teamId)
   if (args['show'] !== false) navigate(`/teams/${teamId}/optimize`)
   return {
     ...teamSummary(database, teamId),
@@ -320,6 +375,7 @@ const openTeam: Command = async (context, args) => {
     template: template
       ? { templateId: template.id, source: template.source }
       : undefined,
+    ...(cryoResonance ? { cryoResonance } : {}),
     notOwned,
     warnings: problems,
     shown: args['show'] !== false,
@@ -412,6 +468,18 @@ const showTeam: Command = ({ database, navigate }, args) => {
   return teamSummary(database, teamId)
 }
 
+/** Team optimize settings, and whether the team's rotation counts Cryo Resonance */
+const changeTeamOptions: Command = async (context, args) => {
+  const counted = readBoolean(args, 'cryoResonance')
+  if (counted !== undefined)
+    await setCryoResonance(
+      context,
+      requireTeam(context.database, args),
+      counted
+    )
+  return teamOptions(context, args)
+}
+
 /** Empties Team optimize's cache: its results, build library and solves (the Run history stays) */
 const clearCache: Command = async () => {
   await clearRunCache()
@@ -442,7 +510,8 @@ const commands = new Map<string, Command>([
   ['open_team', openTeam],
   ['show_team', showTeam],
   ['set_character', setCharacter],
-  ['team_options', teamOptions],
+  ['team_options', changeTeamOptions],
+  ['search_rotations', searchTeamRotations],
   ['run_team_optimize', runTeamOptimize],
   ['team_results', teamResults],
   ['compare_runs', compareRuns],

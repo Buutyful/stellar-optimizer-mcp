@@ -3,14 +3,8 @@ import {
   useDataManagerValues,
 } from '@genshin-optimizer/common/database-ui'
 import {
-  useBoolState,
-  useMediaQueryUp,
-} from '@genshin-optimizer/common/react-util'
-import {
   BootstrapTooltip,
-  CardThemed,
   DropdownButton,
-  ModalWrapper,
   useConstObj,
   usePrev,
 } from '@genshin-optimizer/common/ui'
@@ -27,7 +21,11 @@ import {
   charKeyToLocCharKey,
 } from '@genshin-optimizer/gi/consts'
 import type { GeneratedBuild, OptConfig } from '@genshin-optimizer/gi/db'
-import { maxBuildsToShowList, withForcedSet } from '@genshin-optimizer/gi/db'
+import {
+  maxBuildsToShowList,
+  teamRotationScope,
+  withForcedSet,
+} from '@genshin-optimizer/gi/db'
 import {
   TeamCharacterContext,
   useArtifacts,
@@ -45,11 +43,11 @@ import {
   mergePlot,
   nextPaint,
   prewarmSolver,
+  unreachableConstraints,
 } from '@genshin-optimizer/gi/solver'
 import { compactArtifacts } from '@genshin-optimizer/gi/solver-tc'
 import { giCtaSx } from '@genshin-optimizer/gi/theme'
 import {
-  BuildDisplayItem,
   CharacterName,
   DataContext,
   GraphContext,
@@ -60,37 +58,31 @@ import {
   useNumWorkers,
   useTeamData,
 } from '@genshin-optimizer/gi/ui'
-import type { CalcResult, UIData } from '@genshin-optimizer/gi/uidata'
+import type { UIData } from '@genshin-optimizer/gi/uidata'
 import { uiDataForTeam } from '@genshin-optimizer/gi/uidata'
-import type { NumNode } from '@genshin-optimizer/gi/wr'
+import type { EndRun, RunWhy } from '@genshin-optimizer/gi/usage'
+import { countRun } from '@genshin-optimizer/gi/usage'
+import type { NumNode, OptNode } from '@genshin-optimizer/gi/wr'
 import {
   dynamicData,
   mergeData,
   optimize,
   statFilterToNumNode,
 } from '@genshin-optimizer/gi/wr'
-import { Close, DeleteForever, Science, TrendingUp } from '@mui/icons-material'
-import CheckroomIcon from '@mui/icons-material/Checkroom'
-import CloseIcon from '@mui/icons-material/Close'
+import { Close, TrendingUp } from '@mui/icons-material'
 import MemoryIcon from '@mui/icons-material/Memory'
 import NotificationsActiveIcon from '@mui/icons-material/NotificationsActive'
 import NotificationsOffIcon from '@mui/icons-material/NotificationsOff'
 import {
   Box,
   Button,
-  ButtonGroup,
-  CardContent,
-  CardHeader,
   Divider,
-  Grid,
-  IconButton,
   MenuItem,
   Skeleton,
-  TextField,
   Typography,
 } from '@mui/material'
 import type React from 'react'
-import type { FormEventHandler, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import {
   memo,
   Suspense,
@@ -99,6 +91,7 @@ import {
   useContext,
   useDeferredValue,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -106,23 +99,44 @@ import {
 } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import useCompareData from '../../../useCompareData'
+import { whenIdle } from '../../../whenIdle'
+import {
+  RotationBuildFigure,
+  useRotationIssueText,
+  useRotationNote,
+  useRotationTarget,
+  useRotationTargetName,
+} from '../../RotationTarget'
+import {
+  evaluateBuilds,
+  rotationDps,
+  rotationRequirements,
+} from '../../rotationTargetNodes'
+import { ActionBar } from './Components/ActionBar'
 import ArtifactSetConfig from './Components/ArtifactSetConfig'
 import BonusStatsCard from './Components/BonusStatsCard'
-import type { BuildStatus, BuildStatusStore } from './Components/BuildAlert'
+import type {
+  BuildStatus,
+  BuildStatusStore,
+  UnmetConstraint,
+} from './Components/BuildAlert'
 import BuildAlert from './Components/BuildAlert'
+import { BuildResult } from './Components/BuildResult'
 import { BuildsHeader } from './Components/BuildsHeader'
 import ChartCard from './Components/ChartCard'
-import { OptCharacterCard } from './Components/OptCharacterCard'
-import OptimizationTargetSelector from './Components/OptimizationTargetSelector'
 import {
   ArtifactPoolCard,
   LevelFilterCard,
   MainStatCard,
   MultiTargetCard,
 } from './Components/OptSettingsCards'
+import { OptTargetButton } from './Components/OptTargetButton'
 import StatFilterCard from './Components/StatFilterCard'
+import TeamBuffsCard from './Components/TeamBuffsCard'
+import { TeamOptimizeAdviceLine } from './Components/TeamOptimizeAdvice'
 import UseEquipped from './Components/UseEquipped'
 import { useOptimizerGpu } from './Components/useOptimizerGpu'
+import { equippedVerdict } from './equippedVerdict'
 
 function initBuildStatus(): BuildStatus {
   return {
@@ -155,6 +169,14 @@ function createBuildStatusStore(initial: BuildStatus): BuildStatusStore {
     },
   }
 }
+/** What left a run without builds, as the site's usage counts name it */
+function whyNoBuilds(arts: OptProblemInput['arts'], isUnmet: boolean): RunWhy {
+  if (isUnmet) return 'requirements'
+  return allArtifactSlotKeys.some((slot) => !arts.values[slot].length)
+    ? 'slots'
+    : 'sets'
+}
+
 let audio: HTMLAudioElement | undefined
 
 /**
@@ -185,10 +207,11 @@ function GpuButton({ disabled }: { disabled: boolean }) {
             )
       }
     >
-      <Box>
+      <Box sx={{ display: 'flex' }}>
         <Button
-          sx={{ borderRadius: 0, gap: 0.75, opacity: on ? 1 : 0.75 }}
-          color="secondary"
+          variant="outlined"
+          color="inherit"
+          sx={{ gap: 0.75, opacity: on ? 1 : 0.75 }}
           aria-pressed={on}
           onClick={() => setEnabled(!enabled)}
           disabled={disabled || !supported}
@@ -211,8 +234,6 @@ export default function TabBuild() {
   const database = useDatabase()
   const { setChartData, graphBuilds, setGraphBuilds } = useContext(GraphContext)
   const { gender } = useDBMeta()
-
-  const activeCharKey = database.teams.getActiveTeamChar(teamId)!.key
 
   const [notification, setnotification] = useState(false)
   const notificationRef = useRef(notification)
@@ -245,8 +266,13 @@ export default function TabBuild() {
 
   const [maxWorkers, nativeThreads, setMaxWorkers] = useNumWorkers()
 
+  /** The latest run found no build: the list shows an earlier run's */
+  const [earlierRun, setEarlierRun] = useState(false)
   // Clear state when changing characters
-  if (usePrev(characterKey) !== characterKey) setBuildStatus(initBuildStatus())
+  if (usePrev(characterKey) !== characterKey) {
+    setBuildStatus(initBuildStatus())
+    setEarlierRun(false)
+  }
   useEffect(
     () => statusStore.set(initBuildStatus()),
     [characterKey, statusStore]
@@ -275,13 +301,18 @@ export default function TabBuild() {
   const { data } = useContext(DataContext)
   const compareData = useCompareData()
   const optimizationTargetNode =
-    optimizationTarget &&
-    (objPathValue(data?.getDisplay(), optimizationTarget) as
-      | CalcResult
-      | undefined)
+    optimizationTarget && data?.getDisplayAt(optimizationTarget)
   // (a target that adds up to nothing, e.g. its talent conditional is off: nothing to optimize)
   const emptyTarget = !!optimizationTargetNode?.isEmpty
-  const isSM = ['xs', 'sm'].includes(useMediaQueryUp())
+  // the team's rotation as the target: ready once the team has one (and, for the member's own
+  // DPS, attacks of the member's in it)
+  const rotation = useRotationTarget()
+  const rotationScope = teamRotationScope(optimizationTarget)
+  const rotationName = useRotationTargetName(rotationScope)
+  const rotationIssue = useRotationIssueText()
+  const targetReady = rotationScope
+    ? !!rotation && !rotation.issue
+    : !!optimizationTargetNode && !emptyTarget
   const deferredBuildSetting = useDeferredValue(buildSetting)
   const teammateArtifactIds = useTeammateArtifactIds()
   const allArts = useDataManagerValues(database.arts)
@@ -443,6 +474,7 @@ export default function TabBuild() {
     })
     publishStatus({ type: 'active', ...status })
     let started = false
+    let endRun: EndRun | undefined
     let finalStatus: BuildStatus | undefined
     try {
       await nextPaint()
@@ -468,17 +500,33 @@ export default function TabBuild() {
       const workerData = uiDataForTeam(
         teamData.teamData,
         gender,
-        activeCharKey
+        teamData.activeKey
       )[characterKey]?.target.data[0]
       if (!workerData) return
       Object.assign(workerData, mergeData([workerData, dynamicData])) // Mark art fields as dynamic
-      const unoptimizedOptimizationTargetNode = objPathValue(
-        workerData.display ?? {},
-        optimizationTarget
-      ) as NumNode | undefined
+      // the team's rotation: Team optimize's formulas for this member, with its requirements
+      const rotationTarget = rotationScope ? rotation?.getTarget() : undefined
+      if (rotationScope && !rotationTarget) return
+      const unoptimizedOptimizationTargetNode =
+        rotationScope && rotationTarget
+          ? rotationDps(
+              rotationTarget,
+              rotationScope,
+              rotation!.rotationTime,
+              rotationName
+            )
+          : (objPathValue(workerData.display ?? {}, optimizationTarget) as
+              | NumNode
+              | undefined)
       if (!unoptimizedOptimizationTargetNode) return
       const targetNode = unoptimizedOptimizationTargetNode
-      const valueFilter = statFilterToNumNode(workerData, statFilters)
+      const valueFilter: {
+        value: NumNode
+        minimum: number
+        path?: string[]
+      }[] = rotationTarget
+        ? rotationRequirements(rotationTarget)
+        : statFilterToNumNode(workerData, statFilters)
 
       startTransition(() => setChartData(undefined))
 
@@ -520,6 +568,7 @@ export default function TabBuild() {
       }
       if (isCancelled) throw cancellationError
       started = true
+      endRun = countRun('optimize')
       const solver = new GOSolver(problem, status, maxWorkers)
       cancelled.then(() => solver.cancel(cancellationError))
 
@@ -527,13 +576,59 @@ export default function TabBuild() {
       solver.cancel() // Done using `solver`
 
       cancelToken.current = () => {}
+      const builds = mergeBuilds(
+        results.map((x) => x.builds),
+        maxBuildsToShow
+      )
+      const constraintOf = (i: number): UnmetConstraint => {
+        const { value, minimum, path } = valueFilter[i]
+        const info = path ? data?.getDisplayAt(path)?.info : value.info
+        const { name, unit } = info ? resolveInfo(info) : {}
+        const percent = unit === '%'
+        return {
+          key: `${i}`,
+          name: name ?? info?.path ?? path?.[path.length - 1],
+          minimum: `${+(percent ? minimum * 100 : minimum).toFixed(2)}${percent ? '%' : ''}`,
+        }
+      }
+      const unmet = builds.length
+        ? undefined
+        : unreachableConstraints(problem.constraints, problem.arts).map(
+            constraintOf
+          )
+      // (the equipped build scored as the run scores: none found beats it, say so)
+      const equippedArts = Object.values(
+        database.teams.getLoadoutArtifacts(loadoutDatum)
+      ).filter(notEmpty)
+      const scoreEquipped = (node: OptNode) =>
+        evaluateBuilds(node, [equippedArts], mainStatAssumptionLevel)[0]
+      const equipped =
+        builds.length && equippedArts.length
+          ? equippedVerdict({
+              equipped: equippedArts,
+              value: scoreEquipped(optimizationTargetNode),
+              best: builds[0].value,
+              constraints: valueFilter.map(({ minimum }, i) => ({
+                ...constraintOf(i),
+                value: scoreEquipped(nodes[i]),
+                min: minimum,
+              })),
+              pool: split,
+              exclusion: problem.exclusion,
+            })
+          : undefined
       // Show "done" before committing the builds: re-rendering the build list
       // takes a moment, and the run is over as soon as the solver is.
       finalStatus = {
         type: 'inactive',
         ...status,
         finishTime: performance.now(),
+        found: builds.length,
+        unmet,
+        equipped,
       }
+      if (builds.length) endRun('done')
+      else endRun('failed', whyNoBuilds(split, !!unmet?.length))
       publishStatus(finalStatus)
       await nextPaint()
       const weaponId = database.teams.getLoadoutWeapon(loadoutDatum).id
@@ -571,24 +666,26 @@ export default function TabBuild() {
         }
         startTransition(() => setChartData(chartData))
       }
-      const builds = mergeBuilds(
-        results.map((x) => x.builds),
-        maxBuildsToShow
-      )
       if (process.env['NODE_ENV'] === 'development')
         console.log('Build Result', builds)
 
-      database.optConfigs.newOrSetGeneratedBuildList(optConfigId, {
-        builds: builds.map((build) => ({
-          artifactIds: objKeyMap(allArtifactSlotKeys, (slotKey) =>
-            build.artifactIds.find(
-              (aId) => database.arts.get(aId)?.slotKey === slotKey
-            )
-          ),
-          weaponId,
-        })),
-        buildDate: Date.now(),
-      })
+      const listId = database.optConfigs.get(optConfigId)?.generatedBuildListId
+      const keepEarlier =
+        !builds.length &&
+        !!(listId && database.generatedBuildList.get(listId)?.builds.length)
+      if (!keepEarlier)
+        database.optConfigs.newOrSetGeneratedBuildList(optConfigId, {
+          builds: builds.map((build) => ({
+            artifactIds: objKeyMap(allArtifactSlotKeys, (slotKey) =>
+              build.artifactIds.find(
+                (aId) => database.arts.get(aId)?.slotKey === slotKey
+              )
+            ),
+            weaponId,
+          })),
+          buildDate: Date.now(),
+        })
+      startTransition(() => setEarlierRun(keepEarlier))
 
       setTimeout(async () => {
         // Using a ref because a user can cancel the notification while the build is going.
@@ -605,7 +702,9 @@ export default function TabBuild() {
       }, 100)
     } catch (e) {
       // Worker error, cancelled, printer catches on fire, etc.
-      if (e !== cancellationError) {
+      if (e === cancellationError) endRun?.('stopped')
+      else {
+        endRun?.('failed', 'other')
         console.log('Failed to load worker')
         console.log(e)
         if (e instanceof Error) throwGlobalError(e)
@@ -636,11 +735,11 @@ export default function TabBuild() {
     buildSetting,
     characterKey,
     getFilteredArts,
+    data,
     database,
     teamId,
     teamCharId,
     gender,
-    activeCharKey,
     setChartData,
     maxWorkers,
     loadoutDatum,
@@ -648,6 +747,9 @@ export default function TabBuild() {
     publishStatus,
     t,
     throwGlobalError,
+    rotation,
+    rotationScope,
+    rotationName,
   ])
 
   const characterName = (
@@ -660,23 +762,6 @@ export default function TabBuild() {
       setChartData(undefined)
     },
     [database, optConfigId, setChartData]
-  )
-
-  const targetSelector = (
-    <OptimizationTargetSelector
-      optimizationTarget={optimizationTarget}
-      setTarget={(target) =>
-        database.optConfigs.set(optConfigId, { optimizationTarget: target })
-      }
-      disabled={!!generatingBuilds}
-      // the first step of an optimization: the main action until a target is picked
-      buttonProps={{
-        sx: { flexGrow: 1, ...(optimizationTarget ? {} : giCtaSx) },
-      }}
-      targetSelectorModalProps={{
-        excludeSections: ['character', 'bonusStats', 'teamBuff'],
-      }}
-    />
   )
 
   const getGraphBuildLabel = useCallback(
@@ -692,36 +777,53 @@ export default function TabBuild() {
   const buildShowingCount =
     builds.length + (graphBuilds ? graphBuilds.length : 0)
 
+  const constraintsRef = useRef<HTMLDivElement>(null)
+  const editConstraints = useCallback(
+    () =>
+      constraintsRef.current?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'center',
+      }),
+    []
+  )
+
   return (
-    <Box display="flex" flexDirection="column" gap={1}>
+    <Box display="flex" flexDirection="column" gap={1.5}>
       {noArtifact && <NoArtWarning />}
-      {/* Build Generator Editor */}
-      <Grid container spacing={1}>
-        {/* 1*/}
-        <Grid
-          item
-          xs={12}
-          sm={6}
-          lg={3}
-          display="flex"
-          flexDirection="column"
-          gap={1}
-        >
-          <OptCharacterCard characterKey={characterKey} />
-          <BonusStatsCard />
-          <MultiTargetCard />
-        </Grid>
-        {/* 2 */}
-        <Grid
-          item
-          xs={12}
-          sm={6}
-          lg={4}
-          display="flex"
-          flexDirection="column"
-          gap={1}
-        >
-          {/* Level Filter */}
+      <Box
+        sx={{
+          display: 'grid',
+          gap: 1.5,
+          gridTemplateColumns: {
+            xs: 'minmax(0, 1fr)',
+            sm: 'repeat(2, minmax(0, 1fr))',
+            lg: 'repeat(3, minmax(0, 1fr))',
+          },
+          alignItems: 'start',
+          '& > *': {
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 1.5,
+            minWidth: 0,
+          },
+          // (in two columns the third goes under the first, beside the long second)
+          gridTemplateRows: { sm: 'auto 1fr', lg: 'none' },
+          '& > :nth-of-type(2)': {
+            gridArea: { sm: '1 / 2 / span 2', lg: 'auto' },
+          },
+        }}
+      >
+        <Box>
+          <ArtifactSetConfig disabled={generatingBuilds} />
+          <Box ref={constraintsRef}>
+            <StatFilterCard disabled={generatingBuilds} />
+          </Box>
+          <UseEquipped
+            disabled={generatingBuilds}
+            allowListTotal={allowListTotal['in']}
+          />
+        </Box>
+        <Box>
           <LevelFilterCard
             levelTotal={levelTotal['in']}
             levelLow={levelLow}
@@ -729,14 +831,14 @@ export default function TabBuild() {
             disabled={generatingBuilds}
             optConfigId={optConfigId}
           />
-
           <MainStatCard
             disabled={generatingBuilds}
             filteredArtIdMap={filteredArtIdMap}
             mainStatAssumptionLevel={mainStatAssumptionLevel}
             optConfigId={optConfigId}
           />
-
+        </Box>
+        <Box>
           <ArtifactPoolCard
             disabled={generatingBuilds}
             excludedTotal={excludedTotal['in']}
@@ -745,52 +847,18 @@ export default function TabBuild() {
             allowPartial={allowPartial}
             optConfigId={optConfigId}
           />
-        </Grid>
-
-        {/* 3 */}
-        <Grid
-          item
-          xs={12}
-          sm={6}
-          lg={5}
-          display="flex"
-          flexDirection="column"
-          gap={1}
-        >
-          <ArtifactSetConfig disabled={generatingBuilds} />
-
-          {/* use equipped */}
-          <UseEquipped
-            disabled={generatingBuilds}
-            allowListTotal={allowListTotal['in']}
-          />
-
-          {/*Minimum Final Stat Filter */}
-          <StatFilterCard disabled={generatingBuilds} />
-        </Grid>
-      </Grid>
-      {/* Footer: sticks to the bottom of the screen while the filters above are being set, so
-          choosing the target and generating never needs a scroll; settles in place above the
-          results once they are scrolled into view. */}
-      <Box
-        sx={{
-          position: 'sticky',
-          bottom: 8,
-          zIndex: 3,
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 1,
-          p: 1,
-          borderRadius: 2,
-          bgcolor: 'rgba(12, 16, 32, 0.96)',
-          outline: '1px solid rgba(160, 180, 255, 0.14)',
-          boxShadow: '0 8px 24px rgba(0, 0, 0, 0.45)',
-        }}
-      >
-        {isSM && targetSelector}
-        <ButtonGroup>
-          {!isSM && targetSelector}
+          <TeamBuffsCard disabled={generatingBuilds} />
+          <BonusStatsCard />
+          <MultiTargetCard />
+        </Box>
+      </Box>
+      <ActionBar
+        note={<BetterPlace />}
+        target={<OptTargetButton cta disabled={!!generatingBuilds} />}
+        builds={
           <DropdownButton
+            variant="outlined"
+            color="inherit"
             disabled={generatingBuilds || !characterKey || !optimizationTarget}
             title={
               <Trans t={t} i18nKey="build" count={maxBuildsToShow}>
@@ -817,9 +885,12 @@ export default function TabBuild() {
               </MenuItem>
             ))}
           </DropdownButton>
+        }
+        threads={
           <DropdownButton
+            variant="outlined"
+            color="inherit"
             disabled={generatingBuilds || !characterKey || !optimizationTarget}
-            sx={{ borderRadius: '4px 0px 0px 4px' }}
             title={
               <Trans t={t} i18nKey="thread" count={maxWorkers}>
                 {{ count: maxWorkers }} Threads
@@ -842,12 +913,17 @@ export default function TabBuild() {
                 </MenuItem>
               ))}
           </DropdownButton>
-          <GpuButton disabled={generatingBuilds} />
+        }
+        gpu={<GpuButton disabled={generatingBuilds} />}
+        notify={
           <BootstrapTooltip placement="top" title={t('notifyTooltip')}>
-            <Box>
+            <Box sx={{ display: 'flex' }}>
               <Button
-                sx={{ borderRadius: 0 }}
-                color="warning"
+                variant="outlined"
+                color="inherit"
+                sx={{ px: 0 }}
+                aria-pressed={notification}
+                aria-label={t('notifyTooltip')}
                 onClick={async () => {
                   await Notification?.requestPermission()
                   setnotification((n) => !n)
@@ -855,44 +931,39 @@ export default function TabBuild() {
                 disabled={!optimizationTarget}
               >
                 {notification ? (
-                  <NotificationsActiveIcon />
+                  <NotificationsActiveIcon fontSize="small" />
                 ) : (
-                  <NotificationsOffIcon />
+                  <NotificationsOffIcon fontSize="small" />
                 )}
               </Button>
             </Box>
           </BootstrapTooltip>
+        }
+        generate={
           <BootstrapTooltip
             placement="top"
             title={
               !optimizationTarget
                 ? t('selectTargetFirst')
-                : emptyTarget
-                  ? t('emptyTarget')
-                  : ''
+                : rotationScope
+                  ? rotationIssue
+                  : emptyTarget
+                    ? t('emptyTarget')
+                    : ''
             }
           >
-            <span>
+            <Box component="span" sx={{ display: 'flex' }}>
               <GenerateButton
                 store={statusStore}
-                disabled={
-                  !characterKey ||
-                  !optimizationTarget ||
-                  !optimizationTargetNode ||
-                  emptyTarget
-                }
-                cta={
-                  !!optimizationTarget &&
-                  !!optimizationTargetNode &&
-                  !emptyTarget
-                }
+                disabled={!characterKey || !optimizationTarget || !targetReady}
+                cta={!!optimizationTarget && targetReady}
                 onGenerate={generateBuilds}
                 onCancel={cancelBuilds}
               />
-            </span>
+            </Box>
           </BootstrapTooltip>
-        </ButtonGroup>
-      </Box>
+        }
+      />
       {!!characterKey && (
         <BuildAlert
           {...{
@@ -900,6 +971,7 @@ export default function TabBuild() {
             live: liveStatus,
             characterName,
             maxBuildsToShow,
+            onEditConstraints: editConstraints,
           }}
         />
       )}
@@ -913,12 +985,14 @@ export default function TabBuild() {
           />
         </Box>
       )}
-      {optimizationTarget && (
+      {(optimizationTarget || !!builds.length) && (
         <BuildsHeader
           count={buildShowingCount}
           buildDate={buildDate}
+          earlierRun={earlierRun && !!builds.length}
           canClear={!!builds.length}
           onClear={() => {
+            setEarlierRun(false)
             setGraphBuilds(undefined)
             database.optConfigs.newOrSetGeneratedBuildList(optConfigId, {
               builds: [],
@@ -949,6 +1023,36 @@ export default function TabBuild() {
   )
 }
 
+/** What is wrong with a target of the rotation's, else where the whole team's gear is found best */
+function BetterPlace() {
+  const { t } = useTranslation('page_character_optimize')
+  const rotation = useRotationTarget()
+  const note = useRotationNote()
+  if (rotation?.scope && note)
+    return (
+      <TeamOptimizeAdviceLine severity={note.severity}>
+        {note.text}
+      </TeamOptimizeAdviceLine>
+    )
+  return (
+    <TeamOptimizeAdviceLine
+      more={
+        rotation?.hasRotation
+          ? t(
+              'teamOptAdvice.hasRotation',
+              'It counts the team’s whole rotation with every buff on time, and finds everyone’s gear together.'
+            )
+          : t(
+              'teamOptAdvice.write',
+              'Write the team’s rotation there: it counts every hit and buff on time, and finds everyone’s gear together.'
+            )
+      }
+    >
+      {t('teamOptAdvice.better', 'Team optimize gives better results.')}
+    </TeamOptimizeAdviceLine>
+  )
+}
+
 const BuildList = memo(function BuildList({
   builds,
   setBuilds,
@@ -974,14 +1078,35 @@ const BuildList = memo(function BuildList({
     },
     [builds, setBuilds]
   )
-  // retrive this value because inner calcs depends on this
-  const teamCharacterContextValue = useContext(TeamCharacterContext)
   const {
     teamChar: { key: characterKey },
-  } = teamCharacterContextValue
+  } = useContext(TeamCharacterContext)
+  const { data: current } = useContext(DataContext)
+  // with the team's rotation as the target, each build's figure (its stats do not show it)
+  const database = useDatabase()
+  const rotation = useRotationTarget()
+  const rotationScope = rotation?.scope
+  const rotationNode = rotationScope && rotation.target?.[rotationScope]
+  const rotationTime = rotation?.rotationTime ?? 1
+  const rotationFigures = useMemo(
+    () =>
+      rotationNode &&
+      evaluateBuilds(
+        rotationNode,
+        builds.map((build) =>
+          Object.values(build.artifactIds)
+            .map((id) => (id ? database.arts.get(id) : undefined))
+            .filter(notEmpty)
+        ),
+        mainStatAssumptionLevel
+      ).map((value) => value / rotationTime),
+    [rotationNode, rotationTime, builds, database, mainStatAssumptionLevel]
+  )
   return (
     <Suspense
-      fallback={<Skeleton variant="rectangular" width="100%" height={600} />}
+      fallback={
+        <Skeleton variant="rounded" width="100%" height={RESULT_HEIGHT} />
+      }
     >
       {builds?.map((build, index) => (
         <Staggered
@@ -994,12 +1119,17 @@ const BuildList = memo(function BuildList({
             compareData={compareData}
             mainStatAssumptionLevel={mainStatAssumptionLevel}
           >
-            <BuildItemWrapper
-              index={index}
+            <BuildResult
               label={getLabel(index)}
+              figure={
+                rotationFigures && (
+                  <RotationBuildFigure value={rotationFigures[index]} />
+                )
+              }
               build={build}
+              current={current}
               disabled={disabled}
-              deleteBuild={setBuilds ? deleteBuild : undefined}
+              onRemove={setBuilds ? () => deleteBuild(index) : undefined}
               mainStatAssumptionLevel={mainStatAssumptionLevel}
             />
           </DataContextWrapper>
@@ -1008,11 +1138,18 @@ const BuildList = memo(function BuildList({
     </Suspense>
   )
 })
+/** A folded result's height on a wide screen */
+const RESULT_HEIGHT = 310
+
+/** How many builds are worked out ahead of being scrolled to */
+const AHEAD = 10
+
 /**
- * Mounts `children` lazily, with a same-sized placeholder meanwhile. Every build
+ * Mounts `children` lazily, with a placeholder as tall as the list's first meanwhile. Every build
  * card computes the full team stats for its build when it mounts, so a new result
  * list must not mount them all at once: the first card mounts right away, the
- * others once they come within ~2 cards of the viewport, at most one per frame.
+ * others once they come within ~2 cards of the viewport, at most one per frame,
+ * or one by one while the page has nothing else to do.
  */
 function Staggered({
   order,
@@ -1024,6 +1161,13 @@ function Staggered({
   const [ready, setReady] = useState(order === 0)
   const [near, setNear] = useState(order === 0)
   const placeholder = useRef<HTMLDivElement>(null)
+  const [height, setHeight] = useState(RESULT_HEIGHT)
+  useLayoutEffect(() => {
+    let first: Element | null | undefined = placeholder.current
+    for (let i = 0; i < order; i++) first = first?.previousElementSibling
+    const tall = first?.getBoundingClientRect().height
+    if (tall) setHeight(tall)
+  }, [order])
   useEffect(() => {
     if (near) return
     const el = placeholder.current
@@ -1043,6 +1187,17 @@ function Staggered({
     return () => observer.disconnect()
   }, [near])
   useEffect(() => {
+    if (near || order >= AHEAD) return
+    let cancel = () => {}
+    const id = setTimeout(() => {
+      cancel = whenIdle(() => setNear(true), 5000)
+    }, order * 300)
+    return () => {
+      clearTimeout(id)
+      cancel()
+    }
+  }, [near, order])
+  useEffect(() => {
     if (ready || !near) return
     let frames = order
     let id = 0
@@ -1058,9 +1213,9 @@ function Staggered({
   ) : (
     <Skeleton
       ref={placeholder}
-      variant="rectangular"
+      variant="rounded"
       width="100%"
-      height={600}
+      height={height}
     />
   )
 }
@@ -1089,7 +1244,7 @@ const GenerateButton = memo(function GenerateButton({
       onClick={generating ? onCancel : onGenerate}
       startIcon={generating ? <Close /> : <TrendingUp />}
       sx={{
-        borderRadius: '0px 8px 8px 0px',
+        px: 2.5,
         ...(!generating && cta && giCtaSx),
       }}
     >
@@ -1099,213 +1254,6 @@ const GenerateButton = memo(function GenerateButton({
     </Button>
   )
 })
-const BuildItemWrapper = memo(function BuildItemWrapper({
-  index,
-  label,
-  build,
-  disabled,
-  deleteBuild,
-  mainStatAssumptionLevel,
-}: {
-  index: number
-  label: ReactNode
-  build: GeneratedBuild
-  disabled: boolean
-  deleteBuild?: (index: number) => void
-  mainStatAssumptionLevel: number
-}) {
-  const { t } = useTranslation('page_character_optimize')
-  const extraButtonsLeft = useMemo(() => {
-    return (
-      <>
-        <CopyTcButton build={build} />
-        <CopyBuildButton build={build} />
-        {deleteBuild && (
-          <Button
-            color="error"
-            size="small"
-            startIcon={<DeleteForever />}
-            onClick={() => deleteBuild(index)}
-          >
-            {t('removeBuildButton')}
-          </Button>
-        )}
-      </>
-    )
-  }, [build, deleteBuild, index, t])
-  return (
-    <BuildDisplayItem
-      label={label}
-      disabled={disabled}
-      extraButtonsLeft={extraButtonsLeft}
-      mainStatAssumptionLevel={mainStatAssumptionLevel}
-    />
-  )
-})
-function CopyTcButton({ build }: { build: GeneratedBuild }) {
-  const { t } = useTranslation('build')
-  const [name, setName] = useState('')
-  const [showTcPrompt, onShowTcPrompt, OnHideTcPrompt] = useBoolState()
-
-  const database = useDatabase()
-  const {
-    loadoutDatum,
-    teamCharId,
-    teamChar: { key: characterKey },
-  } = useContext(TeamCharacterContext)
-
-  const toTc = () => {
-    const weapon = database.teams.getLoadoutWeapon(loadoutDatum)
-    const buildTcId = database.buildTcs.newFromBuild(
-      characterKey,
-      weapon,
-      Object.values(build.artifactIds).map((id) => database.arts.get(id)),
-      teamCharId
-    )
-    if (buildTcId)
-      database.buildTcs.set(buildTcId, {
-        name,
-      })
-
-    setName('')
-    OnHideTcPrompt()
-  }
-  return (
-    <>
-      <Button
-        color="info"
-        size="small"
-        startIcon={<Science />}
-        onClick={onShowTcPrompt}
-      >
-        {t('createBuildTc.theorycraftThis', 'Theorycraft this build')}
-      </Button>
-      {/* TODO: Dialog Wanted to use a Dialog here, but was having some weird issues with closing out of it */}
-      <ModalWrapper open={showTcPrompt} onClose={OnHideTcPrompt}>
-        <CardThemed>
-          <CardHeader
-            title={t('createBuildTc.theorycraftThis', 'Theorycraft this build')}
-            action={
-              <IconButton onClick={OnHideTcPrompt}>
-                <CloseIcon />
-              </IconButton>
-            }
-          />
-          <Divider />
-          <CardContent
-            sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}
-          >
-            <Typography>
-              {t(
-                'createBuildTc.copyDesc',
-                'Copies this build to a new saved build whose rolls you can tweak on the Theorycraft tab.'
-              )}
-            </Typography>
-            <TextField
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              autoFocus
-              margin="dense"
-              label={t('createBuildTc.name', 'Build name')}
-              fullWidth
-            />
-            <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1 }}>
-              <Button onClick={OnHideTcPrompt}>
-                {t('createBuildTc.cancel')}
-              </Button>
-              <Button color="success" disabled={!name} onClick={toTc}>
-                {t('createBuildTc.create')}
-              </Button>
-            </Box>
-          </CardContent>
-        </CardThemed>
-      </ModalWrapper>
-    </>
-  )
-}
-function CopyBuildButton({
-  build: { artifactIds, weaponId },
-}: {
-  build: GeneratedBuild
-}) {
-  const { t } = useTranslation('build')
-  const [name, setName] = useState('')
-  const [showPrompt, onShowPrompt, OnHidePrompt] = useBoolState()
-
-  const database = useDatabase()
-  const {
-    teamCharId,
-    teamChar: { key: characterKey },
-  } = useContext(TeamCharacterContext)
-
-  const toLoadout: FormEventHandler<HTMLFormElement> = (e) => {
-    e.preventDefault()
-    database.builds.new({
-      characterKey,
-      name,
-      artifactIds,
-      weaponId,
-      srcTeamCharId: teamCharId,
-    })
-
-    setName('')
-    OnHidePrompt()
-  }
-  return (
-    <>
-      <Button
-        color="info"
-        size="small"
-        startIcon={<CheckroomIcon />}
-        onClick={onShowPrompt}
-      >
-        {t('createBuildReal.button')}
-      </Button>
-      {/* TODO: Dialog Wanted to use a Dialog here, but was having some weird issues with closing out of it */}
-      <ModalWrapper
-        open={showPrompt}
-        onClose={OnHidePrompt}
-        disableRestoreFocus
-      >
-        <CardThemed>
-          <CardHeader
-            title={t('createBuildReal.title')}
-            action={
-              <IconButton onClick={OnHidePrompt}>
-                <CloseIcon />
-              </IconButton>
-            }
-          />
-          <Divider />
-          <CardContent
-            sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}
-          >
-            <Typography>{t('createBuildReal.desc')}</Typography>
-            <form onSubmit={toLoadout}>
-              <TextField
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                autoFocus
-                margin="dense"
-                label={t('createBuildReal.label')}
-                fullWidth
-              />
-              <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1 }}>
-                <Button onClick={OnHidePrompt}>
-                  {t('createBuildReal.cancel')}
-                </Button>
-                <Button type="submit" color="success" disabled={!name}>
-                  {t('createBuildReal.create')}
-                </Button>
-              </Box>
-            </form>
-          </CardContent>
-        </CardThemed>
-      </ModalWrapper>
-    </>
-  )
-}
-
 type Prop = {
   children: React.ReactNode
   characterKey: CharacterKey

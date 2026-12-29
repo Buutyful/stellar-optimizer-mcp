@@ -22,10 +22,13 @@ import type {
   SubstatKey,
 } from '@genshin-optimizer/gi/consts'
 import type { ArtCharDatabase, TeamOpt } from '@genshin-optimizer/gi/db'
+import { defaultTeamOptKqm } from '@genshin-optimizer/gi/db'
+import type { KqmStandard } from '@genshin-optimizer/gi/solver'
 import { constant, optimize, precompute, sum } from '@genshin-optimizer/gi/wr'
+import { optimizeTeamKqm } from './kqm'
 import { kqmValues } from './kqmArtifacts'
 import { kqmTeamOverrides } from './kqmTeam'
-import type { KqmBuild, KqmResult } from './kqmTypes'
+import type { KqmResult } from './kqmTypes'
 
 /**
  * `teamSensitivity` for a KQM result (`runTeamOpt`: the settings it was run with): the rotation as
@@ -38,7 +41,7 @@ export function kqmTeamSensitivity(
   teamId: string,
   gender: GenderKey,
   runTeamOpt: TeamOpt,
-  result: KqmResult
+  result: Pick<KqmResult, 'builds' | 'constellations' | 'played'>
 ) {
   const members = teamOptMembers(database, teamId)
   const overrides = kqmTeamOverrides(database, teamId, runTeamOpt, result)
@@ -123,30 +126,81 @@ export function kqmTeamSensitivity(
       )
     },
     /**
-     * The rotation's damage with `member`'s KQM build as given (its main stats or rolls changed),
-     * read as `substats` reads it
+     * The rotation's damage with these members' artifacts at `standard`: their weapons and sets
+     * kept, main stats and rolls found again for it, with the run's requirements
      */
-    build(member: TeamOptMember, build: KqmBuild): number | undefined {
-      return damageOf(member.characterKey)?.(kqmValues(build))
+    async standard(
+      keys: readonly CharacterKey[],
+      standard: KqmStandard
+    ): Promise<number | undefined> {
+      const kqm = runTeamOpt.kqm ?? defaultTeamOptKqm
+      const found = await optimizeTeamKqm({
+        database,
+        teamId,
+        gender,
+        teamOpt: {
+          ...runTeamOpt,
+          attacks,
+          kqm: {
+            ...kqm,
+            memberStandards: {
+              ...kqm.memberStandards,
+              ...Object.fromEntries(keys.map((key) => [key, standard])),
+            },
+          },
+        },
+        from: result.builds,
+        only: keys,
+        ...(result.played && { initialPlayed: result.played }),
+        maxRounds: 1,
+        inline: true,
+        summaryOnly: true,
+      })
+      return (
+        found &&
+        kqmTeamSensitivity(database, teamId, gender, runTeamOpt, {
+          ...result,
+          builds: { ...result.builds, ...found.builds },
+        }).base
+      )
+    },
+    /** The level of `member`'s KQM talent the rows change */
+    talentLevel(
+      member: TeamOptMember,
+      talent: SensitivityTalent
+    ): number | undefined {
+      const character = overrides.characters?.[member.characterKey]
+      return character && (character.talent?.[talent] ?? MAX_TALENT_LEVEL)
     },
     /**
      * The rotation's damage with `member` changed: one more level of a KQM talent (undefined at its
-     * highest), or a level above KQM's 90 (undefined at or below it)
+     * highest), the talent one level lower when it is at its highest (`talentBelow`: what its last
+     * level adds; undefined otherwise), or a level above KQM's 90 (undefined at or below it)
      */
     character(
       member: TeamOptMember,
-      change: { talent: SensitivityTalent } | { level: SensitivityLevel }
+      change:
+        | { talent: SensitivityTalent }
+        | { talentBelow: SensitivityTalent }
+        | { level: SensitivityLevel }
     ): number | undefined {
       const character = overrides.characters?.[member.characterKey]
       if (!character) return undefined
-      if ('talent' in change) {
-        const now = character.talent?.[change.talent] ?? MAX_TALENT_LEVEL
-        if (now >= MAX_TALENT_LEVEL) return undefined
+      if ('talent' in change || 'talentBelow' in change) {
+        const talent = 'talent' in change ? change.talent : change.talentBelow
+        const now = character.talent?.[talent] ?? MAX_TALENT_LEVEL
+        const to = 'talent' in change ? now + 1 : now - 1
+        if (
+          'talent' in change
+            ? now >= MAX_TALENT_LEVEL
+            : now < MAX_TALENT_LEVEL || to < 1 || !character.talent
+        )
+          return undefined
         return evaluate({
           characters: {
             [member.characterKey]: {
               ...character,
-              talent: { ...character.talent, [change.talent]: now + 1 },
+              talent: { ...character.talent, [talent]: to },
             },
           },
         })

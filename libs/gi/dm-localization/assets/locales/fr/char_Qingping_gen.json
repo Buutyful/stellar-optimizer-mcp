@@ -1,0 +1,175 @@
+{
+  "name": "Qingping",
+  "title": "Partie décisive",
+  "description": "",
+  "constellationName": "Vulpes Lignea",
+  "auto": {
+    "name": "Initiative saisie",
+    "fields": {
+      "normal": {
+        "0": "<strong>Attaque normale</strong>",
+        "1": "Enchaîne jusqu'à 3 attaques avec des pièces de weiqi en glace, qui infligent des <cryo>DGT Cryo</cryo> vers l'avant."
+      },
+      "charged": {
+        "0": "<strong>Attaque chargée</strong>",
+        "1": "Consomme de l'endurance pour infliger des <cryo>DGT Cryo de zone</cryo> vers l'avant après un court délai."
+      },
+      "plunging": {
+        "0": "<strong>Attaque plongeante</strong>",
+        "1": "Plonge depuis les airs en concentrant ses pouvoirs Cryo, infligeant des DGT aux ennemis en chemin et des <cryo>DGT Cryo de zone</cryo> à l'impact."
+      }
+    },
+    "skillParams": {
+      "0": "DGT 1er coup",
+      "1": "DGT 2e coup",
+      "2": "DGT 3e coup",
+      "3": "DGT attaque chargée",
+      "4": "Coût d'endurance attaque chargée",
+      "5": "DGT durant la chute",
+      "6": "DGT chute basse/élevée",
+      "7": "",
+      "8": "",
+      "9": "",
+      "10": "",
+      "11": "",
+      "12": "",
+      "13": "",
+      "14": "",
+      "15": "",
+      "16": "",
+      "17": "",
+      "18": "",
+      "19": ""
+    }
+  },
+  "skill": {
+    "name": "Bataille pour le trône",
+    "description": {
+      "0": "Trace au sol un motif composé de dix-neuf rangées et colonnes, infligeant des <cryo>DGT Cryo de zone</cryo> et désignant la zone environnante comme un <tooltip ns=tooltips_gen baseKey18=11440003 values=[]><strong>plateau de jeu</strong></tooltip>.<tooltip ns=tooltips_gen baseKey18=11440001 values=[]></tooltip><tooltip ns=tooltips_gen baseKey18=11440002 values=[]></tooltip>"
+    },
+    "skillParams": {
+      "0": "DGT compétence",
+      "1": "DGT de capture",
+      "2": "Bonus de DGT de pierre noire",
+      "3": "Intervalle de placement de pierre blanche (déployé)",
+      "4": "Intervalle de placement de pierre blanche (non déployé)",
+      "5": "Durée",
+      "6": "Temps de recharge",
+      "7": "",
+      "8": "",
+      "9": "",
+      "10": "",
+      "11": "",
+      "12": "",
+      "13": "",
+      "14": "",
+      "15": "",
+      "16": "",
+      "17": "",
+      "18": "",
+      "19": ""
+    }
+  },
+  "burst": {
+    "name": "Formation « Aile de phénix »",
+    "description": {
+      "0": "Exécute une manœuvre rappelant un phénix déployant ses ailes, éliminant les pierres noires et infligeant des <cryo>DGT Cryo de zone</cryo>. À proximité d'un <tooltip ns=tooltips_gen baseKey18=11440003 values=[]><strong>plateau de jeu</strong></tooltip>, plusieurs <tooltip ns=tooltips_gen baseKey18=11440001 values=[]><strong>pierres blanches</strong></tooltip> tomberont également sur ce dernier."
+    },
+    "skillParams": {
+      "0": "DGT compétence",
+      "1": "Pierres blanches placées",
+      "2": "Temps de recharge",
+      "3": "Énergie élémentaire",
+      "4": "",
+      "5": "",
+      "6": "",
+      "7": "",
+      "8": "",
+      "9": "",
+      "10": "",
+      "11": "",
+      "12": "",
+      "13": "",
+      "14": "",
+      "15": "",
+      "16": "",
+      "17": "",
+      "18": "",
+      "19": ""
+    }
+  },
+  "passive1": {
+    "name": "Forescience subtile",
+    "description": {
+      "0": "Lorsque Qingping place une <tooltip ns=tooltips_gen baseKey18=11440001 values=[]><strong>pierre blanche</strong></tooltip>, elle obtient aléatoirement un des effets bonus suivants jusqu'à la fin du <tooltip ns=tooltips_gen baseKey18=11440003 values=[]><strong>plateau de jeu</strong></tooltip> :",
+      "1": [
+        " Les DGT infligés augmentent de 5 %.",
+        " Le taux CRIT augmente de 5 %.",
+        " La recharge d'énergie augmente de 5 %."
+      ],
+      "2": "Chacun de ces effets peut se cumuler 4 fois maximum, un effet ayant atteint la limite ne pouvant plus se déclencher lors du placement d'une <strong>pierre blanche</strong>."
+    }
+  },
+  "passive2": {
+    "name": "Signal d'éveil",
+    "description": {
+      "0": "Après avoir utilisé le déchaînement élémentaire <strong>Formation « Aile de phénix »</strong>, les DGT infligés lors de la prochaine <strong>capture</strong> d'une <tooltip ns=tooltips_gen baseKey18=11440001 values=[]><strong>pierre blanche</strong></tooltip> augmentent d'une valeur équivalant à 600 % de l'ATQ de Qingping."
+    }
+  },
+  "passive3": {
+    "name": "La voie du weiqi",
+    "description": {
+      "0": "10 % de chances d'obtenir le double de produits lors de la synthèse de matériaux d'aptitude de personnage."
+    }
+  },
+  "lockedPassive": {
+    "name": "Illumination : Consultation",
+    "description": {
+      "0": "Après avoir terminé la <strong>chronique d'illumination « Chercher une correspondance »</strong>, Qingping obtient une <strong>illumination « Yin profond »</strong>.",
+      "1": "<br/>",
+      "2": "<tooltip ns=tooltips_gen baseKey18=11420001 values=[]><strong>Accord</strong></tooltip> : La limite de cumul des différents effets bonus de l'aptitude d'élévation <strong>« Forescience subtile »</strong> passe à 6.",
+      "3": "<br/>",
+      "4": "<tooltip ns=tooltips_gen baseKey18=11420002 values=[]><strong>Grand accord</strong></tooltip> : Les autres personnages illuminés de l'équipe obtiennent 60 % des effets de l'aptitude d'élévation <strong>« Forescience subtile »</strong> pendant sa durée."
+    }
+  },
+  "constellation1": {
+    "name": "Perception précise",
+    "description": {
+      "0": "Utiliser la compétence élémentaire <strong>Bataille pour le trône</strong> augmente la durée du <tooltip ns=tooltips_gen baseKey18=11440003 values=[]><strong>plateau de jeu</strong></tooltip> de 6 s.",
+      "1": "De plus, Qingping place une <tooltip ns=tooltips_gen baseKey18=11440001 values=[]><strong>pierre blanche</strong></tooltip> supplémentaire toutes les 3 s pendant la durée du <strong>plateau de jeu</strong>."
+    }
+  },
+  "constellation2": {
+    "name": "Supériorité stratégique",
+    "description": {
+      "0": "Activer la <strong>capture</strong> d'une <tooltip ns=tooltips_gen baseKey18=11440001 values=[]><strong>pierre blanche</strong></tooltip> augmente les DGT infligés de 25 % jusqu'à la fin du <tooltip ns=tooltips_gen baseKey18=11440003 values=[]><strong>plateau de jeu</strong></tooltip>, cet effet pouvant être déclenché 3 fois maximum après chaque création d'un <strong>plateau de jeu</strong>."
+    }
+  },
+  "constellation3": {
+    "name": "Calcul des circonstances",
+    "description": {
+      "0": "Niveau d'aptitude <strong>Bataille pour le trône</strong> +3.",
+      "1": "Niveau max : 15"
+    }
+  },
+  "constellation4": {
+    "name": "Solide connaissance de soi",
+    "description": {
+      "0": "Placer une <tooltip ns=tooltips_gen baseKey18=11440001 values=[]><strong>pierre blanche</strong></tooltip> restaure 5 pts d'énergie élémentaire à Qingping, cet effet pouvant être déclenché une fois toutes les 6 s."
+    }
+  },
+  "constellation5": {
+    "name": "Approche sous tous les angles",
+    "description": {
+      "0": "Niveau d'aptitude <strong>Formation « Aile de phénix »</strong> +3.",
+      "1": "Niveau max : 15"
+    }
+  },
+  "constellation6": {
+    "name": "Faits et inventions",
+    "description": {
+      "0": "L'aptitude d'élévation <strong>Forescience subtile</strong> est renforcée : tous les effets bonus accordent 150 % de leurs valeurs d'origine.",
+      "1": "L'aptitude d'élévation « Forescience subtile » doit être déjà débloquée."
+    }
+  }
+}

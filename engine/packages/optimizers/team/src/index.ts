@@ -4,7 +4,9 @@ export {
   partTerms,
   partUncapped,
   statGains,
+  teamOptHitUIData,
   teamOptResultGear,
+  teamOptSheetUIData,
   teamOptUIData,
 } from './display'
 export {
@@ -12,23 +14,47 @@ export {
   evaluateTeamRotation,
   teamOptArtValues,
 } from './evaluate'
+export type {
+  BareGear,
+  MemberRotationTarget,
+  MemberSubstats,
+} from './memberTarget'
+export {
+  bareGear,
+  memberBareGear,
+  memberRotationTarget,
+  memberTargetSettings,
+  tcBareGear,
+  teamOptCurrentSettings,
+} from './memberTarget'
+export { openTeamOptSession } from './pickClient'
+export type {
+  TeamOptPoolCauses,
+  TeamOptPoolChange,
+  TeamOptPoolReason,
+} from './poolCauses'
+export { withPoolChange } from './poolCauses'
 export type { TeamOptWorkerReply } from './runClient'
 export {
   disposeTeamOptWorkerPool,
+  keepTeamOptWorkers,
   setTeamOptWorkerIdle,
   startTeamOptWorker,
   TeamOptWorkerUnavailable,
 } from './runClient'
 export { teamOptRunFingerprint } from './runFingerprint'
+export { createLiveProgress } from './runProgress'
+export type { TeamOptRunRotation } from './runRotation'
+export { teamOptRotationForRun } from './runRotation'
 export type { TeamOptStatus } from './runSolver'
 export { initStatus, teamOptSolver } from './runSolver'
-export type { TeamOptRunJob, TeamOptRunRotation } from './runTeam'
+export type { TeamOptRunJob } from './runTeam'
 export {
   recalculateTeamOpt,
   runTeamOpt,
-  teamOptRotationForRun,
+  teamOptResultSession,
+  withReplayedPicks,
 } from './runTeam'
-export { teamOptScreen } from './searchSizes'
 export type { SensitivityLevel, SensitivityTalent } from './sensitivity'
 export {
   MAX_TALENT_LEVEL,
@@ -46,6 +72,7 @@ export {
   hash53,
 } from './solveMemo'
 export type {
+  TeamOptEmptySlot,
   TeamOptEvaluation,
   TeamOptGearComparison,
   TeamOptMemberOptions,
@@ -58,6 +85,7 @@ export type {
   TeamOptSetChoice,
   TeamOptShortfall,
   TeamOptSolver,
+  TeamOptStage,
   TeamOptStart,
   TeamOptStartSource,
   TeamOptStep,
@@ -67,6 +95,19 @@ export {
   TeamOptCancelled,
   TeamOptRequirementsUnmet,
   TeamOptSetRulesUnmet,
+  TeamOptSettingsError,
+  TeamOptSlotsUnfilled,
   teamOptSetKey,
 } from './solveTypes'
+export { damageNode } from './teamFormulas'
 export { teamOptPool, teamOptRunGear } from './teamState'
+export type { EvaluationSettings } from './writerJobs'
+export { teamEnergyOf } from './writerJobs'
+export {
+  previewEnergy,
+  previewEvaluation,
+  previewFavoniusCrit,
+  previewMeasurement,
+  previewRotation,
+  previewSubstats,
+} from './writerPreview'

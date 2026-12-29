@@ -1,6 +1,12 @@
 import { defineKit } from '../types'
 
-import { GCSIM, type NormalHit, normalString, templateJump } from './common'
+import {
+  GCSIM,
+  type NormalHit,
+  normalString,
+  rotationBuffsOf,
+  templateJump,
+} from './common'
 
 /* Adapted from gcsim (https://github.com/genshinsim/gcsim, AGPLv3), internal/characters/ayaka, main as of 2026-11-10. */
 
@@ -39,7 +45,7 @@ const ayakaNormals: NormalHit[] = [
   },
   {
     hitmarks: [27],
-    hitlag: [0],
+    hitlag: [4],
     toNormal: 66,
     toCharged: 66,
     toAbil: 27,
@@ -60,11 +66,20 @@ export const kit = defineKit({
   characterKey: 'KamisatoAyaka',
   element: 'cryo',
   source: `${GCSIM}/ayaka`,
+  simOnlyBuffs: rotationBuffsOf('KamisatoAyaka', {
+    afterSprint: 0,
+    afterApplySprint: 0,
+    C6: 6,
+  }),
   init: (): AyakaState => ({
     c1Recent: [],
     c1Credit: 0,
     c6Used: Number.NEGATIVE_INFINITY,
   }),
+  // Her alternate sprint starts at 10
+  staminaCost: (_ctx, _s: AyakaState, action) =>
+    action.kind === 'dash' ? 10 : undefined,
+  freeDash: () => true,
   act(ctx, _s: AyakaState, action, previous) {
     switch (action.kind) {
       case 'normal':
@@ -212,7 +227,7 @@ export const kit = defineKit({
         })
         // Her Normal, Charged and Plunging Attacks are Cryo for 5 s on her clock (gcsim's
         // hitlag-extended weapon infusion)
-        ctx.infuse('cryo', 20, 300, 'KamisatoAyaka')
+        ctx.infuse('cryo', 20, 300, 'KamisatoAyaka', 'self')
         ctx.buff(
           'KamisatoAyaka',
           ['KamisatoAyaka', 'afterSprint'],
@@ -230,6 +245,7 @@ export const kit = defineKit({
           600,
           { hitlag: 'recipient' }
         )
+        ctx.at(20, (c) => c.stamina.restore(10))
         return { frames: 35, framesInto: { dash: 30, swap: 34 } }
       // template jump (Girl body): 34 frames after a dash, else 31
       case 'jump':

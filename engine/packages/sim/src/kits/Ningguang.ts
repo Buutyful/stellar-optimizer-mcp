@@ -1,7 +1,14 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import type { SimContext } from '../types'
-import { defineKit } from '../types'
-import { GCSIM, type NormalHit, normalString, templateJump } from './common'
+import { defineKit, SPECIAL_NORMAL } from '../types'
+import {
+  enemyHitlag,
+  GCSIM,
+  type NormalHit,
+  normalString,
+  rotationBuffsOf,
+  templateJump,
+} from './common'
 
 /* Adapted from gcsim (https://github.com/genshinsim/gcsim, AGPLv3), internal/characters/ningguang, main as of 2026-11-10. */
 
@@ -15,6 +22,7 @@ const naKinds: Record<Kind, NormalHit> = {
     toNormal: 61,
     toCharged: 42,
     toAbil: 15,
+    into: { walk: 44 },
     frames: 61,
   },
   right: {
@@ -22,6 +30,7 @@ const naKinds: Record<Kind, NormalHit> = {
     toNormal: 56,
     toCharged: 40,
     toAbil: 5,
+    into: { walk: 41 },
     frames: 56,
   },
   twirl: {
@@ -29,6 +38,7 @@ const naKinds: Record<Kind, NormalHit> = {
     toNormal: 66,
     toCharged: 40,
     toAbil: 13,
+    into: { walk: 42 },
     frames: 66,
   },
 }
@@ -140,21 +150,14 @@ function shatterScreen(ctx: SimContext, s: NingguangState) {
   }
 }
 
-/** Enemy-only hitlag of a deployable hit */
-const enemyHitlag = (ctx: SimContext, d: number, frames: number) =>
-  ctx.hit(d, {
-    path: ['_marker', 'hitlag'],
-    tag: 'other',
-    element: 'physical',
-    animationPause: 0,
-    enemyAnimationPause: frames,
-    label: 'Enemy hitlag (deployable)',
-  })
+/** Xingqiu's start delay for each kind (normalDelays.ts has every other character's) */
+const naDelays: Record<Kind, number> = { left: 15, right: 5, twirl: 13 }
 
 export const kit = defineKit({
   characterKey: 'Ningguang',
   element: 'geo',
   source: `${GCSIM}/ningguang`,
+  simOnlyBuffs: rotationBuffsOf('Ningguang', { Ascension4: 0 }),
   init: (): NingguangState => ({
     jades: 0,
     prev: 'left',
@@ -174,6 +177,8 @@ export const kit = defineKit({
         hitlag: 'recipient',
       })
   },
+  staminaCost: (_ctx, s: NingguangState, action) =>
+    action.kind === 'charged' && s.jades > 0 ? 0 : undefined,
   act(ctx, s: NingguangState, action, previous) {
     switch (action.kind) {
       case 'normal': {
@@ -186,7 +191,7 @@ export const kit = defineKit({
           kinds.push(k)
           s.prev = k
         }
-        return normalString(
+        const string = normalString(
           kinds.map((k) => naKinds[k]),
           n,
           (i, d, j) => {
@@ -204,6 +209,15 @@ export const kit = defineKit({
           },
           ctx
         )
+        // (single attacks: no string for a later hit of one to count in)
+        return {
+          ...string,
+          normalStarts: string.normalStarts?.map(({ offset }, i) => ({
+            offset,
+            index: SPECIAL_NORMAL,
+            delays: [naDelays[kinds[i]], 0],
+          })),
+        }
       }
       case 'charged': {
         // after a Normal Attack the kind follows it (Left after Left or Twirl, Right after Right);
@@ -211,6 +225,7 @@ export const kit = defineKit({
         // Normal or Charged Attack
         const afterNormal = previous?.kind === 'normal'
         const windup = afterNormal || previous?.kind === 'charged' ? 15 : 0
+        ctx.frameTrace?.windups.push({ at: 0, frames: -windup })
         const k: Kind = afterNormal
           ? s.prev === 'right'
             ? 'right'
@@ -294,7 +309,7 @@ export const kit = defineKit({
         return {
           cooldown: { key: 'skill', frames: 720 },
           frames: 62,
-          framesInto: { dash: 28, jump: 29, swap: 60 },
+          framesInto: { dash: 28, jump: 29, swap: 60, walk: 53 },
         }
       }
       case 'burst': {
@@ -352,7 +367,7 @@ export const kit = defineKit({
         return {
           cooldown: { key: 'burst', frames: 720 },
           frames: 127,
-          framesInto: { dash: 99, jump: 100, swap: 98 },
+          framesInto: { dash: 99, jump: 100, swap: 98, walk: 99 },
         }
       }
       case 'dash':

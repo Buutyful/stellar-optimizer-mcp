@@ -68,6 +68,98 @@ export const allArtifactSetKeys = [
   'WanderersTroupe',
 ] as const
 export type ArtifactSetKey = (typeof allArtifactSetKeys)[number]
+/** Every set in release order (the game's set ids): the launch sets first, the newest last */
+export const allArtifactSetKeysByRelease: readonly ArtifactSetKey[] = [
+  'ResolutionOfSojourner',
+  'BraveHeart',
+  'DefendersWill',
+  'TinyMiracle',
+  'Berserker',
+  'MartialArtist',
+  'Instructor',
+  'Gambler',
+  'TheExile',
+  'Adventurer',
+  'LuckyDog',
+  'Scholar',
+  'TravelingDoctor',
+  'BlizzardStrayer',
+  'Thundersoother',
+  'Lavawalker',
+  'MaidenBeloved',
+  'GladiatorsFinale',
+  'ViridescentVenerer',
+  'WanderersTroupe',
+  'ThunderingFury',
+  'CrimsonWitchOfFlames',
+  'NoblesseOblige',
+  'BloodstainedChivalry',
+  'PrayersForIllumination',
+  'PrayersForDestiny',
+  'PrayersForWisdom',
+  'PrayersToSpringtime',
+  'ArchaicPetra',
+  'RetracingBolide',
+  'HeartOfDepth',
+  'TenacityOfTheMillelith',
+  'PaleFlame',
+  'ShimenawasReminiscence',
+  'EmblemOfSeveredFate',
+  'HuskOfOpulentDreams',
+  'OceanHuedClam',
+  'VermillionHereafter',
+  'EchoesOfAnOffering',
+  'DeepwoodMemories',
+  'GildedDreams',
+  'DesertPavilionChronicle',
+  'FlowerOfParadiseLost',
+  'NymphsDream',
+  'VourukashasGlow',
+  'MarechausseeHunter',
+  'GoldenTroupe',
+  'SongOfDaysPast',
+  'NighttimeWhispersInTheEchoingWoods',
+  'FragmentOfHarmonicWhimsy',
+  'UnfinishedReverie',
+  'ScrollOfTheHeroOfCinderCity',
+  'ObsidianCodex',
+  'LongNightsOath',
+  'FinaleOfTheDeepGalleries',
+  'NightOfTheSkysUnveiling',
+  'SilkenMoonsSerenade',
+  'AubadeOfMorningstarAndMoon',
+  'ADayCarvedFromRisingWinds',
+  'CelestialGift',
+  'DisenchantmentInDeepShadow',
+  'ScarletProof',
+  'HeartOfTheFurnace',
+  'LegacyOfTheFirstChronicle',
+  'PreludeOfTheKingfisherCanopy',
+]
+
+/** Sets other tools key by their official names, as ours */
+const SET_KEY_ALIASES: Partial<Record<string, ArtifactSetKey>> = {
+  EpochalAdvent: 'LegacyOfTheFirstChronicle',
+  EmpyreanSojourn: 'PreludeOfTheKingfisherCanopy',
+}
+
+/** The set another tool's key means; undefined for one this version doesn't know */
+export function artifactSetKeyOf(written: string): ArtifactSetKey | undefined {
+  const key = SET_KEY_ALIASES[written] ?? written
+  return allArtifactSetKeys.find((setKey) => setKey === key)
+}
+
+/** Every key a set is written as: ours, and its official name where that is another one */
+export const writtenSetKeysOf = (setKey: ArtifactSetKey): string[] => [
+  setKey,
+  ...Object.keys(SET_KEY_ALIASES).filter(
+    (written) => SET_KEY_ALIASES[written] === setKey
+  ),
+]
+
+/** The set's official English name as a key, which other tools read */
+export const officialSetKeyOf = (setKey: ArtifactSetKey): string =>
+  writtenSetKeysOf(setKey).at(-1)!
 
 export const allArtifactSlotKeys = [
   'flower',

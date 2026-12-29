@@ -4,17 +4,18 @@ import {
   energyMethod,
   energySkillConstellation,
   energyWeaponPerBurst,
-  HIT_MARKED,
   isCalcEnergyWeapon,
   isFavonius,
   shortBurstOf,
   timedEnergyStatus,
   turretParticlesOf,
   withFieldTime,
+  withRotationInputs,
 } from '@genshin-optimizer/engine/energy'
 import {
   ENERGY_CALC_SOURCE,
   energyCalcData,
+  HIT_MARKED,
 } from '@genshin-optimizer/engine/sim'
 import type { TeamOptMember } from '@genshin-optimizer/engine/team'
 import { weaponCalculatorImpact } from '@genshin-optimizer/engine/team'
@@ -29,6 +30,7 @@ import { teamOptEnergyRotationFields } from '@genshin-optimizer/gi/db'
 import { useDBMeta } from '@genshin-optimizer/gi/db-ui'
 import { getCharEle } from '@genshin-optimizer/gi/stats'
 import { CharacterName, WeaponName } from '@genshin-optimizer/gi/ui'
+import { useCounted } from '@genshin-optimizer/gi/usage'
 import AddIcon from '@mui/icons-material/Add'
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded'
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined'
@@ -51,19 +53,22 @@ import {
   useMediaQuery,
 } from '@mui/material'
 import type { Theme } from '@mui/material/styles'
+import type { TFunction } from 'i18next'
 import type { ReactNode } from 'react'
 import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ENERGY_HELP } from './energyCalcHelp'
+import { ENERGY_HELP, energyOptionName } from './energyCalcHelp'
 import type { EnergyGear } from './energyEstimate'
 import { energyEstimate, kqmEnergyGear } from './energyEstimate'
 import { MemberAvatar } from './MemberAvatar'
-import { TimedErExplainer } from './TimedErNotice'
+import { TimedErExplainer } from './TimedErExplainer'
 import {
   controlSx,
   EmptyLine,
   focusSx,
   insetSx,
+  memberName,
+  methodName,
   numSx,
   quickSx,
   Segmented,
@@ -77,8 +82,8 @@ type EnergyCalcEstimate = ReturnType<typeof calculateEnergyRecharge>
 /** The calculator's drawer: over the run window it opens from (`TeamEnergyDrawer`) */
 export const calculatorDrawerZ = (theme: Theme) => theme.zIndex.modal + 10
 
-/** The selects' menus: over the drawer (at the modal layer they opened behind it) */
-const menuProps = {
+/** What opens from the drawer, over it (at the modal layer it opened behind the drawer) */
+const overDrawer = {
   sx: (theme: Theme) => ({ zIndex: calculatorDrawerZ(theme) + 10 }),
 }
 
@@ -92,6 +97,25 @@ export type EnergyFight = Pick<
 >
 
 /**
+ * ER's rotation length played without Sacrificial Skill resets, said with the length the rotation
+ * plays in with them (the writer's and the DPS's); none when the two are the same
+ */
+export function sacrificialTimeNote(
+  t: TFunction,
+  seconds: number,
+  withResets: number | undefined
+) {
+  if (withResets === undefined || withResets.toFixed(1) === seconds.toFixed(1))
+    return undefined
+  return t('teamOpt.kqm.calc.noSacrificialResets', {
+    defaultValue:
+      'ER assumes no Sacrificial Skill resets: a {{seconds}} s rotation (it plays in {{withResets}} s with them).',
+    seconds: seconds.toFixed(1),
+    withResets: withResets.toFixed(1),
+  })
+}
+
+/**
  * The ER calculator shared by Inventory and KQM. After the calculation method and the opponent
  * the whole team faces come the member tabs, each with the ER it needs, then the chosen
  * member's energy, nothing folded away: where its energy comes from against what its Bursts spend
@@ -103,20 +127,29 @@ export function KqmEnergyCalculator({
   members,
   kqm,
   gear: gearProp,
+  estimate: prepared,
   settings,
   setSettings: setSettingsProp,
   fromRotation = false,
   readOnly = false,
   mode,
   setFight,
+  onUseRotationInputs,
+  sacrificialRotationTime,
 }: {
   members: TeamOptMember[]
   /** KQM's settings: the members' constellations and the weapons they may use */
   kqm: TeamOptKqm | undefined
   /** Instead of KQM's: the members' constellations and weapons (Team optimize: their own) */
   gear?: EnergyGear
+  estimate?: ReturnType<typeof energyEstimate>
   /** The written rotation fills in the inputs not set by hand */
   fromRotation?: boolean
+  /**
+   * The rotation's length (s) with its Sacrificial Skill resets, when the play the calculator's
+   * inputs come from (without them) takes another
+   */
+  sacrificialRotationTime?: number
   settings: TeamOptEnergyCalculator
   setSettings: (
     update: (previous: TeamOptEnergyCalculator) => TeamOptEnergyCalculator
@@ -127,8 +160,11 @@ export function KqmEnergyCalculator({
   mode?: { automatic: boolean; onChange: (automatic: boolean) => void }
   /** Automatic ER: the fight's settings changed here all the same (absent: they follow `readOnly`) */
   setFight?: (fight: EnergyFight) => void
+  /** Automatic ER: what it keeps set by hand (a weapon card's Favonius count) given back to the rotation */
+  onUseRotationInputs?: () => void
 }) {
   const { t } = useTranslation(['page_team', 'charNames_gen'])
+  useCounted('er-calculator')
   const keys = members.map((m) => m.characterKey)
   const setSettings: typeof setSettingsProp = (update) => {
     if (!readOnly) setSettingsProp(update)
@@ -183,12 +219,13 @@ export function KqmEnergyCalculator({
   const gear = useMemo(() => gearProp ?? kqmEnergyGear(kqm), [gearProp, kqm])
   const estimate = useMemo(
     () =>
+      prepared ??
       energyEstimate(
         members.map((m) => m.characterKey),
         settings,
         gear
       ),
-    [members, settings, gear]
+    [prepared, members, settings, gear]
   )
   const updateMember = (
     key: CharacterKey,
@@ -312,6 +349,7 @@ export function KqmEnergyCalculator({
           <TimedErExplainer
             open={explainerOpen}
             onClose={() => setExplainerOpen(false)}
+            sx={overDrawer.sx}
           />
           <Box sx={{ width: '100%', maxWidth: 360 }}>
             <Segmented
@@ -363,27 +401,18 @@ export function KqmEnergyCalculator({
             </Typography>
             {method === 'timed' &&
               methodStatus === 'editedSources' &&
-              fromRotation && (
+              fromRotation &&
+              (!readOnly || onUseRotationInputs) && (
                 <Link
                   component="button"
                   type="button"
                   sx={{ fontSize: 12, minHeight: 24, ...focusSx }}
                   onClick={() =>
-                    setSettings((previous) => {
-                      const members = { ...previous.members }
-                      for (const key of keys) {
-                        const member = members[key]
-                        if (!member) continue
-                        members[key] = {
-                          ...member,
-                          edited: member.edited?.filter(
-                            (field) => field === 'burstEvery'
-                          ),
-                          weaponEnergyTriggers: 0,
-                        }
-                      }
-                      return { ...previous, members, edited: undefined }
-                    })
+                    readOnly
+                      ? onUseRotationInputs?.()
+                      : setSettings((previous) =>
+                          withRotationInputs(previous, keys)
+                        )
                   }
                 >
                   {t(
@@ -438,6 +467,15 @@ export function KqmEnergyCalculator({
             settings={settings}
             member={settings.members[shown]}
             rotationTime={settings.rotationTime}
+            sacrificialNote={
+              fromRotation
+                ? sacrificialTimeNote(
+                    t,
+                    settings.rotationTime,
+                    sacrificialRotationTime
+                  )
+                : undefined
+            }
             estimate={estimate}
             updateMember={updateMember}
             fromRotation={fromRotation}
@@ -559,7 +597,7 @@ function Section({
       component="section"
       sx={{
         ...insetSx,
-        borderRadius: 2.5,
+        borderRadius: 1,
         px: { xs: 1.5, sm: 2 },
         pt: 1.5,
         pb: 1.75,
@@ -604,8 +642,9 @@ function Section({
 function CharacterTip({ characterKey }: { characterKey: CharacterKey }) {
   const { t } = useTranslation('page_team')
   const { gender } = useDBMeta()
-  const help = ENERGY_HELP[characterKey]
-  if (!help) return null
+  const english = ENERGY_HELP[characterKey]
+  if (!english) return null
+  const help = t(`teamOpt.kqm.calc.help.${characterKey}`, english)
   return (
     <Box
       component="aside"
@@ -619,7 +658,7 @@ function CharacterTip({ characterKey }: { characterKey: CharacterKey }) {
         pl: { xs: 1.75, sm: 2.25 },
         pr: { xs: 1.5, sm: 2 },
         py: 1.5,
-        borderRadius: 2.5,
+        borderRadius: 1,
         background: `linear-gradient(100deg, ${alpha(theme.palette.primary.main, 0.1)} 0%, ${alpha(theme.palette.primary.main, 0.03)} 55%, transparent 100%)`,
         boxShadow: `inset 0 0 0 1px ${alpha(theme.palette.primary.main, 0.18)}`,
         // (a gold edge on the left)
@@ -769,7 +808,7 @@ function Opponent({
             size="small"
             fullWidth
             disabled={readOnly}
-            MenuProps={menuProps}
+            MenuProps={overDrawer}
             value={settings.rng}
             onChange={(e) =>
               setSettings((s) => ({
@@ -850,7 +889,7 @@ function NeedTile({
       onClick={onClick}
       sx={(theme) => ({
         ...insetSx,
-        borderRadius: 2.5,
+        borderRadius: 1,
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'flex-start',
@@ -973,7 +1012,7 @@ function EnergyBalance({
         value: n(burstSpend),
       }),
     partialSpend > 0 &&
-      `${short?.label ?? t('teamOpt.kqm.calc.partial', 'Partial Bursts')} ×${+shortUses.toFixed(2)} ${n(partialSpend)}`,
+      `${short ? energyOptionName(t, short.label) : t('teamOpt.kqm.calc.partial', 'Partial Bursts')} ×${+shortUses.toFixed(2)} ${n(partialSpend)}`,
   ].filter(Boolean)
   return (
     <Section
@@ -1033,7 +1072,7 @@ function EnergyBalance({
               p.key === 'team' && givers.length
                 ? givers.map(([k, v], i) => ({
                     key: `team-${k}`,
-                    title: `${p.label} · ${t(`charNames_gen:${k}`, k)}: ${n(v)}`,
+                    title: `${p.label} · ${memberName(t, k, gender)}: ${n(v)}`,
                     value: v,
                     color: p.color,
                     // (the teammates apart by a thin line, the sources by a wider one)
@@ -1142,6 +1181,7 @@ function MemberEnergy({
   settings,
   member,
   rotationTime,
+  sacrificialNote,
   estimate,
   updateMember,
   fromRotation,
@@ -1150,6 +1190,8 @@ function MemberEnergy({
   characterKey: CharacterKey
   /** The written rotation fills in the inputs not set by hand */
   fromRotation: boolean
+  /** `rotationTime` is a play without Sacrificial Skill resets: what it is with them */
+  sacrificialNote?: string
   /** Lets the rotation fill in all of this member's inputs again */
   onUseRotation: () => void
   keys: CharacterKey[]
@@ -1175,7 +1217,7 @@ function MemberEnergy({
   // no longer count)
   const turretMade =
     member && data ? turretParticlesOf(characterKey, member, data) : undefined
-  const name = t(`charNames_gen:${characterKey}`, characterKey)
+  const name = memberName(t, characterKey, gender)
   // Favonius and energy weapon triggers count only with such a weapon, which the run picks from
   // these: shown when it may hold one (or something was entered)
   const allowedWeapons = useMemo(
@@ -1282,7 +1324,7 @@ function MemberEnergy({
       .sort((a, b) => b[1] - a[1])
       .map(
         ([k, v]) =>
-          `${t(`charNames_gen:${k}`, k)} ${Math.round((v / total) * 100)}%`
+          `${memberName(t, k, gender)} ${Math.round((v / total) * 100)}%`
       )
       .join(' · ')
   }
@@ -1346,7 +1388,7 @@ function MemberEnergy({
       size="small"
       fullWidth
       disabled={readOnly}
-      MenuProps={menuProps}
+      MenuProps={overDrawer}
       value={secondary ? member.secondaryMode : member.skillMode}
       onChange={(e) =>
         updateMember(characterKey, {
@@ -1376,7 +1418,7 @@ function MemberEnergy({
               component="span"
               sx={{ overflow: 'hidden', textOverflow: 'ellipsis' }}
             >
-              {skill.label}
+              {energyOptionName(t, skill.label)}
             </Box>
             <Box
               component="span"
@@ -1405,7 +1447,7 @@ function MemberEnergy({
             value={index}
             sx={{ display: 'flex', justifyContent: 'space-between', gap: 2 }}
           >
-            <span>{skill.label}</span>
+            <span>{energyOptionName(t, skill.label)}</span>
             <Box
               component="span"
               sx={{ fontSize: 12, color: 'text.secondary', ...numSx }}
@@ -1421,7 +1463,7 @@ function MemberEnergy({
       size="small"
       fullWidth
       disabled={readOnly}
-      MenuProps={menuProps}
+      MenuProps={overDrawer}
       value={
         (favonius ? member.favoniusCatchBy : member.catchBy) ?? characterKey
       }
@@ -1493,7 +1535,7 @@ function MemberEnergy({
   const usesText = (mode: number, uses: number) => {
     const skill = data.skills[mode]
     return skill
-      ? `${skill.label} · ${particles(skill)} × ${uses}`
+      ? `${energyOptionName(t, skill.label)} · ${particles(skill)} × ${uses}`
       : `× ${uses}`
   }
 
@@ -1597,6 +1639,11 @@ function MemberEnergy({
             </Typography>
           </Box>
         </Box>
+        {sacrificialNote && (
+          <Typography sx={{ fontSize: 12.5, color: 'text.secondary' }}>
+            {sacrificialNote}
+          </Typography>
+        )}
       </Box>
 
       {tracked && (
@@ -1840,10 +1887,10 @@ function MemberEnergy({
                 tip={t('teamOpt.kqm.calc.shortBurstTip', {
                   defaultValue:
                     '{{name}} per rotation: a Burst that spends 30 Energy.',
-                  name: short.label,
+                  name: energyOptionName(t, short.label),
                 })}
               >
-                {short.label}
+                {energyOptionName(t, short.label)}
               </Label>
               {readOnly ? (
                 <PlayedValue>× {shortUses}</PlayedValue>
@@ -1856,7 +1903,7 @@ function MemberEnergy({
                       secondaryUses,
                     })
                   }
-                  ariaLabel={`${name}: ${short.label}`}
+                  ariaLabel={`${name}: ${energyOptionName(t, short.label)}`}
                   prefix="×"
                   tip={usesTip}
                 />
@@ -1887,7 +1934,7 @@ function MemberEnergy({
                 onChange={(_, value) =>
                   updateMember(characterKey, { fieldTime: value as number })
                 }
-                aria-label={`${name}: field time`}
+                aria-label={`${name}: ${t('teamOpt.kqm.calc.fieldTime', 'Field time')}`}
                 sx={{ flex: 1, py: 1, ml: 0.75 }}
               />
               <NumberField
@@ -1918,7 +1965,7 @@ function MemberEnergy({
                 {(typed.includes('catchBy') || typed.includes('funnelShare')
                   ? undefined
                   : playedShares(member.catchShares, 1)) ??
-                  `${t(`charNames_gen:${member.catchBy ?? characterKey}`, member.catchBy ?? characterKey)} ${member.funnelShare}%`}
+                  `${memberName(t, member.catchBy ?? characterKey, gender)} ${member.funnelShare}%`}
               </PlayedValue>
             ) : (
               <>
@@ -2007,10 +2054,7 @@ function MemberEnergy({
               <PlayedValue>
                 {`× ${member.favoniusProcs}, ${t('teamOpt.kqm.calc.caughtBy', 'caught by')} ${
                   favoniusShares ??
-                  t(
-                    `charNames_gen:${member.favoniusCatchBy ?? characterKey}`,
-                    member.favoniusCatchBy ?? characterKey
-                  )
+                  memberName(t, member.favoniusCatchBy ?? characterKey, gender)
                 }`}
               </PlayedValue>
             ) : (
@@ -2051,15 +2095,16 @@ function MemberEnergy({
                       ...numSx,
                     }}
                   >
-                    {t('teamOpt.kqm.calc.withFavonius', {
-                      defaultValue: 'With Favonius (R{{r}}):',
+                    {t('teamOpt.kqm.calc.withFavoniusMethod', {
+                      defaultValue: 'With Favonius (R{{r}}) · {{method}}:',
                       r: bestFavonius.refinement,
+                      method: methodName(t, favoniusImpact.timed),
                     })}{' '}
                     {favoniusImpact.changes.length
                       ? favoniusImpact.changes
                           .map(
                             ({ characterKey: ck, to, diff }) =>
-                              `${t(`charNames_gen:${ck}`, ck)} ${to}% (−${diff}%)`
+                              `${memberName(t, ck, gender)} ${to}% (−${diff}%)`
                           )
                           .join(' · ')
                       : t(
@@ -2135,11 +2180,11 @@ function MemberEnergy({
                     }}
                   >
                     <WeaponName weaponKey={bestEnergyWeapon.key} />{' '}
-                    {`(R${bestEnergyWeapon.refinement}): `}
+                    {`(R${bestEnergyWeapon.refinement}) · ${methodName(t, energyWeaponImpact.timed)}: `}
                     {energyWeaponImpact.changes
                       .map(
                         ({ characterKey: ck, to, diff }) =>
-                          `${t(`charNames_gen:${ck}`, ck)} ${to}% (−${diff}%)`
+                          `${memberName(t, ck, gender)} ${to}% (−${diff}%)`
                       )
                       .join(' · ')}
                   </Typography>
@@ -2177,7 +2222,7 @@ function MemberEnergy({
                   defaultValue:
                     'And {{value}} from {{name}} a rotation at 100% ER, more with their Energy Recharge',
                   value: +(value ?? 0).toFixed(1),
-                  name: t(`charNames_gen:${giver}`, giver),
+                  name: memberName(t, giver as CharacterKey, gender),
                 })}
               </Typography>
             ))}

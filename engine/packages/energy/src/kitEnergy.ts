@@ -145,10 +145,10 @@ export const USE_OPTIONS: Partial<
  * Danica's flat Energy a rotation, per member (dump ConfigTalent_Danica, Avatar_Danica_ElementalArt_E2):
  * - C1: 20 to herself on each Will to Protect (her automatic Entry) or Will to Purge, once per
  *   14 s (UNIQUE_Danica_C1_EnergyRecover_CD);
- * - C4: 3 to each other member when another member on the field, protected by her Royal Aegis
- *   (her kit's shield markers, a later one ending an earlier one), deals Stellar-Conduct DMG, once
- *   per 3.5 s (UNIQUE_Danica_C4_EnergyRecover_CD). Her own hits stopped counting in beta 7.2.54
- *   (CN text); the 7.2.52 dump counted them.
+ * - C4: 3 to each other member when the member on the field, protected by her Royal Aegis (her
+ *   kit's shield markers, a later one ending an earlier one), deals Stellar-Conduct DMG, once per
+ *   3.5 s (UNIQUE_Danica_C4_EnergyRecover_CD). Her own on-field hits count again since beta 7.3.50
+ *   (CN text dropped 其他, as in the 7.2.52 dump); 7.2.54's text excluded them.
  */
 function maidEnergyFromRotation(
   owner: CharacterKey,
@@ -200,7 +200,6 @@ function maidEnergyFromRotation(
       h.t < end &&
       h.tag === 'directStellarConduct' &&
       h.characterKey === h.onField &&
-      h.characterKey !== owner &&
       h.t >= last + 210 &&
       aegis.some(([from, to]) => from <= h.t && h.t < to)
     ) {
@@ -263,83 +262,6 @@ export const KIT_ENERGY: Partial<Record<CharacterKey, KitEnergy>> = {
 }
 
 export const FLAT_ENERGY_KIT_MARKED = new Set<CharacterKey>(['Durin'])
-
-/**
- * The turrets whose kits mark the particles they make (`turretParticles`, kqmsim's particle
- * callbacks): counted as made in the rotation (one entry per line)
- */
-export const TURRET_MARKED = new Set<CharacterKey>([
-  'Albedo',
-  'Chiori',
-  'Columbina',
-  'Dehya',
-  'Emilie',
-  'Fischl',
-  'Furina',
-  'Ineffa',
-  'KukiShinobu',
-  'Lauma',
-  'Layla',
-  'Linnea',
-  'Nahida',
-  'Qiqi',
-  'RaidenShogun',
-  'SangonomiyaKokomi',
-  'Vodyanitsa',
-  'Xiangling',
-  'YaeMiko',
-  'Yaoyao',
-  'Zhongli',
-])
-
-/**
- * Kits whose particles drop from their own hits while a Skill's state lasts, once per cooldown
- * (game files' drops), marked as a turret's are (`hitParticles`): counted as the rotation made
- * them; a typed Skill use counts its sheet option, caught as a Skill's (one entry per line)
- */
-export const HIT_MARKED = new Set<CharacterKey>([
-  'Clorinde',
-  'HuTao',
-  'KamisatoAyato',
-  'Lohen',
-  'Tartaglia',
-  'Wanderer',
-  'Yoimiya',
-  'Zibai',
-])
-
-/** Kits that mark the particles they make, a turret's or their hits' (`turretParticles`) */
-export const particlesMarked = (key: CharacterKey) =>
-  TURRET_MARKED.has(key) || HIT_MARKED.has(key)
-
-/**
- * Kits that mark every particle drop they make (`particleMarker`): 0 markers in the rotation
- * means 0 particle-generating uses (do not fall back to Skill cooldown starts when e.g. Faruzan
- * casts E without firing a Hurricane Arrow and has no C6 triggers, or a 0-Energy opening ends
- * before Amber's Baron Bunny or Mona's phantom explodes)
- */
-export const PARTICLE_MARKED = new Set<CharacterKey>([
-  'Alhaitham',
-  'Amber',
-  'Chevreuse',
-  'Cyno',
-  'Danica',
-  'Durin',
-  'Faruzan',
-  'Flins',
-  'Freminet',
-  'Jahoda',
-  'Kirara',
-  'Mavuika',
-  'Mona',
-  'Sandrone',
-  'Skirk',
-  'TravelerPyro',
-  'Varesa',
-  'Wanderer',
-  'Wriothesley',
-  'Xilonen',
-])
 
 /** The sheet option a kit's particle markers count as, when not its Skill's (one entry per line) */
 export const MARKER_OPTIONS: Partial<Record<CharacterKey, string>> = {

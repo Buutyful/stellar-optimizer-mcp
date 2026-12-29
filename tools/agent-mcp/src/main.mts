@@ -29,9 +29,9 @@ const bridge = startBridge({
 const ROTATION_FORMAT = `Rotation text format (the site's simulator): steps separated by "->", each starting with the member's name (character key, or a nickname such as Tsaritsa for Anastasya) followed by actions: E tapped Skill, hE held Skill, Q Burst, N1-N6 a Normal Attack string of that many hits, CA Charged Attack, P plunge, D dash, J jump, W1.5 wait 1.5 s, 2[N5 D] a group repeated, E?/Q? only when ready. A trailing "-> Name" with no actions marks where the rotation loops. Example: "Mitya E -> Danica Q -> Odette E E -> Tsaritsa hE Q 2[N5 D] N3 D E E E -> Mitya".`
 
 const server = new McpServer(
-  { name: 'stellar-optimizer', version: '0.5.0' },
+  { name: 'stellar-optimizer', version: '0.6.0' },
   {
-    instructions: `Drives the user's Stellar Optimizer tab (a Genshin Impact build and team optimizer) so results show on their screen. Typical flow for "team optimize A B C D": stellar_status (an empty database needs import_database first), list_characters to see what the user owns and how it is built, find_rotations for the team, open_team with the best exact-team template (or a rotation you write and check with check_rotation first), then run_team_optimize, which runs Optimize gear on the team's page and returns each member's best weapon and artifacts from the user's inventory with the team's DPS. Change what is optimized with team_options before running (members, Quick or Full search, weapons and which weapons each member may get, minimum Energy Recharge, a set a member must wear); try a weapon the user lacks with add_weapon (and remove_weapon after), and other constellations, levels or talents with set_character (ask the user first for their own characters). Every result is kept: give runs a label and compare scenarios with compare_runs, which also names the best team found (one run can beat another with fewer rules: report the best). team_options also shows the written rotation and how the ER calculator reaches each member's Energy Recharge target (energyBreakdown). A run no build can satisfy returns requirementsUnmet with an alternative (the reachable Energy Recharge as a team_options call): propose it, or pass onUnreachable "relax". Which extra pulls (constellations, signature refinements) are worth it: run_investment after run_team_optimize. Report what the tools return, including warnings, notes, unmet requirements and members the user does not own; never invent damage numbers. ${ROTATION_FORMAT}`,
+    instructions: `Drives the user's Stellar Optimizer tab (a Genshin Impact build and team optimizer) so results show on their screen. Typical flow for "team optimize A B C D": stellar_status (an empty database needs import_database first), list_characters to see what the user owns and how it is built, find_rotations for the team, open_team with the best exact-team template (or a rotation you write and check with check_rotation first), search_rotations to look for a stronger one with the user's own gear, then run_team_optimize, which runs Optimize gear on the team's page and returns each member's best weapon and artifacts from the user's inventory with the team's DPS. Change what is optimized with team_options before running (members, weapons and which weapons each member may get, minimum Energy Recharge, a set a member must wear); try a weapon the user lacks with add_weapon (and remove_weapon after), and other constellations, levels or talents with set_character (ask the user first for their own characters). Every result is kept: give runs a label and compare scenarios with compare_runs, which also names the best team found (one run can beat another with fewer rules: report the best). team_options also shows the written rotation and how the ER calculator reaches each member's Energy Recharge target (energyBreakdown). A run no build can satisfy returns requirementsUnmet with an alternative (the reachable Energy Recharge as a team_options call): propose it, or pass onUnreachable "relax". Which extra pulls (constellations, signature refinements) are worth it: run_investment after run_team_optimize. Report what the tools return, including warnings, notes, unmet requirements and members the user does not own; never invent damage numbers. ${ROTATION_FORMAT}`,
   }
 )
 
@@ -102,7 +102,7 @@ server.registerTool(
   {
     title: 'Import a database file',
     description:
-      "Loads a GOOD file into the user's Stellar Optimizer: an export of their database from the site (Settings › Export) or a scanner's file. It merges into the active database as the site's own import does: by default artifacts and weapons missing from the file are removed and characters missing from it are kept. It changes the user's saved data, so ask the user first when the site already has data (see stellar_status).",
+      "Loads a GOOD file into the user's Stellar Optimizer: an export of their database from the site (Settings › Export) or a scanner's file. It merges into the active database as the site's own import does: by default artifacts and weapons missing from the file are removed (unless the file lacks more than half of them: a partial inventory, whose others are kept) and characters missing from it are kept. A kind the file has none of (a scan of artifacts only) is left as it is. It changes the user's saved data, so ask the user first when the site already has data (see stellar_status).",
     inputSchema: {
       path: z
         .string()
@@ -113,7 +113,13 @@ server.registerTool(
         .boolean()
         .optional()
         .describe(
-          'Keep artifacts and weapons that are not in the file (default false)'
+          'Keep artifacts and weapons that are not in the file (default: false, true for a partial inventory)'
+        ),
+      keepEquipped: z
+        .boolean()
+        .optional()
+        .describe(
+          'Gear stays on whoever wears it here, whatever the file says (default false: the file says who wears what, unless it names nobody)'
         ),
       keepCharactersNotInFile: z
         .boolean()
@@ -285,6 +291,57 @@ server.registerTool(
 )
 
 server.registerTool(
+  'search_rotations',
+  {
+    title: 'Search rotations',
+    description:
+      "Searches the best rotations for a team from nothing, as the site's Search rotations window does: it plays thousands of them with the team's settings (team_options: weapons, required sets, Energy Recharge) and finds builds from the user's inventory for the best few. Each has its text, opener, length, DPS with those builds and the Energy Recharge it needs; written is the team's own rotation, when it has one. Nothing of the team changes: to use one, look at it as a player would, check_rotation, then open_team and run_team_optimize. It cannot run in the Claude app's browser pane.",
+    inputSchema: {
+      teamId: z.string().describe('A teamId from list_teams or open_team'),
+      mainDps: z
+        .string()
+        .optional()
+        .describe(
+          "Who is on the field (default: the written rotation's main DPS)"
+        ),
+      seconds: z
+        .number()
+        .int()
+        .min(10)
+        .max(900)
+        .optional()
+        .describe(
+          'How long to search once it has first builds (default 120); the first and last builds take longer on top'
+        ),
+      longestSeconds: z
+        .number()
+        .int()
+        .min(8)
+        .max(60)
+        .optional()
+        .describe('The longest a rotation may be (default 25)'),
+      top: z
+        .number()
+        .int()
+        .min(1)
+        .max(10)
+        .optional()
+        .describe('Rotations returned, best first (default 5)'),
+    },
+    annotations: { readOnlyHint: true },
+  },
+  async (args) =>
+    run('search_rotations', args, ((args.seconds ?? 120) + 420) * 1000)
+)
+
+const cryoResonance = z
+  .boolean()
+  .optional()
+  .describe(
+    "Whether the team's rotation counts Cryo Resonance (+15% CRIT Rate against an enemy with a Cryo aura). With two Electro members it is left out unless this is true: they use up the aura, though the simulator still finds it up on many hits"
+  )
+
+server.registerTool(
   'open_team',
   {
     title: 'Open a team in Stellar Optimizer',
@@ -313,6 +370,7 @@ server.registerTool(
         .boolean()
         .optional()
         .describe('Show the team in the tab (default true)'),
+      cryoResonance,
     },
   },
   async (args) => run('open_team', args, 180_000)
@@ -348,18 +406,12 @@ server.registerTool(
   {
     title: 'Team optimize settings',
     description:
-      'Reads a team\'s Optimize gear settings and changes the ones given: which members are optimized (the others keep their current build), Quick or Full search, whether weapons are chosen too and which weapons each member may get, whether artifacts equipped on characters outside the team may be taken, Energy Recharge minimums, a 4-piece set a member must wear, and the lowest artifact level taken (16 for 4★ sets). Energy "auto" works each minimum out from the rotation; giving minEnergyRecharge switches to "manual". Its weapons field says, per member, what weapon it can end up with. It also returns the team\'s written rotation and energyBreakdown: the ER calculator\'s working with the weapons held now, per member (the target and which Burst sets it, Bursts per rotation and the energy they spend, particle energy at 100% ER by source, flat energy, Skill uses). Call it with only teamId to read the settings.',
+      'Reads a team\'s Optimize gear settings and changes the ones given: which members are optimized (the others keep their current build), whether weapons are chosen too and which weapons each member may get, whether artifacts equipped on characters outside the team may be taken, Energy Recharge minimums, a 4-piece set a member must wear, the lowest artifact level taken (16 for 4★ sets), and whether Cryo Resonance counts. Energy "auto" works each minimum out from the rotation; giving minEnergyRecharge switches to "manual". Its weapons field says, per member, what weapon it can end up with. It also returns the team\'s written rotation and energyBreakdown: the ER calculator\'s working with the weapons held now, per member (the target and which Burst sets it, Bursts per rotation and the energy they spend, particle energy at 100% ER by source, flat energy, Skill uses). Call it with only teamId to read the settings.',
     inputSchema: {
       teamId,
       optimize: members
         .optional()
         .describe('The members to optimize; the others keep their build'),
-      search: z
-        .enum(['quick', 'full'])
-        .optional()
-        .describe(
-          'Quick (default) first narrows each slot to the artifacts that can matter and may rarely miss the best build; Full searches every artifact and also tries trading 4-piece sets between members (slower)'
-        ),
       optimizeWeapons: z
         .boolean()
         .optional()
@@ -412,9 +464,10 @@ server.registerTool(
         .describe(
           'Make a member wear 4 pieces of one artifact set (its key, e.g. {"Danica": "HeartOfTheFurnace"}); null allows any sets again (and clears set rules made by hand on the page)'
         ),
+      cryoResonance,
     },
   },
-  async (args) => run('team_options', args)
+  async (args) => run('team_options', args, 60_000)
 )
 
 server.registerTool(
@@ -542,7 +595,7 @@ server.registerTool(
   {
     title: 'Run Investment comparison',
     description:
-      "Runs the Investment comparison under a team's Team optimize result in the user's tab (call run_team_optimize first) and waits for it: which extra pulls raise the team's DPS most. A pull is one constellation or one signature-weapon refinement. For each budget from 1 pull up, the best ways to spend exactly that many (upgrade, team DPS, gain in percent and per pull, rotation adapted to the new constellation, requirementsUnmet when the path misses an Energy Recharge minimum, energyRechargeLowered when it lowers a member's Energy Recharge target), plus bestPerPull. Every member keeps the artifacts and weapon the Team optimize result found: a path with energyRechargeLowered can gain much more in a Full run at those constellations (the kept artifacts still carry the old target), so confirm it with run_team_optimize before ranking it. The options are shown on the page. It cannot run in the Claude app's browser pane. A long comparison comes back as \"running\": call investment_results later.",
+      "Runs the Investment comparison under a team's Team optimize result in the user's tab (call run_team_optimize first) and waits for it: which extra pulls raise the team's DPS most. A pull is one constellation or one signature-weapon refinement. For each budget from 1 pull up, the best ways to spend exactly that many (upgrade, team DPS, gain in percent and per pull, rotation adapted to the new constellation, requirementsUnmet when the path misses an Energy Recharge minimum, energyRechargeLowered when it lowers a member's Energy Recharge target), plus bestPerPull. Every member keeps the artifacts and weapon the Team optimize result found: a path with energyRechargeLowered can gain much more in a Team optimize run at those constellations (the kept artifacts still carry the old target), so confirm it with run_team_optimize before ranking it. The options are shown on the page. It cannot run in the Claude app's browser pane. A long comparison comes back as \"running\": call investment_results later.",
     inputSchema: {
       teamId,
       budget: z

@@ -1,0 +1,7 @@
+{
+  "inFieldAndTakeDmg": "Dopo che un personaggio attivo subisce DAN nel campo di Santuario infuocato",
+  "field_dmg_": "Bonus DAN Santuario infuocato",
+  "initialHeal": "Guarigione iniziale",
+  "dotHeal": "Guarigione aggiuntiva",
+  "critHitDuringBurst": "Dopo che Pugno della Chiomardente mette a segno un colpo CRIT"
+}

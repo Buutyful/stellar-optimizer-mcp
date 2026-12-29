@@ -4,10 +4,11 @@ import {
   getCharWeaponType,
   getWeaponStat,
 } from '@genshin-optimizer/gi/stats'
-import { isSacrificialWeapon, sacrificialPassive } from '../sacrificial'
-import type { SimBuffOwner, SimContext, SimGear, SimHit } from '../types'
+import type { SkillResets } from '../skillResets'
+import type { SimBuffOwner, SimContext, SimHit } from '../types'
 import { weaponEffects } from '../weaponEffects'
 import { WEAPON_MODULES } from '../weapons'
+import type { WornGear } from '../wornGear'
 import {
   GLEAM_STATE,
   GOLDEN_MAJESTY,
@@ -16,9 +17,18 @@ import {
   REACTION_ELEMENTS,
   SHIELD_CREATED,
   SHIELDED,
+  SKILL_BURST_HIT_SETS,
   STARSPARK_SETS,
   SWIRLED,
 } from './constants'
+import { NIGHTTIME_WHISPERS, type NighttimeWearer } from './nighttimeWhispers'
+
+/** A Sea-Dyed Foam bubble (Ocean-Hued Clam): the heals it takes in until it bursts */
+export interface ClamBubble {
+  owner: CharacterKey
+  end: number
+  healing: { path: string[]; count: number }[]
+}
 
 export function gearState({
   members,
@@ -26,14 +36,17 @@ export function gearState({
   inNightsoul,
   onField,
   window,
-  reduceCooldown,
-  sacrificial,
+  cutSkill,
+  resets,
   onShield,
+  manualShards = false,
 }: {
+  /** Crystallize shards are picked up only where the rotation says ("PU"), as gcsim does */
+  manualShards?: boolean
   /** A shield is created (Geo resonance is checked again) */
   onShield?: (t: number) => void
   members: CharacterKey[]
-  gear: Partial<Record<CharacterKey, SimGear>>
+  gear: WornGear
   /** Whether a member is in a Nightsoul state at `t` (a Nightsoul conditional of its kit is on) */
   inNightsoul: (characterKey: CharacterKey, t: number) => boolean
   /** Who starts on the field */
@@ -47,25 +60,13 @@ export function gearState({
     end: number,
     offOnly?: boolean
   ) => void
-  reduceCooldown: (
-    characterKey: CharacterKey,
-    key: string,
-    frames: number,
-    t: number
-  ) => void
-  sacrificial?: {
-    random: () => number
-    reset: (characterKey: CharacterKey, t: number) => void
-  }
+  /** Thundering Fury's: the member's Skill is ready `frames` earlier, if it wears the set */
+  cutSkill: (characterKey: CharacterKey, frames: number, t: number) => void
+  /** The Sacrificial weapons' (none where the rotation is played without them) */
+  resets?: SkillResets
 }) {
   const live: {
-    bubble:
-      | {
-          owner: CharacterKey
-          end: number
-          healing: { path: string[]; count: number }[]
-        }
-      | undefined
+    bubble: ClamBubble | undefined
     initialized: boolean
     active: CharacterKey
   } = {
@@ -74,16 +75,12 @@ export function gearState({
     active: onField,
   }
 
-  const wears = (k: CharacterKey, set: string, n = 4) =>
-    (gear[k]?.sets?.[set] ?? 0) >= n
+  const wears = (k: CharacterKey, set: string) => gear.wearsSet(k, set)
   // For the effects that only open the set's or weapon's own buff windows: worn, or one of the
   // member's candidates (`SimGear.candidates`; its sheet counts a window only when it is on).
   // Effects that change the play (cooldowns, attack speed, heals, extra hits) use the gear worn.
-  const opens = (k: CharacterKey, set: string) =>
-    wears(k, set) || !!gear[k]?.candidates?.sets?.includes(set)
-  const holds = (k: CharacterKey, weapon: string) =>
-    gear[k]?.weapon === weapon ||
-    !!gear[k]?.candidates?.weapons?.includes(weapon)
+  const opens = (k: CharacterKey, set: string) => gear.opens(k, set)
+  const holds = (k: CharacterKey, weapon: string) => gear.holds(k, weapon)
   // Being protected by a shield, and the member taking the field when Thrilling Tales' wielder
   // leaves it: those effects are timed for any set and any weapon of its type too, so one a build
   // tries (Team optimize) never counts a saved switch beyond them; not held, they count only where
@@ -101,6 +98,10 @@ export function gearState({
     if (t < (icd.get(key) ?? Number.NEGATIVE_INFINITY)) return false
     icd.set(key, t + frames)
     return true
+  }
+  /** Ends a cooldown that has `left` frames or fewer to go */
+  const rearm = (key: string, t: number, left: number) => {
+    if ((icd.get(key) ?? 0) - t <= left) icd.delete(key)
   }
   // Golden Troupe: off the field (until 2 s after taking it), from the start for the others
   const offSince = new Map<CharacterKey, number>()
@@ -149,8 +150,10 @@ export function gearState({
     { offSince?: number; onSince?: number; activeSince?: number }
   >()
   for (const m of members)
-    if (jade(m))
+    if (jade(m)) {
       jadeStates.set(m, m === onField ? { onSince: 0 } : { offSince: 0 })
+      window(m, ['SacrificialJade', 'offField'], 'on', 0, 0)
+    }
   const closeJade = (
     k: CharacterKey,
     s: { activeSince?: number },
@@ -161,21 +164,15 @@ export function gearState({
     s.activeSince = undefined
   }
   const clamReady = new Map<CharacterKey, number>()
+  /** The bubbles of those who only try the set: each its own (the party has one real one at a time) */
+  const triedBubbles = new Map<CharacterKey, ClamBubble>()
+  /** A Clam wearer's heals without a sheet node this frame: the heal markers still to count */
+  const clamPending = new Map<CharacterKey, { t: number; left: number }>()
   const marechaussee = new Map<CharacterKey, number>()
   const paleFlame = new Map<
     CharacterKey,
     { count: number; end: number; ready: number }
   >()
-  const sacReady = new Map<CharacterKey, number>()
-  const sac = sacrificial
-    ? new Map(
-        members.flatMap((k) =>
-          isSacrificialWeapon(gear[k]?.weapon)
-            ? [[k, sacrificialPassive(gear[k]?.refinement)] as const]
-            : []
-        )
-      )
-    : undefined
   const vermillion = new Map<
     CharacterKey,
     { start: number; end: number; count: number }
@@ -186,12 +183,10 @@ export function gearState({
     const other =
       reaction === 'crystallize' && hit.element === 'electro'
         ? 'geo'
-        : reaction === 'hyperbloom'
-          ? 'dendro'
-          : reaction !== 'spread' &&
-              REACTION_ELEMENTS[reaction]?.includes('electro')
-            ? REACTION_ELEMENTS[reaction].find((e) => e !== 'electro')
-            : undefined
+        : reaction !== 'spread' &&
+            REACTION_ELEMENTS[reaction]?.includes('electro')
+          ? REACTION_ELEMENTS[reaction].find((e) => e !== 'electro')
+          : undefined
     // (kqmsim hakushin.go: the 1 s cooldown and the 6 s buff on the wielder's clock)
     if (other && ready(`hakushin.${k}.${other}`, ctx.characterFrame(k), 60))
       ctx.buff(k, ['HakushinRing', 'SakuraSaiguu'], other, 0, 360, {
@@ -291,6 +286,7 @@ export function gearState({
     start: number
     end: number
   }[] = []
+  const nighttime = new Map<CharacterKey, NighttimeWearer>()
   /** Who is on the field from when, in turn */
   const fieldLog: [number, CharacterKey][] = [[0, onField]]
   for (const k of members) {
@@ -329,14 +325,18 @@ export function gearState({
    * When `k` is protected by a shield up to `end` (kqmsim's CharacterIsShielded): a party shield
    * protects the member on the field, a targeted one its target
    */
-  const protectedSpans = (k: CharacterKey, end: number) => {
+  const protectedSpans = (
+    k: CharacterKey,
+    end: number,
+    list: { target?: CharacterKey; start: number; end: number }[] = shields
+  ) => {
     const fields = fieldLog.map(([from, member], i) => ({
       member,
       from,
       to: Math.min(end, fieldLog[i + 1]?.[0] ?? end),
     }))
     const spans: [number, number][] = []
-    for (const s of shields) {
+    for (const s of list) {
       const until = Math.min(s.end, end)
       if (s.target) {
         if (s.target === k && s.start < until) spans.push([s.start, until])
@@ -407,6 +407,13 @@ export function gearState({
       window(k, ['MartialArtist', 'state'], 'on', 0, 0)
     if (opens(k, 'MaidenBeloved'))
       window(k, ['MaidenBeloved', 'state'], 'on', 0, 0)
+    if (opens(k, NIGHTTIME_WHISPERS)) {
+      nighttime.set(k, { cover: [], until: -1, run: 0 })
+      window(k, [NIGHTTIME_WHISPERS, 'afterSkill'], 'on', 0, 0)
+      window(k, [NIGHTTIME_WHISPERS, 'crystallize'], 'on', 0, 0)
+    }
+    for (const [set, [conditional]] of Object.entries(SKILL_BURST_HIT_SETS))
+      if (opens(k, set)) window(k, [set, conditional], 'on', 0, 0)
   }
   /**
    * Stacks kept as intervals, one per status or slot (Nymph's Dream: one per attack kind; Long
@@ -500,8 +507,17 @@ export function gearState({
     pickable: number
     expiry: number
   }[] = []
-  const petraProc = (ctx: SimContext, holder: CharacterKey, element: string) =>
-    ctx.buff(holder, ['ArchaicPetra', 'element'], element, 0, 600)
+  /** The frame each wearer's latest Archaic Petra window ends at */
+  const petraUntil = new Map<CharacterKey, number>()
+  const petraProc = (
+    ctx: SimContext,
+    holder: CharacterKey,
+    element: string,
+    delay = 0
+  ) => {
+    petraUntil.set(holder, ctx.now + delay + 600)
+    ctx.buff(holder, ['ArchaicPetra', 'element'], element, delay, 600)
+  }
   const collect = (
     ctx: SimContext,
     who: CharacterKey,
@@ -509,28 +525,33 @@ export function gearState({
   ) => {
     ctx.hit(0, {
       characterKey: shard.owner,
-      path: ['_marker', 'shield', '906', '', 'crystallize'],
+      path: ['_marker', 'shield', '906', '', 'crystallize', shard.element],
       tag: 'other',
       element: 'physical',
       label: 'Crystallize shield',
     })
     if (petra.includes(who)) petraProc(ctx, who, shard.element)
   }
-  const takeOne = (ctx: SimContext, who: CharacterKey) => {
+  const takeOne = (ctx: SimContext, who: CharacterKey, element?: string) => {
     const t = ctx.now
-    const i = shards.findIndex((x) => x.pickable <= t && t < x.expiry)
-    if (i < 0) return
+    const i = shards.findIndex(
+      (x) =>
+        x.pickable <= t && t < x.expiry && (!element || x.element === element)
+    )
+    if (i < 0) return false
     const [shard] = shards.splice(i, 1)
     collect(ctx, who, shard)
+    return true
   }
-  const pickUp = (ctx: SimContext) => {
-    if (!petra.includes(live.active)) return
-    if (wears(live.active, 'ArchaicPetra')) return takeOne(ctx, live.active)
-    // (a KQM candidate's own window only: the shard, its shield and Navia's take of it stay as
-    // they are without the set)
+  const pickUp = (ctx: SimContext, who: CharacterKey) => {
+    if (live.active !== who) return
     const t = ctx.now
     const shard = shards.find((x) => x.pickable <= t && t < x.expiry)
-    if (shard) petraProc(ctx, live.active, shard.element)
+    if (!shard) return
+    if (wears(who, 'ArchaicPetra')) takeOne(ctx, who)
+    // (a KQM candidate's own window only: the shard, its shield and Navia's take of it stay as
+    // they are without the set)
+    else petraProc(ctx, who, shard.element)
   }
 
   // Epochal Advent: a Starspark (2 at most) when the wearer uses a Skill or Burst or performs a
@@ -597,8 +618,8 @@ export function gearState({
     inNightsoul,
     onField,
     window,
-    reduceCooldown,
-    sacrificial,
+    cutSkill,
+    resets,
     onShield,
     wears,
     opens,
@@ -606,6 +627,7 @@ export function gearState({
     triedGear,
     icd,
     ready,
+    rearm,
     offSince,
     aubadeOff,
     stacks,
@@ -614,10 +636,10 @@ export function gearState({
     jadeStates,
     closeJade,
     clamReady,
+    triedBubbles,
+    clamPending,
     marechaussee,
     paleFlame,
-    sacReady,
-    sac,
     vermillion,
     hakushin,
     gleam,
@@ -627,6 +649,7 @@ export function gearState({
     fieldLog,
     shieldCreated,
     protectedSpans,
+    nighttime,
     intervals,
     intervalsOf,
     nymphLast,
@@ -640,9 +663,12 @@ export function gearState({
     petra,
     shards,
     petraProc,
+    petraUntil,
     collect,
     takeOne,
     pickUp,
+    /** Shards picked up as a player would (none: only where the rotation says, "PU") */
+    autoShards: !manualShards,
     SPARK_LOSS,
     sparks,
     settleSparks,

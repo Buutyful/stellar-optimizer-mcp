@@ -35,10 +35,12 @@ export function keptRotations(
   const resources = (sim.resources ?? []).filter(
     (w) => w.end > start && w.start < end
   )
-  const { failedAt: _, resources: __, ...kept } = sim
+  const leftOut = (sim.leftOut ?? []).filter((o) => o.rotation >= from)
+  const { failedAt: _, leftOut: __, resources: ___, ...kept } = sim
   return {
     ...kept,
     hits: sim.hits.slice(skipped),
+    ...(sim.tried && { tried: sim.tried.filter((h) => within(h.t)) }),
     frames: end - start,
     start,
     rotationStarts: starts.slice(from),
@@ -56,6 +58,9 @@ export function keptRotations(
       ],
     }),
     warnings: sim.warnings.filter((_, i) => !failedBefore.has(i)),
+    ...(sim.unledCharges && {
+      unledCharges: sim.unledCharges.filter((c) => c.rotation >= from),
+    }),
     actions: sim.actions.filter((a) => within(a.start)),
     ...(sim.waits && { waits: sim.waits.filter((a) => within(a.start)) }),
     ...(sim.skillUses && {
@@ -72,6 +77,7 @@ export function keptRotations(
       ),
     }),
     ...(sim.swaps && { swaps: sim.swaps.filter((w) => within(w.start)) }),
+    ...(leftOut.length > 0 && { leftOut }),
     ...(sim.applications && {
       applications: sim.applications.filter((a) => a.t >= start),
     }),

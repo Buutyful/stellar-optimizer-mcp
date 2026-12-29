@@ -6,6 +6,7 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import { getCharEle } from '@genshin-optimizer/gi/stats'
 import { describe, expect, it } from 'vitest'
+import { betaKits } from '../../enlightened'
 import { kitModels } from '../../kits'
 import { parseRotation } from '../../parse'
 import { rotationAttacks } from '../../rotationAttacks'
@@ -120,7 +121,7 @@ describe('Chongyun', () => {
       (h) => h.label === 'Spirit Blade (A4, field expiry)'
     )!
     expect(blade.t).toBe(655)
-    expect(blade.statSnapshots?.[0].t).toBe(0)
+    expect(blade.snapshotT).toBe(0)
     expect(blade.blunt).toBe(true)
     expect(blade.states?.find((s) => s.path[1] === 'asc4')?.value).toBe('')
   })
@@ -235,6 +236,67 @@ describe('Chongyun', () => {
       '',
     ])
   })
+
+  it('stops evaluating damage at the standard enemy’s first damage while Chongyun is at full HP', () => {
+    const evaluated: string[] = []
+    const calculate: RotationCalculation = (_member, path) =>
+      path.join('.') === 'total.hp' ? 20000 : 0
+    calculate.damage = (_member, attack) => {
+      evaluated.push(attack.description ?? '')
+      return [{ damage: 250, probability: 1 }]
+    }
+    const sim = run('Chongyun E N4 Q W1', { calculate })
+    // (the default enemy's HP, 999,999,999, is below Chongyun's full HP from its first damage on)
+    expect(evaluated).toHaveLength(1)
+    expect(sim.hits.filter((h) => h.tag === 'burst').map(c6State)).toEqual([
+      'on',
+      'on',
+      'on',
+      'on',
+    ])
+    // (an enemy of a set HP still counts every hit's damage)
+    evaluated.length = 0
+    run('Chongyun E N4 Q W1', {
+      calculate,
+      target: { radius: 2, distance: 2.4, maxHp: 1000 },
+    })
+    expect(evaluated.length).toBeGreaterThan(5)
+  })
+
+  it('evaluates no damage while he is drained below what the standard enemy has left', () => {
+    let left = 0.5
+    const mona: KitModel = {
+      characterKey: 'Mona',
+      element: 'hydro',
+      source: 'test',
+      act(c) {
+        c.drainHp('Chongyun', 1 - left)
+        return { frames: 1 }
+      },
+    }
+    const evaluated: string[] = []
+    const calculate: RotationCalculation = (_member, path) =>
+      path.join('.') === 'total.hp' ? 20000 : 0
+    calculate.damage = (_member, attack) => {
+      evaluated.push(attack.description ?? '')
+      return [{ damage: 250, probability: 1 }]
+    }
+    const c6After = () => {
+      evaluated.length = 0
+      const sim = run('Chongyun N1 -> Mona E -> Chongyun N2 E Q W1', {
+        members: ['Mona', 'Chongyun'],
+        kits: { Mona: mona, Chongyun: kitModels.Chongyun },
+        calculate,
+      })
+      return sim.hits.filter((h) => h.tag === 'burst').map(c6State)
+    }
+    expect(c6After()).toEqual(['', '', '', ''])
+    expect(evaluated).toHaveLength(1)
+    // (close to full HP: the enemy's may be below it)
+    left = 0.95
+    expect(c6After()).toEqual(['', '', '', ''])
+    expect(evaluated.length).toBeGreaterThan(5)
+  })
 })
 
 describe("Anastasya's Palestar Edict: Doom needs the others' Sealing full", () => {
@@ -265,8 +327,8 @@ describe("Anastasya's Palestar Edict: Doom needs the others' Sealing full", () =
     )?.start
 
   it('an E from 90 waits for the Sealing to fill, then is Doom', () => {
-    const sim = run('Anastasya hE Q N5 E E E')
-    // (the N5's last 30 lands 0.65 s into it, after the string ends)
+    const sim = run('Anastasya hE Q N3 D N3 E E E')
+    // (the E comes from 90, before the Sealing is full; an N5's last 30 now lands before its E)
     expect(skills(sim)).toEqual([
       { start: filledAt(sim), label: 'Palestar Edict: Doom 1-Hit' },
       { start: expect.any(Number), label: 'Palestar Edict: Doom 2-Hit' },
@@ -300,7 +362,7 @@ describe("Anastasya's Palestar Edict: Doom needs the others' Sealing full", () =
   it('C6: the Honor strike can be used before the Sealing fills', () => {
     const sim = run('Anastasya hE Q E N5', 6)
     expect(skills(sim)).toEqual([
-      { start: 163, label: 'Palestar Edict: Doom 3-Hit (C6)' },
+      { start: 168, label: 'Palestar Edict: Doom 3-Hit (C6)' },
     ])
   })
 })
@@ -416,6 +478,206 @@ describe('Ganyu Cons', () => {
   })
 })
 
+describe('Ganyu aimed shot at the ground', () => {
+  const sim = (
+    text: string,
+    members: CharacterKey[] = ['Ganyu'],
+    cons: Cons = { Ganyu: 1 }
+  ) => play(text, members, { cons })
+  const charged = (text: string, cons?: Cons) =>
+    sim(text, ['Ganyu'], cons).hits.filter((h) => h.tag === 'charged')
+  const energy = (s: ReturnType<typeof sim>) =>
+    s.hits
+      .filter((h) => h.path.join('.').startsWith('_marker.flatEnergy'))
+      .map((h) => h.t)
+  const c1 = (s: ReturnType<typeof sim>) =>
+    s.buffWindows
+      .filter((w) => w.path.join('.') === 'Ganyu.C1')
+      .map((w) => [w.start, w.end])
+
+  it('CA[ground]: only the bloom hits, when it would anyway', () => {
+    const plain = charged('Ganyu CA W8')
+    const ground = charged('Ganyu CA[ground] W8')
+    expect(plain.map((h) => h.label)).toEqual([
+      'Frostflake Arrow',
+      'Frostflake Arrow Bloom',
+    ])
+    expect(ground.map((h) => [h.label, h.t])).toEqual([
+      ['Frostflake Arrow Bloom', plain[1].t],
+    ])
+    // (the same frames: the shot is aimed and loosed as any other)
+    expect(sim('Ganyu CA[ground] W8').actions[0].frames).toBe(
+      sim('Ganyu CA W8').actions[0].frames
+    )
+  })
+
+  it('C1: its Energy and Cryo RES shred come with the bloom, the hit that lands', () => {
+    const plain = sim('Ganyu CA W8')
+    const ground = sim('Ganyu CA[ground] W8')
+    expect(energy(plain)).toEqual([113])
+    expect(energy(ground)).toEqual([131])
+    expect(c1(ground)).toEqual([[131, 131 + 360]])
+    const bloom = ground.hits.find((h) => h.label === 'Frostflake Arrow Bloom')!
+    // (the shred is from after the hit that applies it)
+    expect(
+      bloom.states?.find((x) => x.path.join('.') === 'Ganyu.C1')?.value
+    ).toBe('')
+  })
+
+  it('leaves the Pyro aura to the bloom: it melts instead of the arrow', () => {
+    const reactions = (text: string) =>
+      sim(text, ['Ganyu', 'Bennett'], {})
+        .hits.filter((h) => h.characterKey === 'Ganyu' && h.tag === 'charged')
+        .map((h) => [h.label, h.reaction ?? ''])
+    expect(reactions('Bennett E -> Ganyu CA[ground] W3')).toEqual([
+      ['Frostflake Arrow Bloom', 'melt'],
+    ])
+    expect(reactions('Bennett E -> Ganyu CA W3')[0]).toEqual([
+      'Frostflake Arrow',
+      'melt',
+    ])
+  })
+
+  it('C6: the uncharged shot after an Ice Lotus at the ground is its bloom alone', () => {
+    const s = sim('Ganyu E CA[ground] W8', ['Ganyu'], { Ganyu: 6 })
+    const ca = s.actions.find((a) => a.text === 'CA[ground]')!
+    expect(
+      s.hits
+        .filter((h) => h.tag === 'charged')
+        .map((h) => [h.label, h.t - ca.start])
+    ).toEqual([['Frostflake Arrow Bloom', 131 - 83]])
+  })
+
+  it('Accord, 1 Cryo: a shot at the ground by an Ice Lotus is the 300% bloom alone, with C1', () => {
+    const s = sim('Ganyu E CA[ground] W8', ['Ganyu', 'Yelan'])
+    const hits = s.hits.filter((h) => h.tag === 'charged')
+    expect(hits.map((h) => [h.path.join('.'), h.t])).toEqual([
+      ['lockedPassive.lotusBloom', 28 + 131],
+    ])
+    expect(c1(s)).toEqual([[28 + 131, 28 + 131 + 360]])
+    expect(energy(s)).toEqual([28 + 131])
+  })
+
+  it('a weak point is the arrow’s: CA[weakspot] marks it, a shot at the ground has none', () => {
+    const [arrow, bloom] = charged('Ganyu CA[weakspot] W8')
+    expect([!!arrow.weakspot, !!bloom.weakspot]).toEqual([true, false])
+    expect(
+      charged('Ganyu CA[ground][weakspot] W8').some((h) => h.weakspot)
+    ).toBe(false)
+  })
+})
+
+describe('Ganyu Enlightened (7.4 beta)', () => {
+  const run = (text: string, members: CharacterKey[], cons: Cons = {}) =>
+    play(text, members, { cons })
+  const state = (
+    hit: { states?: { path: string[]; value: string }[] },
+    path: string
+  ) => hit.states?.find((s) => s.path.join('.') === path)?.value ?? ''
+
+  it('rains 3 giant shards when she is the only Cryo character, 3, 7.5 and 12 s in (game files: armed every 4.5 s, 3 s to fall)', () => {
+    const sim = run('Ganyu Q W1000f', ['Ganyu', 'Xingqiu'])
+    expect(hitFrames(sim, 'Celestial Shower (giant shard)')).toEqual([
+      130 + 180,
+      130 + 450,
+      130 + 720,
+    ])
+    expect(hitFrames(sim, 'Celestial Shower')).toEqual([])
+  })
+
+  it('with 2+ Cryo characters, keeps the shards and raises their DMG every 3 s', () => {
+    const sim = run('Ganyu Q W1000f', ['Ganyu', 'Rosaria'])
+    expect(hitFrames(sim, 'Celestial Shower').length).toBeGreaterThan(0)
+    expect(
+      sim.buffWindows
+        .filter((w) => w.path[1] === 'burstRamp')
+        .map((w) => [w.value, w.start, w.end])
+    ).toEqual([
+      ['1', 302, 482],
+      ['2', 482, 662],
+      ['3', 662, 842],
+      ['4', 842, 1031],
+    ])
+  })
+
+  it('Accord gives Trail of the Qilin a charge (C0: 2, C2: 3)', () => {
+    const starts = (cons: number) =>
+      run('Ganyu E E E W1', ['Ganyu', 'Yelan'], { Ganyu: cons }).actions.map(
+        (a) => a.start
+      )
+    expect(starts(0).slice(0, 2)).toEqual([0, 28])
+    expect(starts(0)[2]).toBeGreaterThanOrEqual(600)
+    expect(starts(2)).toEqual([0, 28, 56])
+    // no Profound Yin character: no Accord
+    expect(
+      run('Ganyu E E W1', ['Ganyu', 'Xingqiu']).actions[1].start
+    ).toBeGreaterThanOrEqual(600)
+  })
+
+  it('Accord, 1 Cryo: an arrow fired near an Ice Lotus consumes it for a 300% bloom', () => {
+    const sim = run('Ganyu E CA CA W1', ['Ganyu', 'Yelan'])
+    const lotus = sim.hits.filter(
+      (h) => h.path.join('.') === 'lockedPassive.lotusBloom'
+    )
+    expect(lotus.map((h) => h.t)).toEqual([28 + 131])
+    // the consumed Lotus vanishes without exploding (game files: its onKill skips its EndBoom once
+    // an arrow selected it); its particles all came with its first hit
+    expect(hitFrames(sim, 'Ice Lotus explosion')).toEqual([])
+    expect(
+      sim.hits
+        .filter((h) => h.path[1] === 'turretParticles')
+        .map((h) => [h.t, h.path[2]])
+    ).toEqual([[13, '4']])
+    expect(hitFrames(sim, 'Frostflake Arrow Bloom')).toHaveLength(1)
+  })
+
+  it('Accord, 2+ Cryo: each Trail of the Qilin gives a Sagefrost Codex stack for a 200% bloom 0.3 s after the arrow’s', () => {
+    const sim = run('Ganyu E CA CA W5', ['Ganyu', 'Yelan', 'Rosaria'])
+    expect(hitFrames(sim, 'Sagefrost Codex Bloom')).toEqual([28 + 131 + 18])
+    expect(hitFrames(sim, 'Ice Lotus explosion')).toEqual([373])
+    expect(hitFrames(sim, 'Frostflake Arrow Bloom')).toHaveLength(2)
+    // (A1's +20% CRIT Rate from an earlier arrow is on that bloom too)
+    const second = run('Ganyu CA E CA W5', ['Ganyu', 'Yelan', 'Rosaria'])
+    const [codex] = hitFrames(second, 'Sagefrost Codex Bloom')
+    expect(
+      second.buffWindows
+        .filter((w) => w.path.join('.') === 'Ganyu.A1')
+        .some((w) => w.start <= codex && codex < w.end)
+    ).toBe(true)
+  })
+
+  it('C2 Accord: Discernment ATK +50% for 10 s on Trail of the Qilin', () => {
+    const sim = run('Ganyu E W1', ['Ganyu', 'Yelan'], { Ganyu: 2 })
+    expect(
+      sim.buffWindows
+        .filter((w) => w.path[1] === 'c2Discernment')
+        .map((w) => [w.start, w.end])
+    ).toEqual([[0, 600]])
+    expect(
+      run('Ganyu E W1', ['Ganyu', 'Xingqiu'], { Ganyu: 2 }).buffWindows.filter(
+        (w) => w.path[1] === 'c2Discernment'
+      )
+    ).toEqual([])
+  })
+
+  it('C6 Accord: the uncharged arrow and its bloom get +60% CRIT DMG', () => {
+    const sim = run('Ganyu E CA CA W1', ['Ganyu', 'Yelan', 'Rosaria'], {
+      Ganyu: 6,
+    })
+    const arrows = sim.hits.filter((h) => h.label === 'Frostflake Arrow')
+    expect(arrows.map((h) => state(h, 'Ganyu.c6Crit'))).toEqual(['on', ''])
+  })
+
+  it('C1: blooms deal more DMG to enemies in Celestial Shower', () => {
+    const sim = run('Ganyu Q W1', ['Ganyu', 'Rosaria'], { Ganyu: 1 })
+    expect(
+      sim.buffWindows
+        .filter((w) => w.path[1] === 'c1Field')
+        .map((w) => [w.start, w.end])
+    ).toEqual([[122, 1022]])
+  })
+})
+
 describe('Kaeya Cons', () => {
   const run = (text: string, members: CharacterKey[], cons: Cons = {}) =>
     play(text, members, { cons })
@@ -439,11 +701,7 @@ describe('Kaeya Cons', () => {
     const sim = run('Kaeya Q W5', ['Kaeya'])
     const ticks = sim.hits.filter((h) => h.label === 'Glacial Waltz')
     expect(ticks.length).toBeGreaterThan(0)
-    expect(
-      ticks.every((h) =>
-        h.statSnapshots?.some((s) => s.stat === 'atk' && s.t === 0)
-      )
-    ).toBe(true)
+    expect(ticks.every((h) => h.snapshotT === 0)).toBe(true)
   })
 })
 
@@ -1156,13 +1414,79 @@ describe('Shenhe Cons', () => {
     const sim = run('Shenhe Q W20', ['Shenhe'], { Shenhe: 2 })
     const dot = sim.hits.filter((h) => h.label.endsWith('(DoT)'))
     expect(dot).toHaveLength(18)
-    expect(dot.every((h) => h.statSnapshots?.every((s) => s.t === 46))).toBe(
-      true
-    )
+    expect(dot.every((h) => h.snapshotT === 46)).toBe(true)
     // the field's buffs last until 0.6 s after its last 18-frame check
-    const field = sim.buffWindows.find((w) => w.path[1] === 'asc1')!
-    expect(field.start).toBe(47)
-    expect(field.end).toBe(47 + 18 * Math.floor(1079 / 18) + 36)
+    const field = sim.buffWindows.filter((w) => w.path[1] === 'asc1')
+    expect(field[0].start).toBe(47)
+    expect(field.at(-1)!.end).toBe(47 + 18 * Math.floor(1079 / 18) + 36)
+  })
+})
+
+describe('Shenhe Enlightened (7.4 beta)', () => {
+  const press: SimHit = {
+    t: 10,
+    characterKey: 'Shenhe',
+    onField: 'Shenhe',
+    path: ['skill', 'press'],
+    tag: 'skill',
+    element: 'cryo',
+    label: 'press',
+  }
+  const hit = (
+    t: number,
+    characterKey: CharacterKey,
+    element: SimHit['element'],
+    tag: SimHit['tag'] = 'burst'
+  ): SimHit => ({
+    t,
+    characterKey,
+    onField: characterKey,
+    path: [tag, 'dmg'],
+    tag,
+    element,
+    label: `${characterKey} ${t}`,
+  })
+  /** How many of the hits after the press Icy Quill boosts */
+  const boosted = (
+    hits: SimHit[],
+    cons: number,
+    members: CharacterKey[] = ['Shenhe', 'Ganyu']
+  ) => {
+    const { buffs } = kitModels.Shenhe!.countedBuffs!(
+      [press, ...hits],
+      cons,
+      members
+    )
+    return [...buffs[0].hits].filter((i) => i > 0).length
+  }
+  const ganyuBursts = Array.from({ length: 12 }, (_, i) =>
+    hit(20 + i, 'Ganyu', 'cryo')
+  )
+
+  it('C1: a press’s quills trigger 2 more times', () => {
+    expect(boosted(ganyuBursts, 0)).toBe(5)
+    expect(boosted(ganyuBursts, 1)).toBe(7)
+  })
+
+  it('C6: Normal and Charged Attacks are boosted for the quill’s duration, quota used up or not', () => {
+    const normal = hit(40, 'Ganyu', 'cryo', 'normal')
+    expect(boosted([...ganyuBursts, normal], 6)).toBe(8)
+    expect(
+      boosted([...ganyuBursts, hit(700, 'Ganyu', 'cryo', 'normal')], 6)
+    ).toBe(7)
+  })
+
+  it('Accord: Enlightened members’ Hydro DMG triggers the quills too', () => {
+    const yelan = Array.from({ length: 3 }, (_, i) =>
+      hit(20 + i, 'Yelan', 'hydro')
+    )
+    expect(boosted(yelan, 0, ['Shenhe', 'Yelan', 'HuTao'])).toBe(3)
+    // no Accord: no Radiant Yang character
+    expect(boosted(yelan, 0, ['Shenhe', 'Yelan'])).toBe(0)
+    // a Hydro member who is not Enlightened
+    expect(
+      boosted([hit(20, 'Xingqiu', 'hydro')], 0, ['Shenhe', 'Xingqiu', 'HuTao'])
+    ).toBe(0)
   })
 })
 
@@ -1307,10 +1631,10 @@ describe('Cryo Traveler', () => {
   }
 
   it('converts ordinary on-field attacks during Stellar Conduct and queues their coordinated crystals', () => {
-    const sim = run('TravelerCryo E N5 C Q W1')
+    const sim = run('TravelerCryo E N5 N1 C Q W1')
     expect(sim.warnings).toEqual([])
     const normal = sim.hits.filter((h) => h.tag === 'normal')
-    expect(normal).toHaveLength(5)
+    expect(normal).toHaveLength(6)
     expect(
       normal.every(
         (h) =>
@@ -1445,5 +1769,147 @@ describe('Charlotte (kqmsim internal/characters/charlotte)', () => {
         (h) => h.path[0] === '_marker'
       )
     ).toBe(false)
+  })
+})
+
+describe('Chongyun field modifiers and C4', () => {
+  it('A1’s attack speed and C2’s −15% cooldown last 2.1 s from the field’s last refresh, the infusion its own 3 s (game files: Avatar_Chongyun_IceCrystal)', () => {
+    const seen: { now: number; speed: number }[] = []
+    const kaeya: KitModel = {
+      characterKey: 'Kaeya',
+      element: 'cryo',
+      source: 'test',
+      act(c) {
+        seen.push({ now: c.now, speed: c.attackSpeed })
+        c.hit(0, {
+          path: ['normal', '0'],
+          tag: 'normal',
+          element: 'physical',
+          applies: true,
+          label: 'Kaeya probe',
+        })
+        return { frames: 1, cooldown: { key: 'skill', frames: 100 } }
+      },
+    }
+    const sim = play('Chongyun E -> Kaeya W640f E E E', ['Chongyun', 'Kaeya'], {
+      cons: { Chongyun: 6 },
+      kits: { Chongyun: kitModels.Chongyun, Kaeya: kaeya },
+    })
+    // (the field's last refresh at 636: A1 and C2 to 762, the infusion (3 s at C5) to 816)
+    expect(seen.map((s) => s.now)).toEqual([707, 792, 892])
+    expect(seen.map((s) => s.speed)).toEqual([0.08, 0, 0])
+    expect(
+      sim.hits.filter((h) => h.label === 'Kaeya probe').map((h) => h.element)
+    ).toEqual(['cryo', 'cryo', 'physical'])
+  })
+
+  it('C4: 1 Energy from his hit once it applied its Cryo, only while he is on the field (kqmsim cons.go: the Skill hit first; game: Avatar_Chongyun_HitReviveElemEnergy)', () => {
+    const sim = play('Chongyun E N4 Q -> Diluc N2 W5', ['Chongyun', 'Diluc'], {
+      cons: { Chongyun: 6 },
+    })
+    const c4 = sim.hits.filter((h) => h.label === 'Chongyun C4')
+    expect(c4.map((h) => h.t)).toEqual([36, 256])
+    expect(c4.map((h) => h.path[2])).toEqual(['1', '1'])
+    // (the field's expiry blade lands with Diluc on the field: no Energy)
+    expect(hitFrames(sim, 'Spirit Blade (A4, field expiry)')).toEqual([655])
+  })
+})
+
+describe('Chongyun Enlightened (7.4 beta game files)', () => {
+  const blades = (sim: ReturnType<typeof play>) =>
+    hitFrames(sim, 'Spirit Blade (Enlightenment)')
+
+  it('Accord: his normal hits in the field call Spirit Blades (40% of Layered Frost, Skill DMG) once every 3 s, 0.7 s after the hit', () => {
+    const sim = play('Chongyun E N4 N4 N4 W1', ['Chongyun', 'Xianyun'])
+    const n = sim.hits
+      .filter((h) => h.characterKey === 'Chongyun' && h.tag === 'normal')
+      .map((h) => h.t)
+    const b = blades(sim)
+    expect(b[0]).toBe(n[0] + 42)
+    expect(b.every((t, i) => i === 0 || t - b[i - 1] >= 180)).toBe(true)
+    // each lowers Cryo RES as A4's own blade does
+    const res = sim.buffWindows.filter((w) => w.path[1] === 'asc4')
+    expect(res.map((w) => [w.start, w.end - w.start])).toEqual(
+      expect.arrayContaining(b.map((t) => [t, 480]))
+    )
+    const blade = sim.hits.find(
+      (h) => h.label === 'Spirit Blade (Enlightenment)'
+    )!
+    expect([blade.tag, blade.element, blade.path.join('.')]).toEqual([
+      'skill',
+      'cryo',
+      'lockedPassive.bladeDmg',
+    ])
+    // no Profound Yin character: no Accord
+    expect(blades(play('Chongyun E N4 W1', ['Chongyun', 'Bennett']))).toEqual(
+      []
+    )
+  })
+
+  it('calls them for 2.1 s after the field’s last tick too', () => {
+    const bladesAt = (wait: number) =>
+      blades(play(`Chongyun E W${wait}f N1 W2`, ['Chongyun', 'Xianyun'])).length
+    // (the last tick is at 636: the N1 lands at 761, then at 763)
+    expect(bladesAt(700)).toBe(1)
+    expect(bladesAt(702)).toBe(0)
+  })
+
+  it('C6 (Accord): CRIT DMG 12 s from E and Q', () => {
+    const sim = play('Chongyun E Q W1', ['Chongyun', 'Xianyun'], {
+      cons: { Chongyun: 6 },
+    })
+    const windows = (path: string) =>
+      sim.buffWindows
+        .filter((w) => w.path.join('.') === path)
+        .map((w) => [w.start, w.end - w.start])
+    const q = sim.actions.find((a) => a.text === 'Q')!
+    expect(windows('Chongyun.c6AfterCast')).toEqual([
+      [0, 720],
+      [q.start, 720],
+    ])
+  })
+})
+
+describe('Ganyu Ice Lotus particles', () => {
+  it('2 at the Lotus’s first hit and 2 at its explosion, all 4 at the first once Enlightened (game files: IceBreaker_Dummy and _Dummy_EndBoom drops; kqmsim skill.go)', () => {
+    const sim = play('Ganyu E W400f', ['Ganyu'])
+    expect(
+      sim.hits
+        .filter((h) => h.path[1] === 'turretParticles')
+        .map((h) => [h.t, h.path[2]])
+    ).toEqual(
+      betaKits
+        ? [[13, '4']]
+        : [
+            [13, '2'],
+            [373, '2'],
+          ]
+    )
+    expect(hitFrames(sim, 'Ice Lotus explosion')).toEqual([373])
+  })
+})
+
+describe('Shenhe plunge', () => {
+  it('is not modelled and says so (gcsim has none)', () => {
+    const sim = play('Shenhe P', ['Shenhe'])
+    expect(sim.notes.join(' ')).toMatch(
+      /Shenhe: plunging attacks are not modelled/
+    )
+    expect(sim.hits.filter((h) => h.tag === 'plunge')).toEqual([])
+  })
+})
+
+describe('Chongyun and Heizou plunges after Xianyun’s airborne jump', () => {
+  it('start the high plunge at the jump’s 8th frame, not its low-plunge cancel at 4 (template stam.go)', () => {
+    for (const key of ['Chongyun', 'ShikanoinHeizou'] as const) {
+      const sim = play(`Xianyun Q -> ${key} J P W1`, ['Xianyun', key])
+      const jump = sim.actions.find(
+        (a) => a.characterKey === key && a.text === 'J'
+      )!
+      const plunge = sim.hits.find(
+        (h) => h.characterKey === key && h.path[0] === 'plunging'
+      )!
+      expect(plunge.t - jump.start).toBe(8 + 47)
+    }
   })
 })

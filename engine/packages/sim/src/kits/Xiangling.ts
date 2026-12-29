@@ -1,6 +1,8 @@
+import type { SimContext } from '../types'
 import { defineKit } from '../types'
 
 import {
+  enemyHitlag,
   GCSIM,
   type NormalHit,
   normalString,
@@ -56,15 +58,31 @@ const xianglingNormals: NormalHit[] = [
 ]
 
 interface XianglingState {
-  /** C2: the Oil Meets Fire debuff on the enemy lasts until this frame */
-  c2Until: number
+  /** C2: Oil Meets Fire is on the enemy */
+  c2Pending: boolean
+}
+
+function oilMeetsFire(ctx: SimContext, s: XianglingState) {
+  if (s.c2Pending) return
+  s.c2Pending = true
+  ctx.atEnemy(120, (c) => {
+    s.c2Pending = false
+    c.hit(0, {
+      path: ['constellation2', 'dmg'],
+      tag: 'other',
+      element: 'pyro',
+      applies: true,
+      label: 'Oil Meets Fire (C2)',
+    })
+  })
 }
 
 export const kit = defineKit({
   characterKey: 'Xiangling',
   element: 'pyro',
   source: `${GCSIM}/xiangling`,
-  init: (): XianglingState => ({ c2Until: -1 }),
+  dropsUnledCharge: true,
+  init: (): XianglingState => ({ c2Pending: false }),
   // the timeline turns off the sheet's anti-C6 correction on Pyronado: its own snapshot (before
   // C6's buff starts) already leaves C6 out
   onStart(ctx) {
@@ -86,36 +104,15 @@ export const kit = defineKit({
               icd: 'normal',
               label: `N${i + 1}`,
             })
-            // C2: the 5th hit sets off Oil Meets Fire 120 frames later, unless one is pending
-            // (gcsim: the debuff is active on its expiry frame)
-            if (i === 4 && c2 && ctx.now + d > s.c2Until) {
-              s.c2Until = ctx.now + d + 120
-              ctx.hit(d + 120, {
-                path: ['constellation2', 'dmg'],
-                tag: 'other',
-                element: 'pyro',
-                applies: true,
-                label: 'Oil Meets Fire (C2)',
-              })
-            }
+            // C2: the 5th hit sets off Oil Meets Fire 2 s later on the enemy's clock (from after
+            // the hit's own pause), unless one is pending
+            if (i === 4 && c2)
+              ctx.at(d, (c) => c.at(0, (c3) => oilMeetsFire(c3, s)))
           },
           ctx
         )
       }
       case 'charged': {
-        // gcsim: a Charged Attack needs a normal attack just before it (any other action resets the
-        // normal counter, and a finished 5-hit string leaves it at 0)
-        if (
-          !(
-            previous?.kind === 'normal' &&
-            Math.min(previous.count ?? 1, 5) % 5 !== 0
-          )
-        )
-          return {
-            frames: 0,
-            failed:
-              'Xiangling: a Charged Attack needs a normal attack just before it',
-          }
         ctx.hit(24, {
           path: ['charged', 'dmg1'],
           tag: 'charged',
@@ -124,6 +121,7 @@ export const kit = defineKit({
           icd: 'PoleExtraAttack',
           label: 'Charged Attack',
         })
+        enemyHitlag(ctx, 24)
         return {
           frames: 69,
           framesInto: { normal: 67, dash: 24, jump: 24, burst: 67, swap: 66 },
@@ -150,7 +148,8 @@ export const kit = defineKit({
               ['Xiangling', 'afterGuobaHit'],
               'afterGuobaHit',
               t,
-              6 * 60
+              6 * 60,
+              { hitlag: 'enemy' }
             )
         }
         // A4's chili pepper (needs a pick-up delay, which the rotation does not give): not modelled
@@ -199,7 +198,8 @@ export const kit = defineKit({
               ['Xiangling', 'afterPyronado'],
               'duringPyronado',
               0,
-              duration
+              duration,
+              { hitlag: 'recipient' }
             )
         })
         return withHitlag(

@@ -1,9 +1,11 @@
 export {
   defaultEnergyCalculator,
+  resetEnergyCalcMember,
   syncEnergyCalculator,
   updateEnergyCalcMember,
   upgradeConstellationModes,
   withFieldTime,
+  withRotationInputs,
 } from './calculatorSettings'
 export {
   calculateEnergyRecharge,
@@ -15,19 +17,18 @@ export {
   turretParticlesOf,
   UNREACHABLE_OPENING_ER,
 } from './energyCalc'
-export type {
-  EnergyGauge,
-  EnergyItem,
-  EnergyShortfall,
-} from './energyTimeline'
-export { energyGauges, SHORT_ENERGY } from './energyTimeline'
+export { ownEnergySets } from './energySets'
+export type { EnergyGauge, EnergyShortfall } from './energyTimeline'
+export { energyGauges, MAX_BUILD_ER, SHORT_ENERGY } from './energyTimeline'
 export {
   energyWeaponPerBurst,
+  hasEnergyRecharge,
   isCalcEnergyWeapon,
   isFavonius,
 } from './energyWeapons'
 export type { CritContextReader } from './favoniusCrit'
-export { HIT_MARKED, shortBurstOf } from './kitEnergy'
+export type { EnergyItem } from './gaugeEvents'
+export { shortBurstOf } from './kitEnergy'
 export type { RotationEnergy } from './rotationEnergy'
 export {
   automaticEnergyCalculator,

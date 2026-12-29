@@ -1,0 +1,32 @@
+{
+  "name": "Mevsim Habercisi Kargı",
+  "description": {},
+  "passiveName": "",
+  "passiveDescription": {
+    "0": {
+      "0": "Kuşanan karakter bir Element Becerisi veya Element Patlaması kullandığında Melodi kazanır ve 20 saniyeliğine Saldırısı %20 artar.",
+      "1": "Herhangi bir grup üyesi bir düşmana Normal, Yüklü veya Havadan Saldırı ile vurduğunda kuşanan karakter 2 Element Enerjisi yeniler ve Armoni kazanır. Bu etki 2 saniyede bir tetiklenebilir. Armoni 4 saniye sürer ve %20 Tüm Element Hasarları Bonusu sağlar.",
+      "2": "Kuşanan karakter Liyueli ise Melodi veya Armoni elde edildiğinde bu etkiyi diğer tüm grup üyeleri de kazanır. İki etki de kendi içinde birikmez."
+    },
+    "1": {
+      "0": "Kuşanan karakter bir Element Becerisi veya Element Patlaması kullandığında Melodi kazanır ve 20 saniyeliğine Saldırısı %25 artar.",
+      "1": "Herhangi bir grup üyesi bir düşmana Normal, Yüklü veya Havadan Saldırı ile vurduğunda kuşanan karakter 2 Element Enerjisi yeniler ve Armoni kazanır. Bu etki 2 saniyede bir tetiklenebilir. Armoni 4 saniye sürer ve %27 Tüm Element Hasarları Bonusu sağlar.",
+      "2": "Kuşanan karakter Liyueli ise Melodi veya Armoni elde edildiğinde bu etkiyi diğer tüm grup üyeleri de kazanır. İki etki de kendi içinde birikmez."
+    },
+    "2": {
+      "0": "Kuşanan karakter bir Element Becerisi veya Element Patlaması kullandığında Melodi kazanır ve 20 saniyeliğine Saldırısı %30 artar.",
+      "1": "Herhangi bir grup üyesi bir düşmana Normal, Yüklü veya Havadan Saldırı ile vurduğunda kuşanan karakter 2 Element Enerjisi yeniler ve Armoni kazanır. Bu etki 2 saniyede bir tetiklenebilir. Armoni 4 saniye sürer ve %34 Tüm Element Hasarları Bonusu sağlar.",
+      "2": "Kuşanan karakter Liyueli ise Melodi veya Armoni elde edildiğinde bu etkiyi diğer tüm grup üyeleri de kazanır. İki etki de kendi içinde birikmez."
+    },
+    "3": {
+      "0": "Kuşanan karakter bir Element Becerisi veya Element Patlaması kullandığında Melodi kazanır ve 20 saniyeliğine Saldırısı %35 artar.",
+      "1": "Herhangi bir grup üyesi bir düşmana Normal, Yüklü veya Havadan Saldırı ile vurduğunda kuşanan karakter 2 Element Enerjisi yeniler ve Armoni kazanır. Bu etki 2 saniyede bir tetiklenebilir. Armoni 4 saniye sürer ve %41 Tüm Element Hasarları Bonusu sağlar.",
+      "2": "Kuşanan karakter Liyueli ise Melodi veya Armoni elde edildiğinde bu etkiyi diğer tüm grup üyeleri de kazanır. İki etki de kendi içinde birikmez."
+    },
+    "4": {
+      "0": "Kuşanan karakter bir Element Becerisi veya Element Patlaması kullandığında Melodi kazanır ve 20 saniyeliğine Saldırısı %40 artar.",
+      "1": "Herhangi bir grup üyesi bir düşmana Normal, Yüklü veya Havadan Saldırı ile vurduğunda kuşanan karakter 2 Element Enerjisi yeniler ve Armoni kazanır. Bu etki 2 saniyede bir tetiklenebilir. Armoni 4 saniye sürer ve %48 Tüm Element Hasarları Bonusu sağlar.",
+      "2": "Kuşanan karakter Liyueli ise Melodi veya Armoni elde edildiğinde bu etkiyi diğer tüm grup üyeleri de kazanır. İki etki de kendi içinde birikmez."
+    }
+  }
+}

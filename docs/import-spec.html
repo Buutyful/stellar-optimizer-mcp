@@ -56,7 +56,7 @@ payload = "z." + base64url( deflateRaw( UTF-8 bytes of the JSON ) )</code></pre>
 <h2 id="json">2. The JSON</h2>
 <p>Smallest valid link data:</p>
 <pre><code>{ "format": "stellar-team", "version": 1, "teams": [ { "members": [ { "character": "Bennett" } ] } ] }</code></pre>
-<p>Keys are case-sensitive <a href="https://stellaroptimizer.com/#/doc/KeyNaming">GOOD keys</a>: <a href="https://stellaroptimizer.com/#/doc/CharacterKey">characters</a>, <a href="https://stellaroptimizer.com/#/doc/WeaponKey">weapons</a>, <a href="https://stellaroptimizer.com/#/doc/ArtifactSetKey">artifact sets</a>, <a href="https://stellaroptimizer.com/#/doc/StatKey">stats</a>. Percent stats are written as shown in game: <code>26.4</code> means 26.4%, not 0.264.</p>
+<p>Keys are case-sensitive <a href="https://stellaroptimizer.com/#/doc/KeyNaming">GOOD keys</a>: <a href="https://stellaroptimizer.com/#/doc/CharacterKey">characters</a>, <a href="https://stellaroptimizer.com/#/doc/WeaponKey">weapons</a>, <a href="https://stellaroptimizer.com/#/doc/ArtifactSetKey">artifact sets</a>, <a href="https://stellaroptimizer.com/#/doc/StatKey">stats</a>. Percent stats are written as shown in game: <code>26.4</code> means 26.4%, not 0.264. Two artifact sets can also be sent by their in-game names: <code>EpochalAdvent</code> (<code>LegacyOfTheFirstChronicle</code>) and <code>EmpyreanSojourn</code> (<code>PreludeOfTheKingfisherCanopy</code>).</p>
 
 <p><span class="req">*</span> marks a required field. Every other field is optional and takes its default.</p>
 <h3>Top level</h3>
@@ -153,6 +153,7 @@ payload = "z." + base64url( deflateRaw( UTF-8 bytes of the JSON ) )</code></pre>
 <tr><td><code>swapFrames</code></td><td>integer</td><td></td><td>0–60 at 60 FPS. Takes precedence over <code>ping</code>. Set <code>12</code> for a 0.2-second swap.</td></tr>
 <tr><td><code>rotations</code></td><td><code>"steady"</code> or integer</td><td><code>"steady"</code></td><td><code>"steady"</code>: the settled pace (rotations 3–4). 1–6: that many rotations counted from the start.</td></tr>
 <tr><td><code>countOpener</code></td><td>boolean</td><td>false</td><td>With <code>rotations</code> 1–6: the opener counts as the first rotation</td></tr>
+<tr><td><code>playerSkill</code></td><td><code>"pro"</code>, <code>"normal"</code> or <code>"casual"</code></td><td><code>"pro"</code></td><td>How the rotation is played. <code>"pro"</code>: every input on its earliest frame. <code>"normal"</code> and <code>"casual"</code>: as people press it. An attack is mostly on time (the game keeps a press that comes early), a Skill, Burst, dash or swap a few frames late, one that would cut the attack before it short later, and going back and forth between two buttons the latest. What then no longer fits into its stance or Burst is skipped. Rotations are usually about 6% and 11% longer.</td></tr>
 </table></div>
 <p>Write each step as <code>Who actions -&gt; Who actions -&gt; …</code>. Stellar plays the actions using its own timings, kit rules, and gear effects. Preview the parsed rotation on the import page, then inspect the replay in Team Optimize › Rotation.</p>
 <ul>
@@ -245,7 +246,7 @@ const link = 'https://stellaroptimizer.com/#/teams/import?data=z.' +
 <li><b>Numbers</b> out of range are clamped to it. A value of the wrong type uses the default. Both are noted.</li>
 <li>Put exporter-specific metadata in <code>extensions</code>. Unknown fields are ignored. The preview reports unrecognized fields in the objects it validates.</li>
 <li><b>Compatibility</b>: new fields will be optional, so links made today keep working. A change that is not backward compatible gets a new <code>version</code>, and older versions stay readable. A link with a newer <code>version</code> than the site supports asks the player to reload.</li>
-<li><b>Limits.</b> 10 teams per link, 60,000 payload characters, and 512,000 bytes of decoded JSON. Source links must be valid HTTPS URLs up to 500 characters. For keys available only in beta game data, use <code>https://gi-beta73.github.io</code> as the link origin.</li>
+<li><b>Limits.</b> 10 teams per link, 60,000 payload characters, and 512,000 bytes of decoded JSON. Source links must be valid HTTPS URLs up to 500 characters.<!--beta--> For keys available only in beta game data, use <code>https://gi-beta73.github.io</code> as the link origin.<!--/beta--></li>
 </ul>
 </main>
 </body>

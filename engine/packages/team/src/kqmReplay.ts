@@ -1,32 +1,40 @@
 import type { RotationEnergy } from '@genshin-optimizer/engine/energy'
-import { fieldFrames } from '@genshin-optimizer/engine/energy'
 import type {
   FrameData,
   RotationMember,
   RotationTimingSettings,
-  SimBuffOwner,
 } from '@genshin-optimizer/engine/sim'
-import { GEAR_KEYS, isSacrificialWeapon } from '@genshin-optimizer/engine/sim'
+import { attackBuffs, WornGear } from '@genshin-optimizer/engine/sim'
 import type { GenderKey } from '@genshin-optimizer/gi/consts'
 import type { ArtCharDatabase, TeamOpt } from '@genshin-optimizer/gi/db'
+import type { TeamDataOverrides } from './data'
+import {
+  energyPlaysApart,
+  KQM_SAMPLES,
+  type KqmPlayed,
+  type KqmReplayInput,
+  kqmPlayParts,
+  kqmPlayTimes,
+} from './kqmPlayed'
 import type { TeamOptMember } from './members'
+import { rotationCalculation, StatReadsKept } from './rotationCalculation'
+import { rotationPace } from './rotationPace'
 import {
   tabEnemyFreezeImmune,
   tabEnemyInnateAura,
   tabStartsWithoutEnergy,
 } from './teamEnemy'
 import { writtenEnergy } from './writtenEnergy'
-import type { KqmPlayed, KqmReplayInput } from './writtenRotation'
-import {
-  kqmBurstEvery,
-  ownConditional,
-  simTeamOf,
-  simulateWrittenWithPlay,
-} from './writtenRotation'
+import { simulateWrittenWithPlay } from './writtenPlay'
+import type { WrittenOptions } from './writtenRotation'
+import { kqmBurstEvery, simTeamOf } from './writtenRotation'
 
 /** Rotations played for KQM builds, and the last ones counted (the steady pace, past the start) */
 export const KQM_REPEATS = 4
 export const KQM_COUNTED = 2
+
+/** The characters of the stat reads' keys kept between the plays, at most */
+const STAT_READS_KEPT = 4_000_000
 
 /**
  * KQM theorycrafting's own play of the written rotation (`KqmRunArgs.replay`), apart from Team
@@ -86,66 +94,108 @@ export function writtenKqmReplay({
   const freezeImmune = tabEnemyFreezeImmune(database, teamId, true, teamOpt)
   const innateAura = tabEnemyInnateAura(database, teamId, true, teamOpt) ?? null
   const zeroEnergy = tabStartsWithoutEnergy(database, teamId, true, teamOpt)
+  let reads = new StatReadsKept()
+  let readsFor = ''
+  /** The builds' stats, with what the plays before read of them that is still so */
+  const calculationOf = (overrides: TeamDataOverrides) => {
+    const { arts: _arts, weapons: _weapons, ...others } = overrides
+    const key = JSON.stringify(others)
+    if (key !== readsFor || reads.kept > STAT_READS_KEPT)
+      reads = new StatReadsKept()
+    readsFor = key
+    return rotationCalculation(database, teamId, gender, overrides, reads)
+  }
   return ({
     constellations,
     gear,
     overrides,
-    calculate,
+    calculate = calculationOf(overrides),
     onPlay,
+    recordMeters = !!onPlay,
     burstEvery = savedBurstEvery,
+    part,
+    samples = KQM_SAMPLES,
+    wantsEnergy,
+    critContexts,
   }) => {
-    // the state where no attack sets one, as KQM counts it: KQM's own switches ('' off), else
-    // the rule's (never the members' or the team's own, once KQM has its own: `kqmOwnSettings`)
-    const current = (owner: SimBuffOwner, path: string[]) => {
-      if (owner === 'team') {
-        const switches = overrides.teamConditional as
-          | Record<string, Record<string, string>>
-          | undefined
-        return switches
-          ? switches[path[0]]?.[path[1]] || undefined
-          : ownConditional(database, teamId, members, owner, path)
-      }
-      const kqm = overrides.conditionalOverrides?.[owner]?.[path[0]]?.[path[1]]
-      if (kqm !== undefined) return kqm || undefined
-      if (
-        overrides.ownKit !== false &&
-        !(overrides.ownBuild === false && GEAR_KEYS.has(path[0]))
-      ) {
-        const own = ownConditional(database, teamId, members, owner, path)
-        if (own !== undefined) return own
-      }
-      const rule = (
-        overrides.extraConditionals?.[owner] as
-          | Record<string, Record<string, string>>
-          | undefined
-      )?.[path[0]]?.[path[1]]
-      return rule
-    }
+    const worn = WornGear.of(gear)
     const playArgs = {
       ...common,
       team: { members: keys, constellations, elements, gear },
+      worn,
       calculation: overrides,
       calculate,
-      current,
+      buildConditionals: overrides,
       repeats: KQM_REPEATS,
       keep: 'last2' as const,
       burstEvery,
       freezeImmune,
       innateAura,
-      // (two rotations kept: fewer samples, as much as the writer's one rotation of 64)
-      samples: 32,
+      zeroEnergy,
+      samples,
+      recordMeters,
+      critContexts,
     }
-    const { played, play } = simulateWrittenWithPlay(playArgs)
     // (written but nothing to play: an error, not the attacks Team optimize played)
-    if (!played?.sim || !played.attacks)
-      throw new Error(
-        'The written rotation has no actions to play. Check the rotation text.'
+    const playWritten = (args: typeof playArgs & Partial<WrittenOptions>) => {
+      const { played, play, opening, tracked } = simulateWrittenWithPlay(args)
+      if (!played?.sim || !played.attacks)
+        throw new Error(
+          'The written rotation has no actions to play. Check the rotation text.'
+        )
+      return {
+        played,
+        play,
+        opening,
+        counted: played.fromStart ?? played.countedRotations ?? KQM_COUNTED,
+        /** What was asked of the builds so far */
+        asked: () => ({
+          gearAnswers: worn.answers,
+          ...(tracked && {
+            readsStats: true,
+            statsRead: calculate.inputs?.(),
+          }),
+        }),
+      }
+    }
+    type Played = ReturnType<typeof playWritten>
+    // (the ER calculator's inputs as this rotation plays them)
+    const energyOf = ({ played, play, opening, counted }: Played) =>
+      writtenEnergy(
+        played.sim!,
+        counted,
+        playArgs,
+        played.fromStart === undefined,
+        zeroEnergy,
+        play,
+        opening
       )
+    const playEnergy = () => {
+      const own = playWritten({
+        ...playArgs,
+        sacrificial: false,
+        timelineOnly: true,
+      })
+      const seconds = own.played.sim!.frames / 60 / own.counted
+      return {
+        energy: energyOf(own),
+        energyRotationTime: Math.round(seconds * 10) / 10,
+        ...own.asked(),
+      }
+    }
+    if (part === 'energy') return { attacks: {}, ...playEnergy() }
+    // (half of a random kit's samples, where another worker plays the others)
+    const halved =
+      !!part && kqmPlayParts({ constellations, gear }, keys).includes('again')
+    const whole = playWritten({
+      ...playArgs,
+      ...(halved && { batch: part === 'again' ? 1 : 0 }),
+    })
+    const { played, play, counted } = whole
     warnings?.push(...played.rotation.warnings, ...played.sim.warnings)
     // (per rotation: the hits and time of the 2 counted, averaged, each of them `loops` written
     // rotations, or of those counted from the start; members the simulation has no kit for keep
     // the attacks entered for them)
-    const counted = played.fromStart ?? played.countedRotations ?? KQM_COUNTED
     onPlay?.(played.sim, counted)
     // Keep only current team members' attacks (drops stale ex-members carried from imported teams).
     const attacks: TeamOpt['attacks'] = {}
@@ -156,43 +206,38 @@ export function writtenKqmReplay({
             ...a,
             hits: a.hits / counted,
           }))
-    const stalls = Object.entries(played.sim.stalls ?? {})
-      .map(([label, frames]) => ({ label, seconds: frames / 60 / counted }))
-      .filter((s) => s.seconds >= 0.3)
-      .sort((a, b) => b.seconds - a.seconds)
-    const energyPlay = keys.some((key) =>
-      isSacrificialWeapon(gear[key]?.weapon)
-    )
-      ? simulateWrittenWithPlay({
-          ...playArgs,
-          sacrificial: false,
-          timelineOnly: true,
-        })
-      : { played, play }
-    const energySim = energyPlay.played?.sim ?? played.sim
-    const exactTime = played.sim.frames / 60 / counted
-    const field = fieldFrames(played.sim, keys)
-    return {
+    const pace = rotationPace(played.sim, counted, keys)
+    const result = {
       attacks,
-      rotationTime: Math.round(exactTime * 10) / 10,
-      exactTime,
-      stalls,
-      fieldTime: Object.fromEntries(
-        keys.map((k) => [k, (field.get(k) ?? 0) / 60 / counted])
-      ),
-      // (the ER calculator's inputs as this rotation plays them)
-      energy: writtenEnergy(
-        energySim,
-        counted,
-        playArgs,
-        played.fromStart === undefined,
-        zeroEnergy,
-        energyPlay.play
-      ),
-      ...(energySim !== played.sim && {
-        energyRotationTime:
-          Math.round((energySim.frames / 60 / counted) * 10) / 10,
+      ...kqmPlayTimes(played.sim, counted, keys),
+      ...(pace && { pace }),
+    }
+    if (wantsEnergy && !wantsEnergy(result))
+      return { ...result, ...whole.asked() }
+    const { start, frames, swaps, actions, stalls, stallSpans, resetsCame } =
+      played.sim
+    return {
+      ...result,
+      ...(halved && {
+        half: {
+          buffs: attackBuffs(played.sim, played.own, played.explicitGear),
+          rotations: counted,
+          sim: {
+            start,
+            frames,
+            swaps,
+            actions,
+            stalls,
+            stallSpans,
+            resetsCame,
+          },
+        },
       }),
+      ...(play || !energyPlaysApart(gear)
+        ? { energy: energyOf(whole), ...whole.asked() }
+        : part
+          ? whole.asked()
+          : playEnergy()),
     }
   }
 }

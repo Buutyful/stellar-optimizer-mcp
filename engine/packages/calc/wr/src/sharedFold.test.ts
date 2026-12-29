@@ -79,6 +79,29 @@ describe('formulas folded once for several states', () => {
     ['half', 'x'],
   ]
 
+  test('a table of its keys times one factor is that product of an open number', () => {
+    const count = customStringRead(['dyn', 'count'])
+    const twice = { 0: constant(0), 1: prod(2, 1), 5: constant(10) }
+    const fold = (node: NumNode) => constantFold([node], {}, keep)
+    const times = fold(prod(stat, lookup(count, twice, constant(0))))
+    for (const count of [0, 1, 3, 5])
+      expect([...run(times, { atk: 7, count })].slice(0, 1)).toEqual([
+        7 * 2 * count,
+      ])
+    // (no entry for a number: none of it)
+    expect(fold(lookup(count, { 1: constant(1) }, constant(0)))).toEqual([
+      customRead(['dyn', 'count']),
+    ])
+    for (const [table, otherwise] of [
+      [{ 1: constant(2), 2: constant(5) }, 0],
+      [{ on: constant(2) }, 0],
+      [{ 1: constant(2) }, 1],
+    ] as const)
+      expect(() => fold(lookup(count, table, constant(otherwise)))).toThrow(
+        'dyn.count'
+      )
+  })
+
   test('each state taken from the shared fold equals its own fold', () => {
     const fold = constantFolder(keep)
     const holds = new WeakMap<OptNode, boolean>()
@@ -110,6 +133,30 @@ describe('formulas folded once for several states', () => {
       for (const atk of [0, 3, 250.5])
         expect(run(taken, { atk })).toEqual(run(own, { atk }))
     }
+  })
+
+  test('a talent level that buffs raise takes the entry of the level each state gives', () => {
+    // (a talent's level index: its own, a level more while a buff is up, less 1)
+    const level = sum(
+      sum(9, equal(cond, 'on', 1), equal(other, 'x', 1)),
+      constant(-1)
+    )
+    const talent = prod(
+      stat,
+      subscript(level, [1, 1, 1, 1, 1, 1, 1, 1, 2, 3, 5])
+    )
+    const folded = constantFolder(keep)([resetData(talent, shared)], {})
+    const damage = cases.map(([state, o]) => {
+      const values = {
+        swBuff: ['on', 'half'].indexOf(state as string) + 1,
+        swOther: o === 'x' ? 1 : 0,
+      }
+      const taken = assignReads(folded, value(values), new WeakMap())
+      const own = constantFold([resetData(talent, dataFor(state, o))], {}, keep)
+      expect(run(taken, { atk: 10 })).toEqual(run(own, { atk: 10 }))
+      return run(taken, { atk: 10 })[0]
+    })
+    expect(damage).toEqual([20, 30, 20, 30, 50, 30])
   })
 
   test('a folder gives the same node for a formula folded again in the same data', () => {

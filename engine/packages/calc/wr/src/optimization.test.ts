@@ -1,6 +1,11 @@
 import { forEachNodes } from './internal'
 import type { OptNode } from './optimization'
-import { precompute, testing } from './optimization'
+import {
+  MAX_OPERANDS,
+  precompute,
+  precomputeSource,
+  testing,
+} from './optimization'
 import type { AnyNode, ConstantNode, Data, Info } from './type'
 import {
   constant,
@@ -22,6 +27,26 @@ const flatten = testing.flatten
 const inputs = [...Array(6).keys()].map((i) => dynRead(`${i}`))
 
 describe('optimization', () => {
+  // (Safari can't compile a sum of thousands: "Out of memory")
+  test.each([
+    ['sum', '+', sum],
+    ['product', '*', prod],
+  ] as const)('a long %s is written in short pieces, with the same value', (_, sign, node) => {
+    const reads = [...Array(1234).keys()].map((i) => dynRead(`${i}`))
+    const formulas = [node(...reads)] as OptNode[]
+    const values = Object.fromEntries(
+      reads.map((_, i) => [`${i}`, 1 + Math.sin(i) / 7])
+    )
+    const source = precomputeSource(formulas, {}, (r) => r.path[1], 1)
+    for (const line of source.split('\n'))
+      expect(line.split(sign).length).toBeLessThanOrEqual(MAX_OPERANDS)
+    const whole = Object.values(values).reduce((a, b) =>
+      sign === '+' ? a + b : a * b
+    )
+    const compute = precompute(formulas, {}, (r) => r.path[1], 1)
+    expect(compute([{ values }])).toEqual([whole])
+  })
+
   describe('flatten', () => {
     test('same formulas', () => {
       const r1 = inputs[0],
@@ -167,6 +192,30 @@ describe('optimization', () => {
       expect([
         ...compute([{ values: { 0: 2, 1: 44, 2: 7 } }] as const).slice(0, 2),
       ]).toEqual([1 + 2 + 44 + 44 * 7, 1 + 2 + 44 + 44 * 7])
+    })
+    test('Text where a number goes is refused, not run', () => {
+      const text = '1),(globalThis.textRan=true),(1' as unknown as number
+      const read = (x: { path: readonly string[] }) => x.path[1]
+      const withText = sum(inputs[0], constant(text)) as OptNode
+      expect(() => precompute([withText], {}, read, 1)).toThrow(TypeError)
+      expect(() => precompute([inputs[0]], { 0: text }, read, 1)).toThrow(
+        TypeError
+      )
+      expect(globalThis).not.toHaveProperty('textRan')
+    })
+    test('Numbers without digits stay what they are', () => {
+      const values = [Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, -0]
+      const compute = precompute(
+        values.map((x) => constant(x)),
+        {},
+        (x) => x.path[0],
+        0
+      )
+      expect(compute([] as const).slice(0, 3)).toEqual([
+        Number.POSITIVE_INFINITY,
+        Number.NEGATIVE_INFINITY,
+        0,
+      ])
     })
   })
 })

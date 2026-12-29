@@ -3,6 +3,7 @@ import type {
   KqmPlayed,
   KqmReplayInput,
   RunAttackState,
+  TeamSetup,
 } from '@genshin-optimizer/engine/team'
 import type {
   ArtifactSetKey,
@@ -115,39 +116,39 @@ export interface KqmResult {
    * team's attacks were used as they are (nothing written)
    */
   played?: KqmPlayed
-  /**
-   * A quick search's (not `TeamOptKqm.fullSearch`) per member: the weapons and sets left out after the first
-   * round, as far behind its best (not ranked)
-   */
-  screenedOut?: Partial<
-    Record<CharacterKey, { weapons: KqmWeapon[]; sets: ArtifactSetKey[] }>
-  >
 }
+
+/**
+ * What a KQM run is doing, never going back to an earlier one: everyone's first build, the rounds
+ * that improve them, every weapon and set ranked, then what the rankings found better, taken and
+ * ranked again
+ */
+export type KqmStage = 'find' | 'improve' | 'rank' | 'check'
 
 /** A KQM run's progress */
 export interface KqmStep {
-  phase: 'search' | 'ranking'
-  round: number
-  maxRounds: number
-  /** Search: the member's place in the round; ranking: members ranked so far */
-  step: number
-  steps: number
-  /** The member being searched (ranking: the first one not ranked yet) */
-  characterKey: CharacterKey
-  /** A member's search: its weapons tried with its current artifacts, then the best few searched */
-  stage?: 'weapons' | 'artifacts'
+  stage: KqmStage
+  /** The member being searched (none: something for the whole team) */
+  characterKey?: CharacterKey
+  /** While first builds are found: the members who have one */
+  found?: CharacterKey[]
   /**
-   * Search: a round after the rankings found a better build than the rounds had (it is taken, and
-   * the others' builds are searched again around it)
+   * How much of it is done: a member's weapons tried with its current artifacts, then the searches
+   * for the best few of them; or the options ranked
    */
-  improving?: boolean
-  /** The stage's progress (weapons tried, or searches done) */
-  done?: number
-  total?: number
-  /** The whole run's estimated progress (0 to 1; it never goes back) */
-  progress?: number
+  count?: {
+    of: 'weapons' | 'artifacts' | 'options'
+    done: number
+    total: number
+  }
+  /** How far through the run it starts (0 to 1, estimated; it never goes back) */
+  progress: number
+  /** What it is taken to add to `progress` */
+  covers: number
   /** Builds tried so far (main stats and rolls placed for a weapon and sets) */
-  tried?: number
+  tried: number
+  /** The team so far, once it meets its requirements: its damage in a rotation of this length */
+  best?: { total: number; rotationTime?: number }
 }
 
 /** A team's equipment at a glance: one of `kqmTopTeams` */
@@ -163,13 +164,14 @@ export interface KqmTeamOption {
 /** Builds a run's problems away from the calling thread (`kqmBuildWorkers`) */
 export interface KqmProblemBuilder {
   build(
-    teamId: string,
-    gender: GenderKey,
+    setup: TeamSetup,
     settings: KqmBuildSettings
   ): Promise<KqmBuiltProblem | undefined>
 }
 
 export interface KqmBuilders {
+  /** Starts them, before there is anything to build */
+  prepare(): void
   builder(
     database: ArtCharDatabase,
     isCancelled: () => boolean
@@ -212,6 +214,8 @@ export interface KqmRunArgs {
    * that run. Its result has no rankings.
    */
   from?: Partial<Record<CharacterKey, KqmBuild>>
+  /** Builds that are known already: the run ends with those or with better ones */
+  atLeast?: Partial<Record<CharacterKey, KqmBuild>>
   /**
    * With `from`: the members searched again (one, or several), their weapons and sets kept (main
    * stats and rolls refitted); the others keep their builds. Members at other constellations, for
@@ -237,11 +241,10 @@ export interface KqmRunArgs {
    * or extra Skill casts) are priced accurately into team DPS.
    */
   baseEr?: Partial<Record<CharacterKey, number>>
-  /** Optional screened-out weapons/sets from a base KQM run for unchanged teammates (only used when !fullSearch). */
-  seedScreenedOut?: KqmResult['screenedOut']
   /**
-   * Per-member search space override when starting from `from` (used by fast scenario comparisons):
-   * - `'keep'`: keep the member's `from` build untouched (0 problems compiled)
+   * Per-member search space override when starting from `from` or with `atLeast` (used by fast scenario
+   * comparisons and quick runs):
+   * - `'keep'`: keep the member's build untouched (0 problems compiled)
    * - `{ weapons, four, two, ... }`: restrict that member's search to these candidate weapons & sets
    */
   spaceLimits?: Partial<

@@ -92,13 +92,22 @@
       "2": "<br/>",
       "3": "<i>Ganyu sait bien sûr comment invoquer une bruine rafraîchissante... Mais quand il s'agit de combattre, la bruine se change en tempête de neige.</i>"
     },
+    "upgradedDescription": {
+      "0": "Condense le givre et la neige de l'air pour invoquer une perle de glace qui exorcise le mal.",
+      "1": "Pendant sa durée, la perle de glace libère de façon continue des éclats de glace qui infligent des <cryo>DGT Cryo</cryo> aux ennemis à portée.",
+      "2": "<br/>",
+      "3": "De plus, lorsque l'équipe ne contient qu'un seul personnage <cryo>Cryo</cryo>, la perle de glace est convertie pour faire pleuvoir des éclats de glace géants : la cadence des éclats de glace diminue et leurs DGT augmentent.",
+      "4": "Lorsque l'équipe contient au moins 2 personnages <cryo>Cryo</cryo>, les DGT des éclats de glace augmentent toutes les 3 s pendant la durée de la perle de glace.",
+      "5": "<br/>",
+      "6": "<i>Ganyu sait bien sûr comment invoquer une bruine rafraîchissante... Mais quand il s'agit de combattre, la bruine se change en tempête de neige.</i>"
+    },
     "skillParams": {
       "0": "DGT éclats de glace",
       "1": "Durée",
-      "2": "Temps de recharge",
-      "3": "Énergie élémentaire",
-      "4": "",
-      "5": "",
+      "2": "DGT éclat de glace géant",
+      "3": "Augmentation de DGT éclat de glace",
+      "4": "Temps de recharge",
+      "5": "Énergie élémentaire",
       "6": "",
       "7": "",
       "8": "",
@@ -125,6 +134,9 @@
     "name": "Harmonie du ciel et de la terre",
     "description": {
       "0": "Les personnages déployés se trouvant dans la zone de <strong>Baptême céleste</strong> obtiennent un <cryo>bonus de DGT Cryo de 20 %</cryo> supplémentaires."
+    },
+    "upgradedDescription": {
+      "0": "Tous les personnages de l'équipe dans la zone d'un <strong>baptême céleste</strong> bénéficient d'un <cryo>bonus de DGT Cryo</cryo> de 20 %. De plus, tous les personnages <strong>illuminés</strong> de l'équipe bénéficient d'un bonus de DGT élémentaires de 20 %."
     }
   },
   "passive3": {
@@ -133,17 +145,34 @@
       "0": "Lorsque vous forgez un arc, 15 % du minerai utilisé vous sera rendu."
     }
   },
+  "lockedPassive": {
+    "name": "Illumination : Corne-de-l'aube",
+    "description": {
+      "0": "Après avoir terminé la <strong>chronique d'illumination « Attraper la pluie »</strong>, Ganyu obtient une <strong>illumination « Yang radieux »</strong>.",
+      "1": "<br/>",
+      "2": "<tooltip ns=tooltips_gen baseKey18=11420001 values=[]><strong>Accord</strong></tooltip> : La compétence élémentaire <strong>Trace de Qilin</strong> obtient une utilisation supplémentaire. Lorsque l'équipe ne comprend qu'un seul personnage <cryo>Cryo</cryo>, tirer une flèche de givre alors qu'un lotus de glace créé par la compétence élémentaire <strong>Trace de Qilin</strong> est à proximité consomme le lotus de glace pour que la <strong>zone de givre</strong> déclenchée par cette flèche de givre inflige 400 % de ses DGT d'origine. Lorsque l'équipe comprend au moins 2 personnages <cryo>Cryo</cryo>, chaque utilisation de la compétence élémentaire <strong>Trace de Qilin</strong> accorde 1 <strong>codex de givre sage</strong> à Ganyu, jusqu'à un maximum de 2 codex. La prochaine fois qu'elle tire une flèche de givre et touche un ennemi, Ganyu consomme 1 <strong>codex de givre sage</strong> pour déclencher un effet supplémentaire similaire à une <strong>zone de givre</strong>, infligeant 300 % des DGT d'origine.",
+      "3": "<tooltip ns=tooltips_gen baseKey18=11420002 values=[]><strong>Grand accord</strong></tooltip> : Les DGT CRIT de Ganyu augmentent de 40 %."
+    }
+  },
   "constellation1": {
     "name": "Buveur de rosée",
     "description": {
       "0": "La <cryo>RÉS Cryo</cryo> des ennemis touchés par une flèche de givre (attaque chargée) ou par la zone de givre qui en résulte diminue de 15 % pendant 6 s.",
       "1": "Ganyu récupère de plus 2 pts d'énergie élémentaire lorsqu'elle touche. Ce dernier effet ne peut être déclenché qu'une fois par flèche de givre, même si la zone de givre et la flèche de givre touchent toutes les deux."
+    },
+    "upgradedDescription": {
+      "0": "Toucher un ennemi avec une flèche de givre de niveau 2 ou la zone de givre qui en résulte diminue sa <cryo>RÉS Cryo</cryo> de 15 % pendant 6 s, et les DGT infligés par les zones de givre aux ennemis dans la zone d'un <strong>baptême céleste</strong> augmentent de 60 %.",
+      "1": "De plus, toucher un ennemi restaure 2 pts d'énergie élémentaire à Ganyu, cet effet pouvant être déclenché une seule fois par flèche de givre de niveau 2, que ce soit la flèche elle-même ou sa zone de givre qui touche la cible."
     }
   },
   "constellation2": {
     "name": "Auspices",
     "description": {
       "0": "Confère une utilisation supplémentaire de <strong>Trace de Qilin</strong>."
+    },
+    "upgradedDescription": {
+      "0": "La compétence élémentaire <strong>Trace de Qilin</strong> obtient une utilisation supplémentaire.",
+      "1": "<tooltip ns=tooltips_gen baseKey18=11420001 values=[]><strong>Accord</strong></tooltip> : Utiliser la compétence élémentaire <strong>Trace de Qilin</strong> accorde un <strong>discernement</strong> à Ganyu : augmente l'ATQ de 50 % pendant 10 s. De plus, le <strong>codex de givre sage</strong> de l'aptitude renforcée <strong>« Illumination : Corne-de-l'aube »</strong> peut se cumuler 3 fois maimum."
     }
   },
   "constellation3": {
@@ -159,6 +188,11 @@
       "0": "Les DGT subis par les ennemis se trouvant dans la zone de <strong>Baptême céleste</strong> augmentent ; cet effet se cumule avec le temps.",
       "1": "Bonus de DGT initial : 5 %. Ce bonus augmente de 5 % toutes les 3 s (cumul maximum : 25 %).",
       "2": "L'effet perdure pendant 3 s après avoir quitté la zone."
+    },
+    "upgradedDescription": {
+      "0": "Les DGT subis par les ennemis dans la zone d'un <strong>baptême céleste</strong> augmentent, cet effet se renforçant avec le temps.",
+      "1": "L'augmentation de DGT commence à 5 %, puis augmente de 15 % toutes les 3 s, jusqu'à un maximum de 50 %.",
+      "2": "L'effet continue pendant 3 s après avoir quitté la zone."
     }
   },
   "constellation5": {
@@ -172,6 +206,10 @@
     "name": "Clémence",
     "description": {
       "0": "La première flèche de givre libérée dans les 30 s suivant l'activation de <strong>Trace de Qilin</strong> ne requiert pas de charge."
+    },
+    "upgradedDescription": {
+      "0": "La première flèche de givre déclenchée moins de 30 s après l'utilisation de la compétence élémentaire <strong>Trace de Qilin</strong> n'a pas besoin d'être chargée.",
+      "1": "<tooltip ns=tooltips_gen baseKey18=11420001 values=[]><strong>Accord</strong></tooltip> : Les DGT CRIT de la flèche concernée et de sa zone de givre augmentent de 100 %."
     }
   }
 }

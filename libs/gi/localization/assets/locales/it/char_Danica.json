@@ -1,0 +1,13 @@
+{
+  "anchorCond": "L'Ancora tempestosa è presente",
+  "maidCond": "Modalità Cameriera",
+  "defenseMaid": "Cameriera: Guardia reale (dopo Volontà protettrice)",
+  "battleMaid": "Cameriera: Epuratrice (dopo Volontà annientatrice)",
+  "burstEnhCond": "Tripudio elementale usato con Splendore: Astroconduzione (modalità Cameriera potenziata)",
+  "hit1ScDmg": "DAN da Astroconduzione 1º colpo (Splendore)",
+  "hit5ScDmg": "DAN da Astroconduzione 5º colpo (Splendore)",
+  "a4Cond": "Usi di Volontà annientatrice in Cameriera: Epuratrice (accumuli VEL d'ATT)",
+  "c2ToastCond": "Accumulo di «Inno celebrativo» consumato da una reazione di Astroconduzione",
+  "c2SelfToastCond": "Accumuli di «Inno celebrativo» che Danica consuma sul suo colpo di Astroconduzione (Cameriera: Epuratrice, fino a 2)",
+  "c2DecreeDmg": "Volontà annientatrice con Editto di pulizia (non di nuovo finché dura l'Ancora tempestosa, 150%)"
+}

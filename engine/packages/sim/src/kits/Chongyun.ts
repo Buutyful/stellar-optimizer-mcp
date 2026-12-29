@@ -1,12 +1,16 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import { getCharStat } from '@genshin-optimizer/gi/stats'
-import type { SimContext } from '../types'
+import { betaKits, partyHasAccord } from '../enlightened'
+import type { SimContext, SimSnapshot } from '../types'
 import { defineKit } from '../types'
 import {
+  airbornePlunge,
   flatEnergy,
   GCSIM,
   type NormalHit,
   normalString,
+  rotationBuffsOf,
+  statsOf,
   templateJump,
   withHitlag,
 } from './common'
@@ -48,6 +52,10 @@ const chongyunNormals: NormalHit[] = [
   },
 ]
 
+/** The default enemy's HP (the reference sims'), and the share of it that any rotation leaves */
+const ENEMY_HP = 999999999
+const ENEMY_HP_LEFT = 0.9
+
 interface ChongyunState {
   /** Cast frame of the latest Layered Frost: an older field's expiry blade does not fire */
   src?: number
@@ -55,38 +63,67 @@ interface ChongyunState {
   fieldStart: number
   fieldEnd: number
   linger: number
-  snapshot?: { t: number; onField: CharacterKey }
+  snapshot?: SimSnapshot
+  /** The damage of the hits that were evaluated, how many those are, and how many landed */
   enemyDamage: number
-  enemyHit: boolean
+  evaluated: number
+  landed: number
   /** C4: its Energy's 2 s ICD ends (Chongyun's clock) */
   c4Ready: number
+  /** Accord: the coordinated Spirit Blades' 3 s cooldown ends */
+  bladeReady: number
+  /** His hits call them until this frame of his clock (each of the field's ticks on him) */
+  bladeUntil: number
 }
 
-function infuseField(ctx: SimContext, member: CharacterKey, duration: number) {
+/**
+ * Enlightenment: Overbalanced (game files; no reference sim yet): with Accord (and A4, taken as
+ * unlocked) his normal and charged hits in the field call Spirit Blades for 40% of Layered Frost's
+ * DMG once every 3 s, 0.7 s after the hit, with A4's Cryo RES cut; Grand Accord's Skill DMG and
+ * C6's CRIT DMG are the sheet's windows
+ */
+const BLADE_CD = 180
+const BLADE_DELAY = 42
+const accord = (ctx: SimContext) => betaKits && partyHasAccord(ctx.members)
+
+/**
+ * A1's attack speed, C2's cooldown cut and the Spirit Blades' trigger last 2.1 s from each of the
+ * field's ticks, not the infusion's duration (game files)
+ */
+const FIELD_MODIFIER_FRAMES = 126
+
+function infuseField(ctx: SimContext, s: ChongyunState, member: CharacterKey) {
+  if (member === 'Chongyun')
+    s.bladeUntil = ctx.characterFrame('Chongyun') + FIELD_MODIFIER_FRAMES
   if (ctx.constellation('Chongyun') >= 2)
-    ctx.modifyCooldown('Chongyun', -0.15, duration, member)
+    ctx.modifyCooldown('Chongyun', -0.15, FIELD_MODIFIER_FRAMES, member)
   if (
     !['sword', 'claymore', 'polearm'].includes(getCharStat(member).weaponType)
   )
     return
-  ctx.infuse('cryo', 0, duration, member)
-  ctx.modifyAttackSpeed('Chongyun', 0.08, duration, member)
-  ctx.buff('Chongyun', ['Chongyun', 'skill'], 'activeInArea', 0, duration, {
+  ctx.infuse('cryo', 0, s.linger, member)
+  ctx.modifyAttackSpeed('Chongyun', 0.08, FIELD_MODIFIER_FRAMES, member)
+  ctx.buff('Chongyun', ['Chongyun', 'skill'], 'activeInArea', 0, s.linger, {
     recipient: member,
     hitlag: 'recipient',
   })
 }
 
-/** Layered Frost's A4 blade (on the field's expiry), with its Cryo RES -10% for 8 s */
-const a4Blade = (c: SimContext, snapshot?: ChongyunState['snapshot']) => {
+/** A spirit blade's hit, then A4's Cryo RES -10% for 8 s */
+const spiritBlade = (
+  c: SimContext,
+  path: string[],
+  label: string,
+  snapshot?: ChongyunState['snapshot']
+) => {
   c.hit(0, {
-    path: ['passive2', 'dmg'],
+    path,
     tag: 'skill',
     element: 'cryo',
     applies: true,
     durability: 25,
     icd: 'none',
-    label: 'Spirit Blade (A4, field expiry)',
+    label,
     blunt: true,
     poiseDamage: 100,
     states: [
@@ -96,39 +133,83 @@ const a4Blade = (c: SimContext, snapshot?: ChongyunState['snapshot']) => {
         value: c.hasBuff('Chongyun', ['Chongyun', 'asc4']) ? 'hit' : '',
       },
     ],
-    statSnapshots: snapshot
-      ? [{ stat: 'atk', path: ['total', 'atk'], ...snapshot }]
-      : undefined,
+    ...(snapshot && statsOf(snapshot)),
   })
   c.buff('Chongyun', ['Chongyun', 'asc4'], 'hit', 0, 480, { hitlag: 'enemy' })
+}
+
+/** Layered Frost's A4 blade (on the field's expiry) */
+const a4Blade = (c: SimContext, snapshot?: ChongyunState['snapshot']) =>
+  spiritBlade(
+    c,
+    ['passive2', 'dmg'],
+    'Spirit Blade (A4, field expiry)',
+    snapshot
+  )
+
+/** Enlightened C6 (Accord): +60% CRIT DMG for 12 s from his Skill or Burst */
+function c6Cast(ctx: SimContext) {
+  if (ctx.constellation('Chongyun') >= 6 && accord(ctx))
+    ctx.buff('Chongyun', ['Chongyun', 'c6AfterCast'], 'on', 0, 720, {
+      hitlag: 'recipient',
+    })
 }
 
 export const kit = defineKit({
   characterKey: 'Chongyun',
   element: 'cryo',
   source: `${GCSIM}/chongyun`,
+  simOnlyBuffs: rotationBuffsOf('Chongyun', {}, { c6AfterCast: 6 }),
   init: (): ChongyunState => ({
     fieldStart: -1e9,
     fieldEnd: -1e9,
     linger: 180,
     enemyDamage: 0,
-    enemyHit: false,
+    evaluated: 0,
+    landed: 0,
     c4Ready: -1,
+    bladeReady: -1,
+    bladeUntil: -1,
   }),
   // C4: his hits on a Cryo-affected enemy restore 1 Energy (the game text; the reference 2), once
-  // per 2 s
+  // per 2 s, while he is on the field; checked after the hit applied its own Cryo (kqmsim's callback)
   onHit(ctx, s: ChongyunState, hit) {
-    const frame = ctx.characterFrame('Chongyun')
     if (
       hit.characterKey === 'Chongyun' &&
-      !hit.path[0].startsWith('_') &&
-      ctx.constellation('Chongyun') >= 4 &&
-      frame >= s.c4Ready &&
-      ctx.absorb(['cryo']) === 'cryo'
+      (hit.tag === 'normal' || hit.tag === 'charged') &&
+      ctx.characterFrame('Chongyun') < s.bladeUntil &&
+      ctx.now >= s.bladeReady &&
+      accord(ctx)
     ) {
-      s.c4Ready = frame + 121
-      flatEnergy(ctx, 0, 1, 'Chongyun C4', { owner: 'Chongyun' })
+      s.bladeReady = ctx.now + BLADE_CD
+      ctx.at(BLADE_DELAY, (c) =>
+        spiritBlade(
+          c,
+          ['lockedPassive', 'bladeDmg'],
+          'Spirit Blade (Enlightenment)'
+        )
+      )
     }
+    if (
+      hit.characterKey !== 'Chongyun' ||
+      hit.path[0].startsWith('_') ||
+      ctx.constellation('Chongyun') < 4
+    )
+      return
+    // (two tasks deep: an unreacted hit's aura attaches in a delay-0 task queued after this one)
+    ctx.at(0, (next) =>
+      next.at(0, (after) => {
+        const frame = after.characterFrame('Chongyun')
+        if (
+          after.onField !== 'Chongyun' ||
+          frame < s.c4Ready ||
+          after.absorb(['cryo']) !== 'cryo'
+        )
+          return
+        s.c4Ready = frame + 121
+        flatEnergy(after, 0, 1, 'Chongyun C4', { owner: 'Chongyun' })
+      })
+    )
   },
   onStart(ctx) {
     if (ctx.constellation('Chongyun') >= 6 && !ctx.damageTracked)
@@ -144,8 +225,13 @@ export const kit = defineKit({
       // matches the fixed-build reference; outcomes close to this threshold
       // still require a joint HP/crit distribution rather than a mean.
       const enemyRatio = ctx.damageTracked
-        ? Math.max(0, 1 - s.enemyDamage / (ctx.target.maxHp ?? 999999999))
-        : s.enemyHit
+        ? Math.max(
+            0,
+            1 -
+              (s.enemyDamage * (s.landed / Math.max(1, s.evaluated))) /
+                (ctx.target.maxHp ?? ENEMY_HP)
+          )
+        : s.landed
           ? 1 - Number.EPSILON
           : 1
       hit.states = [
@@ -157,18 +243,26 @@ export const kit = defineKit({
         },
       ]
     }
-    s.enemyHit = true
+    s.landed++
   },
-  observesDamage: (ctx) => ctx.constellation('Chongyun') >= 6,
+  // (the default enemy, of no set HP, is below his full HP from its first damage on, and never
+  // below what he has left once drained: each hit's damage evaluated then changes nothing and
+  // costs a team calculation per hit)
+  observesDamage(ctx, s: ChongyunState) {
+    if (ctx.constellation('Chongyun') < 6) return false
+    if (s.enemyDamage <= 0 || ctx.target.maxHp !== undefined) return true
+    const ratio = ctx.hpRatio('Chongyun') ?? 1
+    return ratio < 1 && ratio > ENEMY_HP_LEFT
+  },
   onDamage(_ctx, s: ChongyunState, _hit, outcomes) {
+    s.evaluated++
     s.enemyDamage += (outcomes ?? []).reduce(
       (sum, o) => sum + o.damage * o.probability,
       0
     )
   },
   onPartySwap(ctx, s: ChongyunState, _from, to) {
-    if (ctx.now >= s.fieldStart && ctx.now < s.fieldEnd)
-      infuseField(ctx, to, s.linger)
+    if (ctx.now >= s.fieldStart && ctx.now < s.fieldEnd) infuseField(ctx, s, to)
   },
   act(ctx, s: ChongyunState, action, previous) {
     switch (action.kind) {
@@ -213,7 +307,7 @@ export const kit = defineKit({
         // cast's hitmark (gcsim's A4 replacement), and the older expiry task is dropped
         const fieldUp = ctx.now >= s.fieldStart && ctx.now < s.fieldEnd
         const previousSnapshot = s.snapshot
-        const snapshot = { t: ctx.now, onField: ctx.onField }
+        const snapshot = ctx.snapshot()
         s.snapshot = snapshot
         s.src = src
         if (fieldUp)
@@ -231,7 +325,7 @@ export const kit = defineKit({
           label: "Spirit Blade: Chonghua's Layered Frost",
           blunt: true,
           poiseDamage: 150,
-          statSnapshots: [{ stat: 'atk', path: ['total', 'atk'], ...snapshot }],
+          ...statsOf(snapshot),
         })
         const index =
           ctx.calculate('Chongyun', ['total', 'skillIndex']) ??
@@ -242,9 +336,10 @@ export const kit = defineKit({
           s.fieldStart = at.now
           s.fieldEnd = at.now + 600
         })
+        c6Cast(ctx)
         for (let delay = 36; delay <= 636; delay += 60)
           ctx.at(delay, (at) => {
-            if (s.src === src) infuseField(at, at.onField, s.linger)
+            if (s.src === src) infuseField(at, s, at.onField)
           })
         ctx.hit(36, {
           path: ['_marker', 'hitlag'],
@@ -267,6 +362,7 @@ export const kit = defineKit({
         )
       }
       case 'burst': {
+        c6Cast(ctx)
         // Spirit Blade: Cloud-Parting Star (3 blades, + a 4th at C6), Cryo, ICD none
         for (const delay of [50, 59, 67])
           ctx.hit(delay, {
@@ -297,13 +393,20 @@ export const kit = defineKit({
           framesInto: { normal: 64, skill: 64, dash: 64, jump: 66 },
         }
       }
-      case 'plunge':
+      case 'plunge': {
         // gcsim's plunges need the team airborne (Xianyun's burst): assumed here; a high plunge
         ctx.note(
           "Chongyun: a plunge needs the team airborne (Xianyun's burst), assumed; modelled as a High Plunge."
         )
         // (gcsim's optional collision hit, a plunge parameter, is not modelled)
-        ctx.hit(47, {
+        // (the airborne jump allows a low plunge first: the high one starts the difference later)
+        const lead =
+          previous?.kind === 'jump' &&
+          ctx.hasBuff('Xianyun', ['Xianyun', '_airborne'])
+            ? airbornePlunge('claymore', 'high') -
+              airbornePlunge('claymore', 'low')
+            : 0
+        ctx.hit(lead + 47, {
           path: ['plunging', 'high'],
           tag: 'plunge',
           element: 'physical',
@@ -312,9 +415,16 @@ export const kit = defineKit({
           label: 'High Plunge',
         })
         return {
-          frames: 87,
-          framesInto: { normal: 58, skill: 59, burst: 58, dash: 47, swap: 71 },
+          frames: lead + 87,
+          framesInto: {
+            normal: lead + 58,
+            skill: lead + 59,
+            burst: lead + 58,
+            dash: lead + 47,
+            swap: lead + 71,
+          },
         }
+      }
       case 'dash':
         // Boy body: a 21-frame dash, which can jump after 2 frames
         return { frames: 21, framesInto: { jump: 2 } }

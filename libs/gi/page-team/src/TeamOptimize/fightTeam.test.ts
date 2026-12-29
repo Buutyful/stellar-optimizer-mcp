@@ -230,6 +230,100 @@ describe('the team in the Moongecko’s fight', () => {
   })
 })
 
+describe('the team in a fight from no Energy', () => {
+  const evaluation = (bennett: number, navia: number) =>
+    ({
+      total: bennett + navia,
+      members: {},
+      unmet: {},
+      attacks: { Bennett: [bennett], Navia: [navia] },
+    }) as never
+  const attacks = {
+    Bennett: [{ path: ['burst', 'dmg'], hits: 1 }],
+    Navia: [{ path: ['skill', 'dmg'], hits: 1 }],
+  } as never
+  const rotation = {
+    members: ['Bennett', 'Navia'] as never[],
+    attacks,
+    teamData: {} as never,
+    rotationTime: 10,
+    enemyOverride: {},
+    evaluation: evaluation(1000, 3000),
+  }
+  const applications = {
+    gauge: {},
+    electroHits: { stellar: 0, units: 0, plain: 0 },
+    wardSeconds: Number.POSITIVE_INFINITY,
+    opening: { attacks, seconds: 20 },
+  }
+  const total = (d: Partial<Record<string, number>> | undefined) =>
+    Object.values(d ?? {}).reduce<number>((a, b) => a + (b ?? 0), 0)
+  it('goes on at the rotation’s own damage after its first one', () => {
+    const team = fightTeamOf({
+      ...rotation,
+      applications,
+      cocoon: {
+        base: evaluation(2000, 2000),
+        opening: evaluation(1000, 1000),
+      },
+    })!
+    expect(total(team.dps)).toBeCloseTo(400, 9)
+    // (half the damage in twice the time)
+    expect(total(team.opening?.dps)).toBeCloseTo(100, 9)
+    expect(team.opening?.seconds).toBe(20)
+  })
+  it('goes on at the steady pace’s where the damage shown has that first one in it', () => {
+    const team = fightTeamOf({
+      ...rotation,
+      applications: { ...applications, steady: { attacks, seconds: 10 } },
+      cocoon: {
+        base: evaluation(2000, 2000),
+        cocooned: evaluation(1000, 1000),
+        opening: evaluation(1000, 1000),
+        steady: evaluation(2500, 2500),
+      },
+    })!
+    expect(total(team.opening?.dps)).toBeCloseTo(100, 9)
+    expect(total(team.dps)).toBeCloseTo(500, 9)
+    expect(total(team.cocooned)).toBeCloseTo(250, 9)
+  })
+  it('keeps the damage shown for a fight with full Energy', () => {
+    const team = fightTeamOf({
+      ...rotation,
+      applications: { ...applications, steady: { attacks, seconds: 10 } },
+      cocoon: { base: evaluation(2000, 2000) },
+    })!
+    expect(team.opening).toBeUndefined()
+    expect(total(team.dps)).toBeCloseTo(400, 9)
+  })
+})
+
+describe('the team’s hits in the Chimeric Shellspinner’s fight', () => {
+  it('counts the damaging hits per second (its Rage), not an attack that deals none', () => {
+    const team = fightTeamOf({
+      members: ['Bennett', 'Navia'] as never[],
+      attacks: {
+        Bennett: [{ path: ['burst', 'dmg'], hits: 4 }],
+        Navia: [
+          { path: ['skill', 'dmg'], hits: 6 },
+          { path: ['normal', '0'], hits: 9 },
+        ],
+      } as never,
+      evaluation: {
+        total: 5,
+        members: {},
+        unmet: {},
+        attacks: { Bennett: [2], Navia: [3, 0] },
+      } as never,
+      teamData: {} as never,
+      rotationTime: 10,
+      enemyOverride: {},
+    })!
+    // (their elements unknown here: physical, 1 Rage a hit)
+    expect(team.hitRates).toEqual({ cryoStellar: 0, cryo: 0, other: 1 })
+  })
+})
+
 describe('the enemy’s RES under the rotation’s own shred', () => {
   it('is solved from how much the damage rises with every RES 60% lower', () => {
     // (70% RES, 50% shred from the rotation's buffs: 20% effective; 60% lower, -40%: 1.2 / 0.8)
@@ -240,5 +334,37 @@ describe('the enemy’s RES under the rotation’s own shred', () => {
     expect(
       resFromRatio(1 / (4 * 0.75 + 1) / (1 / (4 * 1.35 + 1)), 1.35)
     ).toBeCloseTo(1.35, 2)
+  })
+})
+
+describe('the team a fight is worked out with', () => {
+  const teamOf = (
+    members: string[],
+    applications?: Parameters<typeof fightTeamOf>[0]['applications']
+  ) =>
+    fightTeamOf({
+      members: members as never,
+      evaluation: { attacks: {} } as never,
+      attacks: {},
+      teamData: {} as never,
+      rotationTime: 20,
+      enemyOverride: {},
+      applications,
+    })!
+  it('knows the shields and the Accord its members bring', () => {
+    expect(teamOf(['Zhongli', 'HuTao', 'Yelan', 'Layla'])).toMatchObject({
+      shielder: 'geoElectro',
+      accord: true,
+    })
+    const none = teamOf(['Bennett', 'Xiangling', 'Fischl'])
+    expect(none.shielder).toBeUndefined()
+    expect(none.accord).toBe(false)
+  })
+  it('has the first rotation as played, before the looped one', () => {
+    const applications = applicationsOf([hit(30, { element: 'cryo' })], 600)
+    const team = teamOf(['Mitya'], applications)
+    expect(team.cycle).toBe(applications.cycle)
+    expect(team.firstCycle).toBe(applications.firstCycle)
+    expect(team.firstCycle?.full?.cryoHits).toEqual([[0.5, 1]])
   })
 })

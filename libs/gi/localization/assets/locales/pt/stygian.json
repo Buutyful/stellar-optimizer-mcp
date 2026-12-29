@@ -28,7 +28,10 @@
     "1011062": "Fatui Oficial do Vento Veterano: Lâmina Traiçoeira",
     "1012061": "Escultor Domovoy Veterano: Talho Vendaval",
     "1012063": "Guarda-Lâmina da Neve Errante: Reverberação Incessante",
-    "1013061": "Controlador das Ondas: Presa da Tempestade"
+    "1013061": "Controlador das Ondas: Presa da Tempestade",
+    "1014061": "Caramujo Quimérico: Quitina Imutável",
+    "1015061": "Dragarto Primordial Geo: Escamas Relampejantes",
+    "1015062": "Criação Derivada Imortal: Ilusão Petrificada"
   },
   "lore": {
     "1001061": "Um monstro humanóide formado pela aglomeração da água.\nIncontáveis vontades se dissolveram na água, que, como o universo, estava repleta de almas desejando nascer.\nSofrimento e ódio infundidos nessas águas se cruzaram, distorcendo o que um dia foi uma forma humana em meio ao caos embrionário das Linhas Ley. A trágica dissolução está prestes a se repetir...",
@@ -59,7 +62,10 @@
     "1011062": "Uma agente de elite entre os Fatui. Dependendo de suas ordens e dos objetivos da missão, ela pode avançar e recuar ao lado de soldados, ou agir sozinha ou em conjunto com \"ativos infiltrados\" posicionados por todo o território para realizar coleta de informações, contrarreconhecimento, escolta, assassinatos e outras operações.\nTragicamente, em meio ao caos mortal das Linhas Ley desordenadas, o senso de identidade da Oficial foi consumido pela erosão de suas correntes turbulentas. Tudo o que resta é uma casca desgastada por batalhas, agindo puramente por instinto e apontando sua lâmina fria contra todos que ousam se aproximar...",
     "1012061": "Um escultor de gelo com um corpo fortalecido por incontáveis testes, capaz de moldar Gelo Puro ao empunhar a Energia Anemo como martelo e cinzel.\nDistorcido pelas correntes da Linha Ley ainda mais assustadoramente do que seu próprio gosto artístico, o escultor sucumbiu a um frenesi de inspiração irreprimível. Ele agora busca talhar carne e osso com lufadas de vento uivantes e selar almas em Gelo Puro inquebrável, ansioso para transformar cada intruso perante ele na obra-prima mais recente nesta exposição da calamidade.",
     "1012063": "Uma Snegovik antiga muito estimada pelo clã dela. No passado, a ela foi confiado o dever vitalício de proteger o povo dela.\nDistorcida pela enchente turbulenta nas Linhas Ley, a ilusão vazia que ela outrora chamou de \"proteção\" foi reduzida a um puro instinto pela matança. Oculta na sombra do Caixão de Gelo, ela aguarda, pronta para se tornar uma lâmina de gelo afiada e elusiva a qualquer momento, e destruir qualquer ser vivo que se aproxime.",
-    "1013061": "Um Volkodlak de poder incomparável, criado para realizar o grande sonho de uma antiga civilização de exploração subaquática.\nSob a influência enlouquecida da perturbação das Linhas Ley, a linhagem inigualável adormecida nela saiu completamente de controle. Sua forma física não só desafia os limites esmagadores da pressão nas profundezas do oceano, como agora surge um poder selvagem e gigantesco capaz de enfrentar diretamente Correntes Escuras invisíveis. Agora, com sua razão completamente consumida, está empenhada em destruir tudo em sua visão até sobrar somente pó."
+    "1013061": "Um Volkodlak de poder incomparável, criado para realizar o grande sonho de uma antiga civilização de exploração subaquática.\nSob a influência enlouquecida da perturbação das Linhas Ley, a linhagem inigualável adormecida nela saiu completamente de controle. Sua forma física não só desafia os limites esmagadores da pressão nas profundezas do oceano, como agora surge um poder selvagem e gigantesco capaz de enfrentar diretamente Correntes Escuras invisíveis. Agora, com sua razão completamente consumida, está empenhada em destruir tudo em sua visão até sobrar somente pó.",
+    "1014061": "Um monstro quimérico criado por alquimia e protegido por uma concha resistente.\nDistorcido pela turbulência das Linhas Ley, sua carapaça quase impenetrável foi forjada numa armadura praticamente impossível de quebrar. Isso impulsionou essa concha a uma fúria e ódio dedicados à destruição de tudo no próprio caminho...",
+    "1015061": "Após tantos anos, os gigantes Dragartos Geo já se acostumaram com as transformações anormais do ambiente.\nDistorcidas pelo caos nas Linhas Ley, as escamas explosivas que ele solta se entrelaçam com os relâmpagos furiosos. Velado em camadas sobre camadas de ilusões, sua forma colossal fica cada vez mais difícil de discernir...",
+    "1015062": "Um mero subproduto criado exclusivamente para a realização de um certo plano egoísta. Com seu propósito de ser um receptáculo biológico perdido há muito tempo, a criatura permanece sendo uma entidade irracional e selvagem vagando pela natureza.\nDistorcido e refeito pelas Linhas Ley turbulentas, a criatura agora carrega suas ilusões destrutivas como cristais sobre sua carne, que brilham uma agonia sempre renovante incessantemente..."
   },
   "mechanics": {
     "1001061": [
@@ -399,6 +405,44 @@
         "name": "Ataque Valente",
         "text": "Devido aos efeitos da perturbação da Linha Ley, quando o Valor de Bravura do Vilão atingir o máximo, ele entrará no estado Ataque Valente. Enquanto estiver neste estado, seus ataques serão mais ferozes. Ele também <color=#FFD780FF>gerará um escudo e aumentará imensamente todas as RES, exceto a RES Electro, que receberá um aumento pequeno</color>. Enquanto estiver no estado de Ataque Valente, o Valor de Bravura do Vilão será consumido continuamente. <color=#FFD780FF>Dano Electro também drenará mais Valor de Bravura do que o normal</color>. Ele sairá deste estado e sofrerá um grande Dano de retaliação quando o Valor de Bravura for esgotado. Quanto mais Dano o escudo absorver durante o estado Intrepidez: Investida Furacão, maior será o Dano de retaliação sofrido quando o estado acabar. <color=#FFD780FF>Dano da Reação de Brilho Estelar</color> aumentará o Dano de retaliação sofrido quando o escudo é quebrado."
       }
+    ],
+    "1014061": [
+      {
+        "name": "Concha Resistente: Reforçada",
+        "text": "Devido à perturbação da Linha Ley, o Vilão se encolherá para a concha no início da batalha, ganhando <color=#FFD780FF>RES contra Todos os Elementos e RES Física extremamente altas</color>. Sofrer golpes acumula Fúria, levando o Vilão ao estado Furioso ao acumular totalmente. <color=#FFD780FF>Dano Cryo acumula mais Fúria, enquanto Dano Cryo considerado como Dano da Reação de Brilho Estelar correspondente faz a Fúria acumular drasticamente mais rápido</color>."
+      },
+      {
+        "name": "Resposta Invertida de Múltiplas Fases",
+        "text": "Devido à perturbação da Linha Ley, o Vilão <color=#FFD780FF>perde um pouco da RES extra</color> na primeira vez que fica Furioso. Na segunda vez, ele lança um ataque rodopiante poderoso e entra no estado Furioso quando o ataque termina. Se o Vilão for afetado por <color=#FFD780FF>Brilho Reluzente: Brilho Estelar</color> durante o ataque, o giro será interrompido, fazendo com que entre no estado Furioso antes do tempo, sofrendo Dano de retaliação."
+      },
+      {
+        "name": "Furioso",
+        "text": "Enquanto estiver nesse estado, o Vilão perde a <color=#FFD780FF>RES extra ganha enquanto estava retraído</color>, tem sua RES Cryo reduzida ainda mais e drena a Fúria continuamente. Quando a Fúria acaba, ele sai desse estado e se retrai de volta para a concha."
+      }
+    ],
+    "1015061": [
+      {
+        "name": "Chuva Primordial: Electro",
+        "text": "Durante o combate, o Vilão absorverá energia Electro para usar \"Chuva Primordial\". Se esse ataque atingir um personagem protegido por um <color=#FFD780FF>Escudo</color>, o inimigo sofrerá dano de ricochete. Se o Escudo for de <color=#FFD780FF>Geo ou Electro</color>, o dano de ricochete será maior."
+      },
+      {
+        "name": "Escamas e Garras",
+        "text": "Quando a batalha começa, esse Vilão espalhará escamas explosivas ao redor de si. Após explodirem, uma das escamas se transformará em um Dragarto Geo para auxiliar o Vilão. Enquanto o Dragarto Geo estiver presente em campo, o Vilão aumenta drasticamente sua RES contra Todos os Elementos e sua RES Física. Além disso, quando o Vilão se prepara para lançar uma Chuva Primordial, o Dragarto Geo se autodestruirá, causando Dano Electro gigantesco a personagens próximos."
+      },
+      {
+        "name": "Tumulto Turvo",
+        "text": "Quando o Dragarto Geo formado de uma escama sofrer <color=#FFD780FF>Dano de um Personagem Iluminado que obteve o efeito Grande Acordo</color> pela primeira vez, sua forma verdadeira será revelada: ele perderá uma grande quantidade de Vida e terá <color=#FFD780FF>toda sua RES reduzida imensamente</color>. Derrotar esse Dragarto Geo causará o Vilão a sofrer Dano refletido gigantesco."
+      }
+    ],
+    "1015062": [
+      {
+        "name": "Vida Flamejante: Tenacidade",
+        "text": "Durante a batalha, o Vilão consumirá a própria Vida para entrar no estado Vida Flamejante: Tenacidade e obter várias camadas de escudos regenerativos. Enquanto estiver nesse estado, o Vilão regenerará a própria Vida sempre que causar Dano. Devido aos efeitos da Linha Ley, a cada camada de escudos destruída, o Vilão sofrerá um forte impacto que interromperá sua habilidade atual, fazendo com que perca uma certa quantidade de Vida. Se o Vilão estiver sob o efeito de <color=#FFD780FF>Brilho Reluzente: Brilho Estelar</color>, ele receberá menos camadas de escudo e ficará impedido de recuperar Vida enquanto o efeito durar.\nDevido à desordem da Linha Ley, esses escudos serão mais resistentes e o Vilão regenerará menos Vida enquanto estiver sob efeito de <color=#FFD780FF>Brilho Reluzente: Brilho Estelar</color>."
+      },
+      {
+        "name": "Radiância Incinerante: Revitalização",
+        "text": "Quando o número de camadas de escudos regenerativos cai abaixo de um certo limite ou o Vilão esteve no estado Vida Flamejante: Tenacidade por uma certa duração, ele tentará lançar Radiância Incinerante: Revitalização, que faz ele lançar um ataque em AdE e sair do estado Vida Flamejante: Tenacidade. Esse ataque só pode ser interrompido ao destruir todas as camadas de escudos regenerativos. Devido à desordem da Linha Ley, o Vilão recuperará uma grande quantidade de Vida contanto que lance Radiância Incinerante: Revitalização com sucesso."
+      }
     ]
   },
   "tags": {
@@ -496,6 +540,16 @@
     },
     "1013061": {
       "good": "Personagens de Brilho Estelar  | {SPRITE_PRESET#11004} personagens"
+    },
+    "1014061": {
+      "good": "{SPRITE_PRESET#11001} Personagens  | Personagens de Brilho Estelar  |  Personagens com Dano em Alta Frequência",
+      "bad": "Personagens com Dano em Baixa Frequência"
+    },
+    "1015061": {
+      "good": "Personagens Iluminados | Personagens com Escudo"
+    },
+    "1015062": {
+      "good": "Personagens de Brilho Estelar  | Personagens com Escudo"
     }
   },
   "season": {
@@ -511,6 +565,8 @@
     "5269010": "Tremores Selvagens",
     "5269011": "Batalha da Aura Estelar",
     "5269012": "Batalha do Esplendor Cintilante",
-    "5269013": "Batalha em Meio a Grandes Ondas"
+    "5269013": "Batalha em Meio a Grandes Ondas",
+    "5269014": "Batalha da Lâmina Gelada",
+    "5269015": "Batalha do Trovão Impetuoso"
   }
 }

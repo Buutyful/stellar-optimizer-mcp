@@ -21,24 +21,36 @@ import DashboardCustomizeIcon from '@mui/icons-material/DashboardCustomize'
 import GroupsIcon from '@mui/icons-material/Groups'
 import { Box } from '@mui/material'
 import type { ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 import { ArtifactSetName, WeaponName } from '../components'
+
+function HeaderText({ id, children }: { id: string; children: string }) {
+  const { t } = useTranslation('ui')
+  return t(`displayHeader.${id}`, children)
+}
+const text = (id: string, english: string) => (
+  <HeaderText id={id}>{english}</HeaderText>
+)
 
 const errHeader = {
   title: <ColorText color="warning">ERROR</ColorText>,
 }
 
-const talentMap = {
-  normal: 'Normal Atk.',
-  charged: 'Charged Atk.',
-  plunging: 'Plunging Atk.',
-  skill: 'Ele. Skill',
-  burst: 'Ele. Burst',
-  passive: 'Passive',
-  passive1: '1st Asc. Pass.',
-  passive2: '4th Asc. Pass.',
-  passive3: 'Util. Pass.',
+const talentMap: Record<string, ReactNode> = {
+  normal: text('normal', 'Normal Atk.'),
+  charged: text('charged', 'Charged Atk.'),
+  plunging: text('plunging', 'Plunging Atk.'),
+  skill: text('skill', 'Ele. Skill'),
+  burst: text('burst', 'Ele. Burst'),
+  passive: text('passive', 'Passive'),
+  passive1: text('passive1', '1st Asc. Pass.'),
+  passive2: text('passive2', '4th Asc. Pass.'),
+  passive3: text('passive3', 'Util. Pass.'),
   ...Object.fromEntries(
-    range(1, 6).map((i) => [`constellation${i}`, `Const. ${i}`])
+    range(1, 6).map((i) => [
+      `constellation${i}`,
+      text(`constellation${i}`, `Const. ${i}`),
+    ])
   ),
 }
 
@@ -52,19 +64,26 @@ export function getDisplayHeader(
   action?: ReactNode
 } {
   if (!sectionKey) return errHeader
-  if (sectionKey === 'basic') return { title: 'Basic Stats' }
-  if (sectionKey === 'character') return { title: 'Character' }
+  if (sectionKey === 'basic') return { title: text('basic', 'Basic stats') }
+  if (sectionKey === 'character')
+    return { title: text('character', 'Character') }
   if (sectionKey === 'bonusStats')
-    return { title: 'Bonus Stats', icon: <BarChartIcon /> }
+    return { title: text('bonusStats', 'Bonus stats'), icon: <BarChartIcon /> }
   if (sectionKey === 'custom')
-    return { title: 'Custom Multi Target', icon: <DashboardCustomizeIcon /> }
+    return {
+      title: text('custom', 'Multi-optimization'),
+      icon: <DashboardCustomizeIcon />,
+    }
   if (sectionKey === 'teamBuff')
-    return { title: 'Received Team Buffs', icon: <GroupsIcon /> }
+    return {
+      title: text('teamBuff', 'Received team buffs'),
+      icon: <GroupsIcon />,
+    }
   else if (sectionKey === 'reaction')
-    return { title: 'Transformative Reactions' }
+    return { title: text('reaction', 'Transformative reactions') }
   else if (sectionKey === 'nicole')
     return {
-      title: "Nicole's Astral Projections",
+      title: text('nicole', "Nicole's Astral Projections"),
       icon: (
         <Box
           component="img"
@@ -76,7 +95,7 @@ export function getDisplayHeader(
     }
   else if (sectionKey === 'moonsign')
     return {
-      title: 'Moonsign: Ascendant Gleam',
+      title: text('moonsign', 'Moonsign: Ascendant Gleam'),
       icon: (
         <Box display="flex">
           <Box
@@ -119,7 +138,7 @@ export function getDisplayHeader(
       : sectionKey
     const talent = sheet?.getTalentOfKey(talentKey as any)
     if (!talent) return errHeader
-    const actionText = talentMap[sectionKey as keyof typeof talentMap]
+    const actionText = talentMap[sectionKey]
     return {
       icon: <ImgIcon size={2} src={talent.img} />,
       title: talent.name,

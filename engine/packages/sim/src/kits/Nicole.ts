@@ -2,18 +2,12 @@ import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import { getCharEle } from '@genshin-optimizer/gi/stats'
 import { HEXEREI_CHARACTERS } from '../hexerei'
 import type { RotationAction } from '../parse'
-import type {
-  ActionResult,
-  NormalStateStart,
-  SimContext,
-  SimCountedBuff,
-  SimHit,
-} from '../types'
+import type { ActionResult, SimContext, SimCountedBuff, SimHit } from '../types'
 import { defineKit } from '../types'
 import {
-  atkSpdAdjust,
   GCSIM,
   type NormalHit,
+  normalString,
   shieldMarker,
   templateJump,
 } from './common'
@@ -51,56 +45,34 @@ const nicoleNormals: NormalHit[] = [
  * restarts the string out of a normal attack (also inside one written string, N3 into N1), 3 on
  * the first attack straight out of a charged attack
  */
-function nicoleString(
+const nicoleString = (
   ctx: SimContext,
   count: number,
   from: 'normal' | 'charged' | undefined
-) {
-  const n = Math.max(1, count)
-  const first = ctx.normalSequence(nicoleNormals.length, n)
-  const normalStarts: NormalStateStart[] = []
-  let start = 0
-  let frames = 0
-  let into: Record<string, number> = {}
-  for (let step = 0; step < n; step++) {
-    const i = (first + step) % nicoleNormals.length
-    const h = nicoleNormals[i]
-    const windup =
-      step === 0 && from === 'charged'
-        ? 3
-        : i === 0 && (step > 0 || from === 'normal')
-          ? 7
-          : 0
-    normalStarts.push({ offset: start, index: i })
-    ctx.hit(start + h.hitmarks[0] + windup, {
-      path: ['normal', `${i}`],
-      tag: 'normal',
-      element: 'pyro',
-      applies: true,
-      icd: 'normal',
-      label: `N${i + 1}`,
+) =>
+  normalString(
+    nicoleNormals,
+    count,
+    (i, d) =>
+      ctx.hit(d, {
+        path: ['normal', `${i}`],
+        tag: 'normal',
+        element: 'pyro',
+        applies: true,
+        icd: 'normal',
+        label: `N${i + 1}`,
+      }),
+    ctx,
+    (hit, i, step) => ({
+      ...hit,
+      windup:
+        step === 0 && from === 'charged'
+          ? 3
+          : i === 0 && (step > 0 || from === 'normal')
+            ? 7
+            : 0,
     })
-    const speed = ctx.normalAttackSpeed(step > 0)
-    const adj = (f: number) =>
-      Math.max(h.toAbil, atkSpdAdjust(f, speed)) + windup
-    if (step < n - 1) {
-      start += adj(h.toNormal)
-      continue
-    }
-    frames = start + adj(h.frames)
-    into = {
-      normal: start + adj(h.toNormal),
-      charged: start + adj(h.toCharged),
-      skill: start + adj(h.toAbil),
-      burst: start + adj(h.toAbil),
-      dash: start + adj(h.toAbil),
-      jump: start + adj(h.toAbil),
-      swap: start + adj(h.toAbil),
-      wait: start + adj(h.toAbil),
-    }
-  }
-  return { normalStarts, frames, framesInto: into }
-}
+  )
 
 interface NicoleState {
   graceSnapshot?: { t: number; onField: SimContext['onField'] }
@@ -156,9 +128,10 @@ function nicoleAct(
 ): ActionResult {
   // gcsim's state: Idle once her last animation has ended; an action straight at her swap-in is
   // still in the swap's state
+  const pressed = ctx.now - ctx.late
   const idle =
     s.lastKind === undefined ||
-    (s.lastKind === 'swap' ? ctx.now > s.lastEnd : ctx.now >= s.lastEnd)
+    (s.lastKind === 'swap' ? pressed > s.lastEnd : pressed >= s.lastEnd)
   switch (action.kind) {
     case 'normal': {
       // gcsim's state: her own normal or charged attack whose animation is still running
@@ -171,6 +144,7 @@ function nicoleAct(
     case 'charged': {
       // gcsim: from Idle, the charged attack's cancels come 2 frames sooner (the hit stays at 66)
       const windup = idle ? 2 : 0
+      ctx.frameTrace?.windups.push({ at: 0, frames: -windup })
       ctx.hit(66, {
         path: ['charged', 'dmg'],
         tag: 'charged',
@@ -304,14 +278,14 @@ export const kit = defineKit({
     const delay = HEXEREI_CHARACTERS.includes(to) ? 0 : 180
     ctx.atCharacter('Nicole', delay, (c) => {
       if (token !== s.swapToken || c.now >= s.graceEnd) return
-      c.buff(
-        'Nicole',
-        ['Nicole', 'a1GuidanceActive'],
-        'on',
-        0,
-        s.graceEnd - c.now,
-        { hitlag: 'recipient' }
-      )
+      // (the member on the field's until they leave it or the Grace ends, as gcsim's StatMod on
+      // them, deleted at their swap-out)
+      c.state('Nicole', ['Nicole', 'a1GuidanceActive'], 'on')
+      const end = s.graceEnd
+      c.atCharacter('Nicole', end - c.now, (at) => {
+        if (token === s.swapToken && end === s.graceEnd)
+          at.state('Nicole', ['Nicole', 'a1GuidanceActive'], '')
+      })
       if (!s.hasGuidance.has(to)) {
         s.hasGuidance.add(to)
         upgraded(c, s, to)

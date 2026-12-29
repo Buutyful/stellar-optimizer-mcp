@@ -44,6 +44,21 @@ timeline (`simTimeline.ts`: the event queue, buff windows and states, cooldowns 
 and the player (`simPlay.ts`: the rotation's actions in order and the Nightsoul poll). It then
 assembles the result. A layer reads only the ones before it.
 
+### Normal and Casual
+
+At a `playerSkill` other than Pro each input comes later than its earliest frame, by how the game
+takes one that comes too early (`playerSkill.ts`: kept, tapped, first after a swap, cutting an
+attack off, weaving). What is then too late for the stance it was written in is left out
+(`simTooLate.ts`), told by the same rotation played at Pro (`playedOnTime`), so a rotation that
+waits or loses its stance at Pro too is played as written. Raise `PLAYER_SKILL_VERSION` when either
+changes. Pro stays byte-identical in the gear characterization.
+
+- `ctx.now` is when the button is pressed, `ctx.late` how long after it could be. A kit that keeps
+  the end of its own last animation compares it to `ctx.now - ctx.late` (Nicole, Mitya, Sandrone):
+  otherwise a late press counts as one from idle and loses or gains a windup.
+- `chargeLetGo` is for a Charged Attack that goes off as its button is let go (bows by default):
+  it is held a little longer than it has to be.
+
 ## What a kit does
 
 `act(ctx, state, action, previous)` is called when the character performs an action from the
@@ -177,6 +192,13 @@ runs scheduled events and rechecks until the channel ends. Action listeners run 
 - **Lunar/Stellar direct damage**: a kit's own "considered Lunar-Charged/-Bloom/-Crystallize or
   Stellar DMG" hits are ordinary `ctx.hit`s on the sheet's node for them (they are not reactions).
 - `ctx.sets(characterKey)` gives a member's artifact set pieces when known.
+- **Stamina** (`src/stamina.ts`): the party's 240, back at 25 a second from 1.5 s after its last use. The
+  engine takes what a Charged Attack or dash costs, and one that needs more than is left waits. Give a
+  kit `staminaCost` only where it differs from the default (`undefined`: the default; asked before
+  `act`), and use `ctx.stamina` for what else spends, restores, holds or cuts it. Costs and what an
+  attack needs to start are the game files' (`Avatar_<Name>_ExtraAttack`: most need 2 less than they
+  cost, a claymore's spin needs nothing), over gcsim's. Where an unknown (untracked HP) decides whether
+  an attack is free, make it free: it must never wait when the game would not.
 - **HP changes**: emit a `['_marker', 'hpChange']` hit when HP actually changes. Gear effects use
   these for Marechaussee Hunter. Overhealing alone does not create an HP-change marker.
 - **Healing**: emit `['_heal', ...healingNodePath]`, e.g. `['_heal', 'skill', 'heal']`, with

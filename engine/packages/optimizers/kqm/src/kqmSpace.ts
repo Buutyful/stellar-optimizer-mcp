@@ -58,7 +58,16 @@ export function compile(
   const { paths, members, ...rest } = built
   // (the artifact standard goes with the spec to the search workers)
   const spec: KqmProblemSpec = { id: `kqm${++problemCount}`, ...rest, standard }
-  return { ...kqmProblem(spec), spec, paths, members }
+  return restoreProblem({ spec, paths, members })
+}
+
+export function restoreProblem({
+  spec,
+  paths,
+  members,
+}: Pick<Problem, 'spec' | 'paths' | 'members'>): Problem {
+  // (not spread: that would compile what only its searches need)
+  return Object.assign(kqmProblem(spec), { spec, paths, members })
 }
 
 /** Yields to the page now and then, so a long search keeps it responsive */

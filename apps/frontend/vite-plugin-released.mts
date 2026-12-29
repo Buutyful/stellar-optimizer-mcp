@@ -25,6 +25,21 @@ export type BetaContent = {
   leakNames: string[]
   /** names released content can use too (so not scanned for), kept out of the changelog */
   otherNames?: string[]
+  /**
+   * released characters whose kits a beta changes (7.4's Enlightenment): their beta-only texts
+   * (`lockedPassive`, `upgradedDescription`/`upgradedFields`, the manual `enlightened` strings) are
+   * left out; the code gates the kit changes on `__GO_BETA_KITS__`
+   */
+  kitUpdates?: string[]
+  /**
+   * released artifact sets whose 4-piece effect a beta extends (7.4's Enlightened effects): their
+   * 4-piece text keeps its first paragraph, the live effect; the code gates the rest on
+   * `__GO_BETA_KITS__`
+   */
+  setUpdates?: string[]
+  /** a beta Stygian Onslaught season's id, and those of the bosses first in it */
+  stygianSeasons?: number[]
+  stygianBosses?: number[]
 }
 
 export function readBetaContent(file: string): BetaContent {
@@ -37,12 +52,17 @@ export const betaKeys = (b: BetaContent) => [
   ...b.artifactSets,
 ]
 
+const stygianIds = (b: BetaContent) => [
+  ...(b.stygianSeasons ?? []),
+  ...(b.stygianBosses ?? []),
+]
+
 /**
  * A test for property names that belong to beta content: a beta key ("Danica") or a name that
- * contains one ("anastasyaA4", "char_Danica_gen")
+ * contains one ("anastasyaA4", "char_Danica_gen"), or a beta Stygian season's or boss's id
  */
 export function betaKeyTest(b: BetaContent) {
-  const keys = new Set(betaKeys(b))
+  const keys = new Set([...betaKeys(b), ...stygianIds(b).map(String)])
   const lower = betaKeys(b).map((k) => k.toLowerCase())
   return (name: string) =>
     keys.has(name) || lower.some((k) => name.toLowerCase().includes(k))
@@ -69,6 +89,53 @@ export function stripBetaKeys(
   return changed
 }
 
+const BETA_KIT_TEXT = new Set([
+  'lockedPassive',
+  'upgradedDescription',
+  'upgradedFields',
+  'enlightened',
+])
+/** Strips a kit-updated character's beta texts from its char_<Key>(_gen).json; true if any went */
+export function stripKitUpdate(
+  file: string,
+  data: unknown,
+  kitUpdates: readonly string[]
+): boolean {
+  const m = /^char_(\w+?)(_gen)?\.json$/.exec(file)
+  if (!m || !kitUpdates.includes(m[1])) return false
+  return stripBetaKeys(data, (k) => BETA_KIT_TEXT.has(k))
+}
+
+/** Cuts a beta-extended set's 4-piece text in artifact_<Key>_gen.json to its live first paragraph */
+export function stripSetUpdate(
+  file: string,
+  data: unknown,
+  setUpdates: readonly string[]
+): boolean {
+  const m = /^artifact_(\w+)_gen\.json$/.exec(file)
+  if (!m || !setUpdates.includes(m[1])) return false
+  const effects = (data as { setEffects?: Record<string, unknown> }).setEffects
+  const text = effects?.['4']
+  if (typeof text !== 'string') return false
+  const live = text.split(/\\n|\n/)[0]
+  if (live === text) return false
+  effects['4'] = live
+  return true
+}
+
+/** Leaves the beta seasons, and the bosses first in them, out of `stygianSeasons.gen.json` */
+export function stripStygianSeasons(data: unknown, b: BetaContent): boolean {
+  const ids = new Set(stygianIds(b))
+  const out = data as { seasons: { id: number }[]; freezeImmune: number[] }
+  const seasons = out.seasons.filter((s) => !ids.has(s.id))
+  const freezeImmune = out.freezeImmune.filter((id) => !ids.has(id))
+  const changed =
+    seasons.length !== out.seasons.length ||
+    freezeImmune.length !== out.freezeImmune.length
+  Object.assign(out, { seasons, freezeImmune })
+  return changed
+}
+
 /** The changelog's lines that name beta content are left out (the beta site keeps them) */
 export function dropLinesNaming(entries: unknown, words: string[]): boolean {
   if (!Array.isArray(entries)) return false
@@ -88,6 +155,37 @@ export function dropLinesNaming(entries: unknown, words: string[]): boolean {
 }
 
 /**
+ * The simulator's sentences (simText.json, keyed by their English) that only beta content says: they
+ * name it, or stand in no other source than a beta item's own file
+ */
+export function betaSentences(
+  sentences: string[],
+  b: BetaContent,
+  sources: { file: string; text: string }[]
+): string[] {
+  const keys = new Set(betaKeys(b))
+  const words = [...keys, ...b.leakNames, ...(b.otherNames ?? [])]
+  const own = sources.filter((s) => keys.has(basename(s.file, '.ts')))
+  const others = sources.filter((s) => !own.includes(s))
+  return sentences.filter((sentence) => {
+    if (words.some((w) => sentence.includes(w))) return true
+    const pieces = sentence.split(/\{\{\d+\}\}/).filter((x) => x.trim())
+    const saysIt = (s: { text: string }) =>
+      pieces.every((x) => s.text.includes(x))
+    return own.some(saysIt) && !others.some(saysIt)
+  })
+}
+
+/** The engine's source files, without tests */
+const engineSources = () => {
+  const dir = resolve(import.meta.dirname, '../../engine/packages')
+  return readdirSync(dir, { recursive: true, encoding: 'utf8' })
+    .map((file) => normalizePath(file))
+    .filter((file) => /\/src\/(?!.*tests?\/).*\.ts$/.test(file))
+    .map((file) => ({ file, text: readFileSync(join(dir, file), 'utf8') }))
+}
+
+/**
  * `locales: false` for the web workers' bundles: they get the same code changes, while the locale
  * folders are cleaned once, by the main build
  */
@@ -96,6 +194,10 @@ export function releasedOnlyPlugin(
   { locales = true }: { locales?: boolean } = {}
 ): Plugin {
   const keys = new Set(betaKeys(beta))
+  const imports = new Set([
+    ...keys,
+    ...(beta.stygianBosses ?? []).map((id) => `b${id}`),
+  ])
   const isBeta = betaKeyTest(beta)
   // the registries list every item the same way: `import Danica from './Danica'`, then `Danica,`
   // (or `'Danica',` in the key lists)
@@ -131,6 +233,8 @@ export function releasedOnlyPlugin(
       if (path.endsWith('.json')) {
         const data = JSON.parse(code)
         let changed = stripBetaKeys(data, isBeta)
+        if (path.endsWith('/stygianSeasons.gen.json'))
+          changed = stripStygianSeasons(data, beta) || changed
         if (path.endsWith('/changelog/changelog.json'))
           changed =
             dropLinesNaming(data, [
@@ -141,11 +245,20 @@ export function releasedOnlyPlugin(
         return changed ? { code: JSON.stringify(data), map: null } : null
       }
       if (!/\.(ts|tsx)$/.test(path)) return null
+      // a kit-updated character's icons: without the beta talents' art
+      const assetChar = /\/assets\/src\/gen\/chars\/(\w+)\/index\.ts$/.exec(
+        path
+      )
+      const kitUpdated = (beta.kitUpdates ?? []).includes(assetChar?.[1] ?? '')
       let out = code
         .split('\n')
         .filter((line) => {
           const m = importLine.exec(line) ?? entryLine.exec(line)
-          if (m && keys.has(m[1])) return false
+          if (
+            m &&
+            (imports.has(m[1]) || (kitUpdated && BETA_KIT_TEXT.has(m[1])))
+          )
+            return false
           const k = keyedLine.exec(line)
           return !(k && isBeta(k[1]) && balanced(k[2]))
         })
@@ -180,12 +293,17 @@ export function releasedOnlyPlugin(
       for (const rel of files.filter((r) => /^en[/\\]/.test(r))) {
         const data = JSON.parse(readFileSync(join(dir, rel), 'utf8'))
         stripBetaKeys(data, isBeta)
+        stripKitUpdate(basename(rel), data, beta.kitUpdates ?? [])
+        stripSetUpdate(basename(rel), data, beta.setUpdates ?? [])
         const ids = Object.keys(data).filter((id) => {
           const text = JSON.stringify(data[id])
           return words.some((w) => text.includes(w))
         })
         if (ids.length) byId.set(basename(rel), new Set(ids))
       }
+      const sources = files.some((rel) => basename(rel) === 'simText.json')
+        ? engineSources()
+        : []
       for (const rel of files) {
         const file = join(dir, rel)
         if (isBeta(basename(rel, '.json'))) {
@@ -194,7 +312,15 @@ export function releasedOnlyPlugin(
         }
         const data = JSON.parse(readFileSync(file, 'utf8'))
         let changed = stripBetaKeys(data, isBeta)
-        for (const id of byId.get(basename(rel)) ?? [])
+        changed =
+          stripKitUpdate(basename(rel), data, beta.kitUpdates ?? []) || changed
+        changed =
+          stripSetUpdate(basename(rel), data, beta.setUpdates ?? []) || changed
+        const beyond =
+          basename(rel) === 'simText.json'
+            ? betaSentences(Object.keys(data), beta, sources)
+            : (byId.get(basename(rel)) ?? [])
+        for (const id of beyond)
           if (id in data) {
             delete data[id]
             changed = true

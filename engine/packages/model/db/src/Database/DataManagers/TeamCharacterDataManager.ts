@@ -16,13 +16,12 @@ import {
   type CharacterKey,
   type InfusionAuraElementKey,
 } from '@genshin-optimizer/gi/consts'
-import type { IGOOD } from '@genshin-optimizer/gi/good'
 import { getCharWeaponType } from '@genshin-optimizer/gi/stats'
-import type { InputPremodKey } from '@genshin-optimizer/gi/wr-types'
 import type { ArtCharDatabase } from '../ArtCharDatabase'
 import { DataManager } from '../DataManager'
-import type { IGO, ImportResult } from '../exim'
-import { initCharTC, toBuildTc } from './BuildTcDataManager'
+import type { ImportResult } from '../exim'
+import { type BuildTc, initCharTC, toBuildTc } from './BuildTcDataManager'
+import { type BonusStats, cleanBonusStats } from './bonusStats'
 import type { CustomMultiTarget } from './CustomMultiTarget'
 import { validateCustomMultiTarget } from './CustomMultiTarget'
 import type { LoadoutDatum, LoadoutExportSetting } from './Team'
@@ -45,7 +44,7 @@ export interface TeamCharacter {
   customMultiTargets: CustomMultiTarget[]
   conditional: IConditionalValues
 
-  bonusStats: Partial<Record<InputPremodKey, number>>
+  bonusStats: BonusStats
   infusionAura?: InfusionAuraElementKey | ''
 
   hitMode: HitModeKey
@@ -75,18 +74,13 @@ export class TeamCharacterDataManager extends DataManager<
     // )
   }
   newName(characterKey: CharacterKey) {
-    const existingUndercKey = this.values.filter(
-      ({ key }) => key === characterKey
-    )
-    for (
-      let num = existingUndercKey.length + 1;
-      num <= existingUndercKey.length * 2;
-      num++
-    ) {
-      const name = `${characterKey} Loadout ${num}`
-      if (existingUndercKey.some((tc) => tc.name !== name)) return name
-    }
-    return `${characterKey} Loadout`
+    const names = this.values
+      .filter(({ key }) => key === characterKey)
+      .map(({ name }) => name)
+    if (!names.length) return `${characterKey} Loadout`
+    let num = names.length + 1
+    while (names.includes(`${characterKey} Loadout ${num}`)) num++
+    return `${characterKey} Loadout ${num}`
   }
   override validate(obj: unknown): TeamCharacter | undefined {
     const { key: characterKey } = obj as TeamCharacter
@@ -124,19 +118,17 @@ export class TeamCharacterDataManager extends DataManager<
       Array.isArray(conditional)
     )
       conditional = {}
+    else if (
+      (conditional as Record<string, unknown>)['resonance'] ||
+      (conditional as Record<string, unknown>)['reaction']
+    ) {
+      conditional = { ...conditional }
+      // Resonance/reaction conditionals have been moved to teams
+      delete (conditional as Record<string, unknown>)['resonance']
+      delete (conditional as Record<string, unknown>)['reaction']
+    }
 
-    // Resonance/reaction conditionals have been moved to teams
-    if ((conditional as any)['resonance'])
-      delete (conditional as any)['resonance']
-    if ((conditional as any)['reaction'])
-      delete (conditional as any)['reaction']
-
-    if (
-      !bonusStats ||
-      typeof bonusStats !== 'object' ||
-      !Object.entries(bonusStats).map(([_, num]) => typeof num === 'number')
-    )
-      bonusStats = {}
+    bonusStats = cleanBonusStats(bonusStats) ?? {}
 
     if (
       infusionAura &&
@@ -246,10 +238,20 @@ export class TeamCharacterDataManager extends DataManager<
       convertbuilds,
       convertTcBuilds,
       exportCustomMultiTarget,
+      buildInUse,
     } = settings
 
+    const char = this.database.chars.get(teamChar.key)
+    // (a build without levels of its own is played at its character's: these, not the importer's)
+    const atOwnLevels = (build: BuildTc): BuildTc => {
+      if (build.character || !char) return build
+      const { level, ascension, constellation, talent } = char
+      return {
+        ...build,
+        character: { level, ascension, constellation, talent: { ...talent } },
+      }
+    }
     const equippedBuildToTCBuild = () => {
-      const char = this.database.chars.get(teamChar.key)
       if (!char) return
       const { equippedArtifacts, equippedWeapon } = char
       const weapon = this.database.weapons.get(equippedWeapon)
@@ -305,6 +307,7 @@ export class TeamCharacterDataManager extends DataManager<
       })
     const equipped = convertEquipped ? equippedBuildToTCBuild() : undefined
     const exported = [
+      ...(buildInUse ? [{ tc: buildInUse, active: true }] : []),
       ...(equipped
         ? [{ tc: equipped, active: active?.buildType === 'equipped' }]
         : []),
@@ -327,7 +330,7 @@ export class TeamCharacterDataManager extends DataManager<
 
     return {
       ...rest,
-      buildTcs: exported.map(({ tc }) => tc),
+      buildTcs: exported.map(({ tc }) => atOwnLevels(tc as BuildTc)),
       ...(activeBuildTc >= 0 && { activeBuildTc }),
       customMultiTargets: customMultiTargets.filter((_, i) =>
         exportCustomMultiTarget.includes(i)
@@ -386,14 +389,7 @@ export class TeamCharacterDataManager extends DataManager<
     if (!teamChar) return () => {}
     return this.database.chars.follow(teamChar.key, callback)
   }
-  override importGOOD(good: IGOOD & IGO, result: ImportResult): void {
-    result.teamChars.beforeImport = this.entries.length
-
-    const loadouts = good[this.dataKey]
-    if (loadouts && Array.isArray(loadouts)) {
-      result.teamChars.import = loadouts.length
-    }
-
-    super.importGOOD(good, result)
+  protected override importCounter(result: ImportResult) {
+    return result.teamChars
   }
 }

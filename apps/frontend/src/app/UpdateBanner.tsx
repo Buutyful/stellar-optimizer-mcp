@@ -1,7 +1,9 @@
 import { Toast } from '@genshin-optimizer/gi/ui'
+import { countUse } from '@genshin-optimizer/gi/usage'
 import NewReleasesRoundedIcon from '@mui/icons-material/NewReleasesRounded'
 import { Button } from '@mui/material'
 import { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import {
   applyUpdate,
   newerBuild,
@@ -14,6 +16,7 @@ import {
  * opened from the offline cache). Reload when it suits you; nothing in progress is cut short.
  */
 export function UpdateBanner() {
+  const { t } = useTranslation('ui')
   const [newer, setNewer] = useState(newerBuild())
   const [version, setVersion] = useState(newerVersion())
   useEffect(
@@ -36,8 +39,14 @@ export function UpdateBanner() {
       icon={<NewReleasesRoundedIcon />}
       message={
         version
-          ? `Stellar Optimizer v${version} is out.`
-          : 'A newer version of Stellar Optimizer is published.'
+          ? t('update.version', {
+              defaultValue: 'Stellar Optimizer v{{version}} is out.',
+              version,
+            })
+          : t(
+              'update.newer',
+              'A newer version of Stellar Optimizer is published.'
+            )
       }
       actions={
         <Button
@@ -46,13 +55,16 @@ export function UpdateBanner() {
           color="secondary"
           disabled={reloading}
           onClick={() => {
+            countUse('update')
             setReloading(true)
             void applyUpdate().finally(() =>
               setTimeout(() => setReloading(false), 2000)
             )
           }}
         >
-          {reloading ? 'Reloading…' : 'Reload'}
+          {reloading
+            ? t('update.reloading', 'Reloading…')
+            : t('update.reload', 'Reload')}
         </Button>
       }
     />

@@ -27,6 +27,7 @@ import {
   resolveCharacter,
   resolveMembers,
 } from './common'
+import { cryoResonanceOf } from './cryoResonance'
 import { energyBreakdown, rotationSummary } from './energyBreakdown'
 import { agentWeaponIds, resolveWeaponKey, weaponLabel } from './weapons'
 
@@ -143,6 +144,7 @@ export function optionsSummary(database: ArtCharDatabase, teamId: string) {
   const optMembers = teamOptMembers(database, teamId)
   const manual = teamOpt.energySource === 'manual'
   const hypothetical = agentWeaponIds(database)
+  const cryoResonance = cryoResonanceOf(database, teamId)
   return {
     teamId,
     members: members.map((m) => m.key),
@@ -150,7 +152,6 @@ export function optionsSummary(database: ArtCharDatabase, teamId: string) {
       .map((m) => m.key)
       .filter((key) => !teamOpt.keep.includes(key)),
     kept: teamOpt.keep,
-    search: teamOpt.fullSearch ? 'full' : 'quick',
     optimizeWeapons: teamOpt.optimizeWeapons,
     weapons: Object.fromEntries(
       optMembers.map((member) => [
@@ -171,11 +172,12 @@ export function optionsSummary(database: ArtCharDatabase, teamId: string) {
       ])
     ),
     rotation: rotationSummary(database, teamId, teamOpt),
+    ...(cryoResonance ? { cryoResonance } : {}),
     energyBreakdown: energyBreakdown(database, teamId, teamOpt),
   }
 }
 
-function readBoolean(args: Args, name: string): boolean | undefined {
+export function readBoolean(args: Args, name: string): boolean | undefined {
   const value = args[name]
   if (value === undefined) return undefined
   if (typeof value !== 'boolean')
@@ -317,12 +319,6 @@ export const teamOptions: Command = ({ database }, args) => {
     patch.levelLow = minLevel
     patch.levelHigh = Math.max(current.levelHigh, minLevel)
   }
-  const search = args['search']
-  if (search !== undefined) {
-    if (search !== 'quick' && search !== 'full')
-      throw new AgentCommandError('search: "quick" or "full"')
-    patch.fullSearch = search === 'full'
-  }
   const memberWeapons = args['memberWeapons']
   if (memberWeapons !== undefined) {
     if (typeof memberWeapons !== 'object' || memberWeapons === null)
@@ -416,11 +412,7 @@ export const teamOptions: Command = ({ database }, args) => {
   if (Object.keys(patch).length) {
     const next: TeamOpt = { ...current, ...patch }
     // (absent, not undefined, as the page leaves them)
-    for (const name of [
-      'fullSearch',
-      'includedWeapons',
-      'excludedWeaponMembers',
-    ] as const)
+    for (const name of ['includedWeapons', 'excludedWeaponMembers'] as const)
       if (!next[name]) delete next[name]
     database.teams.set(teamId, { teamOpt: next })
   }

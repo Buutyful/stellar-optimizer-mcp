@@ -50,17 +50,107 @@ export function meetsSetRules(
   return allowedCounts(exclusion.rainbow).includes(singles)
 }
 
-/** `exclusion` with every set of `arts` but `setKey` down to one piece: `setKey`'s 4 pieces in every build */
-export function withOnlySet(
-  exclusion: ArtSetExclusion,
-  setKey: string,
-  arts: readonly Pick<ICachedArtifact, 'setKey'>[]
-): ArtSetExclusion {
-  const only: ArtSetExclusion = { ...exclusion, rainbow: [2, 4] }
-  for (const art of arts)
-    if (art.setKey !== setKey)
-      only[art.setKey as keyof ArtSetExclusion] = [2, 4]
-  return only
+/** Whether a build keeps to set rules, by the set of each of its pieces (-1: no piece) */
+export type SetRule = (sets: ArrayLike<number>) => boolean
+/** Set rules for sets told by their place in `setKeys` (none: no rule) */
+export type SetRules = (setKeys: readonly string[]) => SetRule | undefined
+
+/** `meetsSetRules` for a search that asks often */
+export function setRuleOf(
+  setKeys: readonly string[],
+  exclusion: ArtSetExclusion | undefined
+): SetRule | undefined {
+  if (!exclusion || !Object.values(exclusion).some((rule) => rule?.length))
+    return undefined
+  const may = setKeys.map((setKey) => {
+    const allowed = allowedSetCounts(exclusion, setKey)
+    return Array.from({ length: 6 }, (_, n) => allowed.includes(n))
+  })
+  const mayAlone = Array.from({ length: 6 }, (_, n) =>
+    allowedCounts(exclusion.rainbow).includes(n)
+  )
+  const noPairs = !!exclusion.twoTwo?.length
+  return (sets) => {
+    let alone = 0
+    let most = 0
+    let worn = 0
+    for (let i = 0; i < sets.length; i++) {
+      const set = sets[i]
+      if (set < 0) continue
+      worn++
+      let n = 1
+      let isFirst = true
+      for (let j = 0; j < sets.length; j++)
+        if (j !== i && sets[j] === set) {
+          n++
+          if (j < i) isFirst = false
+        }
+      if (!isFirst) continue
+      if (!may[set][n]) return false
+      if (n === 1) alone++
+      if (n > most) most = n
+    }
+    if (noPairs && worn === 5 && most < 4 && alone < 2) return false
+    // (an empty slot counts as a piece alone, as in `meetsSetRules`)
+    return mayAlone[alone + Math.max(0, 5 - worn)]
+  }
+}
+
+/** Set rules that look at the pieces themselves */
+export const rulesOfPieces =
+  (allows: (arts: readonly Pick<ICachedArtifact, 'setKey'>[]) => boolean) =>
+  (setKeys: readonly string[]): SetRule =>
+  (sets) => {
+    const arts: Pick<ICachedArtifact, 'setKey'>[] = []
+    for (let i = 0; i < sets.length; i++)
+      if (sets[i] >= 0)
+        arts.push({ setKey: setKeys[sets[i]] as ArtifactSetKey })
+    return allows(arts)
+  }
+
+/**
+ * Whether some build of `arts` (a piece in each slot they have pieces for) keeps to `exclusion`:
+ * searched slot by slot, a branch dropped once a set can no longer reach a count it allows or more
+ * pieces stay alone than "rainbow" allows; still undecided after `budget` steps, it counts as kept
+ */
+export function setRulesReachable(
+  arts: readonly Pick<ICachedArtifact, 'setKey' | 'slotKey'>[],
+  exclusion: ArtSetExclusion | undefined,
+  budget = 100_000
+): boolean {
+  if (!exclusion || !Object.keys(exclusion).length) return true
+  const bySlot = new Map<ArtifactSlotKey, Set<ArtifactSetKey>>()
+  for (const { slotKey, setKey } of arts)
+    bySlot.set(slotKey, (bySlot.get(slotKey) ?? new Set()).add(setKey))
+  const slots = [...bySlot.values()].map((sets) => [...sets])
+  const alone = Math.max(...allowedCounts(exclusion.rainbow))
+  const counts = new Map<ArtifactSetKey, number>()
+  const chosen: Pick<ICachedArtifact, 'setKey'>[] = []
+  let steps = 0
+  const search = (i: number): boolean => {
+    if (++steps > budget) return true
+    if (i === slots.length) return meetsSetRules(chosen, exclusion)
+    let stuck = 0
+    for (const [setKey, n] of counts) {
+      const allowed = allowedSetCounts(exclusion, setKey)
+      const more = slots.slice(i).filter((s) => s.includes(setKey)).length
+      if (!allowed.some((c) => c >= n && c <= n + more)) return false
+      if (n === 1 && !allowed.some((c) => c > 1 && c <= 1 + more)) stuck++
+    }
+    if (stuck > alone) return false
+    for (const setKey of slots[i]) {
+      counts.set(setKey, (counts.get(setKey) ?? 0) + 1)
+      chosen.push({ setKey })
+      const found = search(i + 1)
+      chosen.pop()
+      const n = counts.get(setKey)! - 1
+      if (n) counts.set(setKey, n)
+      else counts.delete(setKey)
+      if (found) return true
+    }
+    return false
+  }
+  return search(0)
 }
 
 /** The set a build has 4 or more pieces of */

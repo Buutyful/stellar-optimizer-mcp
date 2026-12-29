@@ -1,4 +1,5 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
+import type { TFunction } from 'i18next'
 
 /**
  * Per character: how to fill the ER calculator for them, shown under their name on their card.
@@ -27,7 +28,7 @@ export const ENERGY_HELP: Partial<Record<CharacterKey, string>> = {
   Columbina: 'C1: the active member gets 6 Energy per Gravity Interference when Lunar-Charged built the most Gravity; C4: she gets 4 each time. Both are filled into Bonus energy from the written rotation.',
   Cyno: 'Skills in his Burst make fewer particles: count them as the Second skill Press (in burst), the rest as Press (no burst). C4: 3 to the others per Electro reaction he triggers in his Burst (5 times), and after Witch’s Revelation 20 to him when a Together We Rise holder triggers one (once per 18 s), filled into Bonus energy from the written rotation.',
   Dahlia: 'C1: 2.5 Energy per Benison stack he gains (up to 4 per Burst): add it to Bonus energy (half at Every 2nd).',
-  Danica: 'C1’s 20 Energy per Will to Protect or Will to Purge (once per 14 s) and C4’s 3 for each other member per Stellar-Conduct hit another member deals under her Royal Aegis (once per 3.5 s) are filled from the written rotation.',
+  Danica: 'C1’s 20 Energy per Will to Protect or Will to Purge (once per 14 s) and C4’s 3 for each other member per Stellar-Conduct hit the on-field member (her too) deals under her Royal Aegis (once per 3.5 s) are filled from the written rotation.',
   Dehya: 'Her field makes no particles during her Burst, so she may need a little more than shown. C4: 1.5 Energy per Burst hit (once per 0.2 s), filled into Bonus energy from the written rotation.',
   Diluc: 'One Skill use is his whole three-hit combo, as the written rotation counts it.',
   Diona: 'C1: 15 Energy when her Burst ends, filled into Bonus energy from the written rotation (per rotation: 7.5 when she bursts every 2nd).',
@@ -70,7 +71,9 @@ export const ENERGY_HELP: Partial<Record<CharacterKey, string>> = {
   Nilou: 'C4: 15 Energy per Skill when her third dance step hits, filled into Bonus energy from the written rotation.',
   Ningguang: 'Her Skill makes particles only 6 s or more after the last one: leave the uses that don’t out of Skill uses (the written rotation counts every use).',
   Ororon: 'The Skill option already has his A4’s 9 Energy; the on-field member’s 3 per trigger, and C4’s 8 per Burst, are filled into Bonus energy from the written rotation.',
+  Pingmo: 'Her particles are an estimate (beta kit, no reference data yet): 4 per Skill use.',
   Prune: 'C1: 2 Energy per hit of her converted Banehunter Oathhammer, once per 1.8 s, filled into Bonus energy from the written rotation.',
+  Qingping: 'Her 3 particles per Skill use are an estimate (the beta has no particle data). C4: 5 Energy per White Stone dropped, once per 6 s, filled into Bonus energy from the written rotation.',
   Qiqi: 'C1: 2 Energy per Herald of Frost hit on a talisman-marked enemy, and after Witch’s Revelation 6 more in Radiance (once per 6 s), filled into Bonus energy from the written rotation.',
   RaidenShogun: 'Her Burst restores Energy to every member, her too (5 times, by her ER): counted from the written rotation at the ER she needs.',
   Razor: 'His Burst cost and ER needs already include his talents. Skills in his Burst make no particles: leave them out. Witch’s Homework: add 7 per sigil overflow in his Burst (once per 1 s).',
@@ -80,7 +83,7 @@ export const ENERGY_HELP: Partial<Record<CharacterKey, string>> = {
   Sayu: 'A held Skill from the written rotation counts as Short Hold: pick Full Hold if she rolls the whole way.',
   Sethos: 'Shadowpiercing Shots spend Energy: count them as the Second skill Full CA (Partial CA for Charge Level 1). If he skips his Burst, set Burst to Unused: the shots still need ER. His Skill’s 12 Energy when it triggers an Electro reaction is filled into Bonus energy from the written rotation.',
   ShikanoinHeizou: 'Pick the Skill option by his Declension stacks (the written rotation picks 0-1 stacks). C4: 9 Energy from the Burst’s first Windmuster Iris, filled into Bonus energy from the written rotation.',
-  Sigewinne: 'Her Skill restores up to 5 Energy when her Bond of Life clears (1 per 2,000 HP): add it to Bonus energy.',
+  Sigewinne: 'Her Skill restores up to 5 Energy when her Bond of Life clears (1 per 2,000 HP), filled into Bonus energy from the written rotation.',
   Skirk: 'Her Burst runs on Serpent’s Subtlety, not Energy, so she needs no ER (the calculator shows 100%); her particles still count for the others.',
   Tartaglia: 'One Skill use is a whole melee stance: pick 7-9s melee or 11s melee by its length, and Aimed Shot as the Second skill for ranged Riptide shots. Ranged Burst: 20 back, filled into Bonus energy from the written rotation.',
   Thoma: 'C4: 15 Energy after his Burst, filled into Bonus energy from the written rotation.',
@@ -104,4 +107,9 @@ export const ENERGY_HELP: Partial<Record<CharacterKey, string>> = {
   YumemizukiMizuki: 'Her Skill makes particles only while she is on the field. C4: 5 Energy per Special Snack picked up, up to 20 per Burst, filled into Bonus energy from the written rotation.',
   YunJin: 'A charged Skill is Level 1 or Level 2: pick it as the Skill (the written rotation counts every Skill as Press).',
   Zhongli: 'His pillar’s particles assume every pulse hits; pick Miss pillar if it doesn’t.',
+}
+
+/** A Skill way's name (`energyCalcData.json`'s English label is also its id) in the current language */
+export function energyOptionName(t: TFunction, label: string): string {
+  return t(`teamOpt.kqm.calc.option.${label.replace(/\W+/g, '_')}`, label)
 }

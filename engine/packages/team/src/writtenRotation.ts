@@ -1,15 +1,11 @@
-import type {
-  CritContextReader,
-  RotationEnergy,
-} from '@genshin-optimizer/engine/energy'
+import type { CritContextReader } from '@genshin-optimizer/engine/energy'
 import {
   burstCycle,
+  cadenceStart,
   everyNthBursts,
   type FrameData,
   firstRotations,
   frameOverrides,
-  isSacrificialWeapon,
-  keptRotations,
   kitModels,
   lastRotation,
   MAX_LOOPS,
@@ -23,13 +19,15 @@ import {
   type RotationTimingSettings,
   rotationAttacks,
   rotationSamples,
+  rotationWaits,
   type SimBuffOwner,
-  type SimGear,
   type SimulationResult,
   STEADY_COUNTED,
   STEADY_REPEATS,
   simulateRotationSamples,
   simulateRotationSamplesAsync,
+  type TeamGear,
+  WornGear,
 } from '@genshin-optimizer/engine/sim'
 import type { CharacterKey, GenderKey } from '@genshin-optimizer/gi/consts'
 import type {
@@ -40,53 +38,20 @@ import type {
   TeamOptKqm,
 } from '@genshin-optimizer/gi/db'
 import { getCharEle } from '@genshin-optimizer/gi/stats'
+import { buildConditionals } from './buildConditionals'
 import type { TeamDataOverrides } from './data'
 import type { TeamOptMember } from './members'
-import { rotationCalculation } from './rotationCalculation'
+import { memberCharacter } from './members'
+import { isRotationBuff } from './rotationBuffs'
+import { rotationCalculation, rotationTalents } from './rotationCalculation'
+import { rotationPace } from './rotationPace'
 import { teamRuleConditionals } from './ruleConditionals'
-import { tabEnemyFreezeImmune, tabEnemyInnateAura } from './teamEnemy'
-
-/** The written rotation played for KQM builds: each member's attacks per rotation */
-export interface KqmPlayed {
-  attacks: TeamOpt['attacks']
-  /** Seconds per rotation, rounded to 0.1 s for display and saved settings (absent: the team's rotation time) */
-  rotationTime?: number
-  /** Exact seconds per rotation (unrounded, for rotation search DPS without 0.1 s step noise) */
-  exactTime?: number
-  energy?: RotationEnergy
-  /** The same rotation's pace with Sacrificial resets disabled, when applicable. */
-  energyRotationTime?: number
-  /** What each rotation waits for to be ready, seconds */
-  stalls?: { label: string; seconds: number }[]
-  /**
-   * Seconds each member is on the field a rotation, as played with the builds' weapons (the ER
-   * calculator's field time is from the play without Sacrificial resets, `energyRotationTime`)
-   */
-  fieldTime?: Partial<Record<CharacterKey, number>>
-}
-
-/**
- * What a KQM replay plays the rotation with: the KQM constellations, the builds' weapons and sets
- * (none before any build is found), and the builds' calculation data (for stats and heals the
- * simulation reads)
- */
-export interface KqmReplayInput {
-  constellations: Partial<Record<CharacterKey, number>>
-  gear: Partial<Record<CharacterKey, SimGear>>
-  overrides: TeamDataOverrides
-  /**
-   * The stats the play reads, kept across plays with these same builds (a rotation search's);
-   * absent: read anew
-   */
-  calculate?: RotationCalculation
-  /** Given the counted play and the rotations it holds, for a caller that reads more of it */
-  onPlay?: (sim: SimulationResult, rotations: number) => void
-  /**
-   * The Burst cadence to play (`measuredEnergy` measuring one); absent: the tab's Automatic ER
-   * cadence (`kqmBurstEvery`, `teamBurstEvery`)
-   */
-  burstEvery?: Partial<Record<CharacterKey, number>>
-}
+import {
+  tabEnemyFreezeImmune,
+  tabEnemyInnateAura,
+  tabStartHp,
+  tabStartsWithoutEnergy,
+} from './teamEnemy'
 
 /*
  * A written rotation played as the writer, Team optimize and KQM play it (from its text and
@@ -106,41 +71,20 @@ function burstEveryOf(
   calculator: TeamOpt['energyCalculator'] | undefined
 ) {
   if (energySource !== 'calculator' || !calculator) return undefined
+  const trace = calculator.timeline?.rotation ?? calculator.timeline?.opening
+  const traceCadence = trace?.cadence
+  const pending = new Set(trace?.pendingOptional)
   const every = Object.fromEntries(
     Object.entries(calculator.members).map(([k, m]) => {
-      const n = m?.burstEvery ?? 1
+      const key = k as CharacterKey
+      const n =
+        m?.edited?.includes('burstEvery') || pending.has(key)
+          ? (m?.burstEvery ?? 1)
+          : (traceCadence?.[key] ?? m?.burstEvery ?? 1)
       return [k, Math.round(n) <= MAX_LOOPS ? n : 1]
     })
   ) as Partial<Record<CharacterKey, number>>
   return Object.values(every).some((n) => n !== 1) ? every : undefined
-}
-
-/**
- * A cadence the ER calculator counts per counted rotation, in the written rotation's copies
- * (`share` of them: an opener counted from the start is one of the rotations, not a copy; a "Q?"
- * every 2nd of First 4 is every 2.7th counted rotation, still every 2nd of its 3 copies)
- */
-const inCopies = (
-  burstEvery: Partial<Record<CharacterKey, number>>,
-  share: number
-) =>
-  Object.fromEntries(
-    Object.entries(burstEvery).map(([k, n]) => [k, (n ?? 1) * share])
-  ) as Partial<Record<CharacterKey, number>>
-
-/**
- * The written rotation's copies per counted rotation: below 1 when the opener, counted from the
- * start, is one of the counted rotations (`inCopies`). A cadence the ER calculator counts per
- * counted rotation, times this, is how often the written rotation plays the Burst.
- */
-export function writtenCopyShare(
-  timing: RotationTimingSettings,
-  hasOpener: boolean
-) {
-  const first = firstRotations(timing)
-  return hasOpener && first && first > 1 && openerIsCounted(timing)
-    ? (first - 1) / first
-    : 1
 }
 
 /** KQM theorycrafting's Automatic ER Burst cadence per member */
@@ -163,16 +107,7 @@ export const parseTiming = (raw: string | null): RotationTimingSettings => {
   }
   return { edits: {} }
 }
-/** The saved frame data (none: the defaults) */
-export const parseFrameData = (raw: string | null): FrameData => {
-  try {
-    const v = JSON.parse(raw ?? '')
-    if (v && typeof v === 'object') return v
-  } catch {
-    // (none saved)
-  }
-  return {}
-}
+export { parseFrameData } from './frameData'
 
 /** The team as its members' own builds play it: constellations, elements, weapons and sets */
 export function simTeamOf(members: TeamOptMember[], database: ArtCharDatabase) {
@@ -182,10 +117,7 @@ export function simTeamOf(members: TeamOptMember[], database: ArtCharDatabase) {
     constellations: Object.fromEntries(
       members.map((m) => [
         m.characterKey,
-        (m.isTc
-          ? database.buildTcs.get(m.loadoutDatum.buildTcId)?.character
-              ?.constellation
-          : database.chars.get(m.characterKey)?.constellation) ?? 0,
+        memberCharacter(database, m)?.constellation ?? 0,
       ])
     ),
     elements: Object.fromEntries(keys.map((k) => [k, getCharEle(k)])) as never,
@@ -218,7 +150,7 @@ export type SimTeam = {
   members: CharacterKey[]
   constellations: Partial<Record<CharacterKey, number>>
   elements: ReturnType<typeof simTeamOf>['elements']
-  gear: Partial<Record<CharacterKey, SimGear>>
+  gear: TeamGear
 }
 
 /** Automatic opener when only a repeat was written. */
@@ -260,10 +192,11 @@ function withoutOpeningBursts(steps: RotationStep[]): RotationStep[] {
 }
 
 /**
- * The written rotation played frame by frame: its steps, the simulation and each member's attacks
- * (only the buff states that differ from the members' own settings go on the attacks)
+ * What the written rotation is played with, frame by frame, and what is read off its play
+ * (`finish`): its steps, the simulation and each member's attacks (only the buff states that differ
+ * from the members' own settings go on the attacks)
  */
-function prepareWritten({
+export function prepareWritten({
   text,
   opener,
   timing,
@@ -280,19 +213,25 @@ function prepareWritten({
   samples,
   calculation,
   calculate,
+  buildConditionals: switches,
   current,
   kqm,
   auraTimeline,
   freezeImmune,
   innateAura,
+  zeroEnergy,
   burstEvery,
   withoutBursts,
   startingEmpty,
   timelineOnly,
+  recordMeters,
   sacrificial = true,
+  worn,
   energyWaits,
   energySkills,
   energySkips,
+  batch,
+  firstSample,
 }: {
   /** The KQM tab's: its own switches are the states where no attack sets one (`current` absent) */
   kqm?: boolean
@@ -302,6 +241,11 @@ function prepareWritten({
   startingEmpty?: 'first' | 'checks'
   /** Only shown on a timeline: no attacks worked out */
   timelineOnly?: boolean
+  recordMeters?: boolean
+  /** Half of the samples (`RotationSampleOptions.batch`) */
+  batch?: 0 | 1
+  /** Only the first of the samples (`RotationSampleOptions.firstOnly`) */
+  firstSample?: boolean
   /** Replay with Composed disabled for an ER target that does not rely on resets. */
   sacrificial?: boolean
   /** Bursts waiting for their Energy (`SimulationRequest.energyWaits`, `replayWithEnergy`) */
@@ -316,6 +260,10 @@ function prepareWritten({
   freezeImmune?: boolean
   /** The enemy's own element (default: the tab's enemy's, `tabEnemyInnateAura`); null: none */
   innateAura?: InnateAura | null
+  /** The fight starts with no Energy (default: as the tab's enemy is, `tabStartsWithoutEnergy`) */
+  zeroEnergy?: boolean
+  /** Whether its Energy has the CRIT contexts Favonius chances come from (`writtenEnergy`) */
+  critContexts?: boolean
   /**
    * Members that use their Burst only every Nth rotation (KQM's ER calculator): the written
    * rotation is played N in a row with their Burst in one of them (`loops` in the result)
@@ -326,6 +274,8 @@ function prepareWritten({
   timing: RotationTimingSettings
   frameData: FrameData
   team: SimTeam
+  /** The team's gear as the play asks about it, for a caller that reads what it asked */
+  worn?: WornGear
   names: RotationMember[]
   members: TeamOptMember[]
   database: ArtCharDatabase
@@ -349,13 +299,15 @@ function prepareWritten({
    * A conditional's state where no attack sets it (default: the member's or team's own): the
    * buff states an attack carries are the ones that differ from it
    */
+  buildConditionals?: TeamDataOverrides
   current?: (owner: SimBuffOwner, path: string[]) => string | undefined
 }) {
   if (!text.trim()) return undefined
-  const rotation = parseRotation(text, names)
+  // (with each Charged Attack's place, for the writer's fix to one that can't be played there)
+  const rotation = parseRotation(text, names, true)
   // the opener: the first rotation (counted from the start; else a setup before the loop)
   if (opener.trim()) {
-    const parsed = parseRotation(opener, names)
+    const parsed = parseRotation(opener, names, true)
     rotation.opener = parsed.steps
     rotation.warnings.push(...parsed.warnings.map(openerWarning))
   }
@@ -366,7 +318,14 @@ function prepareWritten({
     rotation.steps = withoutOpeningBursts(rotation.steps)
     if (rotation.opener) rotation.opener = withoutOpeningBursts(rotation.opener)
   }
-  if (startingEmpty && !rotation.opener?.length)
+  const emptyStart =
+    zeroEnergy ??
+    (!!startingEmpty || tabStartsWithoutEnergy(database, teamId, kqm))
+  // (counted from the start with no Energy, the first rotation has no Bursts to deal damage with
+  // either)
+  const firstEmpty =
+    !startingEmpty && emptyStart && firstRotations(timing) !== undefined
+  if ((startingEmpty || firstEmpty) && !rotation.opener?.length)
     rotation.opener = withoutOpeningBursts(rotation.steps)
   if (
     !rotation.steps.length ||
@@ -384,7 +343,9 @@ function prepareWritten({
   const openerCounted =
     !!rotation.opener?.length &&
     (startingEmpty === 'first' ||
-      (startingEmpty === 'checks' && !!first && !opener.trim()) ||
+      ((startingEmpty === 'checks' || firstEmpty) &&
+        !!first &&
+        !opener.trim()) ||
       openerIsCounted(timing))
   // (a Burst every Nth rotation: written rotations played as copies, timing edits kept per copy,
   // each copy a rotation: the steady pace's 4, the last 2 counted, a Burst every 3rd or rarer
@@ -405,37 +366,45 @@ function prepareWritten({
       : countCopies
         ? Math.max(0, pace - STEADY_COUNTED) + paceCounted
         : undefined
-  // (from no Energy, counted from the start with no opener written: the first rotation, its
-  // Bursts left out, stands for the counted play's first copy, the copies after it its next ones)
-  const strippedFirst =
-    startingEmpty === 'checks' && !!first && openerCounted && !opener.trim()
   const nth = burstEvery
     ? everyNthBursts(
         rotation,
-        !strippedFirst && copies !== undefined && first && copies < first
-          ? inCopies(burstEvery, copies / first)
-          : burstEvery,
+        burstEvery,
         copies,
-        strippedFirst ? 1 : 0
+        cadenceStart(rotation.opener, emptyStart)
       )
     : undefined
   const edits = frameOverrides(rotation, timing.edits)
   const loops = nth?.loops ?? 1
   /** The written rotations counted from the start */
   const fromStart = first
+  const gear = worn ?? WornGear.of(team.gear)
   const sampleCount = rotationSamples(
     team.members,
     kitModels,
     samples ?? (steady ? 32 : undefined),
-    sacrificial ? team.gear : undefined,
     team.constellations
   )
+  const startHp = tabStartHp(database, teamId, kqm)
+  const tracked = needsRotationCalculation(team.members, gear, startHp)
   const options: Parameters<typeof simulateRotationSamples>[0] = {
     ...team,
-    calculate: needsRotationCalculation(team.members, team.gear)
+    gear,
+    calculate: tracked
       ? (calculate ??
         rotationCalculation(database, teamId, gender, calculation))
       : undefined,
+    // (without the team's stats, the talent levels kits read: Durin's Energy, Raiden's Resolve…)
+    talents: tracked
+      ? undefined
+      : rotationTalents(
+          database,
+          teamId,
+          gender,
+          members,
+          calculation,
+          calculate
+        ),
     rotation: nth?.rotation ?? rotation,
     frameOverrides: nth
       ? Object.fromEntries(
@@ -445,6 +414,8 @@ function prepareWritten({
         )
       : edits,
     swapFrames: timing.swapFrames,
+    playerSkill: timing.playerSkill,
+    noCryoResonance: timing.noCryoResonance,
     frameData,
     repeats:
       first === undefined
@@ -467,26 +438,34 @@ function prepareWritten({
             ? 'last2'
             : keep,
     openerCounted,
-    ...(countCopies && nth && { countCopies: true, keepLast: paceCounted }),
+    ...((countCopies || first !== undefined) &&
+      nth && { countCopies: true, keepLast: paceCounted }),
     // (the first few from no Energy: only the opener can't afford an optional Burst)
     skipOptionalBursts:
-      startingEmpty === 'checks' && first ? 'opener' : !!startingEmpty,
+      (startingEmpty === 'checks' && first) || (!startingEmpty && emptyStart)
+        ? 'opener'
+        : !!startingEmpty,
     auraTimeline,
+    recordMeters,
     sacrificial,
+    batch,
+    firstOnly: firstSample,
     ...(energyWaits && { energyWaits }),
     ...(energySkills && { energySkills }),
     ...(energySkips && { energySkips }),
     freezeImmune: freezeImmune ?? tabEnemyFreezeImmune(database, teamId, kqm),
+    startHp,
     innateAura:
       innateAura === undefined
         ? tabEnemyInnateAura(database, teamId, kqm)
         : (innateAura ?? undefined),
   }
-  return { options, sampleCount, finish }
+  return { options, sampleCount, finish, tracked, rotation }
 
   /**
-   * The play's actions and waits by their step in the written rotation (`index`), as the timeline
-   * and the timing edits read them: the copies `everyNthBursts` plays run on past its last step
+   * The play's actions, waits and what it leaves out by their step in the written rotation
+   * (`index`), as the timeline and the timing edits read them: the copies `everyNthBursts` plays
+   * run on past its last step
    */
   function writtenSteps(sim: SimulationResult): SimulationResult {
     if (!nth) return sim
@@ -496,12 +475,19 @@ function prepareWritten({
       ...sim,
       actions: sim.actions.map(step),
       ...(sim.waits && { waits: sim.waits.map(step) }),
+      ...(sim.leftOut && {
+        leftOut: sim.leftOut.map((o) => ({
+          ...o,
+          actions: o.actions.map(step),
+        })),
+      }),
     }
   }
 
   function finish(played: ReturnType<typeof simulateRotationSamples>) {
     const sim = writtenSteps(played)
     const { current: own, explicitGear } = writtenAttackReader({
+      buildConditionals: switches,
       current,
       kqm,
       database,
@@ -565,55 +551,6 @@ export function simulateWritten(args: WrittenOptions) {
   return finish(simulateRotationSamples(options, sampleCount))
 }
 
-/** The samples `writtenEnergy` plays the whole rotation with */
-const ENERGY_SAMPLES = 4
-
-/**
- * The written rotation played (`simulateWritten`) and, from the same simulation, the whole play
- * `writtenEnergy` tracks its steady pace over (`play`) when the two are one: a steady play (its
- * last two rotations counted) with no Sacrificial Skill resets (the energy's play has none) and no
- * more samples than the energy's. Played kept whole and cut to its counted rotations
- * (`keptRotations`), it is the steady play exactly. Otherwise `play` is undefined.
- */
-export function simulateWrittenWithPlay(args: WrittenOptions): {
-  played: ReturnType<typeof simulateWritten>
-  play?: SimulationResult
-} {
-  const prepared = prepareWritten(args)
-  if (!prepared) return { played: undefined }
-  if (prepared.empty) return { played: prepared.empty }
-  const { options, sampleCount, finish } = prepared
-  const { members, gear, constellations } = args.team
-  // (the rotations played: each copy one when counted so, `countCopies`)
-  const rotations = options.countCopies
-    ? (options.rotation.copies?.length ?? 1)
-    : (options.repeats ?? 1)
-  const kept = options.keepLast ?? 2
-  const shared =
-    options.keep === 'last2' &&
-    rotations >= kept &&
-    rotations >= 2 &&
-    !(
-      args.sacrificial !== false &&
-      members.some((m) => isSacrificialWeapon(gear[m]?.weapon))
-    ) &&
-    sampleCount ===
-      rotationSamples(
-        members,
-        kitModels,
-        ENERGY_SAMPLES,
-        undefined,
-        constellations
-      )
-  if (!shared)
-    return { played: finish(simulateRotationSamples(options, sampleCount)) }
-  const play = simulateRotationSamples(
-    { ...options, keep: 'play' },
-    sampleCount
-  )
-  return { played: finish(keptRotations(play, rotations - kept)), play }
-}
-
 export async function simulateWrittenAsync(
   args: WrittenOptions,
   isCancelled: () => boolean
@@ -650,27 +587,27 @@ export const writtenSeconds = (result: WrittenRotation) =>
       ? result.sim.frames / 60
       : undefined
 /**
- * What the rotation waits for, per rotation as counted (an action not ready in time, or a swap):
- * each wait (its member, its action unless it is a swap, seconds; the longest first) and their
- * sum. Undefined when it waits less than 0.2 s.
+ * What the rotation waits for, per rotation as counted, of those from a fight's start per one
+ * after the first (an action not ready in time, or a swap): each wait (its member, its action
+ * unless it is a swap, seconds, whether for Stamina; the longest first) and their sum. Undefined
+ * when it waits less than 0.2 s.
  */
 export function writtenWaits(result: WrittenRotation) {
   const counted = result.counted
   if (!counted) return undefined
-  const waits = Object.entries(counted.sim.stalls ?? {})
-    .map(([label, frames]) => {
+  const pace = rotationPace(counted.sim, counted.rotations)
+  const waits = (pace?.waits ?? rotationWaits(counted.sim, counted.rotations))
+    .filter((w) => w.seconds >= 0.1)
+    .map((w) => {
       // (`<member> <action>`, or `swap <member>`)
-      const [first, ...rest] = label.split(' ')
+      const [first, ...rest] = w.label.split(' ')
       const swap = first === 'swap'
       return {
-        label,
+        ...w,
         characterKey: (swap ? rest[0] : first) as CharacterKey,
         action: swap ? undefined : rest.join(' '),
-        seconds: frames / 60 / counted.rotations,
       }
     })
-    .filter((w) => w.seconds >= 0.1)
-    .sort((a, b) => b.seconds - a.seconds)
   const seconds = waits.reduce((n, w) => n + w.seconds, 0)
   return seconds >= 0.2 ? { seconds, waits } : undefined
 }
@@ -679,6 +616,7 @@ export function writtenWaits(result: WrittenRotation) {
  * states, else the KQM tab's or the members' own; its energy trace's CRIT contexts take the same
  */
 export function writtenAttackReader({
+  buildConditionals: switches,
   current,
   kqm,
   database,
@@ -686,8 +624,15 @@ export function writtenAttackReader({
   members,
 }: Pick<
   WrittenOptions,
-  'current' | 'kqm' | 'database' | 'teamId' | 'members'
+  'buildConditionals' | 'current' | 'kqm' | 'database' | 'teamId' | 'members'
 >): CritContextReader {
+  if (switches && !current)
+    return {
+      current: buildConditionals(switches, (owner, path) =>
+        ownConditional(database, teamId, members, owner, path)
+      ),
+      explicitGear: false,
+    }
   return {
     current:
       current ??
@@ -702,7 +647,7 @@ export function writtenAttackReader({
     explicitGear: !kqm && !current,
   }
 }
-/** A conditional's state as the member (or the team) has it set */
+/** A conditional's state as the member (or the team) has it set; none for what its rotation times */
 export function ownConditional(
   database: ArtCharDatabase,
   teamId: string,
@@ -710,6 +655,8 @@ export function ownConditional(
   owner: SimBuffOwner,
   path: string[]
 ) {
+  if (isRotationBuff(database.teams.get(teamId)?.teamOpt, { owner, path }))
+    return undefined
   const member = members.find((m) => m.characterKey === owner)
   const conditional = (
     owner === 'team'

@@ -10,6 +10,10 @@ const otherwiseCode = (a: RotationAction): string => {
   return codes.length > 1 ? `/[${codes.join(' ')}]` : `/${codes[0]}`
 }
 
+/** Gaming's Suanni Man Chai walk back ("[man_chai_delay=40]") */
+const manChaiCode = (a: RotationAction): string =>
+  a.manChaiDelay !== undefined ? `[man_chai_delay=${a.manChaiDelay}]` : ''
+
 /** Its written movement ("[movement=4]") */
 const movementCode = (a: RotationAction): string =>
   a.movement !== undefined ? `[movement=${a.movement}]` : ''
@@ -18,9 +22,9 @@ const movementCode = (a: RotationAction): string =>
 export const actionCode = (a: RotationAction): string => {
   switch (a.kind) {
     case 'skill':
-      return `${a.hold ? 'hE' : 'E'}${a.stacks ? `[stacks=${a.stacks}]` : ''}${a.recast ? '[recast]' : ''}${movementCode(a)}${a.assumeReset ? '!' : a.optional ? '?' : ''}${otherwiseCode(a)}`
+      return `${a.hold ? 'hE' : 'E'}${a.stacks ? `[stacks=${a.stacks}]` : ''}${a.recast ? '[recast]' : ''}${a.foresight ? `[foresight=${a.foresight}]` : ''}${movementCode(a)}${a.assumeReset ? '!' : a.optional ? '?' : ''}${otherwiseCode(a)}`
     case 'burst':
-      return `Q${movementCode(a)}${a.optional ? '?' : ''}${otherwiseCode(a)}`
+      return `Q${manChaiCode(a)}${movementCode(a)}${a.optional ? '?' : ''}${otherwiseCode(a)}`
     case 'dash':
       return `D${movementCode(a)}${a.optional ? '?' : ''}${otherwiseCode(a)}`
     default:
@@ -39,7 +43,7 @@ const baseCode = (a: RotationAction): string => {
       // (every setting it has: Chasca's "CA[bullets=4][weakspot]")
       return a.spins
         ? `C${a.spins}${a.final ? 'F' : ''}`
-        : `CA${a.beams ? `[beams=${a.beams}]` : ''}${a.bullets ? `[bullets=${a.bullets}]` : ''}${a.weakspot ? '[weakspot]' : ''}${a.cancel ? '[cancel]' : ''}`
+        : `CA${a.beams ? `[beams=${a.beams}]` : ''}${a.bullets ? `[bullets=${a.bullets}]` : ''}${a.weakspot ? '[weakspot]' : ''}${a.ground ? '[ground]' : ''}${a.cancel ? '[cancel]' : ''}`
     case 'plunge':
       return `${a.height === 'high' ? 'HP' : a.height === 'low' ? 'LP' : 'P'}${
         a.collision
@@ -47,7 +51,7 @@ const baseCode = (a: RotationAction): string => {
             ? '[collision]'
             : `[collision=${a.collision}]`
           : ''
-      }`
+      }${manChaiCode(a)}`
     case 'jump':
       return 'J'
     case 'wait': {

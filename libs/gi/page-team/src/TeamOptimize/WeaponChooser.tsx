@@ -5,6 +5,7 @@ import {
 import { useBoolState } from '@genshin-optimizer/common/react-util'
 import {
   CardThemed,
+  Fold,
   ImgIcon,
   ModalWrapper,
   NumberInputLazy,
@@ -21,6 +22,7 @@ import {
   energyWeaponPerBurst,
   isCalcEnergyWeapon,
   isFavonius,
+  resetEnergyCalcMember,
   updateEnergyCalcMember,
 } from '@genshin-optimizer/engine/energy'
 import type {
@@ -49,6 +51,7 @@ import type {
   TeamOpt,
   TeamOptEnergyCalculator,
   TeamOptEnergyMember,
+  TeamOptEnergyRotationField,
 } from '@genshin-optimizer/gi/db'
 import {
   defaultInitialWeaponKey,
@@ -67,17 +70,22 @@ import type { TeamData } from '@genshin-optimizer/gi/ui'
 import {
   CharacterName,
   LocationName,
+  useGearTip,
   WeaponEditor,
   WeaponName,
   WeaponSelectionModal,
 } from '@genshin-optimizer/gi/ui'
+import { countUse } from '@genshin-optimizer/gi/usage'
 import AddIcon from '@mui/icons-material/Add'
 import ArrowDropDownIcon from '@mui/icons-material/ArrowDropDown'
 import BoltIcon from '@mui/icons-material/Bolt'
 import CalculateOutlinedIcon from '@mui/icons-material/CalculateOutlined'
+import CloseIcon from '@mui/icons-material/Close'
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline'
+import EditOutlinedIcon from '@mui/icons-material/EditOutlined'
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined'
 import RemoveIcon from '@mui/icons-material/Remove'
+import SearchIcon from '@mui/icons-material/Search'
 import WarningAmberRoundedIcon from '@mui/icons-material/WarningAmberRounded'
 import type { SxProps, Theme } from '@mui/material'
 import {
@@ -87,7 +95,6 @@ import {
   Button,
   ButtonBase,
   Checkbox,
-  Collapse,
   Dialog,
   DialogActions,
   DialogContent,
@@ -95,6 +102,7 @@ import {
   IconButton,
   InputAdornment,
   InputBase,
+  Link,
   Menu,
   MenuItem,
   Select,
@@ -111,6 +119,7 @@ import {
   startTransition,
   useCallback,
   useContext,
+  useDeferredValue,
   useEffect,
   useId,
   useMemo,
@@ -129,9 +138,12 @@ import {
 import { type PassiveLine, passiveLines } from './passiveLines'
 import type { TeamEnergy as TeamEnergyHook } from './TeamEnergy'
 import {
+  EmptyLine,
   FieldLabel,
   focusSx,
   hairline,
+  memberName,
+  methodName,
   numSx,
   Pill,
   quickSx,
@@ -150,8 +162,19 @@ export interface WeaponCalcEnergyConfig {
     characterKey: CharacterKey,
     values: Partial<TeamOptEnergyMember>
   ) => void
+  /** A member's inputs given back to the written rotation (absent: no way back from the card) */
+  resetMember?: (
+    characterKey: CharacterKey,
+    fields: readonly TeamOptEnergyRotationField[]
+  ) => void
   onOpenCalculator?: () => void
 }
+
+/** A Favonius weapon's inputs on its card: its triggers a rotation and who catches them */
+const FAVONIUS_FIELDS = [
+  'favoniusProcs',
+  'favoniusCatchBy',
+] as const satisfies readonly TeamOptEnergyRotationField[]
 
 const ER_FILTER_PATH = JSON.stringify(['basic', 'enerRech_'])
 
@@ -159,6 +182,10 @@ export { DEFAULT_WEAPON_MIN_LEVEL, DEFAULT_WEAPON_MIN_RARITY }
 
 /** Weapons shown and enabled by default in Team optimize's chooser: 4★–5★ at level 70 and above */
 export const isDefaultVisibleWeapon = isDefaultTeamOptWeapon
+
+/** Text as a search compares it: case and accents ignored */
+const fold = (s: string) =>
+  s.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase()
 
 /** Effective set of globally excluded weapon ids (explicitly excluded, or hidden-by-default and not included) */
 function effectiveExcludedIds(
@@ -205,25 +232,36 @@ function useTeamWeapons(members: TeamOptMember[]) {
   const database = useDatabase()
   // (subscribed: a weapon added or removed here, or anywhere, shows at once)
   const inventory = useDataManagerValues(database.weapons)
-  return useMemo(() => {
-    const types = [
-      ...new Set(members.map((m) => getCharWeaponType(m.characterKey))),
-    ] as WeaponTypeKey[]
-    return types.map((type) => ({
-      type,
-      members: members.filter(
-        (m) => getCharWeaponType(m.characterKey) === type
-      ),
-      weapons: inventory
-        .filter((w) => getWeaponStat(w.key)?.weaponType === type)
-        .sort(
-          (a, b) =>
-            getWeaponStat(b.key).rarity - getWeaponStat(a.key).rarity ||
-            b.level - a.level ||
-            b.refinement - a.refinement
+  // (kept apart: an inventory change leaves the wielder lists, so the cards it doesn't touch stay)
+  const types = useMemo(
+    () =>
+      (
+        [
+          ...new Set(members.map((m) => getCharWeaponType(m.characterKey))),
+        ] as WeaponTypeKey[]
+      ).map((type) => ({
+        type,
+        members: members.filter(
+          (m) => getCharWeaponType(m.characterKey) === type
         ),
-    }))
-  }, [inventory, members])
+      })),
+    [members]
+  )
+  return useMemo(
+    () =>
+      types.map((group) => ({
+        ...group,
+        weapons: inventory
+          .filter((w) => getWeaponStat(w.key)?.weaponType === group.type)
+          .sort(
+            (a, b) =>
+              getWeaponStat(b.key).rarity - getWeaponStat(a.key).rarity ||
+              b.level - a.level ||
+              b.refinement - a.refinement
+          ),
+      })),
+    [inventory, types]
+  )
 }
 
 /** Whether to choose the members' weapons too, and which ones may be chosen */
@@ -278,7 +316,14 @@ export function WeaponSettings({
           teamOpt.optimizeWeapons && (
             <Tooltip
               arrow
-              title={t('teamOpt.weapons.title', 'Weapons to choose from')}
+              title={
+                allowed
+                  ? t('teamOpt.weapons.title', 'Weapons to choose from')
+                  : t(
+                      'teamOpt.weapons.noneTip',
+                      'No weapon is ticked, so each member keeps its own. Weapons below level 70 and 1–3★ ones are hidden until you show them.'
+                    )
+              }
             >
               <span style={{ display: 'inline-flex' }}>
                 <TileAction
@@ -293,11 +338,16 @@ export function WeaponSettings({
                     'Weapons to choose from'
                   )}
                 >
-                  {t('teamOpt.weapons.count', {
-                    defaultValue: '{{allowed}}/{{total}} weapons',
-                    allowed,
-                    total,
-                  })}
+                  {allowed
+                    ? t('teamOpt.weapons.count', {
+                        defaultValue: '{{allowed}}/{{total}} weapons',
+                        allowed,
+                        total,
+                      })
+                    : t(
+                        'teamOpt.weapons.countNone',
+                        'None ticked: own weapons kept'
+                      )}
                 </TileAction>
               </span>
             </Tooltip>
@@ -364,7 +414,7 @@ function WeaponChooserModal({
   energy?: TeamEnergyHook
   onClose: () => void
 }) {
-  const { t } = useTranslation(['page_team', 'page_weapon'])
+  const { t } = useTranslation(['page_team', 'page_weapon', 'weaponNames_gen'])
   const database = useDatabase()
   const optConfigs = useDataManagerEntries(database.optConfigs)
   // Clicks are kept here and saved once, when the dialog closes (or the page is left): a save
@@ -536,6 +586,17 @@ function WeaponChooserModal({
             values
           )
         }),
+      resetMember: (characterKey, fields) => {
+        const reset = (settings: TeamOptEnergyCalculator) =>
+          resetEnergyCalcMember(settings, characterKey, fields)
+        const energy = latest.current.energy
+        if (energy) energy.setHandSet(reset)
+        else
+          setTeamOpt((o) => {
+            if (o.energyCalculator)
+              o.energyCalculator = reset(o.energyCalculator)
+          })
+      },
       onOpenCalculator: openCalculator,
     }
   }, [
@@ -566,7 +627,7 @@ function WeaponChooserModal({
     )
     return () => cancelAnimationFrame(id)
   }, [])
-  // the quick picks: lit when the ticks are exactly theirs (and for "All", no member restrictions)
+  // the quick picks: lit when the ticks are exactly theirs (and for the "All" ones, no member restrictions)
   const hasRestrictions = (exceptIds: ReadonlySet<string>) =>
     groups.some((g) =>
       g.weapons.some(
@@ -584,6 +645,15 @@ function WeaponChooserModal({
   const defaultWeapons = all.filter(isDefaultTeamOptWeapon)
   const hiddenWeapons = all.filter((w) => !isDefaultTeamOptWeapon(w))
   const hiddenIds = hiddenWeapons.map((w) => w.id)
+  const threeStarIds = new Set(
+    hiddenWeapons
+      .filter(
+        (w) =>
+          getWeaponStat(w.key).rarity === 3 &&
+          w.level >= DEFAULT_WEAPON_MIN_LEVEL
+      )
+      .map((w) => w.id)
+  )
   const defaultBelow5 = defaultWeapons
     .filter((w) => getWeaponStat(w.key).rarity < 5)
     .map((w) => w.id)
@@ -593,15 +663,33 @@ function WeaponChooserModal({
   const picks = [
     {
       key: 'all',
-      label: t('teamOpt.weapons.all', 'All'),
+      label: t('teamOpt.weapons.allFourFive', 'All 4–5★'),
+      tip: t(
+        'teamOpt.weapons.allFourFiveTip',
+        'Every 4–5★ weapon at level 70 and up'
+      ),
       excludedDefaultIds: [] as string[],
+      includedIds: [] as string[],
       effectiveExcludedIds: hiddenIds,
+      clearAll: true,
+    },
+    {
+      key: '3',
+      label: t('teamOpt.weapons.allThreeFive', 'All 3–5★'),
+      tip: t(
+        'teamOpt.weapons.allThreeFiveTip',
+        'Every 3–5★ weapon at level 70 and up'
+      ),
+      excludedDefaultIds: [],
+      includedIds: [...threeStarIds],
+      effectiveExcludedIds: hiddenIds.filter((id) => !threeStarIds.has(id)),
       clearAll: true,
     },
     {
       key: '5',
       label: t('teamOpt.weapons.fiveStar', 'Only 5★'),
       excludedDefaultIds: defaultBelow5,
+      includedIds: [],
       effectiveExcludedIds: [...hiddenIds, ...defaultBelow5],
       clearAll: false,
     },
@@ -609,6 +697,7 @@ function WeaponChooserModal({
       key: '80',
       label: t('teamOpt.weapons.leveled', 'Level 80 and up'),
       excludedDefaultIds: defaultBelow80,
+      includedIds: [],
       effectiveExcludedIds: [...hiddenIds, ...defaultBelow80],
       clearAll: false,
     },
@@ -617,6 +706,7 @@ function WeaponChooserModal({
       key: 'none',
       label: t('teamOpt.weapons.pickNone', 'None'),
       excludedDefaultIds: defaultWeapons.map((w) => w.id),
+      includedIds: [],
       effectiveExcludedIds: all.map((w) => w.id),
       clearAll: true,
     },
@@ -636,24 +726,88 @@ function WeaponChooserModal({
   const collapsedHiddenCount = hiddenWeapons.filter(
     (w) => !includedSet.has(w.id)
   ).length
+  // Typing only updates the field: the list follows the deferred query, in the background
+  const [search, setSearch] = useState('')
+  const query = useDeferredValue(search).trim()
+  const words = useMemo(() => fold(query).split(/\s+/).filter(Boolean), [query])
+  const searchText = useMemo(
+    () =>
+      new Map(
+        groups.flatMap((g) =>
+          g.weapons.map((w) => [
+            w.id,
+            fold(`${t(`weaponNames_gen:${w.key}`, w.key)} ${w.key}`),
+          ])
+        )
+      ),
+    [groups, t]
+  )
+  // A weapon added here is ticked (a 1–3★ or low one too, so it shows) and its card lit a moment;
+  // a search it doesn't match is cleared
+  const [justAdded, setJustAdded] = useState<string>()
+  const bringIntoView = (weapon: ICachedWeapon, tick: boolean) => {
+    if (tick && !isDefaultTeamOptWeapon(weapon))
+      update((o) => enableWeaponIn(o, weapon))
+    const text = fold(
+      `${t(`weaponNames_gen:${weapon.key}`, weapon.key)} ${weapon.key}`
+    )
+    if (!words.every((word) => text.includes(word))) setSearch('')
+    setJustAdded(weapon.id)
+  }
+  const onAdded = (weaponId: string) => {
+    const weapon = database.weapons.get(weaponId)
+    if (weapon) bringIntoView(weapon, true)
+  }
+  // The weapon being edited, as it was. Its editor is the dialog's, not its card's: a weapon taken
+  // below level 70 leaves the list. A ticked one stays ticked, so it is back once the editor closes.
+  const [editing, setEditing] = useState<{
+    weapon: ICachedWeapon
+    ticked: boolean
+  }>()
+  const onEdited = () => {
+    setEditing(undefined)
+    const weapon = editing && database.weapons.get(editing.weapon.id)
+    // (gone if deleted in its editor)
+    if (weapon && weapon !== editing.weapon)
+      bringIntoView(weapon, editing.ticked)
+  }
+  useEffect(() => {
+    if (!justAdded) return undefined
+    const id = setTimeout(() => setJustAdded(undefined), 2000)
+    return () => clearTimeout(id)
+  }, [justAdded])
+  // a search finds every weapon of the type, hidden ones too; counts and warnings keep the whole pool
   const visibleGroups = useMemo(
     () =>
-      groups.map((g) => ({
-        ...g,
-        visibleWeapons: showHidden
+      groups.map((g) => {
+        const visibleWeapons = showHidden
           ? g.weapons
           : g.weapons.filter(
               (w) => isDefaultTeamOptWeapon(w) || includedSet.has(w.id)
-            ),
-      })),
-    [groups, showHidden, includedSet]
+            )
+        return {
+          ...g,
+          visibleWeapons,
+          shownWeapons: words.length
+            ? g.weapons.filter((w) => {
+                const text = searchText.get(w.id) ?? ''
+                return words.every((word) => text.includes(word))
+              })
+            : visibleWeapons,
+        }
+      }),
+    [groups, showHidden, includedSet, words, searchText]
   )
   const visibleTotal = visibleGroups.reduce(
     (n, g) => n + g.visibleWeapons.length,
     0
   )
+  const shownTotal = visibleGroups.reduce(
+    (n, g) => n + g.shownWeapons.length,
+    0
+  )
   // (rows come in batches: the first screenful at once, the rest a batch per frame)
-  const shown = useBatches(ready ? visibleTotal : 0, 24, 12)
+  const shown = useBatches(ready ? shownTotal : 0, 24, 12, words.join(' '))
   let left = shown
   return (
     <ModalWrapper
@@ -670,11 +824,11 @@ function WeaponChooserModal({
             calcEnergy
               ? t(
                   'teamOpt.weapons.descCalc',
-                  'Each member tries the ticked weapons allowed for them, along with their artifacts. A passive counts only when it is on for that character. ER is calculated per weapon by the ER calculator: click ⚡ on Favonius or an energy weapon to view its savings or adjust its triggers.'
+                  'Each member tries the ticked weapons allowed for them, along with their artifacts. Passives don’t need switching on: each is set automatically for the rotation and team, and a written rotation times the ones it triggers (Thrilling Tales when its wielder switches out). A switch sets an untimed passive by hand. ER is calculated per weapon by the ER calculator: click ⚡ on Favonius or an energy weapon to view its savings or adjust its triggers.'
                 )
               : t(
                   'teamOpt.weapons.desc',
-                  'Each member tries the ticked weapons allowed for them, along with their artifacts. A passive counts only when it is on for that character. An energy weapon in the team lowers each member’s Energy Recharge requirement by what you set for them: click ⚡ on it.'
+                  'Each member tries the ticked weapons allowed for them, along with their artifacts. Passives don’t need switching on: each is set automatically for the rotation and team, and a written rotation times the ones it triggers (Thrilling Tales when its wielder switches out). A switch sets an untimed passive by hand. An energy weapon in the team lowers each member’s Energy Recharge requirement by what you set for them: click ⚡ on it.'
                 )
           }
           actions={
@@ -699,14 +853,16 @@ function WeaponChooserModal({
             borderBottom: hairline,
           }}
         >
+          <WeaponSearch value={search} onChange={setSearch} />
           {picks.map((p) => (
             <Pill
               key={p.key}
-              selected={sameAs(p.effectiveExcludedIds, p.key === 'all')}
+              selected={sameAs(p.effectiveExcludedIds, p.clearAll)}
+              tip={p.tip}
               onClick={() =>
                 setSelection(
                   p.excludedDefaultIds,
-                  [],
+                  p.includedIds,
                   p.clearAll ? all.map((w) => w.id) : undefined
                 )
               }
@@ -736,11 +892,12 @@ function WeaponChooserModal({
                 >
                   {showHidden
                     ? t('teamOpt.weapons.showingHidden', {
-                        defaultValue: 'Showing < Lv. 70 & 1–3★ ({{count}})',
+                        defaultValue:
+                          'Showing 1–3★ & under level 70 ({{count}})',
                         count: defaultHiddenCount,
                       })
                     : t('teamOpt.weapons.showHidden', {
-                        defaultValue: 'Show < Lv. 70 & 1–3★ ({{count}})',
+                        defaultValue: 'Show 1–3★ & under level 70 ({{count}})',
                         count: collapsedHiddenCount,
                       })}
                 </Pill>
@@ -788,17 +945,7 @@ function WeaponChooserModal({
             </Box>
           )}
         </Box>
-        <Box
-          sx={{
-            px: { xs: 1.5, sm: 2.5 },
-            py: 2,
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 3,
-            maxHeight: { xs: 'calc(100dvh - 170px)', sm: '70vh' },
-            overflowY: 'auto',
-          }}
-        >
+        <WeaponTips>
           {!ready &&
             visibleGroups.map((group) => (
               <Box key={group.type}>
@@ -819,9 +966,10 @@ function WeaponChooserModal({
             visibleGroups.map((group) => {
               const visible = Math.max(
                 0,
-                Math.min(group.visibleWeapons.length, left)
+                Math.min(group.shownWeapons.length, left)
               )
-              left -= group.visibleWeapons.length
+              left -= group.shownWeapons.length
+              if (words.length && !group.shownWeapons.length) return null
               const groupDefaults = group.weapons.filter(isDefaultTeamOptWeapon)
               const groupAllowed = group.weapons.filter((w) =>
                 isWeaponTicked(w.id, group.members, excluded, excludedMembers)
@@ -839,7 +987,7 @@ function WeaponChooserModal({
                   key={group.type}
                   type={group.type}
                   members={group.members}
-                  weapons={group.visibleWeapons}
+                  weapons={group.shownWeapons}
                   allWeapons={group.weapons}
                   visible={visible}
                   selectionCounts={{
@@ -851,6 +999,7 @@ function WeaponChooserModal({
                   allSelected={groupAllSelected}
                   note={
                     !showHidden &&
+                    !words.length &&
                     group.visibleWeapons.length === 0 &&
                     group.weapons.length > 0 ? (
                       <Box
@@ -933,12 +1082,114 @@ function WeaponChooserModal({
                     `page_weapon:weaponType.${group.type}`,
                     group.type
                   )}
+                  onAdded={onAdded}
+                  onEdit={(weapon, ticked) => setEditing({ weapon, ticked })}
+                  justAdded={justAdded}
                 />
               )
             })}
-        </Box>
+          {ready && words.length > 0 && !shownTotal && (
+            <EmptyLine>
+              {t('teamOpt.weapons.noMatch', {
+                defaultValue: 'No weapon matches “{{query}}”',
+                query,
+              })}
+            </EmptyLine>
+          )}
+        </WeaponTips>
+        {editing && (
+          <Suspense fallback={false}>
+            <WeaponEditor
+              weaponId={editing.weapon.id}
+              footer
+              onClose={onEdited}
+            />
+          </Suspense>
+        )}
       </CardThemed>
     </ModalWrapper>
+  )
+}
+
+/**
+ * The dialog's scrolling list, with all about a weapon over its picture or name (a component of its
+ * own: the tooltip redraws none of the cards)
+ */
+function WeaponTips({ children }: { children: ReactNode }) {
+  const { on, element } = useGearTip()
+  return (
+    <Box
+      {...on}
+      sx={{
+        px: { xs: 1.5, sm: 2.5 },
+        py: 2,
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 3,
+        maxHeight: { xs: 'calc(100dvh - 240px)', sm: '70vh' },
+        overflowY: 'auto',
+      }}
+    >
+      {children}
+      {element}
+    </Box>
+  )
+}
+
+/** Finds weapons by name (Escape clears it first, then closes the dialog) */
+function WeaponSearch({
+  value,
+  onChange,
+}: {
+  value: string
+  onChange: (value: string) => void
+}) {
+  const { t } = useTranslation('page_team')
+  const label = t('teamOpt.weapons.search', 'Search weapons')
+  return (
+    <InputBase
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' && value) {
+          e.stopPropagation()
+          onChange('')
+        }
+      }}
+      placeholder={label}
+      inputProps={{ 'aria-label': label }}
+      startAdornment={
+        <SearchIcon sx={{ fontSize: 18, color: 'text.secondary', mr: 0.75 }} />
+      }
+      endAdornment={
+        value ? (
+          <InputAdornment position="end">
+            <IconButton
+              size="small"
+              aria-label={t('teamOpt.weapons.clearSearch', 'Clear search')}
+              onClick={() => onChange('')}
+              sx={{ p: 0.25, ...quickSx, ...focusSx }}
+            >
+              <CloseIcon sx={{ fontSize: 16 }} />
+            </IconButton>
+          </InputAdornment>
+        ) : undefined
+      }
+      sx={{
+        width: { xs: '100%', sm: 220 },
+        height: 30,
+        pl: 1.25,
+        pr: 0.5,
+        borderRadius: tokens.radius.pill,
+        bgcolor: tokens.inset,
+        boxShadow: `inset 0 0 0 1px ${tokens.hairlineStrong}`,
+        fontSize: 13.5,
+        ...quickSx,
+        '&.Mui-focused': {
+          boxShadow: `inset 0 0 0 1px ${alpha(tokens.gold, 0.7)}`,
+        },
+      }}
+    />
   )
 }
 
@@ -982,7 +1233,16 @@ export function WeaponGroup({
   visible,
   selectionCounts,
   allSelected,
+  onAdded,
+  onEdit,
+  justAdded,
 }: {
+  /** A weapon was added from the group's Add (its editor closed) */
+  onAdded?: (weaponId: string) => void
+  /** Opens a weapon's editor (absent: its card has no Edit) */
+  onEdit?: (weapon: ICachedWeapon, ticked: boolean) => void
+  /** The weapon just added: its card is brought into view and lit */
+  justAdded?: string
   /** Fewer ticked than this shows `tooFew` (default: one per member, KQM's one) */
   minTicked?: number
   /** A line under the header */
@@ -1187,7 +1447,7 @@ export function WeaponGroup({
             total: selectionCounts?.total ?? pool.length,
           })}
         </Typography>
-        {!virtual && <AddWeaponButton type={type} />}
+        {!virtual && <AddWeaponButton type={type} onAdded={onAdded} />}
       </Box>
       {note && (
         <Box sx={{ ...typo.label, fontWeight: 400, mb: 1.5 }}>{note}</Box>
@@ -1239,40 +1499,45 @@ export function WeaponGroup({
       )}
       <Box sx={rowGridSx}>
         {(visible === undefined ? weapons : weapons.slice(0, visible)).map(
-          (weapon) => (
-            <WeaponRow
-              key={weapon.id}
-              weapon={weapon}
-              allowed={isWeaponTicked(
-                weapon.id,
-                members,
-                excluded,
-                excludedMembers
-              )}
-              excludedFor={excludedMembers?.[weapon.id]}
-              lockedMembers={lockedMembers}
-              onToggle={() => onToggle(weapon)}
-              onToggleMember={
-                onToggleMember &&
-                ((ck: CharacterKey) => onToggleMember(weapon, ck))
-              }
-              wielders={members}
-              teamData={teamData}
-              teamMembers={teamMembers}
-              energy={weaponEnergy[weapon.id]}
-              setEnergy={(characterKey, value) =>
-                setWeaponEnergy(weapon.id, characterKey, value)
-              }
-              memberMinEr={memberMinEr}
-              calcEnergy={calcEnergy}
-              onOpenCalculator={onOpenCalculator}
-              virtual={virtual}
-              source={sourceOf?.(weapon)}
-              onRefinement={
-                onRefinement && ((r: number) => onRefinement(weapon, r))
-              }
-            />
-          )
+          (weapon) => {
+            const allowed = isWeaponTicked(
+              weapon.id,
+              members,
+              excluded,
+              excludedMembers
+            )
+            return (
+              <WeaponRow
+                key={weapon.id}
+                weapon={weapon}
+                allowed={allowed}
+                onEdit={onEdit && (() => onEdit(weapon, allowed))}
+                excludedFor={excludedMembers?.[weapon.id]}
+                lockedMembers={lockedMembers}
+                onToggle={() => onToggle(weapon)}
+                onToggleMember={
+                  onToggleMember &&
+                  ((ck: CharacterKey) => onToggleMember(weapon, ck))
+                }
+                wielders={members}
+                teamData={teamData}
+                teamMembers={teamMembers}
+                energy={weaponEnergy[weapon.id]}
+                setEnergy={(characterKey, value) =>
+                  setWeaponEnergy(weapon.id, characterKey, value)
+                }
+                memberMinEr={memberMinEr}
+                calcEnergy={calcEnergy}
+                onOpenCalculator={onOpenCalculator}
+                virtual={virtual}
+                source={sourceOf?.(weapon)}
+                onRefinement={
+                  onRefinement && ((r: number) => onRefinement(weapon, r))
+                }
+                justAdded={weapon.id === justAdded}
+              />
+            )
+          }
         )}
       </Box>
     </Box>
@@ -1329,8 +1594,14 @@ function WeaponRowCard({
   virtual = false,
   source,
   onRefinement,
+  onEdit,
+  justAdded = false,
 }: {
   virtual?: boolean
+  /** Opens its editor */
+  onEdit?: () => void
+  /** Just added from its group's Add: brought into view and lit a moment */
+  justAdded?: boolean
   /** Where it comes from (KQM mode's weapons) */
   source?: ReactNode
   /** Its refinement can be chosen (KQM mode's weapons) */
@@ -1418,10 +1689,34 @@ function WeaponRowCard({
       color: 'text.secondary',
     },
   }
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!justAdded) return
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)')
+    ref.current?.scrollIntoView({
+      block: 'nearest',
+      behavior: reduce?.matches ? 'auto' : 'smooth',
+    })
+  }, [justAdded])
   return (
     <Box
+      ref={ref}
       data-weapon-id={weapon.id}
       sx={(theme) => ({
+        // (comes in softly; the keyframes set only the start, so an unticked card ends dimmed)
+        '@keyframes weaponRowIn': {
+          from: { opacity: 0, transform: 'translateY(4px)' },
+        },
+        // (held while it scrolls into view, then fades)
+        '@keyframes weaponRowAdded': {
+          '0%, 45%': {
+            borderColor: theme.palette.primary.main,
+            boxShadow: `0 0 0 2px ${alpha(theme.palette.primary.main, 0.55)}, 0 0 22px ${alpha(theme.palette.primary.main, 0.3)}`,
+          },
+        },
+        animation: justAdded
+          ? 'weaponRowIn .22s ease-out backwards, weaponRowAdded 1.8s ease-out'
+          : 'weaponRowIn .18s ease-out backwards',
         display: 'flex',
         flexDirection: 'column',
         minWidth: 0,
@@ -1439,7 +1734,11 @@ function WeaponRowCard({
           borderColor: alpha(theme.palette.text.primary, 0.14),
         },
         '&:focus-within': { opacity: 1 },
-        '@media (prefers-reduced-motion: reduce)': { transition: 'none' },
+        '@media (prefers-reduced-motion: reduce)': {
+          transition: 'none',
+          animation: 'none',
+          ...(justAdded && { borderColor: theme.palette.primary.main }),
+        },
       })}
     >
       <Box
@@ -1464,6 +1763,7 @@ function WeaponRowCard({
           component="img"
           src={weaponAsset(weapon.key, weapon.ascension >= 2)}
           alt=""
+          data-tip-weapon={weapon.id}
           onClick={onToggle}
           className={`grad-${rarity}star`}
           sx={{
@@ -1477,12 +1777,15 @@ function WeaponRowCard({
         <Box sx={{ minWidth: 0, flexGrow: 1 }}>
           <Typography
             id={nameId}
+            data-tip-weapon={weapon.id}
             onClick={onToggle}
             sx={{
               fontSize: 14,
               fontWeight: 600,
               lineHeight: 1.35,
-              minWidth: 0,
+              // (as wide as its text: the hover card is over the name, not the row)
+              width: 'fit-content',
+              maxWidth: '100%',
               cursor: 'pointer',
             }}
             noWrap
@@ -1567,12 +1870,33 @@ function WeaponRowCard({
               ))}
             {weapon.location && !virtual && (
               <>
-                <span>·</span>
+                <Box
+                  component="span"
+                  sx={{ display: { xs: 'none', sm: 'inline' } }}
+                >
+                  ·
+                </Box>
                 <WielderButton weapon={weapon} />
               </>
             )}
           </Box>
         </Box>
+        {onEdit && (
+          <Tooltip arrow title={t('teamOpt.weapons.edit', 'Edit')}>
+            <IconButton
+              size="small"
+              onClick={onEdit}
+              aria-label={t('teamOpt.weapons.editLabel', 'Edit weapon')}
+              sx={{
+                ...rowIcon,
+                mr: { xs: -1, sm: 0 },
+                '&:hover': { color: 'text.primary' },
+              }}
+            >
+              <EditOutlinedIcon sx={{ fontSize: 18 }} />
+            </IconButton>
+          </Tooltip>
+        )}
         {!virtual && <RemoveWeaponButton weapon={weapon} iconSx={rowIcon} />}
         {!calcEnergy && !isEnergy && (
           <Tooltip
@@ -1657,9 +1981,17 @@ function WeaponRowCard({
           passives={passives}
           wielders={wielders}
           teamData={teamData}
+          none={
+            (calcEnergy ? isCalcWeapon : isEnergyWeapon(weapon.key))
+              ? t(
+                  'teamOpt.weapons.energyPassive',
+                  'Its passive gives Energy: see ⚡'
+                )
+              : undefined
+          }
         />
       </Box>
-      <Collapse in={energyOpen} timeout={180} unmountOnExit>
+      <Fold in={energyOpen} unmountOnExit>
         <Box sx={{ px: 1.5, py: 1, borderTop: hairline }}>
           {calcEnergy && isCalcWeapon ? (
             <CalcWeaponEnergy
@@ -1679,7 +2011,7 @@ function WeaponRowCard({
             />
           )}
         </Box>
-      </Collapse>
+      </Fold>
     </Box>
   )
 }
@@ -1704,10 +2036,7 @@ function UsableAvatarToggle({
     'weaponNames_gen',
   ])
   const { gender } = useDBMeta()
-  const charLabel = t(
-    `charNames_gen:${member.characterKey}`,
-    member.characterKey
-  )
+  const charLabel = memberName(t, member.characterKey, gender)
   const weaponLabel = t(`weaponNames_gen:${weaponKey}`, weaponKey)
   return (
     <SuspenseTooltip
@@ -1804,6 +2133,7 @@ function CalcEnergyTag({
   const anyTriggers = wielders.some((m) => triggersOf(m.characterKey) > 0)
   const singleChanges =
     impacts.length === 1 ? (impacts[0]?.impact?.changes ?? []) : []
+  const timed = impacts.find(({ impact }) => impact)?.impact?.timed
   const warnZero = allowed && !perBurst && !anyTriggers
   const tooltip = (
     <Box sx={{ py: 0.25 }}>
@@ -1812,6 +2142,7 @@ function CalcEnergyTag({
           'teamOpt.weapons.calcEnergyTitle',
           'Calculated by the ER calculator'
         )}
+        {timed !== undefined && ` · ${methodName(t, timed)}`}
       </Typography>
       {impacts.map(({ member, impact }) => (
         <Typography
@@ -1826,7 +2157,7 @@ function CalcEnergyTag({
             ? impact.changes
                 .map(
                   ({ characterKey: ck, to, diff }) =>
-                    `${t(`charNames_gen:${ck}`, ck)} ${to}% (−${diff}%)`
+                    `${memberName(t, ck, gender)} ${to}% (−${diff}%)`
                 )
                 .join(', ')
             : !perBurst && triggersOf(member.characterKey) <= 0
@@ -1918,7 +2249,7 @@ function CalcWeaponEnergy({
   const { gender } = useDBMeta()
   const fav = isFavonius(weapon.key)
   const perBurst = energyWeaponPerBurst(weapon.key)
-  const { calculator, updateMember, onOpenCalculator } = calcEnergy
+  const { calculator, updateMember, resetMember, onOpenCalculator } = calcEnergy
   const impactByKey = new Map(
     impacts.map((x) => [x.member.characterKey, x.impact])
   )
@@ -1981,6 +2312,9 @@ function CalcWeaponEnergy({
               )
             : []
         const sharesTotal = caughtShares.reduce((s, [, v]) => s + (v ?? 0), 0)
+        const handSet =
+          fav &&
+          FAVONIUS_FIELDS.some((field) => calcMember.edited?.includes(field))
         return (
           <Box
             key={ck}
@@ -2021,7 +2355,7 @@ function CalcWeaponEnergy({
                   value={triggers}
                   ariaLabel={t('teamOpt.weapons.triggersAria', {
                     defaultValue: '{{character}} triggers per rotation',
-                    character: ck,
+                    character: memberName(t, ck, gender),
                   })}
                   onChange={(next) => {
                     if (fav) updateMember(ck, { favoniusProcs: next })
@@ -2031,15 +2365,15 @@ function CalcWeaponEnergy({
               )}
               {fav && (
                 <>
-                  <Typography
-                    sx={{
-                      fontSize: 12,
-                      color: 'text.secondary',
-                      flexShrink: 0,
-                    }}
+                  <FieldLabel
+                    tip={t(
+                      'teamOpt.weapons.favCaughtTip',
+                      'How many times Favonius triggers a rotation (3 particles each), and who is on the field to catch them.'
+                    )}
+                    sx={{ fontSize: 12, flexShrink: 0 }}
                   >
                     {t('teamOpt.kqm.calc.caughtBy', 'caught by')}
-                  </Typography>
+                  </FieldLabel>
                   <Select
                     size="small"
                     value={calcMember.favoniusCatchBy ?? ck}
@@ -2049,7 +2383,7 @@ function CalcWeaponEnergy({
                       })
                     }
                     inputProps={{
-                      'aria-label': `${ck}: ${t('teamOpt.kqm.calc.favCatcher', 'Favonius catcher')}`,
+                      'aria-label': `${memberName(t, ck, gender)}: ${t('teamOpt.kqm.calc.favCatcher', 'Favonius catcher')}`,
                     }}
                     sx={{
                       height: 28,
@@ -2086,6 +2420,31 @@ function CalcWeaponEnergy({
                 </>
               )}
             </Box>
+            {handSet && (
+              <Typography sx={{ fontSize: 11.5, color: 'text.secondary' }}>
+                {t(
+                  'teamOpt.weapons.favHandSet',
+                  'Set by hand: the ER calculator uses the rotation average.'
+                )}
+                {resetMember && (
+                  <>
+                    {' '}
+                    <Link
+                      component="button"
+                      type="button"
+                      onClick={() => resetMember(ck, FAVONIUS_FIELDS)}
+                      sx={{
+                        fontSize: 11.5,
+                        verticalAlign: 'baseline',
+                        ...focusSx,
+                      }}
+                    >
+                      {t('teamOpt.kqm.calc.useRotation', 'Use rotation')}
+                    </Link>
+                  </>
+                )}
+              </Typography>
+            )}
             {caughtShares.length >= 2 && sharesTotal > 0 && (
               <Typography sx={{ fontSize: 11.5, color: 'text.secondary' }}>
                 {t('teamOpt.kqm.calc.asPlayed', {
@@ -2094,7 +2453,7 @@ function CalcWeaponEnergy({
                     .sort((a, b) => (b[1] ?? 0) - (a[1] ?? 0))
                     .map(
                       ([k, v]) =>
-                        `${t(`charNames_gen:${k}`, k)} ${Math.round(((v ?? 0) / sharesTotal) * 100)}%`
+                        `${memberName(t, k as CharacterKey, gender)} ${Math.round(((v ?? 0) / sharesTotal) * 100)}%`
                     )
                     .join(' · '),
                 })}
@@ -2104,33 +2463,36 @@ function CalcWeaponEnergy({
               sx={{ fontSize: 12, color: 'text.secondary', ...numSx }}
             >
               {impact?.changes.length ? (
-                impact.changes.map(
-                  ({ characterKey: rec, from, to, diff }, i) => (
-                    <Fragment key={rec}>
-                      {i > 0 && ' · '}
-                      <Box
-                        component="span"
-                        sx={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: 0.375,
-                        }}
-                      >
-                        <MemberAvatar characterKey={rec} size={14} />
-                        <span>
-                          {from}% →{' '}
-                          <Box
-                            component="span"
-                            sx={{ color: 'text.primary', fontWeight: 600 }}
-                          >
-                            {to}%
-                          </Box>{' '}
-                          (−{diff}%)
-                        </span>
-                      </Box>
-                    </Fragment>
-                  )
-                )
+                <>
+                  {`${methodName(t, impact.timed)}: `}
+                  {impact.changes.map(
+                    ({ characterKey: rec, from, to, diff }, i) => (
+                      <Fragment key={rec}>
+                        {i > 0 && ' · '}
+                        <Box
+                          component="span"
+                          sx={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 0.375,
+                          }}
+                        >
+                          <MemberAvatar characterKey={rec} size={14} />
+                          <span>
+                            {from}% →{' '}
+                            <Box
+                              component="span"
+                              sx={{ color: 'text.primary', fontWeight: 600 }}
+                            >
+                              {to}%
+                            </Box>{' '}
+                            (−{diff}%)
+                          </span>
+                        </Box>
+                      </Fragment>
+                    )
+                  )}
+                </>
               ) : !perBurst && triggers <= 0 ? (
                 <Box component="span" sx={{ color: 'warning.main' }}>
                   {t(
@@ -2515,6 +2877,7 @@ export function PassiveLines({
   passives,
   wielders,
   teamData,
+  none,
 }: {
   /** The weapon's (or artifact set's) key: the passives' paths start with it */
   weaponKey: WeaponKey | string
@@ -2522,6 +2885,8 @@ export function PassiveLines({
   wielders: TeamOptMember[]
   /** Where each member's states that depend on the character are read */
   teamData: TeamData | undefined
+  /** What to say when it has no passive to switch (absent: that it has no passive effects) */
+  none?: string
 }) {
   const lines = useMemo(
     () =>
@@ -2539,7 +2904,7 @@ export function PassiveLines({
       <Typography
         sx={{ fontSize: 13, lineHeight: '32px', color: 'text.disabled' }}
       >
-        {t('teamOpt.weapons.noPassive', 'No passive effects')}
+        {none ?? t('teamOpt.weapons.noPassive', 'No passive effects')}
       </Typography>
     )
   return (
@@ -2766,10 +3131,18 @@ function PassiveAvatarStates({
  * In a weapon type's header: adds a weapon of that type (picked as on the Weapons page), then
  * opens it in the weapon editor for its level and refinement. A new weapon is ticked.
  */
-function AddWeaponButton({ type }: { type: WeaponTypeKey }) {
+function AddWeaponButton({
+  type,
+  onAdded,
+}: {
+  type: WeaponTypeKey
+  onAdded?: (weaponId: string) => void
+}) {
   const { t } = useTranslation('page_team')
   const database = useDatabase()
   const [picking, setPicking] = useState(false)
+  // (the picker is drawn from its first opening on: one per weapon type, mostly never opened)
+  const [opened, setOpened] = useState(false)
   const [editing, setEditing] = useState<string>()
   return (
     <>
@@ -2777,7 +3150,10 @@ function AddWeaponButton({ type }: { type: WeaponTypeKey }) {
         size="small"
         color="inherit"
         variant="outlined"
-        onClick={() => setPicking(true)}
+        onClick={() => {
+          setOpened(true)
+          setPicking(true)
+        }}
         aria-label={t('teamOpt.weapons.add', 'Add')}
         startIcon={<AddIcon sx={{ fontSize: '16px !important' }} />}
         sx={{
@@ -2793,23 +3169,30 @@ function AddWeaponButton({ type }: { type: WeaponTypeKey }) {
       >
         {t('teamOpt.weapons.add', 'Add')}
       </Button>
-      <Suspense fallback={false}>
-        <WeaponSelectionModal
-          show={picking}
-          onHide={() => setPicking(false)}
-          weaponTypeFilter={type}
-          onSelect={(key) => {
-            setPicking(false)
-            setEditing(database.weapons.new(initialWeapon(key)))
-          }}
-        />
-      </Suspense>
+      {opened && (
+        <Suspense fallback={false}>
+          <WeaponSelectionModal
+            show={picking}
+            onHide={() => setPicking(false)}
+            weaponTypeFilter={type}
+            onSelect={(key) => {
+              setPicking(false)
+              setEditing(database.weapons.new(initialWeapon(key)))
+              countUse('add-weapon')
+            }}
+          />
+        </Suspense>
+      )}
       {editing && (
         <Suspense fallback={false}>
           <WeaponEditor
             weaponId={editing}
             footer
-            onClose={() => setEditing(undefined)}
+            onClose={() => {
+              setEditing(undefined)
+              // (unless deleted in its editor)
+              if (database.weapons.get(editing)) onAdded?.(editing)
+            }}
           />
         </Suspense>
       )}
@@ -2834,7 +3217,9 @@ function WielderButton({ weapon }: { weapon: ICachedWeapon }) {
           aria-haspopup="menu"
           aria-expanded={!!anchor}
           sx={(theme) => ({
-            minWidth: 0,
+            // (the name gives way in a full line, the picture stays)
+            minWidth: 44,
+            justifyContent: 'flex-start',
             gap: 0.25,
             pl: 0.5,
             pr: 0.25,

@@ -8,52 +8,15 @@ import {
 } from '@genshin-optimizer/engine/sim'
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import type { RotationEditKinds } from './rotationEdits'
-import { fieldHits } from './rotationEdits'
+import { fieldHits, visitHits } from './rotationEdits'
+import { plungesOf } from './rotationKit'
 import { repeatOf } from './rotationWordParts'
 
 const isBurstWord = (word: string) => /^Q(?![a-z])/i.test(word)
 
-/** The most times a search repeats a group */
-const MOST_REPEATS = 20
-
-/** A main DPS's combos a search tries in place of its repeated one, at the same hits */
-const CARRY_MOTIFS = [
-  ['N1', 'CA', 'D'],
-  ['N2', 'CA', 'D'],
-  ['N3', 'CA', 'D'],
-  ['N4', 'D'],
-  ['N5', 'D'],
-]
-const PLUNGE_MOTIF = ['J', 'HP']
-
 /** Waits tuned by these much: seconds, or frames for a wait written in frames */
 const WAIT_STEPS = [0.2, 0.5, 1]
 const WAIT_FRAME_STEPS = [12, 30, 60]
-
-/**
- * About how long an action takes, seconds: only to repeat another combo about as long as the one
- * it replaces (the search tries once more and once less too)
- */
-function roughSeconds(words: readonly string[]): number {
-  let seconds = 0
-  for (const word of words) {
-    const g = repeatOf(word)
-    if (g) seconds += g.times * roughSeconds(g.motif)
-    else {
-      const normal = /^N([1-6])/i.exec(word)
-      seconds += normal
-        ? 0.35 * Number(normal[1])
-        : /^(CA|C\d*F?|[HL]?P)(?![a-z])/i.test(word)
-          ? 0.8
-          : /^J(?![a-z])/i.test(word)
-            ? 0.5
-            : /^D(?![a-z])/i.test(word)
-              ? 0.35
-              : 0
-    }
-  }
-  return seconds
-}
 
 const group = (times: number, words: readonly string[]) =>
   times === 1 ? [...words] : [`${times}[${words.join(' ')}]`]
@@ -62,37 +25,6 @@ const group = (times: number, words: readonly string[]) =>
 const shorter = (word: string) => {
   const n = /^N([2-6])$/i.exec(word)
   return n ? `N${Number(n[1]) - 1}` : undefined
-}
-
-/** A step's words with each run of a repeated motif written as a group ("N1 CA N1 CA": "2[N1 CA]") */
-export function wrapRepeats(words: readonly string[]): string[][] {
-  const out: string[][] = []
-  for (let length = 1; length <= 4; length++)
-    for (let at = 0; at + 2 * length <= words.length; at++) {
-      const motif = words.slice(at, at + length)
-      if (
-        !motif.some((w) => fieldHits([w]) > 0) ||
-        motif.some((w) => repeatOf(w))
-      )
-        continue
-      let times = 1
-      // (at most the parser's 20 times: "21[N1]" would be played once)
-      while (
-        times < MOST_REPEATS &&
-        words
-          .slice(at + times * length, at + (times + 1) * length)
-          .join(' ') === motif.join(' ')
-      )
-        times++
-      if (times < 2) continue
-      out.push([
-        ...words.slice(0, at),
-        `${times}[${motif.join(' ')}]`,
-        ...words.slice(at + times * length),
-      ])
-      at += times * length - 1
-    }
-  return out
 }
 
 /**
@@ -128,56 +60,19 @@ export function splitTails(words: readonly string[]): string[][] {
 }
 
 /**
- * The main DPS's combos the search tries in place of its repeated group: the usual motifs (and a
- * plunge when the team has a plunger's buff), each repeated about as long as the group
- * (`roughSeconds`) and once more or less, of the words its vocabulary has
- */
-function motifSwaps(
-  words: readonly string[],
-  vocabulary: readonly string[],
-  plunges: boolean
-): string[][] {
-  const out: string[][] = []
-  const motifs = [...CARRY_MOTIFS, ...(plunges ? [PLUNGE_MOTIF] : [])].filter(
-    (m) =>
-      m.every(
-        (w) => vocabulary.includes(w) || (plunges && PLUNGE_MOTIF.includes(w))
-      )
-  )
-  words.forEach((word, j) => {
-    const g = repeatOf(word)
-    if (!g) return
-    const inner = g.motif
-    const seconds = roughSeconds([word])
-    for (const motif of motifs) {
-      if (motif.join(' ') === inner.join(' ')) continue
-      const times = Math.max(1, Math.round(seconds / roughSeconds(motif)))
-      for (const n of new Set([times - 1, times, times + 1]))
-        if (n >= 1 && n <= MOST_REPEATS)
-          out.push([
-            ...words.slice(0, j),
-            ...group(n, motif),
-            ...words.slice(j + 1),
-          ])
-    }
-  })
-  return out
-}
-
-/**
  * Two-action words a single edit can't make: a jump and its plunge where the team has a plunger's
  * buff, and a cancelled Charged Attack in place of one and its dash ("CA D": "CA[cancel] D")
  */
 function atomicPairs(
   words: readonly string[],
   vocabulary: readonly string[],
-  plunges: boolean
+  plunge: readonly string[] | undefined
 ): string[][] {
   const out: string[][] = []
-  if (plunges && !words.includes('HP'))
+  if (plunge && !words.includes(plunge[1]))
     for (let j = 1; j <= words.length; j++)
       if (fieldHits([words[j - 1]]) > 0)
-        out.push([...words.slice(0, j), ...PLUNGE_MOTIF, ...words.slice(j)])
+        out.push([...words.slice(0, j), ...plunge, ...words.slice(j)])
   if (vocabulary.includes('CA[cancel] D'))
     words.forEach((word, j) => {
       if (word === 'CA' && words[j + 1] === 'D')
@@ -213,9 +108,8 @@ export function tunedWaits(words: readonly string[]): string[][] {
 
 /**
  * Compound changes a rotation's single edits can't make, in one step each: the main DPS's
- * (`carry`) turn played as one of its templates plays it (`mainPartSuggestions`) or with its
- * repeated combo swapped for another, repeats wrapped into groups and groups' last copies cut
- * short, jump-plunges and cancelled Charged Attacks as one, and waits tuned
+ * (`carry`) turn played as one of its templates plays it (`mainPartSuggestions`), groups' last
+ * copies cut short, jump-plunges and cancelled Charged Attacks as one, and waits tuned
  */
 export function mesoEdits(
   steps: readonly RotationWordStep[],
@@ -241,23 +135,21 @@ export function mesoEdits(
     ? steps.reduce<number>(
         (best, s, i) =>
           s.characterKey === carry &&
-          (best < 0 || fieldHits(s.words) > fieldHits(steps[best].words))
+          (best < 0 || visitHits(s) > visitHits(steps[best]))
             ? i
             : best,
         -1
       )
     : -1
+  const plunge =
+    carry && plunges ? ['J', plungesOf(carry)[1] ?? 'P'] : undefined
   steps.forEach(({ characterKey, words }, i) => {
     if (!words.length) return
     const own = vocabulary[characterKey] ?? []
     if (kinds.attacks) {
-      for (const next of [...wrapRepeats(words), ...splitTails(words)])
-        out.push(withStep(i, next))
+      for (const next of splitTails(words)) out.push(withStep(i, next))
       if (i === carryStep)
-        for (const next of [
-          ...motifSwaps(words, own, plunges),
-          ...atomicPairs(words, own, plunges),
-        ])
+        for (const next of atomicPairs(words, own, plunge))
           out.push(withStep(i, next))
     }
     if (kinds.actions)

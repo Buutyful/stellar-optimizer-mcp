@@ -1,0 +1,13 @@
+{
+  "skillCond": "Con l'effetto Grazia della kenosis",
+  "guidanceCond": "Personaggio attivo con l'effetto Guida della theosis",
+  "nicoleGuidanceCond": "Nicole con l'effetto Guida della theosis",
+  "projectionExplain": "I DAN delle proiezioni si trovano tra gli obiettivi di ogni compagno",
+  "arcaneProjectionDmg": "DAN da Proiezione arcana: Unità",
+  "graceEnhanced": "Effetto Grazia della kenosis potenziato",
+  "guidanceEnhanced": "Effetto Guida della theosis potenziato",
+  "c4Cond": "Con l'effetto Benedizione del precursore",
+  "projection_dmgInc": "Aumento DAN aggiuntivo Proiezione arcana",
+  "guidance": "Grazia della kenosis del personaggio attivo diventa Guida della theosis",
+  "nicoleGuidance": "Grazia della kenosis di Nicole diventa Guida della theosis"
+}

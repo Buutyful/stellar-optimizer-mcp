@@ -11,11 +11,23 @@ export {
 } from './lib/array'
 export { BorrowManager } from './lib/BorrowManager'
 export { colorToRgbaString, hexToColor } from './lib/color'
-export { compressToB64Gzip, unzipFromB64Gzip } from './lib/compress'
+export {
+  compressToB64Gzip,
+  compressToB64GzipAsync,
+  unzipFromB64Gzip,
+} from './lib/compress'
+export { deviceMemoryGb, noteTabDied } from './lib/deviceMemory'
+export { Heap } from './lib/heap'
 export { isDev, shouldShowDevComponents } from './lib/isDev'
 export { clamp, clamp01, toDecimal, toPercent, within } from './lib/number'
 export type { Unit } from './lib/numDisplay'
-export { getUnitStr, isPercentStat, valueString } from './lib/numDisplay'
+export {
+  figureText,
+  getUnitStr,
+  isPercentStat,
+  thousandsApart,
+  valueString,
+} from './lib/numDisplay'
 export {
   crawlObject,
   crawlObjectAsync,
@@ -23,6 +35,7 @@ export {
   deletePropPath,
   extraneousObjKeys,
   getObjectKeysRecursive,
+  keepSame,
   layeredAssignment,
   missingObjKeys,
   ObjNotMatchError,
@@ -33,14 +46,22 @@ export {
   objMultiplication,
   objPathValue,
   removeUndefinedFields,
+  sameData,
   verifyObjKeys,
 } from './lib/object'
 export { getRandomElementFromArray, getRandomIntInclusive } from './lib/random'
 export type { FilterConfigs, SortConfigs } from './lib/sortFilters'
 export { filterFunction, sortFunction } from './lib/sortFilters'
+export type { SteadyWorker } from './lib/steadyWorker'
+export {
+  steadyWorker,
+  WORKER_AGAIN_MS,
+  WORKER_START_MS,
+} from './lib/steadyWorker'
 export { levenshteinDistance, strPadLeft } from './lib/string'
 export {
   DAY_MS,
+  fileTime,
   HOUR_MS,
   MINUTE_MS,
   msToUnits,
@@ -57,3 +78,5 @@ export {
   nameToKey,
 } from './lib/util'
 export { validateValue } from './lib/validation'
+export type { PostedError } from './lib/workerError'
+export { errorFrom, postedError, workerFailure } from './lib/workerError'

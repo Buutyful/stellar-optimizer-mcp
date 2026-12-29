@@ -66,8 +66,6 @@ const varkaNodes = [
 ]
 
 interface VarkaState {
-  /** The last action of this member (undefined after it swaps out) */
-  last?: RotationAction
   /**
    * Sturm und Drang's conversion element: the team's first of Pyro, Hydro, Electro, Cryo
    * (Physical: none, so Four Winds and Azure Devour are not available)
@@ -83,22 +81,9 @@ interface VarkaState {
   a1Snapshot: { t: number; onField: CharacterKey }
   /** C1: the next Four Winds / Azure Devour is doubled */
   c1Extra: boolean
-  /** Her last action's animation ends (gcsim's state is Idle from then) */
-  lastEnd: number
 }
 
-/** The previous action, if it was this member's own (undefined: a swap or another member's action came between) */
-function ownPrevious(
-  s: { last?: RotationAction },
-  previous: RotationAction | undefined
-): RotationAction | undefined {
-  if (previous === undefined) return undefined
-  // a wait is not a swap: look through it
-  if (previous.kind === 'wait') return s.last
-  return previous === s.last ? previous : undefined
-}
-
-/** Sets a timed status to end at `end`; it is cleared when that frame passes (a later end is set by its own call) */
+/** Sets a timed status that is active up to frame `end` (a later end is set by its own call) */
 function arm<K extends string>(
   ctx: SimContext,
   timed: Partial<Record<K, number>>,
@@ -106,9 +91,9 @@ function arm<K extends string>(
   end: number
 ) {
   timed[key] = end
-  ctx.atCharacter('Varka', end - ctx.now, (c2) => {
+  ctx.atCharacter('Varka', end - ctx.now + 1, (c2) => {
     const e = timed[key]
-    if (e !== undefined && c2.now >= e) delete timed[key]
+    if (e !== undefined && c2.now > e) delete timed[key]
   })
 }
 
@@ -141,11 +126,7 @@ function normals(
   sturm: boolean,
   windup: number
 ): ActionResult {
-  const attackContext: SimContext = {
-    ...ctx,
-    hit: (delay, hit) => ctx.hit(delay + windup, hit),
-  }
-  const r = normalString(
+  return normalString(
     varkaNormals,
     count,
     (i, d, j) => {
@@ -156,7 +137,7 @@ function normals(
         : converted
           ? s.conv
           : 'anemo'
-      attackContext.hit(d, {
+      ctx.hit(d, {
         path: [sturm ? 'skill' : 'normal', varkaNodes[i][j]],
         tag: 'normal',
         element,
@@ -173,12 +154,9 @@ function normals(
         poiseDamage: 35,
       })
     },
-    attackContext
+    ctx,
+    (hit, _, step) => (step ? hit : { ...hit, windup })
   )
-  return {
-    frames: r.frames + windup,
-    framesInto: shiftInto(r.framesInto, windup),
-  }
 }
 
 /** Charged Attack: two hits at frame 41 (no windup on the hits; 14 frames of windup unless after a normal or charged attack) */
@@ -226,7 +204,15 @@ function chargedAttack(
     {
       frames: 67 + windup,
       framesInto: shiftInto(
-        { normal: 58, skill: 59, burst: 58, dash: 41, jump: 41, swap: 49 },
+        {
+          normal: 58,
+          skill: 59,
+          burst: 58,
+          dash: 41,
+          jump: 41,
+          swap: 49,
+          walk: 49,
+        },
         windup
       ),
     },
@@ -385,26 +371,23 @@ function varkaAct(
   action: RotationAction,
   previous: RotationAction | undefined
 ): ActionResult {
-  const own = ownPrevious(s, previous)
-  // gcsim's player state is Idle after a swap or once her last animation has ended
-  const idle = own === undefined || ctx.now >= s.lastEnd
-  s.last = action
   s.conv = convOf(ctx)
   const c = ctx.constellation('Varka')
   switch (action.kind) {
     case 'normal': {
       const sturm = s.timed.sturm !== undefined
-      // gcsim's windup: 5 frames from Idle, a jump or a dash; none straight out of another
-      // normal, a charged attack, a skill or a burst
+      // gcsim's windup: 5 frames from Idle, a walk, a jump or a dash; none straight out of
+      // another normal, a charged attack, a skill or a burst
       const windup =
-        idle || own?.kind === 'dash' || own?.kind === 'jump' ? 5 : 0
+        !previous || ['wait', 'dash', 'jump'].includes(previous.kind) ? 5 : 0
       return normals(ctx, s, action.count ?? 1, sturm, windup)
     }
     case 'charged': {
       const sturm = s.timed.sturm !== undefined
       // gcsim's windup: none straight out of a normal or charged attack, else 14 frames
       const windup =
-        !idle && (own?.kind === 'normal' || own?.kind === 'charged') ? 0 : 14
+        previous?.kind === 'normal' || previous?.kind === 'charged' ? 0 : 14
+      ctx.frameTrace?.windups.push({ at: 0, frames: windup })
       const freeCa = s.timed.c6Ca !== undefined
       if (
         sturm &&
@@ -496,6 +479,7 @@ function varkaAct(
           dash: 138,
           jump: 137,
           swap: 136,
+          walk: 140,
         },
       }
     }
@@ -509,6 +493,12 @@ function varkaAct(
       return { frames: 30 }
   }
 }
+
+/** Whether his charged attack is Azure Devour: a Four Winds charge (or C6's free one) in his state */
+const azureReady = (ctx: SimContext, s: VarkaState) =>
+  s.timed.sturm !== undefined &&
+  convOf(ctx) !== 'physical' &&
+  (s.timed.c6Ca !== undefined || ctx.cooldownReadyAt('special') <= ctx.now)
 
 export const kit = defineKit({
   characterKey: 'Varka',
@@ -524,7 +514,6 @@ export const kit = defineKit({
     a4Icd: new Map(),
     a1Snapshot: { t: 0, onField: 'Varka' },
     c1Extra: false,
-    lastEnd: -1,
   }),
   charges: () => ({ special: 2 }),
   simOnlyBuffs: () => [
@@ -554,15 +543,15 @@ export const kit = defineKit({
           })
       }
       const frame = ctx.characterFrame(hit.characterKey)
-      if (frame < (s.a4Icd.get(hit.characterKey) ?? -1)) return
+      if (frame <= (s.a4Icd.get(hit.characterKey) ?? -1)) return
       s.a4Icd.set(hit.characterKey, frame + 60)
       const ownFrame = ctx.characterFrame('Varka')
-      if (ownFrame >= s.a4End) s.a4Stacks = 0
+      if (ownFrame > s.a4End) s.a4Stacks = 0
       s.a4End = ownFrame + 480
       s.a4Stacks = Math.min(s.a4Stacks + 1, 4)
       ctx.state('Varka', ['Varka', 'a4Stacks'], `${s.a4Stacks}`)
       const token = ++s.a4Token
-      ctx.atCharacter('Varka', 480, (at) => {
+      ctx.atCharacter('Varka', 481, (at) => {
         if (token !== s.a4Token) return
         s.a4Stacks = 0
         at.state('Varka', ['Varka', 'a4Stacks'], '')
@@ -610,19 +599,13 @@ export const kit = defineKit({
       return s.timed.c6Ca !== undefined
         ? { key: 'azure', label: 'Azure Devour', mode }
         : { key: 'sturm', label: "Four Winds' Ascension", mode }
-    if (
-      action.kind === 'charged' &&
-      (s.timed.c6Ca !== undefined || ctx.cooldownReadyAt('special') <= ctx.now)
-    )
+    if (action.kind === 'charged' && azureReady(ctx, s))
       return { key: 'sturm', label: 'Azure Devour', mode }
     return undefined
   },
-  act(ctx, s: VarkaState, action, previous) {
-    const r = varkaAct(ctx, s, action, previous)
-    // gcsim's state stays the action's until its animation (default frames) ends, then Idle
-    s.lastEnd = ctx.now + r.frames
-    return r
-  },
+  staminaCost: (ctx, s: VarkaState, action) =>
+    action.kind === 'charged' ? (azureReady(ctx, s) ? 0 : 50) : undefined,
+  act: varkaAct,
   cooldownKey: (s: VarkaState, action) => {
     if (action.kind === 'skill') {
       if (s.timed.sturm !== undefined && s.conv !== 'physical')
@@ -636,6 +619,5 @@ export const kit = defineKit({
   // Sturm und Drang ends when Varka leaves the field
   onSwapOut(_ctx, s: VarkaState) {
     delete s.timed.sturm
-    s.last = undefined
   },
 })

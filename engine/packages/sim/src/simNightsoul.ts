@@ -20,19 +20,20 @@ export function createNightsoulPoll(
   }
 ) {
   const { codexConsumed, live, push, setState, states } = timeline
-  const { ctxAt, natlan, nightsoulCtx, reportedConsumption } = core
+  const { ctxAt, natlan, reportedConsumption } = core
   const previousNightsoul = new Map<
     CharacterKey,
     { active: boolean; points: number }
   >()
   const nightsoulSpans: NonNullable<SimulationResult['nightsoulSpans']> = []
   const openNightsoul = new Map<CharacterKey, (typeof nightsoulSpans)[number]>()
+  const lastBlessing = new Map<CharacterKey, boolean>()
   const pollNightsoul = (frame: number) => {
     if (!live.resourcePolling) return
     for (const m of members) {
       const kit = kits[m]
       if (!kit?.nightsoul) continue
-      const next = kit.nightsoul(nightsoulCtx(frame, m), states.get(m))
+      const next = kit.nightsoul(ctxAt(frame, m), states.get(m))
       const previous = previousNightsoul.get(m)
       if (
         previous?.active &&
@@ -43,11 +44,10 @@ export function createNightsoulPoll(
           0,
           previous.points - next.points - (reportedConsumption.get(m) ?? 0)
         )
-        // (a draining blessing consumes points every frame: its hooks get a light context)
         if (amount > 0 && m === live.onField) codexConsumed(m, frame)
         for (const recipient of amount > 0 ? members : [])
           kits[recipient]?.onNightsoulConsume?.(
-            nightsoulCtx(frame, recipient),
+            ctxAt(frame, recipient),
             states.get(recipient),
             m,
             amount
@@ -57,18 +57,23 @@ export function createNightsoulPoll(
         const gain = next.points - previous.points
         for (const recipient of members)
           kits[recipient]?.onNightsoulGain?.(
-            nightsoulCtx(frame, recipient),
+            ctxAt(frame, recipient),
             states.get(recipient),
             m,
             gain
           )
       }
-      setState(
-        frame,
-        m,
-        ['ObsidianCodex', '2NightsoulBlessing'],
-        next.active && m === live.onField ? 'on' : ''
-      )
+      // Swapping can change Codex even while the same blessing stays active.
+      const blessing = next.active && m === live.onField
+      if (lastBlessing.get(m) !== blessing) {
+        lastBlessing.set(m, blessing)
+        setState(
+          frame,
+          m,
+          ['ObsidianCodex', '2NightsoulBlessing'],
+          blessing ? 'on' : ''
+        )
+      }
       if (next.active && !previous?.active) {
         const span = {
           characterKey: m,
@@ -85,12 +90,12 @@ export function createNightsoulPoll(
       reportedConsumption.delete(m)
       previousNightsoul.set(m, next)
     }
-    push(frame + 1, () => pollNightsoul(frame + 1))
+    push(frame + 1, pollNightsoul)
   }
   if (natlan) {
     for (const m of members)
       ctxAt(0, m).buff(m, ['ObsidianCodex', '4NightsoulConsume'], '', 0, 0)
-    push(0, () => pollNightsoul(0))
+    push(0, pollNightsoul)
   }
   return nightsoulSpans
 }

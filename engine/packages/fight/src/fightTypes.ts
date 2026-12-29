@@ -1,5 +1,5 @@
 import type { ElementWithPhyKey } from '@genshin-optimizer/gi/consts'
-import type { StygianPhaseKey } from './stygianBosses'
+import type { StygianPhaseKey, StygianRes } from './stygianBosses'
 
 /**
  * How long a team takes to defeat a Stygian Onslaught boss, its fight's mechanics counted where
@@ -56,10 +56,24 @@ export interface FightTeam {
   }
   /** Its written rotation, looped: when it has Radiance on the enemy, Nightsoul's Blessing, Cryo hits */
   cycle?: FightCycle
+  /**
+   * Its first rotation as played from the fight's start, before `cycle` repeats: from no energy, and
+   * with full energy
+   */
+  firstCycle?: { empty?: FightCycle; full?: FightCycle }
+  /** Its best party shield, from its members' kits (when no `cycle`); absent: none */
+  shielder?: FightShield
+  /** Its members can have Grand Accord */
+  accord?: boolean
   /** Its reactions per second, by reaction (the written rotation's) */
   reactions?: Partial<Record<string, number>>
   /** Its Cryo DMG instances per second, from the attacks entered (when no `cycle`) */
   cryoRate?: number
+  /**
+   * Its damaging hits per second, from the attacks entered: Cryo Stellar Glimmer DMG, other Cryo
+   * DMG, and the rest (the Chimeric Shellspinner's Rage)
+   */
+  hitRates?: { cryoStellar: number; cryo: number; other: number }
   /**
    * Gauge units per second by element, estimated from the attacks entered (no written rotation:
    * every 3rd hit of an element applying 1U, as the standard ICD lets it)
@@ -81,7 +95,14 @@ export interface FightCycle {
   nightsoulEntries?: number[]
   /** [seconds, instances] */
   cryoHits: [number, number][]
+  /** The active member behind any shield, and behind a Geo or Electro one */
+  shields?: { any: [number, number][]; geoElectro: [number, number][] }
+  /** When an Enlightened member's DMG lands with Grand Accord up */
+  accordHits?: number[]
 }
+
+/** A party shield as some bosses' attacks tell them apart */
+export type FightShield = 'geoElectro' | 'other'
 
 /** A played rotation's damage over its time (`FightTeam.damageTimes`) */
 export interface DamageTimes {
@@ -103,6 +124,12 @@ export interface FightSettings {
   healSeconds?: number
   /** The fight starts with full energy (default: none, as Stygian Onslaught does) */
   fullEnergy?: boolean
+  /** Whether the monster a boss summons is defeated in time (absent: as the rotation has it) */
+  summonDefeated?: boolean
+  /** The shield up as a boss's big attack lands (absent: the rotation's) */
+  blastShield?: FightShield | 'none'
+  /** How many of its attacks land each time a boss heals from them (absent: assumed) */
+  hitsTaken?: number
 }
 
 /** Electro hits per second, by what each takes off Wavebinder's Courage */
@@ -205,6 +232,52 @@ export type FightPart =
   | { key: 'countermeasures'; seconds: number | undefined; nightsoul: number }
   /** …its cannon interrupted: the HP it lost (15%) */
   | { key: 'cannon'; hp: number }
+  /**
+   * The Chimeric Shellspinner's spins: their number, how many Radiance interrupted (the HP their
+   * backlash took), and its Rage per second from the team's hits
+   */
+  | {
+      key: 'spins'
+      count: number
+      interrupted: number
+      hp: number
+      rage: number
+    }
+  /** A monster it summons: whether it was defeated, when it was revealed and gone, the HP that took */
+  | {
+      key: 'summon'
+      defeated: boolean
+      revealedAt?: number
+      goneAt: number
+      hp: number
+    }
+  /** Its big attack: how often, how often into a shield (Geo or Electro), the HP that took */
+  | {
+      key: 'showers'
+      count: number
+      shielded: number
+      geoElectro: number
+      hp: number
+    }
+  /** Its shield layers' states: their number, layers gained and broken, their time, the HP they cost */
+  | {
+      key: 'layers'
+      count: number
+      gained: number
+      broken: number
+      /** States entered under Radiance (2 layers fewer) */
+      radiance: number
+      seconds: number
+      hp: number
+    }
+  /** What it healed in them: from its hits, and from its finishers */
+  | {
+      key: 'layerHeals'
+      hits: number
+      hitHp: number
+      finishers: number
+      finisherHp: number
+    }
 
 export type FightNote =
   | 'noRotation'
@@ -242,6 +315,22 @@ export type FightNote =
   | 'mechanismsEstimated'
   /** Nightsoul's Blessing not known (no written rotation): its countermeasures fill on their own */
   | 'noNightsoul'
+  /** When it summons and unleashes its big attack: estimates */
+  | 'attacksEstimated'
+  /** No written rotation: when Grand Accord is up is assumed */
+  | 'accordAssumed'
+  /** No Grand Accord on what it summons */
+  | 'noAccord'
+  /** No written rotation: a shield taken to be up as long as a member's kit gives one */
+  | 'shieldAssumed'
+  /** No shield up as its big attack lands */
+  | 'noShield'
+  /** How many of its attacks land is assumed */
+  | 'hitsAssumed'
+  /** How long its finisher takes: an estimate */
+  | 'finisherEstimated'
+  /** How the team plays it, as set in the enemy box */
+  | 'playSet'
 
 /** A stretch of the fight in one state: its HP (fractions of its Max HP) from start to end */
 export interface FightSegment {
@@ -265,10 +354,16 @@ export interface FightSegment {
     | 'barrier'
     | 'airborne'
     | 'cannon'
+    | 'spinning'
+    | 'summoned'
+    | 'summonRevealed'
+    | 'layered'
   hpStart: number
   hpEnd: number
   /** The team's DPS against it here (a shield state: what its shield takes) */
   dps?: number
+  /** What its damage is dealt at, when no phase's RES (what it summoned) */
+  res?: StygianRes
   /** Its meter from start to end (linear): Wavebinder's Courage, the Emperor's horn gauge */
   meterStart?: number
   meterEnd?: number
@@ -295,6 +390,12 @@ export interface FightEvent {
     | 'statue'
     | 'hpLoss'
     | 'heal'
+    | 'summonDefeated'
+    | 'showerShield'
+    | 'layersCost'
+    | 'layerBroken'
+    | 'hitHeal'
+    | 'finisherHeal'
   /** HP taken off (a heal: negative) */
   hp: number
 }
@@ -316,6 +417,9 @@ export interface FightEstimate {
         | 'stacks'
         | 'wardGauge'
         | 'progress'
+        | 'rage'
+        | 'summonHp'
+        | 'layers'
       max: number
     }
   }

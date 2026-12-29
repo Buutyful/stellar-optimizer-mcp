@@ -12,6 +12,8 @@ import type {
   ICachedCharacter,
   Team,
 } from '@genshin-optimizer/gi/db'
+import { i18n } from '@genshin-optimizer/gi/i18n'
+import { countUse } from '@genshin-optimizer/gi/usage'
 import { uniqueName } from '../buildNames'
 
 /** Which members a Save or an Equip applies to, and who keeps a weapon two of them share */
@@ -20,6 +22,45 @@ export interface ApplyOptions {
   members?: readonly CharacterKey[]
   /** Per weapon two members' results share, the member who gets it (absent: as `sharedWeaponCopies`) */
   weaponKeepers?: Readonly<Record<string, CharacterKey>>
+}
+
+/** What an Equip puts on the members: a Team optimize result, or their saved builds (`teamBuildsEquip`) */
+export type EquipSource = Pick<
+  TeamOptResult,
+  'builds' | 'weapons' | 'optimized'
+>
+
+/** An Equip's options: with `keepLoadouts`, the gear is the members' saved builds, which they keep using */
+export interface EquipOptions extends ApplyOptions {
+  keepLoadouts?: boolean
+}
+
+/**
+ * The members' saved builds as an Equip's gear: each member on a saved build with gear (not one of
+ * rolls or Direct stats), its artifacts (a piece deleted since: none in that slot) and weapon
+ */
+export function teamBuildsEquip(
+  database: ArtCharDatabase,
+  teamId: string
+): EquipSource {
+  const members = teamOptMembers(database, teamId).filter(
+    (m) => !m.isTc && m.loadoutDatum.buildType === 'real'
+  )
+  return {
+    builds: Object.fromEntries(
+      members.map((m) => [
+        m.characterKey,
+        objKeyMap(allArtifactSlotKeys, (slotKey) => {
+          const id = m.artifactIds[slotKey]
+          return id && database.arts.get(id) ? id : undefined
+        }),
+      ])
+    ),
+    weapons: Object.fromEntries(
+      members.flatMap((m) => (m.weaponId ? [[m.characterKey, m.weaponId]] : []))
+    ),
+    optimized: members.map((m) => m.characterKey),
+  }
 }
 
 const picked = (options: ApplyOptions | undefined, key: CharacterKey) =>
@@ -56,7 +97,7 @@ export function changedMembers(
 export function sharedWeaponCopies(
   database: ArtCharDatabase,
   teamId: string,
-  result: TeamOptResult,
+  result: EquipSource,
   keepers?: ApplyOptions['weaponKeepers']
 ) {
   const members = teamOptMembers(database, teamId).filter((m) => !m.isTc)
@@ -81,13 +122,13 @@ export function sharedWeaponCopies(
 
 /**
  * The optimized members Equip changes: the result's gear is not what the character wears, or the
- * member is on a saved build (Equip puts it on its equipped build)
+ * member is on a saved build (Equip puts it on its equipped build, unless `keepLoadouts`)
  */
 export function equipChanges(
   database: ArtCharDatabase,
   teamId: string,
-  result: TeamOptResult,
-  options?: ApplyOptions
+  result: EquipSource,
+  options?: EquipOptions
 ) {
   const copies = sharedWeaponCopies(
     database,
@@ -106,11 +147,15 @@ export function equipChanges(
     )
       return []
     const char = database.chars.get(characterKey)
+    const shared = result.weapons?.[characterKey] ?? member.weaponId
+    // (a weapon another member keeps: this one keeps its own, else the keeper's swap gives it one)
     const weaponId = copies.has(characterKey)
-      ? member.weaponId
-      : (result.weapons?.[characterKey] ?? member.weaponId)
+      ? [member.weaponId, char?.equippedWeapon].find(
+          (id) => !!id && id !== shared
+        )
+      : shared
     const changed =
-      loadoutDatum.buildType === 'real' ||
+      (!options?.keepLoadouts && loadoutDatum.buildType === 'real') ||
       allArtifactSlotKeys.some(
         (s) => (build[s] || '') !== (char?.equippedArtifacts[s] || '')
       ) ||
@@ -249,8 +294,8 @@ function gearChange(
 export function planTeamEquip(
   database: ArtCharDatabase,
   teamId: string,
-  result: TeamOptResult,
-  options?: ApplyOptions
+  result: EquipSource,
+  options?: EquipOptions
 ): EquipPlan {
   const sim = new GearSimulation(database)
   const changes = equipChanges(database, teamId, result, options)
@@ -278,7 +323,7 @@ export function planTeamEquip(
       ...gearChange(database, sim, m.location),
       characterKey: m.characterKey,
       teamCharId: m.teamCharId,
-      fromSaved: m.loadoutDatum.buildType === 'real',
+      fromSaved: !options?.keepLoadouts && m.loadoutDatum.buildType === 'real',
     })),
     displaced: [...sim.touched()]
       .filter((location) => !memberLocations.has(location))
@@ -525,14 +570,15 @@ const usesBuild = (team: Team, buildId: string) =>
 /**
  * Puts the result on the team's characters: the artifacts and weapons move from whoever has them,
  * as when equipping from the optimizer, and a member on a saved build switches to its equipped
- * build (the saved build is left as it is). `backupName`: the characters outside the members
- * Equip takes gear from get a saved build of their gear first, under this name.
+ * build (the saved build is left as it is; with `keepLoadouts` it stays on it). `backupName`: the
+ * characters outside the members Equip takes gear from get a saved build of their gear first,
+ * under this name.
  */
 export function equipTeamResult(
   database: ArtCharDatabase,
   teamId: string,
-  result: TeamOptResult,
-  options?: ApplyOptions & { backupName?: string }
+  result: EquipSource,
+  options?: EquipOptions & { backupName?: string }
 ) {
   const backupBuildIds: string[] = []
   if (options?.backupName)
@@ -570,7 +616,7 @@ export function equipTeamResult(
   const loadouts: NonNullable<EquipmentUndo['loadouts']> = {}
   for (const member of equipChanges(database, teamId, result, options)) {
     const { build, weaponId, loadoutDatum, characterKey, location } = member
-    if (loadoutDatum.buildType === 'real') {
+    if (!options?.keepLoadouts && loadoutDatum.buildType === 'real') {
       if (loadoutDatum.buildId)
         loadouts[member.teamCharId] = loadoutDatum.buildId
       database.teams.setLoadoutDatum(teamId, member.teamCharId, {
@@ -610,7 +656,12 @@ export function equipTeamResult(
     })
 }
 
-export const DEFAULT_BUILD_NAME_FORMAT = '{team} (team optimized)'
+/** (in the site's language: what a saved build is called unless another format is set) */
+export const defaultBuildNameFormat = (): string =>
+  i18n.t?.(
+    'page_team:teamOpt.result.defaultFormat',
+    '{team} (team optimized)'
+  ) || '{team} (team optimized)'
 
 /**
  * Expands a saved build name format (supporting `{team}`) for a specific team.
@@ -620,7 +671,7 @@ export function formatSavedBuildName(
   teamName: string,
   fallback = 'team optimized'
 ): string {
-  const template = format.trim() || DEFAULT_BUILD_NAME_FORMAT
+  const template = format.trim() || defaultBuildNameFormat()
   const base = teamName.trim()
   const filled = template
     .replace(/\{team\}/gi, base)
@@ -639,7 +690,7 @@ export function inferBuildNameFormat(
 ): string {
   const trimmed = buildName.trim()
   const base = teamName.trim()
-  if (!trimmed) return DEFAULT_BUILD_NAME_FORMAT
+  if (!trimmed) return defaultBuildNameFormat()
   if (base && trimmed.includes(base)) return trimmed.replace(base, '{team}')
   return trimmed
 }
@@ -711,6 +762,7 @@ export function saveTeamResult(
   name: string,
   options?: ApplyOptions & { update?: readonly CharacterKey[] }
 ) {
+  countUse('save-build')
   const saved: NonNullable<Team['savedOptimization']> = {}
   const now = Date.now()
   for (const member of changedMembers(database, teamId, result, options)) {

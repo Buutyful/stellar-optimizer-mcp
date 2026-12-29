@@ -4,6 +4,1428 @@ Every release of [Stellar Optimizer](https://gi-beta73.github.io/). The app show
 (home page, and the version in the footer). Generated from
 `libs/gi/ui/src/changelog/changelog.json` by `tools/site/release.mjs`: edit that file, not this one.
 
+## [v2.0.22](https://github.com/s-naveen/stellar-optimizer/releases/tag/v2.0.22) (2026-12-30)
+
+### Fixed
+
+- **Search rotations.** A search no longer offers one rotation played twice as a longer, stronger one. How long a rotation may be is up to you: "Longest rotation" starts at 25 s.
+
+## [v2.0.21](https://github.com/s-naveen/stellar-optimizer/releases/tag/v2.0.21) (2026-12-29)
+
+### Improved
+
+- **Top builds.** Ranking your team's weapons and artifact sets takes about a tenth less time again, with the same builds found, and saving a large result needs much less memory.
+- **gcsim export.** Whoever wears Archaic Petra now picks up Crystallize shards in the exported config too, so the set works in gcsim as it does here.
+
+### Fixed
+
+- **Opening your data.** The site opens again when the browser cannot read one large saved entry for a moment, instead of saying that your data could not be opened.
+- **Team variants.** Deleting a team now also ends the search for its rotation.
+- **Constellation rotations.** Each row now fits the screen on phones.
+
+## [v2.0.20](https://github.com/s-naveen/stellar-optimizer/releases/tag/v2.0.20) (2026-12-29)
+
+### Fixed
+
+- **Weak connections.** When the connection drops while a page opens, the site now waits up to half a minute for it to come back, instead of staying empty. A run whose parts do not arrive goes on by itself more often.
+- **Memory.** Searching rotations takes less memory while a KQM run goes on beside it, and for a week after the tab has closed during a run, so the browser is less likely to close it.
+- **Full disk.** The site now tells you when your device is out of space and your changes are not being saved.
+
+## [v2.0.19](https://github.com/s-naveen/stellar-optimizer/releases/tag/v2.0.19) (2026-12-29)
+
+### Improved
+
+- **7.4 beta 3.** The Enlightened characters and both new bosses of the next Stygian Onslaught season now follow the timings and values of the beta's game files. A team saved before shows it once you use Replace rotation in Write rotation.
+
+## [v2.0.18](https://github.com/s-naveen/stellar-optimizer/releases/tag/v2.0.18) (2026-12-29)
+
+### Fixed
+
+- **Search on phones.** Lists with a search now open with the whole list in view, and the keyboard comes up once you tap the search.
+- **KQM Theorycrafting.** Dragging with the mouse inside a member's lock menu no longer moves the member in the team.
+
+## [v2.0.17](https://github.com/s-naveen/stellar-optimizer/releases/tag/v2.0.17) (2026-12-29)
+
+### Fixed
+
+- **Energy Recharge.** What a team needs now counts the Energy that an artifact set takes from its wearer, and KQM Theorycrafting ranks such sets by the Energy Recharge they ask for.
+- **Rotation damage.** Some hits that follow a Charged Attack, and some buffs that build up with each hit, now come at the moment they do in the game. A team saved before shows it once you use Replace rotation in Write rotation.
+
+## [v2.0.16](https://github.com/s-naveen/stellar-optimizer/releases/tag/v2.0.16) (2026-12-29)
+
+### Improved
+
+- **Top builds.** Ranking your team's weapons and artifact sets after Team optimize takes about a third less time, and half as long for some teams, with the same best teams found.
+
+## [v2.0.14](https://github.com/s-naveen/stellar-optimizer/releases/tag/v2.0.14) (2026-12-29)
+
+### Fixed
+
+- **Weak connections.** The page no longer reloads by itself when something it was loading in the background does not arrive, and texts that did not arrive are loaded again instead of staying as codes.
+- **Team optimize results.** A saved result whose artifacts have changed since no longer counts two artifacts in the same slot: the one that is gone is shown as missing.
+
+## [v2.0.13](https://github.com/s-naveen/stellar-optimizer/releases/tag/v2.0.13) (2026-12-29)
+
+### Improved
+
+- **Search rotations.** Finds better rotations, and starting it again gives a similar result more often. It now tries many more combos for the main DPS, and goes on with rotations where the main DPS comes in once, twice or more often side by side.
+
+## [v2.0.12](https://github.com/s-naveen/stellar-optimizer/releases/tag/v2.0.12) (2026-12-29)
+
+### Fixed
+
+- **Blocked browser data.** The site now opens in browsers that block saved data, and tells you that nothing will be kept, instead of stopping at "Your data could not be opened".
+- **Slow starts.** When the browser takes long to open your data, the site now goes on by itself once they are there, without a reload.
+- **iPhones and iPads in Lockdown Mode.** Uploading a database file works again.
+
+## [v2.0.11](https://github.com/s-naveen/stellar-optimizer/releases/tag/v2.0.11) (2026-12-29)
+
+### Improved
+
+- **Export team on the KQM tab.** The team file and the gcsim config can now carry the KQM builds you see there, and the gcsim window lets you choose between Team optimize and KQM.
+
+### Fixed
+
+- **Archaic Petra.** Picking up a Crystallize shard now takes a dash, which the timeline shows and the rotation's length counts. It cost nothing before, so the set looked better than it is. Write PU in a rotation to say yourself where a shard is picked up.
+- The help for PU in the rotation writer is right in every language.
+
+## [v2.0.10](https://github.com/s-naveen/stellar-optimizer/releases/tag/v2.0.10) (2026-12-29)
+
+### Improved
+
+- **Search rotations.** Finds better rotations for teams that need a lot of Energy Recharge: it now knows what that costs with the artifacts you own.
+
+## [v2.0.9](https://github.com/s-naveen/stellar-optimizer/releases/tag/v2.0.9) (2026-12-29)
+
+### Improved
+
+- **Top builds.** The ranking after Team optimize now misses hardly any of the best alternatives: it tries far more combinations of weapons and artifact sets across the team, and gives every member its best artifacts in each of them. For some teams, ranking takes a little longer.
+
+### Fixed
+
+- Top builds no longer lists the same weapons and sets twice.
+
+## [v2.0.8](https://github.com/s-naveen/stellar-optimizer/releases/tag/v2.0.8) (2026-12-29)
+
+### Fixed
+
+- **Team builds picture.** Every character's face is now in view, instead of being cut off at the edge for some.
+
+## [v2.0.7](https://github.com/s-naveen/stellar-optimizer/releases/tag/v2.0.7) (2026-12-29)
+
+### Improved
+
+- **Improve.** Exact results come up to three times sooner and take far less memory, so long lists no longer slow down or close the tab.
+
+### Fixed
+
+- **Lost connections.** Pages and searches that were cut off while loading now recover by themselves in Safari and on iPhones and iPads too, without a reload.
+- **Memory.** Searches leave more room for a large page and take less memory on iPhones and iPads, so the browser is less likely to close the tab.
+- KQM builds no longer stop halfway in older versions of Safari.
+- Improve no longer fails for some targets that depend on enemy RES.
+- The artifact editor stays on screen when you pick a set.
+
+## [v2.0.6](https://github.com/s-naveen/stellar-optimizer/releases/tag/v2.0.6) (2026-12-29)
+
+### Fixed
+
+- **Search rotations.** Your main DPS is now played at its constellation, with the extra Skills and Bursts it makes room for.
+
+## [v2.0.5](https://github.com/s-naveen/stellar-optimizer/releases/tag/v2.0.5) (2026-12-29)
+
+### Improved
+
+- **Team optimize.** When your current builds show more damage than the result, it now says which minimum they miss, such as the Energy Recharge a member needs, right beside their DPS.
+
+## [v2.0.4](https://github.com/s-naveen/stellar-optimizer/releases/tag/v2.0.4) (2026-12-28)
+
+### Fixed
+
+- **Memory.** Rotation searches take about half as much memory in Safari, and less in every browser, so the browser is much less likely to close the tab during a long one.
+- **Lost connections.** A page or search that didn't load because the connection dropped is tried again by itself, and slow connections get more time.
+- Changing the slot of an equipped artifact now moves it to that slot, and takes off what was worn there.
+
+## [v2.0.3](https://github.com/s-naveen/stellar-optimizer/releases/tag/v2.0.3) (2026-12-28)
+
+### Fixed
+
+- **Top builds.** Team optimize no longer misses close alternatives where one member takes a weapon or artifact set from another, and shows more accurate damage for builds that change several members.
+
+## [v2.0.2](https://github.com/s-naveen/stellar-optimizer/releases/tag/v2.0.2) (2026-12-28)
+
+### Improved
+
+- **Rotation length.** With the first rotations of a fight counted, the length and field times shown are now those of the rotation you repeat, in share pictures too. The shorter first rotation no longer pulls them down: its length is shown beside it. DPS stays the same.
+
+## [v2.0.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v2.0.0) (2026-12-28)
+
+_The biggest update yet: the best rotations found for you, stronger teams in less time, every page rebuilt, and the whole site in 14 languages._
+
+### New
+
+- **Rotations found for you.** Pick your main DPS, and Search rotations finds the best rotations for your team from nothing, with builds for the best few. You no longer have to write one yourself.
+- **Stronger teams, found faster.** Team optimize now chooses everyone's weapons, artifact sets and artifacts together, so each one goes to whoever the team gains most with. It is also several times faster.
+- **Every page rebuilt.** Home, teams, characters, weapons and artifacts have a new design for desktop, tablets and phones. Change gear, levels and the enemy right beside the damage, and undo what you equip, save or delete.
+- **7.4 beta 3 is in.** New values and rules for Pingmo, Qingping, Xiao, Zhongli, Chongyun, Ganyu, Keqing, Hu Tao and Shenhe, the names of both new polearms, and the latest descriptions in every language.
+- **The whole site in 14 languages.** Rotations, Energy, share pictures and every setting are translated, with the game's own terms. Pick yours in Settings.
+- **Share pictures worth posting.** Pick a layout and one of 14 color themes for your team or its variants, and which weapon or artifact set counts as 100%. All of them are redrawn to read well on Discord, Reddit and X.
+- **Burst scenarios.** See how often each character should use their Burst: every rotation, every 2nd, every 3rd or never. Each way gets its own builds and the Energy Recharge it needs.
+- **Team variants.** Compare constellations, signature weapons and teammates in KQM Theorycrafting: every variant finds its own rotation and builds, and one picture shows them side by side.
+- **Rotations at your own pace.** Player skill shows how long your rotation takes at Pro, Normal and Casual, with presses as late as people really make them. Search rotations finds rotations for each.
+- **How good your artifacts are.** Everyone's artifacts are rated from Casual to Top by what they do for the team's damage, and the Improve tab picks the ones to level next for your whole team.
+- **Your teams, your order.** Sort teams by DPS or cost, group them, drag teams and members into place, and pick characters from one screen by name, element, weapon or nation.
+- **Teams travel complete.** A shared or exported team brings its members' levels, constellations, talents and artifacts. Export to gcsim includes the rotation and runs as it is.
+- **The next Stygian Onslaught season.** Battle of Surging Thunder has its three bosses as the enemy, with their HP and RES, and their mechanics counted in the time to defeat them.
+- **A new rule for Grand Accord** in 7.4 beta 3: it needs at least two Enlightened characters, with Radiant Yang and Profound Yin among them, so some teams' DPS changes. In a team with an older rotation, press Replace rotation once.
+
+### Improved
+
+- **KQM Theorycrafting** is about three times faster and finds better builds for some teams. One search tries every weapon and artifact set you allow and ranks them all.
+- **Rotations play closer to the game** for almost every character: when hits land, what an action can be cancelled into, how long buffs last and when Stamina runs out. You can also set how long Energy particles take to arrive.
+- **One DPS everywhere.** The Team page, the character pages and Team optimize show the same number, and it follows as soon as you change gear.
+- **Team buffs side by side.** The Team tab shows every member's gear and buffs with a switch for each, and buffs you set by hand count on all of a character's own pages.
+- **Clear answers when nothing is found.** The message says exactly which artifacts, requirement or setting is the cause, and where it is a setting, a button changes it and searches again.
+- **A faster site.** Pages and lists open, scroll and sort more smoothly, results answer at once, and after an update only what changed is downloaded.
+- **Safer data.** Uploading a file can keep what your characters have equipped, changes made right before closing the tab are saved, and a damaged entry no longer affects the rest.
+- **Visits and errors are counted,** without cookies or an ID for you, so problems are fixed sooner. You can turn this off in Settings.
+
+### Fixed
+
+- **More than 70 fixes** to damage, buffs, Energy, imports and phones. The notes from v1.105.0 on list each of them.
+
+## [v1.133.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.133.0) (2026-12-28)
+
+### Improved
+
+- 7.4 beta 3: the Enlightened characters and the new polearms have the new beta's values and rules, with the latest descriptions in every language.
+- Imported teams and uploaded files are read more strictly: what doesn't belong in them is left out.
+- The screenshot scanner says which pictures it couldn't read.
+
+### Fixed
+
+- Builds that exactly reach a minimum, such as Energy Recharge, are no longer left out.
+- Uploading a file or importing a team no longer mixes up items, teams or builds saved in another database.
+- What you change right before closing the tab is saved, and one damaged entry no longer affects the rest.
+- Another tab's changes no longer reload the page while a search is running.
+- Copying, downloading or switching a database says so when it fails.
+- Cooldowns and durations on the Talents pages are no longer rounded to whole seconds.
+
+## [v1.132.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.132.0) (2026-12-28)
+
+### New
+
+- The whole site is now translated into all 14 languages, with the game's own terms: Team optimize, KQM Theorycrafting, rotations, Energy, share pictures and Settings. Pick yours in Settings; if a text reads wrong, tell us with the Feedback button.
+
+### Improved
+
+- Attack names, simulator messages and exported hit reports are in your language too.
+- On phones, long buttons and constellation rotations are no longer cut off.
+
+### Fixed
+
+- Browsers set to Chinese now get the Chinese texts.
+- Turkish has the names and descriptions of Stygian Onslaught bosses.
+
+## [v1.131.5](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.131.5) (2026-12-28)
+
+### Fixed
+
+- Deleting a team from its own page no longer ends in an error: you're back at your teams, with Undo.
+- Copying the text report of every hit says when it's copied, and saves a file when the browser doesn't allow it.
+
+## [v1.131.4](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.131.4) (2026-12-28)
+
+### Fixed
+
+- Team optimize: a run started right after the rotation changed always keeps to the automatic Energy Recharge minimums.
+
+## [v1.131.2](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.131.2) (2026-12-28)
+
+### Improved
+
+- Using a rotation from Search rotations or Burst scenarios no longer freezes the page, even while the search is still running.
+
+### Fixed
+
+- Auto-rank after optimize also ranks the equipment when you use a rotation with its builds from Search rotations or Burst scenarios.
+
+## [v1.131.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.131.0) (2026-12-28)
+
+### New
+
+- Visits and errors are now counted to help fix problems, without cookies or an ID for you. You can turn this off in Settings.
+
+## [v1.130.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.130.0) (2026-12-28)
+
+### New
+
+- The next Stygian Onslaught season, Battle of Surging Thunder: its three bosses as the enemy, with their HP and RES, and their mechanics counted in the time to defeat them.
+
+### Improved
+
+- Stygian Onslaught bosses with modelled mechanics show the RES of all their phases at once. DPS and builds are always for the boss's main phase, and a team set to another one moves to it by itself.
+
+## [v1.129.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.129.0) (2026-12-28)
+
+### Improved
+
+- Search rotations is easier to find: it's next to Write rotation, and first in the rotation window.
+- The rotation window is simpler. Burst scenarios is on the rotation's line in the tab, and Export to gcsim is under Export team.
+- The built-in rotation templates are gone: Search rotations finds rotations for your own team instead.
+
+### Fixed
+
+- Team variants: rotations you change by hand in Combinations are marked as edited.
+- On phones, the buttons in the rotation window are no longer cut off.
+
+## [v1.128.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.128.0) (2026-12-28)
+
+### New
+
+- The Improve tab can pick the artifacts to level for your whole team: one button switches it to Team DPS, which counts every hit of the rotation. A character's menu in Team optimize opens it too.
+
+### Improved
+
+- The progress line of Team optimize and KQM Theorycrafting keeps moving during long runs instead of standing still for seconds.
+
+### Fixed
+
+- The ER calculator's How it works opens in front of the calculator, and closing it leaves the calculator open.
+
+## [v1.127.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.127.0) (2026-12-28)
+
+### Improved
+
+- Team optimize finds better teams. It now chooses everyone's weapons, artifact sets and artifacts together, so a weapon or artifact that several characters want goes to whoever the team gains most with.
+- Team optimize finds a team that meets every minimum in more cases where it said there was none.
+- Team optimize is faster: a typical run that also chooses weapons takes about 40% less time.
+
+### Fixed
+
+- How good a character's artifacts are always counts for the team's damage now, not for the character's own optimization target. The rating was missing for some characters.
+
+## [v1.126.2](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.126.2) (2026-12-27)
+
+### Fixed
+
+- Team optimize: runs that had become slower in the last update are fast again, and the longest ones take about a third less time.
+
+## [v1.126.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.126.0) (2026-12-27)
+
+### Improved
+
+- Team optimize is much faster, most of all when it chooses weapons too. It finds the same builds as before.
+
+## [v1.125.4](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.125.4) (2026-12-27)
+
+### Fixed
+
+- Search rotations works for a main DPS whose Skill attacks by itself while they stay on the field: they are found as the main DPS, their turn is a stay in the Skill instead of attack combos, and Tweak yours is there for the rotation you wrote.
+
+## [v1.125.2](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.125.2) (2026-12-27)
+
+### Improved
+
+- Share pictures name Stygian Onslaught in a small note, like the other settings.
+- Share pictures leave out the player skill, and the swap back to the first character at the end of a rotation.
+
+## [v1.125.1](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.125.1) (2026-12-27)
+
+### Fixed
+
+- Team variants stay up to date when the original team gets its first rotation.
+- Stop in a team variant's rotation search keeps the best rotation found so far, in its last step too.
+
+## [v1.125.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.125.0) (2026-12-27)
+
+### Improved
+
+- Buffs you set by hand, under Team buffs or with the Team tab’s switches, count on all of a character’s own pages: Overview, Talents, Optimize and Improve. Team DPS, Team optimize and KQM still time every buff from your rotation.
+- A character’s Overview and Talents say which buffs their numbers have, and Change buffs beside it sets them.
+- A buff that only part of a character’s hits have says for how many of them it is on or off. One with a number that changes from hit to hit, as many stacks do, counts by its average.
+- A Polestar Field is one for the whole team: set any part of it by hand and every character counts as inside it. The Team tab shows for each of them whether they are.
+- Improve has Team buffs among its options.
+
+### Fixed
+
+- Team buffs left out some characters’ own buffs, as for being inside a Polestar Field.
+- The rotation’s notes say by how much a character came too late for a summon that ran out.
+
+## [v1.124.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.124.0) (2026-12-27)
+
+### New
+
+- Burst scenarios is rebuilt. It shows how often each character should use their Burst: every rotation, every 2nd, every 3rd or never, and the combinations of these that may be better still. Every way gets its own builds with the Energy Recharge it needs. Use one with its builds and the tab shows the same DPS.
+- Burst scenarios also shows in which rotations each Burst is used, and what changes in everyone's builds and in the rotation. Pick what is played in a Burst's place, or compare another rotation of your own.
+
+### Improved
+
+- Burst scenarios no longer needs a run first, can be stopped and continued, keeps its results when you close it, and fits phones.
+- A rotation changed by Burst scenarios keeps its notes, line breaks and the frames you set by hand.
+
+### Fixed
+
+- When no build has enough Energy Recharge, the message says the most a build of yours can have. It could say what was equipped before.
+
+## [v1.123.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.123.0) (2026-12-27)
+
+### New
+
+- Player skill shows how long your rotation takes at Pro, Normal and Casual, so you can pick the time closest to your own. It also says which actions no longer fit at a level because a stance or Burst ends first.
+
+### Improved
+
+- Normal and Casual are closer to how people really press. Attacks mostly stay on time, because the game keeps a press that comes a little early. Skills, Bursts, dashes and swaps come a few frames late, cancels and the first press after a swap later, and going back and forth between two buttons the latest. What then comes too late is skipped. Results at these two levels change; Pro plays as before.
+- Search rotations at Normal or Casual finds rotations you can play at that pace.
+
+## [v1.122.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.122.0) (2026-12-27)
+
+### New
+
+- Frame data in the rotation writer has a Particles setting: how long Energy particles take to reach the character on the field, for everyone or for one member. The Energy Recharge each member needs, KQM Theorycrafting, Team optimize and the rotation search all follow it. It stays at 100 frames until you change it.
+
+## [v1.121.1](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.121.1) (2026-12-27)
+
+### Fixed
+
+- Stellar-Conduct and Stellar Swirl damage that was missing on some characters' own pages (Talents, Optimize) is shown again and can be picked as a target.
+
+## [v1.121.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.121.0) (2026-12-27)
+
+### New
+
+- Team variants in KQM Theorycrafting find their rotations for you: a new variant gets its best rotation, first rotation and builds with nothing to write. Search again for one variant, several or all of them; Undo puts the old rotations back.
+
+### Improved
+
+- Team variants has a clearer panel: what each variant changes, its place, its DPS beside the best one's and its rotation, with search, filters and sorting.
+- Combinations: pick members, constellations and signature weapons in one window, and see the teams they make before you create them.
+- Share picture of team variants: pick which teams are on it and in what order.
+
+### Fixed
+
+- A variant run from the list no longer turns out of date when you open its page.
+
+## [v1.120.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.120.0) (2026-12-27)
+
+### New
+
+- Share pictures: pick the layout and the colors separately. A team's picture has seven layouts and the one comparing team variants has five, each in any of 14 color themes. All of them are redrawn to read well when you post them on Discord, Reddit or X.
+- Weapon and artifact set pictures: pick which weapon or set counts as 100%; the others are measured against it.
+- Team and team variants pictures: leave out the team's name if you like, and edit the notes before you copy or download the picture.
+
+### Improved
+
+- Share pictures say Stygian Onslaught when that is the team's game mode.
+- Share pictures and result sheets also show a team's first rotation when it differs from the rest.
+
+## [v1.119.1](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.119.1) (2026-12-26)
+
+### Fixed
+
+- Search rotations no longer lists rotations that need more Energy Recharge than your builds can have, also when some members keep a build of their own. If your own rotation needs more than its builds have, the search says who is short and by how much.
+
+## [v1.119.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.119.0) (2026-12-26)
+
+### Improved
+
+- When Team optimize, KQM or the rotation search can't find a result, the message now says exactly why: which artifact slots are short and for whom, how many artifacts your settings leave out and for what reason, or which requirement or set rule can't be met. Where a setting is the cause, a button changes it and searches again.
+- Failed comparisons, investment charts and share pictures say what went wrong and what to do about it.
+
+### Fixed
+
+- The rotation search no longer says that no builds meet your requirements when there are too few free artifacts for the team.
+- Top builds no longer lists the same team twice when two members trade identical weapons.
+
+## [v1.118.1](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.118.1) (2026-12-26)
+
+### Fixed
+
+- The Team tab no longer crashes when a member uses a theorycraft build without an artifact set.
+
+## [v1.118.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.118.0) (2026-12-26)
+
+### New
+
+- A team's Team tab has its older layout back: every member's loadout, build, gear and team buffs side by side, with switches for each buff. The switches count on a character's own Optimize tab; Team optimize times buffs by the rotation and is the better way to optimize a team.
+- KQM Theorycrafting: see what better or worse artifacts would add to the team's damage, for each member.
+- Teams page: fold groups of teams, sort by KQM DPS and rename a team in place.
+
+### Improved
+
+- Picking a team's characters starts with the newest ones.
+- Each member's received team buffs say who gives them and which ones its hits don't use.
+
+### Fixed
+
+- A buff that a rotation never triggers no longer counts because its switch was left on, for example one that needs a plunge or a Charged Attack the rotation doesn't have. Some teams' DPS goes down with this.
+- A team's DPS no longer shows a wrong figure for a moment after its rotation changes.
+
+## [v1.117.5](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.117.5) (2026-12-26)
+
+### Fixed
+
+- The rotation search no longer suggests some plunges that can't be done in the game.
+
+## [v1.117.3](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.117.3) (2026-12-26)
+
+### Fixed
+
+- When your browser translates the page (Yandex Browser, for example), it no longer crashes, and its numbers keep updating.
+
+## [v1.117.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.117.0) (2026-12-25)
+
+### New
+
+- Search rotations works from nothing: pick your main DPS and it finds the best rotations for the team, with builds for the best few. You no longer have to write a rotation or run an optimizer first.
+
+### Improved
+
+- The rotation search finds better rotations sooner: about 10 seconds now do what used to take 20.
+- The rotations it suggests still work when a swap comes a little early or late, and take into account how much Energy Recharge your builds can reach.
+
+### Fixed
+
+- Team optimize: the DPS shown for a found rotation now counts Bursts used only when ready as often as they really come up, and HP changes during the rotation.
+
+## [v1.116.15](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.116.15) (2026-12-25)
+
+### Improved
+
+- The home page opens faster, and switching between Characters, Weapons, Artifacts and Teams is much quicker.
+- After an update the site opens faster: only what changed is downloaded again.
+
+## [v1.116.14](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.116.14) (2026-12-25)
+
+### New
+
+- Teams page: sort by Current builds’ DPS, the DPS each team does with the gear it has now. Each team shows it beside its name while sorted by it.
+
+## [v1.116.13](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.116.13) (2026-12-25)
+
+### Improved
+
+- KQM Theorycrafting is faster for teams with a Sacrificial weapon and for teams whose buffs build up over the rotation, and finds better builds for some teams.
+
+## [v1.116.10](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.116.10) (2026-12-25)
+
+### Fixed
+
+- Investment comparison: when your team already misses an Energy Recharge or stat requirement, upgrades are no longer ranked last because of it. An option that lowers your damage could come out on top.
+- Investment comparison now says when the starting team already misses a requirement and who misses it, and its bars show how big each gain is.
+
+## [v1.116.9](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.116.9) (2026-12-25)
+
+### Fixed
+
+- Reading an artifact from a screenshot knows the Epochal Advent and Empyrean Sojourn sets. They were taken for another set, which also threw off the stars, level and main stat.
+- Exported files write these two sets by their official names, so other tools can read them. Files with the older names still import.
+
+## [v1.116.8](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.116.8) (2026-12-25)
+
+### Improved
+
+- Teams, Artifacts, Weapons and Characters scroll more smoothly, most of all Teams with one team per row. Cards no longer light up or open tooltips while they pass under the mouse.
+
+## [v1.116.7](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.116.7) (2026-12-25)
+
+### Fixed
+
+- Long lists such as Teams, Artifacts and Weapons no longer jump back up while you scroll when animations are turned off in your system or browser.
+
+## [v1.116.5](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.116.5) (2026-12-25)
+
+### Fixed
+
+- The rotation timeline under the results shows each hit's own damage in the first rotations too, before the counted ones. Hits with other buffs there showed the attack's average. Downloaded hit lists are fixed as well; Team DPS and results don't change.
+- KQM Theorycrafting: the damage and DPS in the Write rotation window read too high once a result was shown, because weapon and set effects counted even while they were down. They now match the result, which was right.
+
+## [v1.116.4](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.116.4) (2026-12-25)
+
+### Fixed
+
+- Artifact editor: changing the main stat no longer clears the artifact when its 4th substat isn't unlocked yet.
+- Artifact editor: marking the 4th substat as unactivated works until the artifact reaches +4, not only at +0.
+- Artifact editor: a substat's first roll can be set at every level, and its rolls always add up to its value.
+- Buffs that are shared out among the team go by the number of members it has, so the DPS of some teams of two or three changes.
+- An attack's list of buffs also shows a teammate's buff that a constellation extends to the whole team.
+
+## [v1.116.3](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.116.3) (2026-12-25)
+
+### Improved
+
+- KQM Theorycrafting can take about half as long and need a third less memory for teams that count on a Sacrificial weapon to reset a skill in every rotation. The resets are also averaged more exactly, so the DPS of such teams can go down by up to 1%.
+
+### Fixed
+
+- Team buffs that don't stack in the game now count once when two members' weapons or artifact sets both give them, so some teams' DPS goes down.
+- A claymore's timed buff no longer counts for the whole rotation, so its wielder's DPS goes down a little.
+- KQM Theorycrafting: a member's stats window shows the level its builds are made with.
+
+## [v1.116.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.116.0) (2026-12-25)
+
+### New
+
+- Drag a team's members into another order, on the Teams page, the Team page, Team optimize and KQM Theorycrafting. On a phone, use the dots beside a member's name; on the Teams page, swipe the member sideways. The team's results stay as they are.
+- Excluded artifacts have a switch in Optimize gear, so a run can use them without emptying the list.
+- Weapons can be edited right in Weapons to choose from, and hovering over one shows its details.
+- Uploading a database can keep what your characters have equipped here, and the page remembers the options you chose. Click a number in the summary to see which characters, weapons or artifacts it counts.
+
+## [v1.115.1](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.115.1) (2026-12-24)
+
+### Improved
+
+- Picking a weapon or an artifact set in the results of Team optimize and KQM Theorycrafting responds at once, also when you click through several quickly. The DPS follows a moment later, without holding up the page.
+- In KQM Theorycrafting, choosing which weapons and artifact sets a member may use no longer lags.
+- The bars in weapon and artifact set rankings start from zero, so their length shows how close the options really are.
+
+## [v1.115.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.115.0) (2026-12-24)
+
+### New
+
+- The Team page and the character pages are rebuilt for desktop, tablets and phones: gear, damage and the settings that count come first, and the old settings that did nothing are gone.
+- Buffs on these pages follow the team's rotation, so there are no switches to keep up any more. A team without one goes by its KQM rotation, which it can take over in one click, or by a standard one. To set buffs yourself, open Team buffs on a character's Optimize tab: it shows what each one adds to the target.
+- The Team page shows each member's gear with every substat, its stats and its share of the team's DPS. Levels, builds, artifacts and the enemy can be changed right there.
+- The home page, the Characters, Weapons, Artifacts and Teams lists and their editors have a new design that matches the team pages, with the details of gear on hover.
+- Artifact benchmarks rate a character's artifacts from Casual to Top, for its optimization target or for the team's damage. The rating is also on the Team page, in the build list, in theorycraft and when you swap or equip artifacts.
+- Team optimize lets you change members, their levels and their gear without leaving it, and the Teams list opens Team optimize or KQM Theorycrafting directly.
+- A shared or exported team now brings its members' levels, constellations, talents and artifacts. You can switch an imported team to your own characters' levels, and back.
+- Every change is saved at once, and equipping, saving, deleting and distributing rolls can be undone.
+
+### Improved
+
+- The Team page, the character pages and Team optimize now show the same DPS, and it follows as soon as you change a weapon, an artifact set or a constellation.
+- Stats and damage on a character's pages are as most of its hits have them in the rotation, so some figures differ from before. An older team updates once, a moment after you open it.
+- KQM Theorycrafting has one search now: it tries every weapon and artifact set you allow and ranks them all. Quick and Full are gone: a run takes a little longer than Quick did and finds what Full found.
+- Pages and lists open, scroll, sort and search much faster, also with a large inventory and many teams, and no longer jump around while they load.
+- Equipping a build shows only what changes and whose gear it takes, and Optimize's results save, theorycraft or equip a build in one click.
+- The build list uses, renames and edits builds in place: click a piece to change it.
+- Theorycraft keeps the weapon, main stats and substats beside the result, and a build can have levels of its own.
+- On the Improve tab, the artifacts worth leveling are listed right beside what each stat is worth.
+- The Artifact sets window shows whether each set effect counts for the character. It is worked out from the team, and you can still set one by hand.
+- Team optimize and KQM Theorycrafting keep their results when members change places.
+- In the weapon and artifact lists, the filters all work the same way: pressing Equipped or Unequipped shows only those, and characters can be picked right away.
+- The Settings, Archive, Tools, Scanners and Documentation pages match the rest of the site. The Archive can filter characters by element and shows a weapon's passive at each refinement.
+- Large numbers read as in the game, with their thousands apart.
+
+### Fixed
+
+- Closing the character picker no longer creates a team or changes one: only Done does.
+- Lists that fold open, such as a character's saved builds, no longer fail the first time they are opened.
+- Buff settings that a written rotation doesn't use no longer change the damage shown.
+- Moving a member to another place no longer changes the damage of attacks entered by hand, or plays the rotation again.
+- Artifact benchmarks no longer judge Good and Great too strictly, and count Energy Recharge only as far as it is needed.
+- A member on a theorycraft or imported build without levels of its own is played at its character's constellation, not at C0, so the DPS of some teams changes.
+- Opening a team no longer counts as editing it: the recently edited teams only change when you change a team.
+- On the Tools page, the resin counter counts up by itself after a change, and the server's date is right in every time zone.
+- On phones, the artifact editor shows substat values in full. In Safari, and on iPhones and iPads, the graphs on the Improve tab are complete.
+- 7.4 beta: Grand Accord is one switch for the whole party. Left on for a single member, it no longer counts for every hit, so some teams' DPS goes down.
+
+## [v1.114.1](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.114.1) (2026-12-24)
+
+### Fixed
+
+- KQM in Full took several times longer for some teams since v1.113.0. It is fast again.
+
+## [v1.114.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.114.0) (2026-12-24)
+
+### New
+
+- The Teams page can sort by Team optimize DPS, by team cost (limited 5★ characters and weapons, with their constellations and refinements) or in your own order: drag a team to move it.
+- The Teams page can group teams by on-field DPS and list one team per row.
+- Once Team optimize has ranked a member's equipment, Artifact sets has a Pieces view: the next best builds with the same sets, each by the pieces it swaps.
+
+### Improved
+
+- Extra buffs stays closed when you open Team optimize or KQM while it is switched off.
+
+### Fixed
+
+- Bonuses to Stellar Swirl's base reaction multiplier now multiply it instead of adding to it, so the DPS of teams with one changes a little.
+
+## [v1.113.1](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.113.1) (2026-12-24)
+
+### Fixed
+
+- Team optimize took several times longer since the last update. It is as fast as before again.
+
+## [v1.113.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.113.0) (2026-12-24)
+
+### Improved
+
+- KQM runs are about three times faster, in Quick and in Full, and find better builds for some teams.
+- KQM compares gear that changes the rotation itself (resetting a Skill, healing, raising attack speed) by the rotation as it plays with that gear.
+- The resets of Sacrificial weapons are counted exactly, not from random tries, so the DPS of teams with one can change a little.
+
+### Fixed
+
+- KQM no longer ends with an error for some teams.
+- With weapons, sets or Energy Recharge targets of your own, KQM could stop before it had found the best builds.
+
+## [v1.112.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.112.0) (2026-12-23)
+
+### Improved
+
+- Rotations play closer to the game for almost every character: when hits land, what an action can be cancelled into, how long buffs and stances last, and how often attacks apply their element. The DPS of many teams changes a little, up or down.
+- Attacks that go on after a swap keep the buffs they were cast with, for every character that works this way in the game.
+- Dendro Cores burst only when an attack reaches them, heavy attacks shatter Frozen enemies, and where several weapon infusions meet, the one that wins in the game counts.
+- An action marked "?" that is left out no longer takes any time, and a third dash in a row waits as it does in the game.
+- Walking (WK) starts as soon as the game allows after each action, and a character's frame data shows when.
+- gcsim import and export keep more of a rotation's details.
+
+## [v1.111.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.111.0) (2026-12-23)
+
+### Improved
+
+- Team optimize now also looks at the whole team's artifacts together, not only one member at a time, and can find better teams when several members have to change at once.
+- Team optimize has one search: it tries every weapon and artifact you allow and is nearly as fast as Quick was, so there is no Quick or Full to choose any more. KQM keeps its own choice.
+
+## [v1.110.1](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.110.1) (2026-12-23)
+
+### Fixed
+
+- 7.4 beta 2: Pingmo's, Qingping's and the Enlightened kits' hits, buffs and cooldowns now work as they do in beta 2, so the DPS of their teams can go up or down.
+- 7.4 beta 2: Skills and Bursts used during Grand Accord's 18 s cooldown no longer count towards the next one, so some rotations have it less often.
+- 7.4 beta 2: Enlightened Hu Tao can take a short walk after N2, N3 or N4 and go straight into a Charged Attack, and the rotation writer no longer warns about it.
+- Yanfei: the extra hit from her passive Blazing Eye now counts CRIT Rate that only her Charged Attacks get, such as from her C2 or Resolution of Sojourner.
+
+## [v1.110.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.110.0) (2026-12-23)
+
+### Improved
+
+- The weapon, artifact set and constellation pictures in KQM's Share menu have a cleaner look without the yellow tint: the character's element colour marks the 100% option and what better ones add to it.
+- Weapon and artifact set pictures show percentages to one decimal, so close options are easy to tell apart, and options short on Energy Recharge are grouped under one heading.
+
+## [v1.109.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.109.0) (2026-12-22)
+
+### New
+
+- The rotation writer warns when a Charged Attack is missing the Normal Attack it needs, and can add it in one click.
+
+### Improved
+
+- Team optimize is several times faster, with weapon search and in browsers without WebGPU too, and Quick can find better teams than before.
+- Rank equipment, after a Team optimize run, now takes only a few seconds.
+- KQM runs finish sooner, with the same builds.
+- Rotations count the party's Stamina: a Charged Attack or dash waits when there isn't enough left, and the rotation writer, the timeline and the KQM notes say when a wait is for Stamina.
+- Rotation search no longer adds Charged Attacks without the Normal Attack they need.
+
+## [v1.108.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.108.0) (2026-12-21)
+
+### Improved
+
+- KQM runs finish sooner (about 10% with Great or Top artifacts), and Team optimize searches do less repeated work, with the same builds.
+- Adding or editing a weapon from Team optimize's weapon list is much snappier: the page behind it no longer redraws on every change.
+- A weapon added from the weapon list is ticked straight away (1–3★ and low-level ones too), and the list scrolls to it and lights it up.
+- Saving anything is lighter across the site: pages no longer redraw for changes that don't concern them.
+
+### Fixed
+
+- Quick search no longer comes up empty when only a few pieces meet the set or stat requirements together: it tries the whole inventory instead.
+- Optimize keeps artifacts that matter for a requirement with an upper limit or a penalty, where a bigger stat isn't always better.
+- KQM Custom keeps the main stats that leave room for the substat rolls you set.
+- KQM compares where the five-star piece sits in builds with a four-star set, which can find more CRIT Rate.
+
+## [v1.107.1](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.107.1) (2026-12-21)
+
+### Improved
+
+- 7.4 beta 2: the latest descriptions in every language for Pingmo, Qingping, Adeptal Melody and the Enlightened kits of Xiao, Zhongli, Chongyun, Ganyu, Keqing, Hu Tao, Yanfei, Yelan, Shenhe and Xianyun. Each Enlightenment passive now says whether the character counts as Radiant Yang or Profound Yin, and the Grand Accord tooltip gives its 8s window.
+- 7.4 beta 2: Pingmo's and Qingping's talent values use the beta's final names, such as Capture DMG and Enigma Creation Interval.
+- Share pictures of Pingmo, Qingping and Enlightened kits are marked "7.4 beta 2".
+
+## [v1.107.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.107.0) (2026-12-21)
+
+### New
+
+- Picking characters is faster: Add character and team selection show every character on one screen, with search by name, element, weapon or nation (try "pyro bow"), and Enter adds the only match.
+- Filter characters by nation, and sort them by release version, newest or oldest first.
+- Picking a team keeps all four slots in view at the bottom: tap one to swap that teammate out.
+
+### Improved
+
+- The character picker remembers your filters and sort for next time, separately for Add character and for teams.
+- Characters you already have are listed after the ones you can still add.
+
+### Fixed
+
+- A click beside the team picker no longer closes it and saves a half-picked team.
+
+## [v1.106.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.106.0) (2026-12-21)
+
+### New
+
+- Export to gcsim now includes your rotation, written as gcsim actions, and an Export to gcsim button sits in the rotation writer next to Import from gcsim.
+- The exported config runs in gcsim as it is: it includes the enemy, the swap time from your ping and standard energy drops.
+
+### Improved
+
+- Export to gcsim has a cleaner layout: builds and options on the left, the config on the right with line numbers, and one Copy button.
+- Export to gcsim tells you when a character isn't in gcsim yet, or is only in kqmsim.
+
+### Fixed
+
+- Export to gcsim: HP at the start is now read by gcsim, and a sword or polearm Charged Attack from idle no longer stops the run in gcsim.
+- Export to gcsim: a Traveler is named for your gender, as gcsim expects.
+
+## [v1.105.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.105.0) (2026-12-21)
+
+### New
+
+- Search rotations has a new layout: its settings beside the results, and each better rotation on one line with what it changes, its DPS and gain. Open a line for the whole rotation.
+- Use a better rotation as soon as it's found, even while the search is still running.
+- Closing Search rotations keeps your last search: open it again to see it, with a note if your rotation or builds have changed since.
+
+### Improved
+
+- Searching rotations is smoother: no freeze when you press Search or while builds are checked.
+- Better rotations say what they change in plain words, like "Adds N1 before E" or "Drops D".
+
+### Fixed
+
+- A click outside Search rotations no longer closes it by accident.
+- KQM: rotations found by Search rotations are now compared with your KQM run's DPS.
+- A search you stop no longer says your rotation is the best.
+
+## [v1.104.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.104.0) (2026-12-20)
+
+### New
+
+- Compare investments can be limited per member: how far to pull constellations (for example up to C2) and refinements (for example up to R1), and which 5★ weapon to pull, the signature or any other 5★ of their weapon type, including a 5★ for a 4★ character. Its options are now in a dialog with one row per member.
+
+## [v1.103.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.103.0) (2026-12-20)
+
+### New
+
+- The Teams page shows each team's DPS from its last Team optimize result and KQM run.
+- View stats on a Team optimize result has an Unbuffed view: each member's stats without team buffs.
+- What raises team damage shows a Level 90 row for members below level 90.
+- Team optimize's weapon list can be searched by name, with All 4–5★ and All 3–5★ quick picks.
+- Artifact set pickers can list sets by release (Newest first), and the Artifacts page can sort by set release.
+- A character's Optimize tab says when your equipped build is already the best, or when your filters leave it out.
+- The empty rotation screen and the empty rotation writer offer to copy the rotation from the other tab (Team optimize or KQM Theorycrafting).
+
+### Improved
+
+- Rotation searches and Team optimize runs are faster: they play about 10% more rotations in the same time.
+- The notice about the changed Energy calculation default is gone.
+
+### Fixed
+
+- While you write a rotation in Team optimize, the members it will gear play at the Energy Recharge they need instead of their current builds, so the timeline no longer shows Energy waits the run won't have.
+- Search rotations says it's trying first rotations when it builds them from your opener.
+
+## [v1.102.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.102.0) (2026-12-20)
+
+### New
+
+- Search rotations shows the last rotations it tried as it plays them, each with how it compares with yours, and better rotations appear as soon as they're found instead of at the end of each round.
+
+### Fixed
+
+- Search rotations with First N rotations now also optimizes the first rotation: it tries whole first rotations from a short opener, shows your opener in the dialog, and says what it found for the first rotation even when yours is already the best.
+
+## [v1.101.2](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.101.2) (2026-12-19)
+
+### Improved
+
+- What raises team damage: a talent at its highest shows its last step in its box (“9→10 2.31%”: what level 10 adds over 9) instead of a note under the table.
+
+## [v1.101.1](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.101.1) (2026-12-19)
+
+### Fixed
+
+- What raises team damage: a talent already at its highest (level 10) now shows “max” with what its last level adds, so talents can still be compared, for example on a team imported at talents 10/10/10. Those talents used to be listed under “No gain for this team”.
+- What raises team damage: a theorycraft build without its own character settings no longer shows “max” for every talent and level.
+
+## [v1.101.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.101.0) (2026-12-19)
+
+### New
+
+- Stygian Onslaught's next season, Frostblade Clash, is in and shown as the current season. Its new boss, the Chimeric Shellspinner, is turtled up at 130% RES until its Rage fills (Cryo Stellar Glimmer hits fill it fastest), then at 80%, and after its spin is enraged for 30 s at 10% RES and −30% Cryo RES. Interrupting the spin with Stellar Radiance costs it 5% of its HP. The fight timeline shows its Rage, phases and spins.
+
+### Improved
+
+- Search rotations runs faster, several times faster on some teams (like ones with Mavuika or Citlali), with the same results.
+
+## [v1.100.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.100.0) (2026-12-19)
+
+### New
+
+- KQM Theorycrafting can pick Black Tassel (R5) among its 3★ weapons: an HP% option for polearm supports like Zhongli and Chevreuse. Its bonus against Slimes stays off.
+
+## [v1.99.3](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.99.3) (2026-12-19)
+
+### Fixed
+
+- Uploading a scan reads Epochal Advent and Empyrean Sojourn pieces as those sets. Before, they were filed as A Day Carved From Rising Winds: upload your scan again with "Delete weapons/artifacts not in import" on to replace them.
+- An artifact from a set the site doesn't know yet is listed as invalid in the upload summary instead of being filed under another set.
+
+## [v1.99.2](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.99.2) (2026-12-18)
+
+### Fixed
+
+- Long pop-up windows, like the Artifact sets list in Optimize gear, open at their top again instead of a little scrolled down with their title cut off.
+
+## [v1.99.1](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.99.1) (2026-12-18)
+
+### Fixed
+
+- Anastasya's attacks now land when they do in the live game: her fifth Blessed Spear attack hits three times, its last hit later than before, and rotations wait for that hit before her dash; her fourth attack and Palestar Edict: Doom are corrected too. Her on-field rotations take a little longer (about 1 s on a typical one).
+- Danica's Will to Protect on a swap-in hits and ends a little later, she can swap out a little sooner after her Burst, and Mitya's Burst after a tapped Skill starts a few frames later, all as in the live game.
+
+## [v1.99.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.99.0) (2026-12-18)
+
+### New
+
+- Player skill: next to a rotation's Steady DPS setting, pick Pro, Normal or Casual to see the team played at a person's pace. Pro is every input on its earliest frame, as before. Normal and Casual press a few frames late, the most when weaving two buttons (like Danica's Normal Attacks and Will to Purge): a weaving rotation runs about 6% or 11% longer, one that presses the same button again and again only about 2–3%.
+
+## [v1.98.2](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.98.2) (2026-12-18)
+
+### Fixed
+
+- Danica's Will to Purge now lands when it does in the live game: it starts a few frames after the Anchor hit that fills Will to Cleanse and hits 44 frames later, however many ATK SPD stacks she has. Her Burst's hits and her first Normal Attack after it are corrected too, so her on-field rotations take a little longer (about 0.8 s on a typical one).
+
+## [v1.98.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.98.0) (2026-12-18)
+
+### New
+
+- Rotation writer: choose the order of Qingping's Subtle Foresight buffs on her Skill. E[foresight=crit,er] gives CRIT Rate, then Energy Recharge, then DMG; E[foresight=average] gives a third of a stack of each per White Stone.
+
+### Improved
+
+- Qingping's Subtle Foresight gives its buffs in turn by default (DMG, CRIT Rate, Energy Recharge), so her stacks are whole numbers as on a real Game Board.
+
+## [v1.97.2](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.97.2) (2026-12-18)
+
+### Improved
+
+- Team optimize and the optimizer search faster on long rotations.
+
+### Fixed
+
+- Team optimize no longer stalls on teams with Qingping. Her Subtle Foresight now counts its average buffs (a third of a stack of each per White Stone) instead of playing the rotation 16 times with random draws.
+
+## [v1.97.1](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.97.1) (2026-12-17)
+
+### Fixed
+
+- ER calculator: in a fight that starts with no Energy, a first Burst that would need more Energy Recharge than any build can reach now waits for its Energy, and the requirement comes from the Bursts after it, instead of asking for 1000% or more.
+
+## [v1.97.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.97.0) (2026-12-17)
+
+### New
+
+- Rotation writer: Furina's high plunge (HP), low plunge (LP) and the collision hit on the way down ([collision]) are now played with Xianyun, as they are for Xiao, Hu Tao and Diluc. Her plunges also count as blunt hits now.
+
+## [v1.96.2](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.96.2) (2026-12-17)
+
+### Fixed
+
+- Danica's frames are updated to match the live game: her Skill's Storm Anchor, her Normal Attacks with and without the Anchor, Will to Purge, her Burst and Will to Protect.
+
+## [v1.96.1](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.96.1) (2026-12-17)
+
+### Fixed
+
+- KQM: Shimenawa's Reminiscence now takes the 15 Energy its 4-piece effect spends on each Skill from the ER its wearer needs.
+- Team optimize stops right away, naming the member, when no build of the pieces they may use fits their allowed sets (say, a 4-piece set whose pieces are below the run's artifact level). It used to run for minutes and then say a slot couldn't be filled.
+- Team optimize finishes much faster for teams whose rotation reads the team's stats (Hu Tao's among them): the last check after the rounds no longer replays every free piece, and the progress line says "checking free pieces" while it runs.
+
+## [v1.96.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.96.0) (2026-12-17)
+
+### New
+
+- Rotation writer: CA[ground] shoots Ganyu's Frostflake Arrow at the ground next to the opponent, so only its bloom hits. In Melt teams the bloom then melts the Pyro aura the arrow would have taken. Her C1 Energy and Cryo RES shred come with the bloom.
+
+### Fixed
+
+- Ganyu's CA[weakspot] now counts as a weak-point hit, so Prototype Crescent's passive triggers.
+- 7.4 beta: Enlightened Ganyu's Ice Lotus bloom refreshes her C1 Cryo RES shred like her other blooms.
+
+## [v1.95.9](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.95.9) (2026-12-17)
+
+### Improved
+
+- Team optimize: runs finish much faster for teams whose rotation reads the team's stats (Vodyanitsa's teams among them), instead of sitting on "exchanges between members" for minutes after the last round.
+
+### Fixed
+
+- Ganyu's C4 adds to DMG Bonus again, as in the game, instead of counting as a separate damage multiplier.
+- Finale of the Deep and Flowing Purity, tried as weapons for a member, now get their bonus from a healer's heals in teams where nobody loses HP.
+
+## [v1.95.8](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.95.8) (2026-12-17)
+
+### Improved
+
+- Team optimize: a greyed-out Equip button now says why when you hover it.
+- Team optimize: when Automatic ER can't be met, the message says how to set your own ER minimums instead (ER requirements: Manual in Optimize gear).
+
+### Fixed
+
+- Team optimize: equipping a result no longer marks it out of date after a reload, so the result and its Equip button keep working.
+
+## [v1.95.7](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.95.7) (2026-12-17)
+
+### Fixed
+
+- Anastasya and Danica now show their in-game character cards, namecards and side icons instead of pre-release art.
+
+## [v1.95.6](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.95.6) (2026-12-17)
+
+### Fixed
+
+- Timeline: a moment's details list every buff in effect then, including what a constellation or another passive adds to a buff, and the buffs the hit there takes on its own (marked "This hit").
+
+## [v1.95.5](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.95.5) (2026-12-17)
+
+### Improved
+
+- Team investment comparison: the share picture uses the site's current colours instead of gold.
+
+### Fixed
+
+- Team investment comparison: a higher cost no longer shows a weaker team than the cost below it. Near the top of the chart, a cost could drop to a lower constellation (up to 12% less DPS) before climbing back.
+
+## [v1.95.4](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.95.4) (2026-12-17)
+
+### Improved
+
+- Team optimize: hovering a changed artifact now shows where the piece it replaces goes: to a teammate, or unused in this team.
+- Team optimize: a result says "Gear changed" when the artifacts or weapons it used were edited, removed or swapped since the run (equipping the result, or undoing that, doesn't count), and pieces from a saved build are labelled "Current build" instead of "Equipped".
+
+### Fixed
+
+- Team optimize no longer finishes with a member on a weaker artifact while a better one for them sits unused: every result now gets a last check against all of each member's artifacts.
+- Diona's held Elemental Skill now hits at its in-game time.
+
+## [v1.95.3](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.95.3) (2026-12-17)
+
+### Fixed
+
+- Searching characters for Aether or Lumine now finds the Traveler, whichever one you picked.
+
+## [v1.95.2](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.95.2) (2026-12-17)
+
+### Fixed
+
+- KQM: picking a weapon at a refinement that is only shown for comparison (such as a Battle Pass weapon at R1 when builds use R5) no longer fails with "This weapon is not allowed by the run settings".
+
+## [v1.95.1](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.95.1) (2026-12-17)
+
+### Fixed
+
+- Anastasya's frames are updated to match the live game: her Blessing of Honor dash, Blessed Spear N3, hold Skill hit, both Bursts, Palestar Edict: Doom's third strike and Triumph.
+
+## [v1.95.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.95.0) (2026-12-16)
+
+### New
+
+- Team optimize: Frame data opens in its own window and lists every action of each character, including the versions a stance or Skill state plays, with its length, hit frames, cancels and hitlag. Edit any value or reset it, and filter to the actions in use or the ones you changed.
+- Team optimize: This rotation shows every step with when it starts, its frames and why the rotation waits (a cooldown, Energy or a swap), linked to the timeline.
+- Team optimize: hitlag on each hit and a projectile's travel can be edited, and every edited value is marked with its own reset.
+
+## [v1.94.2](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.94.2) (2026-12-16)
+
+### Fixed
+
+- Team optimize: after you pick something in Equipment rankings, the other members' rows now time weapon and set effects that nobody in the result wears, so their estimates match what picking them gives instead of overstating timed party buffs.
+
+## [v1.94.1](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.94.1) (2026-12-16)
+
+### Fixed
+
+- Energy Recharge: with a counted first rotation that leaves out a member's Burst, the ER calculator's rotation average no longer spreads that member's later Bursts over the extra rotation, so it no longer understates the Energy each Burst needs.
+
+## [v1.94.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.94.0) (2026-12-16)
+
+### New
+
+- Version 7.3 is live, so stellaroptimizer.com now has Danica, the Tsaritsa, Torrents of Spring, Silverdawn, and the Epochal Advent and Empyrean Sojourn artifact sets, with their optimizer pages.
+
+## [v1.93.5](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.93.5) (2026-12-15)
+
+### Fixed
+
+- Team optimize: the search now scores each build with its own stat-based effects (HP drains and heals, Bond of Life, CRIT and HP readings), the same way the shown result is calculated, so the search and the result agree.
+- Team optimize: when a run stops on minimums or set rules, it now also names kept teammates who are below their own minimums.
+- Optimize gear: each member shows which limits come from their Optimize tab (sets, main stats, Min ER, constraints), with a Clear button. The set and set-effect tags are clearer buttons, and the weapon count says how many other weapons each member can try.
+- Team optimize results: one Rank equipment action per result. While weapons are still being ranked, the list says so instead of asking you to tick more weapons.
+- Energy Recharge: the weapon card and the ER calculator say whether a figure comes from the timed rotation or the rotation average, and a Traveler who catches Favonius particles is shown by name.
+- Enemy: when the time to defeat includes an opening rotation (empty starting Energy), the label and breakdown say so.
+- Hit download: buffs from a teammate's weapon or artifact set (such as Elegy for the End) now appear under From teammates, and your own weapon no longer does.
+- Rotation: actions the rotation skips are now listed in words in the team's rotation summary.
+- KQM Theorycrafting: if the page is reloaded while a search runs, it now says the search was interrupted and how to run it again.
+- Character Optimize: the Feedback button no longer covers Generate, and on phones the build and thread counts get their own row.
+- Home and Settings count teams the same way as the Teams page and list hidden versions separately.
+- Settings: uploading a single team's file now points you to Teams → Import team instead of saying the format is unknown.
+- Weapons: an empty Weapons page shows how to import or add weapons, and a search with no matches offers Clear filters.
+- On a phone, the error page shows the recovery steps first.
+- Languages: pages that aren't translated yet show English without failed downloads in the background.
+
+## [v1.93.4](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.93.4) (2026-12-15)
+
+### Fixed
+
+- Team optimize: a result's attack details and timeline now list the buffs of the weapons and sets the optimizer picked. Before, a picked weapon such as Thrilling Tales of Dragon Slayers could show as "not equipped" even though its buff was already counted in the damage.
+- Team optimize: the "Weapons to choose from" tooltip now says that weapon passives are applied automatically, so they don't need switching on.
+
+## [v1.93.3](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.93.3) (2026-12-15)
+
+### Fixed
+
+- Settings: uploading a file that holds only part of your inventory no longer removes the weapons or artifacts it doesn't list by default. The dialog shows how many are missing, and the Update button names what it will remove.
+- Team optimize: picking a weapon or set in Equipment rankings now shows that gear's real DPS and moves it to its true place in the list. The other rows are marked as estimates.
+- Team optimize: the Team card shows an imported or theorycraft member's weapon, sets and pieces instead of Empty, and says when a detail isn't known.
+- KQM Theorycrafting: after Run all, the variants list and the result agree on whether a run is up to date, so Share is no longer disabled by mistake.
+- Energy Recharge: when a Sacrificial weapon's Skill resets change the rotation's length, the ER calculator explains that ER is worked out without resets and shows both times.
+- Character Optimize: a run that finds no build now says so and names the requirement that can't be met, instead of going back to None yet. The earlier builds stay visible.
+
+## [v1.93.2](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.93.2) (2026-12-15)
+
+### Fixed
+
+- Team optimize: when no build within a member's allowed sets and main stats reaches a minimum such as Energy Recharge, the run now says which minimum and how close the best allowed build gets, instead of blaming the sets.
+- Team optimize: a run no longer returns a build with an empty artifact slot. When no piece fits a slot (its main stat, level or other rules), the run stops and names the slot.
+- Team optimize and KQM: a Favonius trigger count or catcher set on a weapon card is now saved, survives a reload, and is the value the ER calculator and runs use. The card explains the setting and has a Use rotation link to go back to the rotation's value.
+
+## [v1.93.1](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.93.1) (2026-12-15)
+
+### Fixed
+
+- Team optimize: the Optimize gear dialog no longer crashes the page when the pointer or the keyboard reaches a member's Constraints button that lists a talent-based constraint.
+
+## [v1.93.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.93.0) (2026-12-15)
+
+### New
+
+- Rotation writer: Gaming's Burst and E-plunge take [man_chai_delay=N], as in gcsim: the frames until Suanni Man Chai comes back and resets his Skill. A quicker return, as when juggling him, fits more E-plunges in Wushou Stance. Gaming teams get an E-plunges shortcut, and gcsim imports keep the setting.
+
+## [v1.92.1](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.92.1) (2026-12-15)
+
+### Improved
+
+- Rotation writer: More syntax explains plunges for every team: P at the usual height, HP high, LP low, and HP[collision] for the hit on the way down.
+
+## [v1.92.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.92.0) (2026-12-15)
+
+### Improved
+
+- Rotation writer: the action bar always has Wait (W1) and Walk (WK). A wait keeps the Normal Attack string going, while a walk starts it again at N1, as in N2 WK N2.
+
+## [v1.91.4](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.91.4) (2026-12-15)
+
+### Improved
+
+- Loading a database file in Settings no longer freezes the page: it shows its progress step by step and finishes faster. Updating, replacing and importing from Enka are smoother too.
+
+### Fixed
+
+- A database file from a newer version of the site is always refused, also after changing an upload option.
+
+## [v1.91.3](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.91.3) (2026-12-15)
+
+### Fixed
+
+- Vodyanitsa's normal attacks, charged attack and Burst now follow their counted in-game frames, so rotations where she attacks are timed correctly.
+
+## [v1.91.2](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.91.2) (2026-12-15)
+
+### Improved
+
+- KQM: changing a version's enemy, talents, constellations, Burst cadence or custom rolls no longer freezes the page for a moment: the rotation now plays in the background. Burst scenarios and the results timeline open without the pause too, most noticeably on phones and slower computers.
+- KQM runs stutter less while they search.
+
+### Fixed
+
+- KQM's weapon and set pickers update their count as you tick items, and the lock menu keeps its size while you search and switches tabs with the arrow keys.
+- On phones, KQM version rows no longer overlap their buttons.
+
+## [v1.91.1](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.91.1) (2026-12-15)
+
+### Fixed
+
+- Summons that keep the stats they were cast with, such as Fischl's Oz, now get Yelan's A4 and Mona's Omen (with her C4) whenever those are up at the hit, as in the game. Before, they counted only if they were up when the summon was cast.
+- The attack dialog no longer shows "No effect" for buffs a summon's hit keeps from when it was cast (such as Celestial Gift on Fischl's Oz): they show as on, and turning one off removes it from that hit.
+- Nicole's A1 (+300 ATK) now stays with the member on the field and ends when they swap out, so a member who is not Hexerei waits 3 s on the field again after each swap-in. Before, after the first upgrade every member had it until her Grace ended.
+
+## [v1.91.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.91.0) (2026-12-15)
+
+### New
+
+- Damage share has an Elemental application table: for each element the team applies to the enemy, how many applications a second and a rotation, the gauge applied a second, and how long its aura stays on. Hover a member to see their own.
+
+### Fixed
+
+- Team optimize results show the same team DPS as Recalculate on teams with a written rotation. The figure came from the search's own estimate and could differ slightly.
+
+## [v1.90.1](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.90.1) (2026-12-15)
+
+### Fixed
+
+- Team optimize and KQM no longer apply a character page's reaction (Vaporize, Melt, Spread or Aggravate) to rotation hits that did not react: every such hit of that member was counted as reacting. Teams with a reaction set on a member's page now show lower, correct DPS.
+
+## [v1.90.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.90.0) (2026-12-14)
+
+### New
+
+- The hit download has a "From teammates" column: what each other member, their weapon or set, and the elemental resonance add to the hit, with the amount ("Enemy Cryo DMG RES (Vodyanitsa) -30%"), passives included, as the hit's stats show them.
+
+### Improved
+
+- The investment comparison names who misses a requirement: "ER unmet: Sandrone, Alyosha" instead of only "ER unmet".
+
+### Fixed
+
+- The investment comparison no longer marks upgrades "ER unmet" that meet every requirement: an upgrade that plays the rotation again counted its Favonius hits at 50% CRIT Rate instead of the builds' own, so teammates with Favonius weapons seemed to need more ER.
+
+## [v1.89.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.89.0) (2026-12-14)
+
+### Improved
+
+- Database backups (Settings → Download or Copy) are about a fifth of the size: each team's saved attacks are written compactly, with nothing left out. Older backups load as before, and Genshin Optimizer still imports the new ones.
+
+### Fixed
+
+- The hit download calls its per-hit damage "Average damage": the expected damage with CRITs counted at their rate, which falls between the Non-CRIT and CRIT damage columns. The Markdown file gives the formula.
+
+## [v1.88.2](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.88.2) (2026-12-14)
+
+### Fixed
+
+- Vodyanitsa's A4 shows on each hit that spends a Lead Vocal or Chorus stack, with what it adds, in Team optimize and KQM. The Lead Vocal and Chorus switches, which a rotation turns off on every hit (it spends the stacks hit by hit), are no longer listed as off there.
+
+## [v1.88.1](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.88.1) (2026-12-14)
+
+### Fixed
+
+- 7.4 beta: a hit's buffs show what Grand Accord adds to it. With two members' Grand Accord on (as KQM plays it), both were listed under "No effect on this attack", though the damage already counted it.
+
+## [v1.88.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.88.0) (2026-12-14)
+
+### New
+
+- The hit download has two more columns: each hit's damage without a CRIT and with one, next to its expected damage.
+
+### Fixed
+
+- Search rotations keeps to its switches: with Order or Coming back off, it no longer offers rotations in another order or with members coming back.
+
+## [v1.87.1](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.87.1) (2026-12-14)
+
+### Improved
+
+- Teams with a C6 Chongyun play their rotation several times faster: the rotation writer no longer freezes for seconds on each change, most of all with Qingping in the team.
+
+## [v1.87.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.87.0) (2026-12-14)
+
+### New
+
+- Download every hit of a rotation: the download icon at the top right of the rotation timeline saves a spreadsheet (CSV, a row per hit) or a text report (Markdown). Each hit has its time and rotation, who dealt it, the attack, element and reaction, its damage, the attacker's stats as it lands (ATK, CRIT, DMG Bonus, the enemy's RES and DEF) and the buffs it takes. The report adds the setup, each rotation's damage and DPS and each member's share, and can be copied to read or give to an AI.
+
+## [v1.86.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.86.0) (2026-12-14)
+
+### New
+
+- Import from gcsim takes a link too: paste a gcsim.app or sim.kqm.gg share link, or a KQM database entry (db.kqm.gg), into the import or straight into the rotation box, and its config loads.
+
+### Fixed
+
+- The rotation writer's "How to write it" sheet keeps its descriptions readable: long entries wrap instead of squeezing the text into a narrow column.
+- 7.4 beta: Zhongli's signature weapon is now Geo Contract, for KQM's signature lock and investments.
+
+## [v1.85.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.85.0) (2026-12-14)
+
+### New
+
+- Import from gcsim: paste a gcsim config, or just its rotation, into the rotation writer (or use its Import from gcsim button). It is written out in the writer's words, with anything read differently listed by line.
+- Rotations can decide whole steps across members: {Xiangling Q? -> Bennett E | Bennett N1} plays the first part when Xiangling's Burst is ready, the second otherwise. gcsim's conditions work too, as {if .element.t0.pyro: … | …} and {while …: …}, checked as the rotation plays.
+- PU picks up a Crystallize shard where you write it (PU[pyro] for one element). Without it, shards are still picked up automatically.
+- LP[short] plays Alhaitham's shorter low plunge, and hE[short] Kirara's short hold.
+- When a rotation names characters outside the team, the writer offers to make a new team with them, with the rotation copied there.
+- A tidier rotation writer toolbar: Import from gcsim and Templates together, Burst scenarios and Search rotations together, Discard beside the title, and help as a ? icon. A team with no rotation yet also offers Import from gcsim.
+
+## [v1.84.6](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.84.6) (2026-12-14)
+
+### Fixed
+
+- 7.4 beta: Enlightened Ganyu's Ice Lotus no longer explodes when a Frostflake Arrow uses it up for the 300% bloom. As in the game files, it vanishes without damage and still gives its particles.
+
+## [v1.84.5](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.84.5) (2026-12-14)
+
+### Fixed
+
+- Damage: effects that make opponents take more DMG now apply as their own multiplier, as in game, instead of as DMG Bonus.
+- 7.4 beta: several Enlightened kit effects now match the game files.
+- Enlightened characters' passives say what Accord still needs when the party has no Enlightened Profound Yin or Radiant Yang member, and the Grand Accord switch appears only once the party has Accord.
+
+## [v1.84.4](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.84.4) (2026-12-14)
+
+### Fixed
+
+- Qingping's Charged Attack, Skill, Captures and Burst apply Cryo every hit, with no element ICD, and her Burst applies 1U instead of 2U, as the game's attack data has them.
+- Pingmo's Vista triggers and Enigma manifestations now share one Hydro application per 1.5 s, and her Skill and Burst each give 5 particles (at most one drop per 12 s between them), as the game's attack data has them.
+
+## [v1.84.3](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.84.3) (2026-12-14)
+
+### Improved
+
+- The rotation writer stays responsive while you type, even on slower computers: its previews, Energy timeline and damage figures now work in the background.
+
+## [v1.84.2](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.84.2) (2026-12-14)
+
+### Fixed
+
+- 7.4 beta: Enlightened Xiao's C2 now gets its CRIT DMG stacks from Bane of All Evil's HP drain, and his C6 lets him use his Skill freely for 1 s after Feathered Fight is spent.
+
+## [v1.84.1](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.84.1) (2026-12-13)
+
+### Fixed
+
+- Hu Tao's plunging attacks play the height you write in the rotation: J HP is a High Plunge (before, every plunge was played as a Low Plunge), and [collision=…] adds the falling hit.
+
+## [v1.84.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.84.0) (2026-12-13)
+
+### New
+
+- An Equip button on each member's page puts their saved build's artifacts and weapon on the character. You see first what moves and who loses a piece, and Undo puts it all back.
+- Equip builds puts every member's saved build on at once, from Team Settings or from Team gear on Team optimize.
+- Unequip artifacts in the character editor takes off everything the character wears, with Undo.
+
+### Improved
+
+- KQM: picking Custom on a member's row changes only that member, and the Custom editor can go back to a preset.
+
+### Fixed
+
+- Equip gives a weapon two members share to the member you picked to keep it.
+- 7.4 beta: Pingmo's C6 Hydro infusion gives way to another infusion such as Chongyun's field, Ganyu's Enlightened C1 row no longer renames every DMG Bonus on the site, and Pingmo's and Qingping's texts match the beta.
+
+## [v1.83.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.83.0) (2026-12-13)
+
+### New
+
+- 7.4 beta 1: Pingmo and Qingping, two new 5★ polearms, and Empyrean Sojourn's full 4-piece.
+- 7.4 beta 1: Xiao, Zhongli, Chongyun, Ganyu, Keqing, Hu Tao, Yanfei, Yelan, Shenhe and Xianyun get their Enlightened kits, with switches for the Enlightenment quest and Grand Accord; Team optimize and KQM play them Enlightened.
+
+### Improved
+
+- Buff lists and the rotation timeline show a quest passive by its own name instead of “Passive”.
+- The rotation writer and the KQM timeline no longer show the Reactions summary.
+
+### Fixed
+
+- Danica's C4 Energy counts her own on-field Stellar-Conduct hits again, as the latest beta text says.
+
+## [v1.82.1](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.82.1) (2026-12-13)
+
+### Improved
+
+- Rotation writer: each Burst chip says whether its frequency is Auto or Fixed, Energy Recharge updates by itself as you edit (no Refresh), and changing a Burst frequency keeps your draft.
+
+### Fixed
+
+- KQM timeline: Bursts no longer wait for Energy with builds that meet the run's Min ER (Favonius procs now count at the shown builds' CRIT).
+- A Skill used again while a Burst waits for Energy is held when written held, so Anastasya keeps her Blessing of Honor.
+
+## [v1.82.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.82.0) (2026-12-13)
+
+### New
+
+- Optimize, Improve and Theorycraft can aim at the team's rotation: pick Team DPS (the buffs a member gives count too) or the member's own DPS from Team optimize's rotation in the target picker.
+- Investment comparison: Check all budgets fills in the combinations the quick search skipped, and options that miss a requirement are marked.
+
+### Improved
+
+- Investment comparison shows its first results sooner, and Share › Constellations reuses its plan instead of searching again.
+
+### Fixed
+
+- Investment comparison could score an upgrade with outdated fight conditions or miss a hand-set Energy Recharge requirement.
+
+## [v1.81.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.81.0) (2026-12-13)
+
+### New
+
+- Team builds: one compact picture of every member's current build (art, weapon, sets, stats and artifacts), from the Team builds button next to Build card on a team member's page.
+- Team optimize: one switch on the Extra buffs section turns all of them off, the members' own bonus stats included, without deleting them. The KQM tab has its own.
+
+### Improved
+
+- KQM: a Full search finishes faster on big teams and holds a little less memory.
+
+### Fixed
+
+- A Burst every 2nd rotation after an opener: the opener now counts toward the cadence, so the Burst no longer lands in rotations 1 and 2 back to back, which asked for far too much Energy Recharge.
+
+## [v1.80.5](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.80.5) (2026-12-13)
+
+### Improved
+
+- KQM: runs finish faster, up to nearly twice as fast on some teams, with the same results.
+- KQM: runs use 20–30% less memory. Auto now runs two formula threads to leave memory for the search; pick more under Threads if your device has room.
+
+## [v1.80.4](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.80.4) (2026-12-13)
+
+### Fixed
+
+- Raiden Shogun: her A1 gains Resolve when any party member picks up particles, not only from her own, and Resolve keeps its decimals, so Raiden teams below C1 gain a few stacks a Burst.
+- Jean: C2's ATK SPD bonus also comes from teammates' particles she catches on the field.
+
+## [v1.80.1](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.80.1) (2026-12-12)
+
+### Improved
+
+- KQM: runs finish faster on many teams, with the same results.
+
+## [v1.80.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.80.0) (2026-12-12)
+
+### New
+
+- Rotation timelines show reactions: a hit that triggered Vaporize, Melt, Spread or Aggravate gets a thin ring in the reaction's colour, and reaction damage (Overloaded, Swirl, Electro-Charged and more) is marked under whoever set it off.
+- Reaction chips above the timeline count each reaction; click one to pick it out on the timeline.
+- A Reactions section under the timeline shows each reaction's count and damage, and for Vaporize, Melt, Spread and Aggravate how many of each attack's hits reacted and why the others didn't.
+- The detailed timeline adds a Reactions row beside the enemy's auras.
+
+### Fixed
+
+- Timeline: infused Normal Attacks show their element's colour instead of Physical.
+
+## [v1.79.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.79.0) (2026-12-12)
+
+### New
+
+- Rotations track each member's HP and Bond of Life: Skill costs, drains and heals move them, and effects that depend on HP follow them as the rotation plays.
+- HP at the start: set any member's starting HP in the enemy settings on Team optimize and KQM. It is also included in the gcsim export.
+- The rotation timelines show HP and Bond of Life rows for teams where HP matters.
+- Rotations: write D[pickup=2] for a dash that picks up Sourcewater Droplets.
+
+### Improved
+
+- Weapons and artifact sets with low-HP bonuses, HP-change stacks or Bond of Life effects now follow the rotation's HP instead of a fixed assumption. Effects that need low HP stay off while HP is full: set a starting HP to have them from the start.
+- Heals missing from several characters' and items' effects are now played, so buffs that count healing include them.
+- Effects that depend on the enemy's HP use how much of the fight the enemy spends above or below it.
+
+### Fixed
+
+- Energy: characters whose Skill Energy depends on their talent level now use your talent level in every team, which can lower their Energy Recharge target.
+- Rotation timelines: number labels no longer overlap where values change often.
+
+## [v1.78.3](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.78.3) (2026-12-12)
+
+### Improved
+
+- KQM: a search keeps the best team it finds along the way, so its last steps can no longer leave you with a weaker team.
+
+### Fixed
+
+- Rotations: buffs a rotation already gives to the member on the field were counted twice when their switch was also on.
+- Energy: several characters' Elemental Particles now drop from the right hits and at the right moments, which moves some Energy Recharge targets.
+- Rotations: hit pauses and attack timings are corrected for several characters, including plunges after an airborne jump.
+- Rotations: several constellation and passive effects now start, stack and end as they do in game.
+- Damage: Stellar Swirl's Anemo hit now gets the CRIT DMG bonuses that also count on it in game.
+- gcsim export: newer artifact sets are named the way gcsim expects.
+
 ## [v1.78.0](https://github.com/s-naveen/stellar-optimizer/releases/tag/v1.78.0) (2026-12-11)
 
 ### New

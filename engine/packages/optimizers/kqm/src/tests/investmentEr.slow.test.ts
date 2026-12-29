@@ -6,6 +6,7 @@ import {
 import {
   playedAttackStates,
   teamOptMembers,
+  withAttackStates,
   writtenKqmReplay,
 } from '@genshin-optimizer/engine/team'
 import type { CharacterKey, WeaponKey } from '@genshin-optimizer/gi/consts'
@@ -13,7 +14,11 @@ import { charKeyToLocCharKey } from '@genshin-optimizer/gi/consts'
 import type { LoadoutDatum, TeamOpt } from '@genshin-optimizer/gi/db'
 import { ArtCharDatabase, initTeamOpt } from '@genshin-optimizer/gi/db'
 import { describe, expect, it } from 'vitest'
-import { runInvestmentJob } from '../investment'
+import {
+  investmentEvaluator,
+  investmentWorker,
+  runInvestmentJob,
+} from '../investment'
 import { optimizeTeamKqm } from '../kqm'
 
 function buildTeamDb(
@@ -105,6 +110,119 @@ const erScoreOf = (b: {
 }) => (b.mains.sands === 'enerRech_' ? 10 : 0) + (b.rolls['enerRech_'] ?? 0)
 
 describe('Investment comparison ER accuracy (R1 & constellations)', () => {
+  it('keeps the Diluc C1 fight condition on raw replay hits in summaries and full evaluations', async () => {
+    const { database, teamId, teamOpt, rotation, replay } = buildTeamDb(
+      [['Diluc', 'PrototypeArchaic']],
+      'Diluc E N2 E N2 E Q N3',
+      [{ characterKey: 'Diluc', name: 'Diluc' }],
+      {
+        energySource: 'manual',
+        lockedWeapons: { Diluc: [{ key: 'PrototypeArchaic' }] },
+      }
+    )
+    const base = await optimizeTeamKqm({
+      database,
+      teamId,
+      teamOpt,
+      gender: 'F',
+      replay,
+      inline: true,
+      skipRankings: true,
+      maxRounds: 1,
+    })
+    const played = base!.played!
+    const conditioned = {
+      ...played,
+      attacks: withAttackStates(played.attacks, [
+        { owner: 'Diluc', path: ['Diluc', 'DilucC1'], value: 'on' },
+      ]),
+    }
+    const install = investmentWorker(database)
+    const input = {
+      mode: 'kqm' as const,
+      teamId,
+      gender: 'F' as const,
+      setup: teamOpt,
+      from: base!.builds,
+      played: conditioned,
+      attackStates: playedAttackStates(conditioned),
+      cons: {},
+      rotation,
+    }
+    const evaluate = install(input)
+    const cons = { Diluc: 1 }
+    const cold = await evaluate({ cons })
+    expect(cold!.team / cold!.seconds!).toBeCloseTo(9739.87, 2)
+    for (const summaryOnly of [true, false]) {
+      const warm = await install(input)({ cons, summaryOnly })
+      expect(warm?.team).toBeCloseTo(cold!.team, 6)
+      expect(warm?.seconds).toBe(cold?.seconds)
+    }
+    const unconditioned = await install({
+      ...input,
+      played,
+      attackStates: undefined,
+    })({ cons })
+    expect(unconditioned!.team / unconditioned!.seconds!).toBeCloseTo(
+      9047.52,
+      2
+    )
+  })
+
+  it('checks an unchanged teammate against a manual ER target even in summary mode', async () => {
+    const { database, teamId, teamOpt, rotation, replay } = buildTeamDb(
+      [
+        ['Yelan', 'FavoniusWarbow'],
+        ['Xingqiu', 'FavoniusSword'],
+        ['KaedeharaKazuha', 'SapwoodBlade'],
+      ],
+      'Xingqiu E Q -> Yelan E Q -> Kazuha tE P Q -> Yelan N4 -> Kazuha tE P -> Yelan N4',
+      [
+        { characterKey: 'Yelan', name: 'Yelan' },
+        { characterKey: 'Xingqiu', name: 'Xingqiu' },
+        { characterKey: 'KaedeharaKazuha', name: 'Kazuha' },
+      ],
+      {
+        constellations: { Yelan: 0, Xingqiu: 6, KaedeharaKazuha: 0 },
+        energySource: 'manual',
+        energyRecharge: { Yelan: 100, Xingqiu: 100, KaedeharaKazuha: 300 },
+        lockedWeapons: {
+          Yelan: [{ key: 'FavoniusWarbow' }],
+          Xingqiu: [{ key: 'FavoniusSword' }],
+          KaedeharaKazuha: [{ key: 'SapwoodBlade' }],
+        },
+      }
+    )
+    const base = await optimizeTeamKqm({
+      database,
+      teamId,
+      teamOpt,
+      gender: 'F',
+      replay,
+      inline: true,
+      skipRankings: true,
+      maxRounds: 1,
+    })
+    expect(base!.energyRecharge.KaedeharaKazuha!.value).toBeLessThan(300)
+    const evaluate = investmentEvaluator(database, {
+      mode: 'kqm',
+      teamId,
+      gender: 'F',
+      setup: teamOpt,
+      from: base!.builds,
+      played: base!.played,
+      baseEr: { Yelan: 100, Xingqiu: 100, KaedeharaKazuha: 300 },
+      cons: {},
+      rotation,
+    })
+    const cons = { Yelan: 1 }
+    const summary = await evaluate({ cons })
+    const full = await evaluate({ cons, summaryOnly: false })
+    expect(full?.unmet).toBe(true)
+    expect(summary?.unmet).toBe(true)
+    expect(summary?.team).toBeCloseTo(full!.team, 6)
+  })
+
   it('applies Furina C4 flat energy in KQM ER calculator and refits her artifacts for higher DPS', async () => {
     // Non-ER weapon (Harbinger of Dawn) forces Furina to invest ER sands/rolls at C3 (~162% ER);
     // C4 grants 4 flat energy / 5s (no direct damage multiplier!) -> drops ER need & raises DPS!
@@ -181,6 +299,70 @@ describe('Investment comparison ER accuracy (R1 & constellations)', () => {
     expect(erScoreOf(c4!.builds.Furina!)).toBeLessThan(
       erScoreOf(c3!.builds.Furina!)
     )
+  }, 60_000)
+
+  it('names the member who is short, not the upgraded one, in a summary', async () => {
+    // Baizhu bursts first with one Skill a rotation and no Energy weapon: no build reaches his ER.
+    const names = [
+      { characterKey: 'RaidenShogun', name: 'Raiden' },
+      { characterKey: 'KaedeharaKazuha', name: 'Kazuha' },
+      { characterKey: 'YaeMiko', name: 'Yae' },
+      { characterKey: 'Baizhu', name: 'Baizhu' },
+    ] satisfies { characterKey: CharacterKey; name: string }[]
+    const weapons = [
+      ['RaidenShogun', 'TheCatch'],
+      ['KaedeharaKazuha', 'FavoniusSword'],
+      ['YaeMiko', 'KagurasVerity'],
+      ['Baizhu', 'ThrillingTalesOfDragonSlayers'],
+    ] satisfies [CharacterKey, WeaponKey][]
+    const { database, teamId, teamOpt, rotation, replay } = buildTeamDb(
+      weapons,
+      'Raiden E -> Baizhu Q -> Yae E E E -> Kazuha tE P Q -> Yae Q E E E -> Baizhu E -> Raiden Q N3C N3C N3C N1C',
+      names,
+      {
+        constellations: { YaeMiko: 3 },
+        lockedWeapons: Object.fromEntries(
+          weapons.map(([ck, key]) => [ck, [{ key }]])
+        ),
+      }
+    )
+    const base = await optimizeTeamKqm({
+      database,
+      teamId,
+      teamOpt,
+      gender: 'F',
+      replay,
+      inline: true,
+      skipRankings: true,
+    })
+    const { value, minimum } = base!.energyRecharge.Baizhu!
+    expect(value).toBeLessThan(minimum)
+    const evaluate = investmentEvaluator(database, {
+      mode: 'kqm',
+      teamId,
+      gender: 'F',
+      setup: teamOpt,
+      from: base!.builds,
+      played: base!.played,
+      attackStates: playedAttackStates(base!.played),
+      baseEr: Object.fromEntries(
+        Object.entries(base!.energyRecharge).map(([ck, er]) => [ck, er.minimum])
+      ),
+      cons: {},
+      rotation,
+    })
+    const cons = { YaeMiko: 4 }
+    const summary = await evaluate({ cons, summaryOnly: true })
+    const full = await evaluate({ cons, summaryOnly: false })
+    expect(full!.unmetMembers).toEqual(['Baizhu'])
+    expect(summary!.unmetMembers).toEqual(['Baizhu'])
+    expect(summary!.team).toBeGreaterThan(base!.after.total * 1.05)
+    const own = await evaluate({
+      cons: {},
+      signatures: { Baizhu: 1 },
+      summaryOnly: true,
+    })
+    expect(own!.unmet).toBe(false)
   }, 60_000)
 
   it('refits teammates when dropping Favonius for R1 raises their ER requirements', async () => {
@@ -436,20 +618,27 @@ describe('Investment comparison ER accuracy (R1 & constellations)', () => {
       energySource: 'calculator',
       energyCalculator: teamOpt.kqm!.energyCalculator,
     }
-    const evaluate = (
-      cons: Partial<Record<CharacterKey, number>>,
-      alwaysReplay: boolean
-    ) =>
-      runInvestmentJob(database, {
+    // (one evaluator: a play it keeps serves the later points)
+    const plays = new Map()
+    const investment = investmentEvaluator(
+      database,
+      {
         mode: 'inventory',
         teamId,
         gender: 'F',
         teamOpt: inventoryOpt,
         result: { builds: {}, weapons: {}, writtenRotation: rotation },
-        cons,
+        cons: {},
         rotation,
-        alwaysReplay,
-      })
+      },
+      undefined,
+      undefined,
+      plays
+    )
+    const evaluate = (
+      cons: Partial<Record<CharacterKey, number>>,
+      alwaysReplay: boolean
+    ) => investment({ cons, alwaysReplay })
     // (Furina C2 and C4 change her Energy, so Bennett bursts every rotation: they are played; Kazuha
     // C2 and C6 and Bennett C1 only add their buffs to the hits)
     const points: Partial<Record<CharacterKey, number>>[] = [
@@ -471,13 +660,10 @@ describe('Investment comparison ER accuracy (R1 & constellations)', () => {
         played?.energyNeeded
       )
     }
-    // (each one played alone already: their buffs together are formula work, no play)
-    const started = performance.now()
-    await evaluate({ KaedeharaKazuha: 6, Bennett: 1 }, false)
-    const split = performance.now() - started
-    const playedStart = performance.now()
-    await evaluate({ KaedeharaKazuha: 6, Bennett: 1 }, true)
-    expect(split).toBeLessThan((performance.now() - playedStart) / 2)
+    // (what was played once is not played again)
+    const known = plays.size
+    for (const cons of points) await evaluate(cons, false)
+    expect(plays.size).toBe(known)
   }, 180_000)
 
   it('flags ER unmet in Inventory mode when swapping off an ER weapon drops below ER filter', async () => {
@@ -541,5 +727,8 @@ describe('Investment comparison ER accuracy (R1 & constellations)', () => {
     expect(sigInv).toBeTruthy()
     expect(baseInv!.unmet).toBe(false)
     expect(sigInv!.unmet).toBe(true)
+    // (and who misses it, for the comparison to name)
+    expect(baseInv!.unmetMembers).toBeUndefined()
+    expect(sigInv!.unmetMembers).toEqual(['Furina'])
   })
 })

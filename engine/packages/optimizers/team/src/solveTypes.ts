@@ -1,8 +1,13 @@
-import type { BonusStats, RunAttackState } from '@genshin-optimizer/engine/team'
+import type {
+  BonusStats,
+  PlayedPace,
+  RunAttackState,
+} from '@genshin-optimizer/engine/team'
 import type {
   ArtifactSetKey,
   ArtifactSlotKey,
   CharacterKey,
+  MainStatKey,
 } from '@genshin-optimizer/gi/consts'
 import type {
   ArtSetExclusion,
@@ -11,12 +16,15 @@ import type {
   TeamOptEnergyCalculator,
 } from '@genshin-optimizer/gi/db'
 import type { OptNode } from '@genshin-optimizer/gi/wr'
-import type { TeamOptRunRotation } from './runTeam'
+import type { TeamOptPoolCauses } from './poolCauses'
+import type { TeamOptRunRotation } from './runRotation'
 
 /** What the optimizer of one member is given: the rest of the team is fixed */
 export interface TeamOptSolveInput {
   /** Alternative builds are searched while the user can interact with the result. */
   background?: boolean
+  /** The best build a careful search finds will do, without the proof that it is the best */
+  unproven?: boolean
   characterKey: CharacterKey
   arts: ICachedArtifact[]
   /** The team's rotation damage, as a function of the member's artifacts */
@@ -28,6 +36,17 @@ export interface TeamOptSolveInput {
   topN?: number
   /** Told, after the search, how much of the space it went through */
   onWork?: (work: { tested: number; total: number }) => void
+}
+
+/** How a build is searched */
+export type TeamOptSearchEffort = Pick<
+  TeamOptSolveInput,
+  'background' | 'unproven'
+>
+/** For a ranking's hundreds of builds */
+export const UNPROVEN: TeamOptSearchEffort = {
+  background: true,
+  unproven: true,
 }
 
 /** Reusable GPU set ranker for one `(member, weapon)`: evaluates 4pc sets and 2pc+2pc pairs on one compiled pipeline. */
@@ -67,7 +86,15 @@ export type TeamOptSolver = ((input: TeamOptSolveInput) => Promise<
   }) => Promise<TeamOptSetRanker | undefined>
 }
 
-export interface TeamOptStep {
+/**
+ * What a run is doing, in order (it never goes back to an earlier one): each member's first build,
+ * the same again around the others' new ones, gear moved between members, and the last search of
+ * the builds it settled on
+ */
+export type TeamOptStage = 'find' | 'improve' | 'swap' | 'check'
+
+/** A step of a run: whose turn it is, and in what */
+export interface TeamOptTurn {
   round: number
   maxRounds: number
   /** Position of `characterKey` among the members being optimized */
@@ -82,10 +109,35 @@ export interface TeamOptStep {
    * requirement the weapon gives it
    */
   energyFor?: CharacterKey
+  /**
+   * Choosing everyone's gear together (`createTeamAuction`), before each build is checked: how far
+   * that is (0 to 1), and what the rest of the step is taken to add
+   */
+  together?: { progress: number; covers: number }
   /** Trying exchanges with the other members (see `optimizeTeam`) */
   exchange?: boolean
+  /** Taking the pieces its set rules or minimums need from the other members */
+  repair?: boolean
+  /** Checking the member's free pieces one slot at a time, once the rounds are done */
+  finalCheck?: boolean
   /** Finding the next best team builds (`TeamOpt.topN`), once the best one is found */
   alternatives?: boolean
+}
+
+/** A step, with how far the run is */
+export interface TeamOptStep extends TeamOptTurn {
+  stage: TeamOptStage
+  /** How far through the run's steps it starts (0 to 1, estimated; it never goes back) */
+  progress: number
+  /** What the step is taken to add to `progress` */
+  covers: number
+  /** The members who already had their turn in this stage */
+  done: CharacterKey[]
+  /**
+   * The best team so far that meets every requirement: its damage in a rotation of this length, and
+   * what its damage per second gains over the equipped team's (0.1: a tenth)
+   */
+  best?: { total: number; rotationTime?: number; gain: number }
 }
 
 export type TeamOptBuilds = Partial<
@@ -159,6 +211,8 @@ export interface TeamOptResult {
   after: TeamOptEvaluation
   /** Rounds run (each round optimizes every member once) */
   rounds: number
+  /** The final pass stopped at its move limit with a further gain available. */
+  finalCheckLimited?: boolean
   /** The members that were optimized, in order */
   optimized: CharacterKey[]
   /**
@@ -199,6 +253,8 @@ export interface TeamOptResult {
   attacks?: TeamOpt['attacks']
   /** The written rotation's average length with the result's weapons. */
   rotationTime?: number
+  /** Its first rotation and the ones after it, when it is counted from the fight's start */
+  pace?: PlayedPace
   /** Seconds each member is on the field a rotation, as the rotation plays with the result's weapons */
   fieldTime?: Partial<Record<CharacterKey, number>>
   /** The reference rotation time when evaluating the equipped gear separately. */
@@ -254,11 +310,18 @@ export interface TeamOptMemberOptions {
   weapons: TeamOptOption[]
   /** Best first */
   sets: TeamOptOption[]
+  /**
+   * The best builds in the sets and with the weapon the member has, best first: its own among
+   * them, unless others are all better (absent: not searched, a result of an older version)
+   */
+  sameSets?: TeamOptOption[]
 }
 
 /** A member's equipment picked by hand: a weapon and an optional set combination. */
 export interface TeamOptPick extends TeamOptSetChoice {
   weaponId: string
+  /** These very pieces (one of `sameSets`), not the best build of the choice */
+  artifactIds?: TeamOptOption['artifactIds']
 }
 
 export type TeamOptPicks = Partial<Record<CharacterKey, TeamOptPick>>
@@ -270,6 +333,8 @@ export interface TeamOptPickView {
   after: TeamOptEvaluation
   attacks?: TeamOpt['attacks']
   rotationTime?: number
+  pace?: PlayedPace
+  fieldTime?: TeamOptResult['fieldTime']
   /**
    * The members whose Energy Recharge requirement the picks change (an energy weapon picked or
    * taken away): the run's, and now; their artifacts were searched again for it
@@ -316,11 +381,14 @@ export class TeamOptCancelled extends Error {
 /**
  * No team build meets every optimized member's minimums (their Optimize tab's requirements, the ER
  * calculator's): per member, each one it misses, with the most a build of the artifacts and weapons
- * it may use can reach (`value`)
+ * it may use can reach (`value`); `kept`, the kept members' builds below their own; `pool`, the
+ * artifacts it may not use
  */
 export class TeamOptRequirementsUnmet extends Error {
   constructor(
-    readonly shortfalls: Partial<Record<CharacterKey, TeamOptShortfall[]>>
+    readonly shortfalls: Partial<Record<CharacterKey, TeamOptShortfall[]>>,
+    readonly kept: Partial<Record<CharacterKey, TeamOptShortfall[]>> = {},
+    readonly pool?: TeamOptPoolCauses
   ) {
     super(
       `No build of the artifacts they may use meets the minimums of ${Object.keys(shortfalls).join(', ')}`
@@ -330,12 +398,51 @@ export class TeamOptRequirementsUnmet extends Error {
 
 /**
  * No team build keeps every optimized member's set rules (their Optimize tab's set exclusions):
- * `characterKeys` are the members left outside them, even with the pieces the others hold
+ * `characterKeys` are the members left outside them, even with the pieces the others hold; `kept`,
+ * the kept members' builds below their minimums
  */
 export class TeamOptSetRulesUnmet extends Error {
-  constructor(readonly characterKeys: CharacterKey[]) {
+  constructor(
+    readonly characterKeys: CharacterKey[],
+    readonly kept: Partial<Record<CharacterKey, TeamOptShortfall[]>> = {},
+    readonly pool?: TeamOptPoolCauses
+  ) {
     super(
       `No build of the artifacts they may use keeps to the allowed sets of ${characterKeys.join(', ')}`
     )
   }
 }
+
+/** A slot no artifact an optimized member may use fills: what a piece of it must be */
+export interface TeamOptEmptySlot {
+  slotKey: ArtifactSlotKey
+  /** The main stats its Optimize tab allows in the slot (absent: any) */
+  mainStatKeys?: MainStatKey[]
+  /** The artifact levels the run takes */
+  levelLow: number
+  levelHigh: number
+  /** Pieces qualify, but every one is in another member's build */
+  held?: true
+}
+
+/**
+ * Optimized members with a slot no artifact they may use fills, though the inventory has pieces of
+ * it: no result (its build would leave the slot empty)
+ */
+export class TeamOptSlotsUnfilled extends Error {
+  constructor(
+    readonly slots: Partial<Record<CharacterKey, TeamOptEmptySlot[]>>,
+    readonly pool?: TeamOptPoolCauses
+  ) {
+    super(
+      `No artifact they may use fills ${Object.entries(slots)
+        .map(
+          ([ck, empty]) => `${ck}'s ${empty?.map((s) => s.slotKey).join(', ')}`
+        )
+        .join('; ')}`
+    )
+  }
+}
+
+/** The settings ask for what no run can do: `message` says which, and what to change */
+export class TeamOptSettingsError extends Error {}

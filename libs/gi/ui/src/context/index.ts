@@ -1,6 +1,8 @@
 export * from './BuildEditContext'
 export * from './DataContext'
 export * from './FormulaDataContext'
+export * from './GearRatingContext'
 export * from './GraphContext'
 export { OptTargetContext } from './OptTargetContext'
+export * from './SheetSwitchesContext'
 export * from './SnowContext'

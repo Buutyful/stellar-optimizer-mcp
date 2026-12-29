@@ -1,11 +1,9 @@
 import { CardThemed, ModalWrapper } from '@genshin-optimizer/common/ui'
-import { getUnitStr, objPathValue } from '@genshin-optimizer/common/util'
 import type { TeamOptMember } from '@genshin-optimizer/engine/team'
-import { teamEnergyAuto } from '@genshin-optimizer/engine/team'
+import { memberPage, teamEnergyAuto } from '@genshin-optimizer/engine/team'
 import { artifactAsset } from '@genshin-optimizer/gi/assets'
 import type { ArtifactSetKey, MainStatKey } from '@genshin-optimizer/gi/consts'
 import {
-  allArtifactSetKeys,
   allElementWithPhyKeys,
   artSlotMainKeys,
 } from '@genshin-optimizer/gi/consts'
@@ -27,10 +25,11 @@ import {
   CharacterName,
   DataContext,
   resolveInfo,
-  statName,
+  statLabel,
+  statNameNoBonus,
 } from '@genshin-optimizer/gi/ui'
-import type { CalcResult } from '@genshin-optimizer/gi/uidata'
 import AutoModeIcon from '@mui/icons-material/AutoMode'
+import ChevronRightIcon from '@mui/icons-material/ChevronRight'
 import ToggleOnOutlinedIcon from '@mui/icons-material/ToggleOnOutlined'
 import { alpha, Box, ButtonBase, Tooltip, Typography } from '@mui/material'
 import type { TFunction } from 'i18next'
@@ -39,6 +38,7 @@ import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import ArtifactSetConfig, {
   configurableSetKeys,
+  setEffectsByHand,
 } from '../CharacterDisplay/Tabs/TabOptimize/Components/ArtifactSetConfig'
 import StatFilterCard from '../CharacterDisplay/Tabs/TabOptimize/Components/StatFilterCard'
 import { ExcludedArtsTile } from './ExcludedArtifacts'
@@ -113,7 +113,8 @@ export function PoolSettings({
         }
         sx={{ mb: 1 }}
       />
-      {/* four tiles, each its title then its detail; an on/off tile toggles as a whole */}
+      {/* four tiles (five with the weapons on), each its title then its detail; an on/off tile
+          toggles as a whole */}
       <Box
         sx={{
           display: 'grid',
@@ -123,7 +124,10 @@ export function PoolSettings({
             gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
           },
           '@container (min-width: 1000px)': {
-            gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+            gridTemplateColumns: teamOpt.optimizeWeapons
+              ? // (in equal ones the longest title would wrap)
+                'repeat(5, auto)'
+              : 'repeat(4, minmax(0, 1fr))',
           },
         }}
       >
@@ -214,7 +218,7 @@ export type Requirement =
   | {
       key: string
       kind: 'effects'
-      /** Sets with a conditional effect turned on (not one the rotation times) */
+      /** Sets with an effect set by hand (not one the rotation times) */
       sets: ArtifactSetKey[]
       /** The rotation times the set effects in a run (`teamTimedSetEffects`) */
       timed?: boolean
@@ -223,12 +227,14 @@ type MainSlot = 'sands' | 'goblet' | 'circlet'
 
 /** A member's requirements: stat minimums ("Energy Recharge ≥ 160%"), main stats per slot, sets */
 export function useRequirements(
+  teamId: string,
   member: TeamOptMember,
   teamData: TeamData | undefined,
   /** The member's set effects the rotation times: their switches don't count */
   timed?: ReadonlySet<string>
 ) {
   const { t } = useTranslation('page_team')
+  const database = useDatabase()
   const optConfig = useOptConfig(member.teamChar.optConfigId)
   const conditional = useTeamChar(member.teamCharId)?.conditional
   const data = teamData?.[member.characterKey]?.target
@@ -237,9 +243,7 @@ export function useRequirements(
     const out: Requirement[] = []
     for (const [pathStr, settings] of Object.entries(optConfig.statFilters)) {
       const path = JSON.parse(pathStr) as string[]
-      const node =
-        data &&
-        (objPathValue(data.getDisplay(), path) as CalcResult | undefined)
+      const node = data?.getDisplayAt(path)
       const info = node?.info && resolveInfo(node.info)
       // (a basic stat: its own icon and short name)
       const statKey =
@@ -308,15 +312,29 @@ export function useRequirements(
     out.push({
       key: 'effects',
       kind: 'effects',
-      sets: allArtifactSetKeys.filter((k) =>
-        Object.keys((conditional as Record<string, object>)?.[k] ?? {}).some(
-          (cond) => !timed?.has(`${k}.${cond}`)
-        )
-      ),
+      sets: [
+        ...new Set(
+          setEffectsByHand(
+            memberPage(database, teamId, member.characterKey, []),
+            member.characterKey,
+            conditional ?? {},
+            timed
+          ).map(([setKey]) => setKey)
+        ),
+      ],
       timed: !!timed,
     })
     return out
-  }, [optConfig, data, conditional, t, timed])
+  }, [
+    database,
+    teamId,
+    member.characterKey,
+    optConfig,
+    data,
+    conditional,
+    t,
+    timed,
+  ])
 }
 
 /** A small tag: a requirement (a click opens its settings), or the line's note */
@@ -325,18 +343,22 @@ export function ReqTag({
   accent,
   title,
   onClick,
+  opens,
 }: {
   children: ReactNode
   /** A stat minimum: tinted, apart from the main stats */
   accent?: boolean
   title?: ReactNode
   onClick?: () => void
+  /** It opens an editor: drawn as a button, with a chevron, named for screen readers */
+  opens?: string
 }) {
   const tag = (
     <ButtonBase
       component="span"
       disabled={!onClick}
       onClick={onClick}
+      {...(opens ? { 'aria-label': opens, 'aria-haspopup': 'dialog' } : {})}
       sx={(theme) => {
         const tone = accent
           ? theme.palette.primary.main
@@ -360,7 +382,10 @@ export function ReqTag({
           ...numSx,
           color: accent ? 'primary.light' : 'text.secondary',
           backgroundColor: alpha(tone, accent ? 0.1 : 0.05),
-          border: `1px solid ${alpha(tone, accent ? 0.22 : 0.08)}`,
+          border: opens
+            ? `1px solid ${tokens.hairlineStrong}`
+            : `1px solid ${alpha(tone, accent ? 0.22 : 0.08)}`,
+          ...(opens ? { pr: 0.5 } : {}),
           ...quickSx,
           ...focusSx,
           '&.Mui-disabled': { pointerEvents: 'auto' },
@@ -378,10 +403,16 @@ export function ReqTag({
       }}
     >
       {children}
+      {opens && (
+        <ChevronRightIcon
+          sx={{ fontSize: 16, ml: -0.25, flexShrink: 0, opacity: 0.7 }}
+        />
+      )}
     </ButtonBase>
   )
   return title ? (
-    <Tooltip arrow title={title}>
+    // (an editor keeps its name: the tooltip describes it)
+    <Tooltip arrow title={title} describeChild={!!opens}>
       {tag}
     </Tooltip>
   ) : (
@@ -442,9 +473,12 @@ function TagList({
 export function RequirementTag({
   req,
   onClick,
+  characterName,
 }: {
   req: Requirement
   onClick?: () => void
+  /** Its member's name: a sets or effects tag then names its editor for screen readers */
+  characterName?: string
 }) {
   const { t } = useTranslation(['page_team', 'artifactNames_gen'])
   const setName = (key: ArtifactSetKey) => t(`artifactNames_gen:${key}`)
@@ -464,6 +498,20 @@ export function RequirementTag({
     return (
       <ReqTag
         onClick={onClick}
+        opens={
+          characterName &&
+          t('teamOpt.member.setsEdit', {
+            defaultValue: 'Edit sets for {{character}}: {{sets}}',
+            character: characterName,
+            sets: req.excluded.length
+              ? t('teamOpt.member.setsAllowedCount', {
+                  defaultValue: '{{allowed}} of {{total}} allowed',
+                  allowed: req.allowed.length,
+                  total: req.total,
+                })
+              : t('teamOpt.member.allSets', 'All sets'),
+          })
+        }
         title={
           req.excluded.length ? (
             // the shorter list: what is allowed when most is excluded
@@ -535,6 +583,22 @@ export function RequirementTag({
     return (
       <ReqTag
         onClick={onClick}
+        opens={
+          characterName &&
+          t('teamOpt.member.effectsEdit', {
+            defaultValue: 'Set effects for {{character}}: {{effects}}',
+            character: characterName,
+            effects:
+              req.timed && !req.sets.length
+                ? t('teamOpt.member.effectsTimed', 'From rotation')
+                : req.sets.length
+                  ? t('teamOpt.member.effectsByHandCount', {
+                      defaultValue: '{{count}} by hand',
+                      count: req.sets.length,
+                    })
+                  : t('teamOpt.member.effectsAuto', 'Automatic'),
+          })
+        }
         title={
           <>
             {req.timed && (
@@ -547,39 +611,35 @@ export function RequirementTag({
             )}
             {req.sets.length ? (
               <TagList
-                title={t('teamOpt.member.effectsOn', 'Set effects on')}
+                title={t('teamOpt.member.effectsByHand', 'Set by hand')}
                 lines={req.sets.map(setName)}
               />
             ) : (
               !req.timed &&
               t(
-                'teamOpt.member.noEffectsHint',
-                'Set effects count only when on: click to turn them on'
+                'teamOpt.member.effectsAutoHint',
+                'Worked out from what the team attacks with. Click to set some by hand.'
               )
             )}
           </>
         }
       >
-        {req.timed && !req.sets.length ? (
+        {req.sets.length ? (
           <>
-            <AutoModeIcon sx={{ fontSize: 16, color: 'text.secondary' }} />
-            {t('teamOpt.member.effectsTimed', 'From rotation')}
+            <ToggleOnOutlinedIcon
+              sx={{ fontSize: 16, color: 'text.primary' }}
+            />
+            {t('teamOpt.member.effectsByHandCount', {
+              defaultValue: '{{count}} by hand',
+              count: req.sets.length,
+            })}
           </>
         ) : (
           <>
-            <ToggleOnOutlinedIcon
-              sx={{
-                fontSize: 16,
-                color: req.sets.length ? 'text.primary' : 'text.disabled',
-              }}
-            />
-            {req.sets.length
-              ? t('teamOpt.member.effectsOnCount', {
-                  defaultValue_one: '{{count}} effect on',
-                  defaultValue_other: '{{count}} effects on',
-                  count: req.sets.length,
-                })
-              : t('teamOpt.member.effectsNone', 'No effects on')}
+            <AutoModeIcon sx={{ fontSize: 16, color: 'text.secondary' }} />
+            {req.timed
+              ? t('teamOpt.member.effectsTimed', 'From rotation')
+              : t('teamOpt.member.effectsAuto', 'Automatic')}
           </>
         )}
       </ReqTag>
@@ -590,9 +650,7 @@ export function RequirementTag({
   return (
     <ReqTag
       onClick={onClick}
-      title={`${slots}: ${req.statKeys
-        .map((k) => `${statName(k)}${getUnitStr(k)}`)
-        .join(', ')}`}
+      title={`${slots}: ${req.statKeys.map(statLabel).join(', ')}`}
     >
       {req.slotKeys.map((slotKey) => (
         <SlotIcon
@@ -638,7 +696,7 @@ export function shortStat(key: MainStatKey, t: TFunction<'page_team'>) {
   if (key === 'eleMas') return t('teamOpt.short.eleMas', 'EM')
   if (key === 'enerRech_') return t('teamOpt.short.enerRech_', 'ER')
   if (key === 'heal_') return t('teamOpt.short.heal_', 'Healing')
-  const name = statName(key).replace(/ Bonus$/, '')
+  const name = statNameNoBonus(key)
   // (ATK%, HP%, DEF%: the percent tells them from the flat stat)
   return /^(atk|hp|def)_$/.test(key) ? `${name}%` : name
 }

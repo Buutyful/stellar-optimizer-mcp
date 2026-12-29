@@ -3,6 +3,9 @@ import LanguageDetector from 'i18next-browser-languagedetector'
 import Backend from 'i18next-http-backend'
 import { initReactI18next } from 'react-i18next'
 import { bootEnLocales } from './bootLocales'
+import { addEnglishFallback } from './englishFallback'
+import { localeLoadPath } from './localeLoadPath'
+import { htmlLang, siteLanguage } from './siteLanguage'
 
 // Probably a way to auto-populate this.
 export const languageCodeList = [
@@ -28,12 +31,28 @@ declare const __GO_LOCALES_VERSION__: string | undefined
 // `typeof` keeps this safe where no build defines it (tests, other apps)
 const localesVersion =
   typeof __GO_LOCALES_VERSION__ === 'string' ? __GO_LOCALES_VERSION__ : ''
+/** The namespaces each language has no file for, set by the frontend build: never requested */
+declare const __GO_LOCALES_MISSING__: Record<string, string[]> | undefined
+const localesMissing =
+  typeof __GO_LOCALES_MISSING__ === 'object' ? __GO_LOCALES_MISSING__ : {}
 const isHomeRoute =
   typeof location === 'undefined' ||
   !location.hash ||
   location.hash === '#' ||
   location.hash === '#/' ||
   location.hash.startsWith('#/?')
+
+addEnglishFallback(i18n)
+
+const languageDetector = new LanguageDetector()
+const detect = languageDetector.detect.bind(languageDetector)
+languageDetector.detect = (order) =>
+  [detect(order) ?? []].flat().map(siteLanguage)
+
+i18n.on('languageChanged', (language) => {
+  if (typeof document !== 'undefined')
+    document.documentElement.lang = htmlLang(language)
+})
 
 /**
  * @see: https://www.i18next.com/translation-function/essentials
@@ -48,13 +67,14 @@ i18n
   .use(initReactI18next)
   // detect user language
   // learn more: https://github.com/i18next/i18next-browser-languageDetector
-  .use(LanguageDetector)
+  .use(languageDetector)
   // Configure localization.
   .init({
     // debug: process.env.NODE_ENV === "development",
     // Use English strings by default, if the current language does not include
     // the specified string.
     fallbackLng: 'en',
+    supportedLngs: languageCodeList,
     // fallbackLng: 'dev', // Switch to this to force the fallback value on missing strings.
     ...(bootEnLocales
       ? {
@@ -76,9 +96,13 @@ i18n
 
     returnNull: false,
 
+    // (by default it reads 10 at a time: a team's page needs some 30 small files)
+    maxParallelReads: 100,
+
     backend: {
-      // Path to load localization data from.
-      loadPath: './assets/locales/{{lng}}/{{ns}}.json',
+      // Path to load localization data from (none for a namespace the language has no file for:
+      // its English shows, without a request that fails)
+      loadPath: localeLoadPath(localesMissing),
       // The locale files have no hash in their names and the service worker serves them
       // stale-while-revalidate: a new version in the URL makes the first visit after a deploy that
       // changed any text fetch it fresh.
@@ -89,6 +113,12 @@ i18n
       skipOnVariables: false, // Enables passing nested interpolation
     },
   })
+// Browsers know no `chs` and `cht`: they would count in their own language, with forms Chinese lacks
+const plurals = i18n.services.pluralResolver
+const pluralRule = plurals.getRule.bind(plurals)
+plurals.getRule = (code: string, options?: object) =>
+  pluralRule(htmlLang(code), options)
+
 i18n.services.formatter?.add('percent', (value, _lng, options) => {
   return (value * 100).toFixed(options.fixed)
 })

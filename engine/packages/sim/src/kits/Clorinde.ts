@@ -1,12 +1,15 @@
-import type { ActionResult, SimContext } from '../types'
-import { defineKit } from '../types'
+import type { ActionResult, NormalStateStart, SimContext } from '../types'
+import { defineKit, SPECIAL_NORMAL } from '../types'
 import {
+  atkSpdAdjust,
   GCSIM,
   hitParticles,
+  joined,
   type NormalHit,
   normalString,
+  rotationBuffsOf,
   templateJump,
-  withHitlag,
+  triggeredHitlag,
 } from './common'
 
 /* Adapted from gcsim (https://github.com/genshinsim/gcsim, AGPLv3), internal/characters/clorinde, main as of 2026-11-10. */
@@ -49,7 +52,7 @@ const clorindeNormals: NormalHit[] = [
   },
   {
     hitmarks: [21],
-    hitlag: [6],
+    hitlag: [11],
     toNormal: 60,
     toCharged: 60,
     toAbil: 21,
@@ -102,8 +105,11 @@ const BURST_BOL = [
   0.66, 0.72, 0.78, 0.84, 0.9, 0.96, 1.02, 1.08, 1.14, 1.2, 1.26, 1.32, 1.38,
   1.44, 1.5,
 ]
-/** Bond of Life is capped at 200% of max HP */
-const BOL_MAX = 2
+/** Impale the Night heals this share of the Bond of Life (under 100%, and 100%+) */
+const IMPALE_HEAL = { low: 1.04, full: 1.1 }
+const IMPALE = 'Impale the Night'
+/** Night Vigil turns other healing into Bond of Life: 80%, 100% with A4 */
+const VIGIL_BOND = { base: 0.8, a4: 1 }
 /** A4 stacks last 15 s */
 const A4_DURATION = 900
 /** C1 Nightwatch Shade: 1.2 s ICD */
@@ -113,24 +119,29 @@ const C6_ICD = 720
 /** C6 Glimbright Shade: 1 s ICD */
 const C6_SHADE_ICD = 60
 
+/** Her clock: what she runs on it lasts longer by her hitlag */
+const clock = (c: SimContext) => c.characterFrame('Clorinde')
+
+/** Her Bond of Life (a share of Max HP, 0 to 2) */
+const bondOf = (c: SimContext) => c.bondRatio('Clorinde')
+
 interface ClorindeState {
-  /** Bond of Life (as a fraction of max HP) */
-  bol: number
   /** Night Vigil's next Swift Hunt shot (0..2): Impale the Night resets it */
   shot: number
   /** Night Vigil is on (its end is checked at its end event) */
   vigilOn: boolean
   /** Night Vigil ends (frame of Clorinde's clock: her hitlag extends it, as gcsim's status) */
   vigilUntil: number
-  /** Surging Blade's internal cooldown ends (frame) */
+  /** Surging Blade's internal cooldown ends (her clock's frame) */
   arkheUntil: number
   /** C1 Nightwatch Shade's ICD ends (frame) */
   c1Until: number
-  /** C6: Glimbright Shades left this cast, and the ICD of the last one (frame) */
+  /** C6: Glimbright Shades left this cast, and the ICD of the last one (her clock's frame) */
   c6Stacks: number
   glimbrightUntil: number
-  /** C6's crit buff ends (frame) */
+  /** C6's crit buff can start again after this frame of her clock (the buff is on world time) */
   c6Until: number
+  /** A1's stacks: each one's end on her clock */
   a1Until: number[]
   /** Her clock's frame the next Night Vigil particle can drop */
   particleReady: number
@@ -163,12 +174,22 @@ function swiftHunt(
   s: ClorindeState,
   count: number
 ): ActionResult {
+  const left = s.vigilUntil - ctx.characterFrame('Clorinde')
   let start = 0
-  let idx = s.shot
+  let idx = ctx.normalSequence(vigilShots.length, 0, true)
   // (what the shots see: the gains of the earlier shots of this action included)
-  let bol = s.bol
+  let bol = bondOf(ctx)
   let last = vigilShots[idx]
-  for (let i = 0; i < count; i++) {
+  const normalStarts: NormalStateStart[] = []
+  for (let i = 0, next = 0; i < count; i++) {
+    if (i && next > left) break
+    start = next
+    normalStarts.push({
+      offset: start,
+      index: SPECIAL_NORMAL,
+      delays: [10, 5],
+    })
+    ctx.queueFrom(start)
     last = vigilShots[idx]
     const at = start + last.hitmark
     if (bol < 1) {
@@ -180,17 +201,9 @@ function swiftHunt(
         icd: 'normal',
         label: 'Swift Hunt (piercing)',
       })
-      ctx.at(at, () => {
-        s.bol = Math.min(BOL_MAX, s.bol + SHOT_BOL)
-      })
       // (kqmsim clorinde/skill.go:82)
-      ctx.hit(at, {
-        path: ['_marker', 'bondOfLife', 'gain'],
-        tag: 'other',
-        element: 'electro',
-        label: 'Swift Hunt (Bond of Life)',
-      })
-      bol = Math.min(BOL_MAX, bol + SHOT_BOL)
+      ctx.at(at, (c2) => c2.addBond('Clorinde', SHOT_BOL))
+      bol = Math.min(2, bol + SHOT_BOL)
     } else
       ctx.hit(at, {
         path: ['skill', 'normalDmg'],
@@ -200,7 +213,7 @@ function swiftHunt(
         icd: 'normal',
         label: 'Swift Hunt (normal shot)',
       })
-    if (ctx.now + at >= s.arkheUntil) {
+    if (clock(ctx) + at >= s.arkheUntil) {
       ctx.hit(at + 42, {
         path: ['skill', 'bladeDmg'],
         tag: 'skill',
@@ -210,42 +223,36 @@ function swiftHunt(
         label: 'Surging Blade',
       })
       // its defense halt pauses Clorinde (on the field), whatever she is doing then
-      ctx.at(at + 42, (c2) => {
-        if (c2.onField !== 'Clorinde') return
-        c2.hit(0, {
-          path: ['_marker', 'hitlag'],
-          tag: 'other',
-          element: 'physical',
-          animationPause: 4,
-          extendsAction: true,
-          label: 'Surging Blade hitlag',
-        })
-      })
-      s.arkheUntil = ctx.now + at + ARKHE_ICD
+      triggeredHitlag(ctx, 'Clorinde', at + 42, 4, 'Surging Blade hitlag')
+      s.arkheUntil = clock(ctx) + at + ARKHE_ICD
     }
     idx = (idx + 1) % vigilShots.length
-    if (i < count - 1) start += last.toNormal
+    next += atkSpdAdjust(last.toNormal, ctx.normalAttackSpeed(i > 0))
   }
-  s.shot = idx
+  const shots = normalStarts.length
+  ctx.normalSequence(vigilShots.length, shots, true)
+  const speed = ctx.normalAttackSpeed(shots > 1)
+  const cancel = (frames: number) => start + atkSpdAdjust(frames, speed)
   return {
-    frames: start + last.frames,
+    normalStarts,
+    frames: cancel(last.frames),
     framesInto: {
-      normal: start + last.toNormal,
-      charged: start + last.toCharged,
-      skill: start + last.toSkill,
-      burst: start + last.toBurst,
-      dash: start + last.toAbil,
-      jump: start + last.toAbil,
-      swap: start + last.toAbil,
+      normal: cancel(last.toNormal),
+      charged: cancel(last.toCharged),
+      skill: cancel(last.toSkill),
+      burst: cancel(last.toBurst),
+      dash: cancel(last.toAbil),
+      jump: cancel(last.toAbil),
+      swap: cancel(last.toAbil),
     },
   }
 }
 
 /** C6: the Glimbright Shade (1 s ICD) while Night Vigil lasts, 37 frames into Impale at 100%+ */
 function glimbrightShade(ctx: SimContext, s: ClorindeState) {
-  if (!s.vigilOn || ctx.now < s.glimbrightUntil) return
+  if (!s.vigilOn || clock(ctx) <= s.glimbrightUntil) return
   s.c6Stacks--
-  s.glimbrightUntil = ctx.now + C6_SHADE_ICD
+  s.glimbrightUntil = clock(ctx) + C6_SHADE_ICD
   ctx.hit(0, {
     characterKey: 'Clorinde',
     path: ['constellation6', 'dmg'],
@@ -264,13 +271,14 @@ function glimbrightShade(ctx: SimContext, s: ClorindeState) {
 function vigil(ctx: SimContext, s: ClorindeState, c: number): ActionResult {
   s.vigilOn = true
   s.vigilUntil = ctx.characterFrame('Clorinde') + VIGIL_FRAMES
-  ctx.atCharacter('Clorinde', VIGIL_FRAMES, (c2) => {
-    if (s.vigilOn && c2.characterFrame('Clorinde') >= s.vigilUntil) endVigil(s)
+  // (on through its last frame)
+  ctx.atCharacter('Clorinde', VIGIL_FRAMES + 1, (c2) => {
+    if (s.vigilOn && c2.characterFrame('Clorinde') > s.vigilUntil) endVigil(s)
   })
   if (c >= 6) {
     s.c6Stacks = 6
-    if (ctx.now >= s.c6Until) {
-      s.c6Until = ctx.now + C6_ICD
+    if (clock(ctx) > s.c6Until) {
+      s.c6Until = clock(ctx) + C6_ICD
       ctx.buff('Clorinde', ['Clorinde', 'c6AfterSkill'], 'on', 0, C6_ICD)
     }
   }
@@ -287,8 +295,7 @@ function vigil(ctx: SimContext, s: ClorindeState, c: number): ActionResult {
  * Night Vigil shot cycle. No cooldown.
  */
 function impale(ctx: SimContext, s: ClorindeState, c: number): ActionResult {
-  const bol = s.bol
-  s.shot = 0
+  const bol = bondOf(ctx)
   const strike = (path: string[], label: string) =>
     ctx.hit(11, {
       path,
@@ -310,19 +317,23 @@ function impale(ctx: SimContext, s: ClorindeState, c: number): ActionResult {
     strike(['skill', 'thrust2Dmg'], 'Impale the Night (<100% BoL)')
   else strike(['skill', 'thrust1Dmg'], 'Impale the Night (0% BoL)')
   if (bol >= 1e-7)
-    // the heal (6 frames in) takes the Bond of Life to 0
+    // the heal (6 frames in): the Bond of Life times its multiplier, with her healing bonuses, pays
+    // all of the Bond first (kqmsim skill.go:181; without tracked HP the Bond is cleared all the same)
     ctx.at(6, (c2) => {
-      const prev = s.bol
-      s.bol = 0
-      if (prev >= 1) a4Stack(c2, s)
-      // (its heal clears the debt: kqmsim skill.go:182, template heal.go:86; 'clear': all of it,
-      // Finale of the Deep's Bond too)
-      c2.hit(0, {
-        path: ['_marker', 'bondOfLife', 'loss', 'clear'],
-        tag: 'other',
-        element: 'electro',
-        label: 'Impale the Night (Bond of Life)',
-      })
+      const max = c2.calculate('Clorinde', ['total', 'hp']) ?? 0
+      const bonus =
+        1 +
+        (c2.calculate('Clorinde', ['total', 'heal_']) ?? 0) +
+        (c2.calculate('Clorinde', ['total', 'incHeal_']) ?? 0)
+      const mult = bol >= 1 ? IMPALE_HEAL.full : IMPALE_HEAL.low
+      const label = `${IMPALE} (${bol >= 1 ? '100%+' : '<100%'} BoL)`
+      c2.healAmount(
+        'Clorinde',
+        'Clorinde',
+        bondOf(c2) * max * mult * bonus,
+        label
+      )
+      if (!c2.healthTracked) c2.clearBond('Clorinde')
     })
   return {
     frames: 43,
@@ -357,9 +368,20 @@ const clorindeNormal = (ctx: SimContext, count: number): ActionResult =>
 export const kit = defineKit({
   characterKey: 'Clorinde',
   element: 'electro',
+  // (gcsim's status: Night Vigil's frames left on her clock)
+  gcsimFields: {
+    normal: (ctx, s: ClorindeState) =>
+      s.vigilOn
+        ? ctx.normalSequence(vigilShots.length, 0, true) + 1
+        : undefined,
+    'status.clorinde-night-watch': (ctx, s: ClorindeState) =>
+      s.vigilOn
+        ? Math.max(0, s.vigilUntil - ctx.characterFrame('Clorinde'))
+        : 0,
+  },
   source: `${GCSIM}/clorinde`,
+  simOnlyBuffs: rotationBuffsOf('Clorinde', { a1Reactions: 0 }),
   init: (): ClorindeState => ({
-    bol: 0,
     shot: 0,
     vigilOn: false,
     vigilUntil: -1,
@@ -390,10 +412,17 @@ export const kit = defineKit({
   act(ctx, s: ClorindeState, action, previous) {
     const c = ctx.constellation('Clorinde')
     switch (action.kind) {
-      case 'normal':
-        return s.vigilOn
-          ? swiftHunt(ctx, s, action.count ?? 1)
-          : clorindeNormal(ctx, action.count ?? 1)
+      case 'normal': {
+        const count = action.count ?? 1
+        if (!s.vigilOn) return clorindeNormal(ctx, count)
+        const shots = swiftHunt(ctx, s, count)
+        return joined(
+          ctx,
+          shots,
+          count - shots.normalStarts!.length,
+          clorindeNormal
+        )
+      }
       case 'charged':
         // (Night Vigil: she cannot use Charged Attacks)
         if (s.vigilOn)
@@ -439,42 +468,20 @@ export const kit = defineKit({
         // the gain (13 frames in, a character task); C4's Last Lightfall DMG bonus from the Bond of
         // Life then
         ctx.atCharacter('Clorinde', 13, (c2) => {
-          const prev = s.bol
-          s.bol = Math.min(BOL_MAX, prev + BURST_BOL[level])
-          if (prev >= 1) a4Stack(c2, s)
-          // (kqmsim burst.go:56; at the cap nothing changes, so no event)
-          if (s.bol > prev)
-            c2.hit(0, {
-              path: ['_marker', 'bondOfLife', 'gain'],
-              tag: 'other',
-              element: 'electro',
-              label: 'Last Lightfall (Bond of Life)',
-            })
+          // (kqmsim burst.go:56)
+          c2.addBond('Clorinde', BURST_BOL[level])
           // C4: +2% Last Lightfall DMG per 1% Bond of Life, max 200% (the sheet's 5% steps)
-          const pct = Math.min(100, Math.floor((s.bol * 100) / 5) * 5)
+          const pct = Math.min(100, Math.floor((bondOf(c2) * 100) / 5) * 5)
           if (c >= 4 && pct >= 10)
             c2.buff('Clorinde', ['Clorinde', 'c4BondPercent'], `${pct}`, 0, 120)
         })
-        // each hit pauses her: gcsim's 0.1-frame halt (factor 0) rounds up to 1 frame
-        const marks = [97, 103, 109, 115, 121]
-        for (const d of marks)
-          ctx.hit(d, {
-            path: ['_marker', 'hitlag'],
-            tag: 'other',
-            element: 'physical',
-            animationPause: 1,
-            label: 'Last Lightfall hitlag',
-          })
-        return withHitlag(
-          {
-            cooldown: { key: 'burst', frames: 900 },
-            frames: 128,
-            framesInto: s.vigilOn
-              ? { normal: 127, skill: 127, dash: 127, swap: 127 }
-              : { dash: 127, swap: 127 },
-          },
-          { hitmarks: marks, hitlag: [1, 1, 1, 1, 1] }
-        )
+        return {
+          cooldown: { key: 'burst', frames: 900 },
+          frames: 128,
+          framesInto: s.vigilOn
+            ? { normal: 127, skill: 127, dash: 127, swap: 127 }
+            : { dash: 127, swap: 127 },
+        }
       }
       case 'dash':
         // the template's dash (Lady body)
@@ -512,12 +519,12 @@ export const kit = defineKit({
         // (Electro Crystallize: the crystallize marker carries the aura it consumed)
         (hit.path[1] === 'crystallize' && hit.element === 'electro'))
     ) {
-      s.a1Until = s.a1Until.filter((until) => until > ctx.now)
+      s.a1Until = s.a1Until.filter((until) => until > clock(ctx))
       if (s.a1Until.length === 3) s.a1Until.shift()
-      s.a1Until.push(ctx.now + 900)
+      s.a1Until.push(clock(ctx) + 900)
       ctx.state('Clorinde', ['Clorinde', 'a1Reactions'], `${s.a1Until.length}`)
-      ctx.at(900, (c) => {
-        s.a1Until = s.a1Until.filter((until) => until > c.now)
+      ctx.atCharacter('Clorinde', 900, (c) => {
+        s.a1Until = s.a1Until.filter((until) => until > clock(c))
         c.state(
           'Clorinde',
           ['Clorinde', 'a1Reactions'],
@@ -552,28 +559,25 @@ export const kit = defineKit({
   onSwapOut(_ctx, s: ClorindeState) {
     if (s.vigilOn) endVigil(s)
   },
-  // in Night Vigil, other healing becomes Bond of Life (100% with A4); HP tracking only
-  onHpChange(ctx, s: ClorindeState, change) {
-    if (
-      change.characterKey !== 'Clorinde' ||
-      change.kind !== 'heal' ||
-      !s.vigilOn ||
-      change.source === 'Clorinde'
-    )
-      return
+  // in Night Vigil, healing other than Impale the Night's restores no HP: it becomes Bond of Life,
+  // 80% of it (100% with A4) (kqmsim clorinde/heal.go)
+  onBeforeHeal(ctx, s: ClorindeState, heal) {
+    if (!s.vigilOn) return undefined
+    if (heal.source === 'Clorinde' && heal.label?.startsWith(IMPALE))
+      return undefined
     const max = ctx.calculate('Clorinde', ['total', 'hp'])
-    if (!max) return
-    const prev = s.bol
-    s.bol = Math.min(BOL_MAX, prev + (change.amount + change.overheal) / max)
-    if (prev >= 1 && s.bol !== prev) a4Stack(ctx, s)
-    // (a Bond of Life gain: kqmsim clorinde/heal.go:30)
-    if (s.bol > prev)
-      ctx.hit(0, {
-        path: ['_marker', 'bondOfLife', 'gain'],
-        tag: 'other',
-        element: 'electro',
-        label: 'Healing to Bond of Life',
-      })
+    const a4 = (ctx.calculate('Clorinde', ['asc']) ?? 6) >= 4
+    if (max)
+      ctx.addBond(
+        'Clorinde',
+        (heal.amount * (a4 ? VIGIL_BOND.a4 : VIGIL_BOND.base)) / max
+      )
+    return 0
+  },
+  // A4: a Bond of Life change from 100%+ (kqmsim asc.go: the Bond before it)
+  onBondChange(ctx, s: ClorindeState, change) {
+    if (change.characterKey === 'Clorinde' && change.before >= 1 - 1e-9)
+      a4Stack(ctx, s)
   },
   // Impale the Night (in Night Vigil) has no cooldown: the press waits for the skill's
   cooldownKey: (s: ClorindeState, action) =>

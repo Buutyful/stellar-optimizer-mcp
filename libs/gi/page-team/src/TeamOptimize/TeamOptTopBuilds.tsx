@@ -3,6 +3,7 @@ import type {
   TeamOptGearComparison,
   TeamOptPick,
   TeamOptPicks,
+  TeamOptPickView,
   TeamOptResult,
 } from '@genshin-optimizer/engine/optimizers/team'
 import { teamOptSetKey } from '@genshin-optimizer/engine/optimizers/team'
@@ -12,8 +13,10 @@ import type {
   CharacterKey,
   WeaponKey,
 } from '@genshin-optimizer/gi/consts'
+import { allArtifactSlotKeys } from '@genshin-optimizer/gi/consts'
 import { useDatabase } from '@genshin-optimizer/gi/db-ui'
 import type { KqmSets } from '@genshin-optimizer/gi/solver'
+import ArrowUpwardRoundedIcon from '@mui/icons-material/ArrowUpwardRounded'
 import LeaderboardRoundedIcon from '@mui/icons-material/LeaderboardRounded'
 import StopRoundedIcon from '@mui/icons-material/StopRounded'
 import {
@@ -35,6 +38,8 @@ const MAX = 50
 /** A row: the team's gear, and the pick that shows it (none: the run's own team) */
 interface TeamOptTopOption extends KqmTeamOption {
   pick?: TeamOptPick
+  /** The pieces its ranking found */
+  artifactIds?: TeamOptPick['artifactIds']
   comparison?: TeamOptGearComparison
   changedMembers?: CharacterKey[]
   disabled?: boolean
@@ -42,6 +47,14 @@ interface TeamOptTopOption extends KqmTeamOption {
   rotationTime?: number
   id?: string
 }
+
+/** Whether a pick is the build a row's ranking found, not another in the same sets */
+const picksBuild = (
+  { artifactIds: picked }: TeamOptPick,
+  found: TeamOptPick['artifactIds']
+) =>
+  !picked ||
+  allArtifactSlotKeys.every((slotKey) => picked[slotKey] === found?.[slotKey])
 
 const assignmentKey = ({ changed, builds, weapons }: TeamOptGearComparison) =>
   JSON.stringify([...changed].sort().map((ck) => [ck, weapons[ck], builds[ck]]))
@@ -53,12 +66,15 @@ export interface GearRankingControlProps {
   error?: string
   onStart: () => void
   onStop: () => void
+  /** The member's Equipment rankings above offer the action: a way to it here, not a second one */
+  onShowRankings?: () => void
 }
 
 export function TeamOptTopBuilds({
   members,
   result,
   picks,
+  shown,
   rotationTime,
   disabled,
   optionsRunning,
@@ -73,6 +89,8 @@ export function TeamOptTopBuilds({
   result: TeamOptResult
   /** The equipment picked by hand now */
   picks: TeamOptPicks
+  /** The team with the picks, as shown: its row's figures in place of the run's estimate */
+  shown?: TeamOptPickView
   rotationTime?: number
   disabled?: boolean
   optionsRunning?: boolean
@@ -80,7 +98,12 @@ export function TeamOptTopBuilds({
   /** Optional equipment ranking controls: shown as a balanced card until 2+ builds exist, or compact above the table while partial */
   ranking?: GearRankingControlProps
   /** No member: the run's team */
-  onPick: (characterKey?: CharacterKey, pick?: TeamOptPick) => void
+  onPick: (
+    characterKey?: CharacterKey,
+    pick?: TeamOptPick,
+    /** The row's damage */
+    total?: number
+  ) => void
   onCompare: (comparison: TeamOptGearComparison) => void
 }) {
   const database = useDatabase()
@@ -117,6 +140,13 @@ export function TeamOptTopBuilds({
             .sort()
             .join()}`
         : ''
+    const [only, ...more] = Object.keys(picks) as CharacterKey[]
+    const shownCk = shown && !more.length ? only : undefined
+    const shownWeapon = shownCk && weaponOf(shown?.weapons[shownCk])
+    const shownId =
+      shownCk && shownWeapon
+        ? gear({ weapon: shownWeapon, sets: setsOf(shown?.builds[shownCk]) })
+        : undefined
     const rows: TeamOptTopOption[] = []
     for (const ck of result.optimized) {
       const ranked = result.options?.[ck]
@@ -131,17 +161,27 @@ export function TeamOptTopBuilds({
         const id = gear(build)
         if (seen.has(id)) continue
         seen.add(id)
+        const picked = picks[ck]
+        const isShown =
+          shown &&
+          ck === shownCk &&
+          id === shownId &&
+          (!picked || picksBuild(picked, option.artifactIds))
         rows.push({
           changed: ck,
           disabled: optionsRunning,
           builds: { ...own, [ck]: build },
-          // (the run's value as shown: the options are ranked on its scale)
-          total: (option.value / ranked.best) * result.after.total,
+          // (the run's value scaled to the result's, an estimate; the one member's pick shown is
+          // played with its own gear)
+          ...(isShown
+            ? { total: shown.after.total, rotationTime: shown.rotationTime }
+            : { total: (option.value / ranked.best) * result.after.total }),
           pick: {
             weaponId: option.weaponId,
             set: option.set,
             setPair: option.setPair,
           },
+          artifactIds: option.artifactIds,
         })
       }
     }
@@ -183,13 +223,44 @@ export function TeamOptTopBuilds({
         ? 0
         : diff
     }
-    const top = rows.sort(compareDps).slice(0, MAX)
+    // (the same weapons and sets are listed once, by the best team found with them, and by the
+    // one picked)
+    const teamGear = (row: TeamOptTopOption) =>
+      result.optimized.map((ck) => gear(row.builds[ck])).join(' ')
+    const played = new Map<string, TeamOptTopOption>()
+    for (const row of comparisons) {
+      const known = played.get(teamGear(row))
+      if (!known || rateOf(row) > rateOf(known)) played.set(teamGear(row), row)
+    }
+    const isPicked = ({ id, changed, pick }: TeamOptTopOption) => {
+      if (id) return !!comparison && id === assignmentKey(comparison)
+      const picked = changed && picks[changed]
+      return (
+        !!picked &&
+        !!pick &&
+        picked.weaponId === pick.weaponId &&
+        teamOptSetKey(picked) === teamOptSetKey(pick)
+      )
+    }
+    const isListed = (row: TeamOptTopOption) => {
+      const best = played.get(teamGear(row))
+      return (
+        !best ||
+        row === best ||
+        row === base ||
+        isPicked(row) ||
+        (!row.comparison && rateOf(row) >= rateOf(best))
+      )
+    }
+    const top = rows.filter(isListed).sort(compareDps).slice(0, MAX)
     if (!top.includes(base)) top[MAX - 1] = base
-    return [...top, ...comparisons].sort(compareDps).map((row, i) => ({
-      ...row,
-      rank: i + 1,
-    }))
-  }, [result, database, optionsRunning, rotationTime])
+    return [...top, ...comparisons.filter(isListed)]
+      .sort(compareDps)
+      .map((row, i) => ({
+        ...row,
+        rank: i + 1,
+      }))
+  }, [result, database, optionsRunning, rotationTime, picks, shown, comparison])
 
   const picked = Object.entries(picks) as [CharacterKey, TeamOptPick][]
   const current = comparison
@@ -205,7 +276,8 @@ export function TeamOptTopBuilds({
             (o) =>
               o.changed === picked[0][0] &&
               o.pick?.weaponId === picked[0][1].weaponId &&
-              teamOptSetKey(o.pick) === teamOptSetKey(picked[0][1])
+              teamOptSetKey(o.pick) === teamOptSetKey(picked[0][1]) &&
+              picksBuild(picked[0][1], o.artifactIds)
           )
         : -1
   if (options.length < 2)
@@ -216,13 +288,14 @@ export function TeamOptTopBuilds({
       options={options}
       members={members.filter((ck) => result.optimized.includes(ck))}
       current={current}
+      picked={comparison ?? picks}
       rotationTime={rotationTime}
       disabled={disabled}
       inventory
       onPick={(option) =>
         option.comparison
           ? onCompare(option.comparison)
-          : onPick(option.changed, option.pick)
+          : onPick(option.changed, option.pick, option.total)
       }
     />
   )
@@ -262,6 +335,7 @@ export function GearRankingControls({
   standalone = false,
   onStart,
   onStop,
+  onShowRankings,
 }: GearRankingControlProps & {
   /** True when no Top builds table is visible yet: renders a balanced card alongside Damage share */
   standalone?: boolean
@@ -283,7 +357,28 @@ export function GearRankingControls({
           'Compare alternative weapons and sets for this result.'
         )
 
-  const actionButton = (
+  const above = !running && !!onShowRankings
+  const actionButton = above ? (
+    <Button
+      size="small"
+      color="inherit"
+      onClick={onShowRankings}
+      startIcon={<ArrowUpwardRoundedIcon sx={{ fontSize: 16 }} />}
+      sx={{
+        flexShrink: 0,
+        px: 1,
+        borderRadius: tokens.radius.control,
+        fontSize: 13,
+        fontWeight: 600,
+        textTransform: 'none',
+        color: 'text.secondary',
+        ...quickSx,
+        '&:hover': { color: 'text.primary', bgcolor: tokens.hover },
+      }}
+    >
+      {t('teamOpt.result.rankAbove', 'Rank in Equipment rankings')}
+    </Button>
+  ) : (
     <Button
       size="small"
       onClick={running ? onStop : onStart}
@@ -378,7 +473,7 @@ export function GearRankingControls({
               sx={{
                 width: 40,
                 height: 40,
-                borderRadius: 2,
+                borderRadius: 1,
                 flexShrink: 0,
                 display: 'grid',
                 placeItems: 'center',
@@ -436,11 +531,11 @@ export function GearRankingControls({
                 value={progress}
                 sx={{
                   height: 4,
-                  borderRadius: 2,
+                  borderRadius: 1,
                   bgcolor: alpha(tokens.gold, 0.12),
                   '& .MuiLinearProgress-bar': {
                     bgcolor: tokens.gold,
-                    borderRadius: 2,
+                    borderRadius: 1,
                   },
                 }}
               />
@@ -456,7 +551,7 @@ export function GearRankingControls({
             }}
           >
             {actionButton}
-            <AutoRankToggle />
+            {!above && <AutoRankToggle />}
             {error && (
               <Typography
                 role="alert"
@@ -507,7 +602,7 @@ export function GearRankingControls({
         <Typography role="status" sx={{ ...type.label, ...numSx, flex: 1 }}>
           {statusText}
         </Typography>
-        <AutoRankToggle compact />
+        {!above && <AutoRankToggle compact />}
         {actionButton}
       </Box>
       {(running || done > 0) && (
@@ -516,11 +611,11 @@ export function GearRankingControls({
           value={progress}
           sx={{
             height: 3,
-            borderRadius: 2,
+            borderRadius: 1,
             bgcolor: alpha(tokens.gold, 0.12),
             '& .MuiLinearProgress-bar': {
               bgcolor: tokens.gold,
-              borderRadius: 2,
+              borderRadius: 1,
             },
           }}
         />

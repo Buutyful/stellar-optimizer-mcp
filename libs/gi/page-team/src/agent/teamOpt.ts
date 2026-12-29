@@ -20,6 +20,7 @@ import {
   optionalText,
   requireTeam,
 } from './common'
+import { failureMessage, unmetMinimums } from './failure'
 import { labelNextRun, recordRun } from './runHistory'
 import { setPlacementReview } from './setPlacement'
 import { teamOptions } from './teamOptions'
@@ -82,23 +83,29 @@ function stateSummary(
         status: 'running',
         progress: progress && progressSummary(progress),
       }
-    case 'error':
+    case 'error': {
+      const { failure } = state
+      const unmet = unmetMinimums(failure)
       return {
         teamId,
         status: 'error',
-        message: state.message,
-        setRulesUnmet: state.setRulesUnmet,
-        ...(state.requirementsUnmet
+        message: failureMessage(failure),
+        ...(failure.type === 'sets'
+          ? { setRulesUnmet: failure.characterKeys }
+          : {}),
+        ...(failure.type === 'slots' ? { slotsUnfilled: failure.slots } : {}),
+        ...(unmet
           ? {
-              requirementsUnmet: unmetSummary(state.requirementsUnmet),
+              requirementsUnmet: unmetSummary(unmet),
               alternative: reachableAlternative(
                 context.database,
                 teamId,
-                state.requirementsUnmet
+                unmet
               ),
             }
           : {}),
       }
+    }
     case 'done':
       return {
         ...doneSummary(
@@ -114,7 +121,9 @@ function stateSummary(
           },
           detail
         ),
-        ...(state.optionsError ? { rankingError: state.optionsError } : {}),
+        ...(state.optionsError
+          ? { rankingError: failureMessage(state.optionsError) }
+          : {}),
       }
   }
 }
@@ -237,22 +246,16 @@ export const runTeamOptimize: Command = async (context, args) => {
   let end = await startAndFollow(label, waitSeconds * 1000)
   let relaxed: Record<string, unknown> | undefined
   // (no build meets an Energy Recharge minimum: lowered to what was reached, run once more)
-  if (
-    relax &&
-    end &&
-    !('left' in end) &&
-    end.state.type === 'error' &&
-    end.state.requirementsUnmet
-  ) {
-    const alternative = reachableAlternative(
-      database,
-      teamId,
-      end.state.requirementsUnmet
-    )
+  const unmet =
+    relax && end && !('left' in end) && end.state.type === 'error'
+      ? unmetMinimums(end.state.failure)
+      : undefined
+  if (unmet) {
+    const alternative = reachableAlternative(database, teamId, unmet)
     if ('teamOptions' in alternative && alternative.teamOptions) {
       teamOptions(context, alternative.teamOptions)
       relaxed = {
-        unmet: unmetSummary(end.state.requirementsUnmet),
+        unmet: unmetSummary(unmet),
         minEnergyRecharge: alternative.teamOptions.minEnergyRecharge,
         note: 'The first run met no build with these minimums: they were lowered to what was reached and the team run again. Energy is manual now; team_options energy "auto" brings the calculator back.',
       }

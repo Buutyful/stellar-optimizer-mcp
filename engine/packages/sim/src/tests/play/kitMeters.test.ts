@@ -5,7 +5,12 @@ import { parseRotation } from '../../parse'
 import { simulateRotation } from '../../simulate'
 import type { SimResourceWindow } from '../../types'
 
-const run = (members: CharacterKey[], text: string, constellation = 0) =>
+const run = (
+  members: CharacterKey[],
+  text: string,
+  constellation = 0,
+  recordMeters?: boolean
+) =>
   simulateRotation({
     rotation: parseRotation(
       text,
@@ -17,6 +22,7 @@ const run = (members: CharacterKey[], text: string, constellation = 0) =>
     ) as never,
     constellations: Object.fromEntries(members.map((m) => [m, constellation])),
     repeats: 1,
+    recordMeters,
     keep: 'all',
     reactions: { onHit() {} },
   })
@@ -31,16 +37,32 @@ const at = (windows: SimResourceWindow[], t: number) =>
   windows.find((w) => w.start <= t && t < w.end)?.value
 
 describe('kit meters on the timeline', () => {
-  it("Zibai's Phase Shift Radiance: 1 at the mode's entry, +1 every 6 frames, +5 a Normal Attack hit; the mode as a band", () => {
+  it('can skip the display gauges without changing Nightsoul, swaps or hits', () => {
+    const members: CharacterKey[] = ['Mavuika', 'Xilonen', 'Bennett']
+    const text = 'Mavuika E N2 -> Xilonen E N2 -> Bennett E Q -> Mavuika Q N4'
+    const shown = run(members, text)
+    const hidden = run(members, text, 0, false)
+    expect(meter(shown, 'Mavuika', 'Nightsoul points').length).toBeGreaterThan(
+      1
+    )
+    expect(meter(hidden, 'Mavuika', 'Nightsoul points')).toHaveLength(0)
+    expect(shown.nightsoulSpans?.length).toBeGreaterThan(0)
+    expect({ ...hidden, resources: undefined }).toEqual({
+      ...shown,
+      resources: undefined,
+    })
+  })
+  it("Zibai's Phase Shift Radiance: +5 every 30 frames of her clock and +5 a Normal Attack hit; the mode as a band", () => {
     const sim = run(['Zibai', 'Columbina'], 'Zibai E N3 N3 N3 N3 E N3 W1')
     const radiance = meter(sim, 'Zibai', 'Phase Shift Radiance')
-    expect(at(radiance, 17)).toBe(0)
-    expect(at(radiance, 18)).toBe(1)
-    expect(at(radiance, 30)).toBe(3)
     const firstHit = sim.hits.find(
       (h) => h.characterKey === 'Zibai' && h.path[1] === 'shift1Dmg'
     )!
-    expect(at(radiance, firstHit.t)).toBe(at(radiance, firstHit.t - 1)! + 5)
+    expect(at(radiance, firstHit.t - 1)).toBe(0)
+    expect(at(radiance, firstHit.t)).toBe(5)
+    // the mode starts at 18; N1's hit pauses her 5 frames
+    expect(at(radiance, 18 + 30 + 5 - 1)).toBe(5)
+    expect(at(radiance, 18 + 30 + 5)).toBe(10)
     expect(radiance.every((w) => w.max === 100 && w.value <= 100)).toBe(true)
     const mode = meter(sim, 'Zibai', 'Lunar Phase Shift').filter(
       (w) => w.value === 1
@@ -71,12 +93,13 @@ describe('kit meters on the timeline', () => {
     const burst = honor.actions.find(
       (a) => a.characterKey === 'Anastasya' && a.text === 'Q'
     )!
-    // Sealed 100 frames into the Burst: the first Blessed Spear attack adds 10, the time +1
-    // every 12 frames
+    // Sealed 100 frames into the Burst: the time +1 every 12 frames, then the first Blessed
+    // Spear attack (3 frames into the N1 after the 113-frame Burst) adds 10
     expect(at(others, burst.start + 100)).toBe(0)
     const sealedAt = others.find((w) => w.value > 0)!
-    expect(sealedAt.value).toBe(10)
-    expect(at(others, sealedAt.start + 1)).toBe(11)
+    expect(sealedAt.value).toBe(1)
+    expect(sealedAt.start).toBe(burst.start + 112)
+    expect(at(others, burst.start + 116)).toBe(11)
     // one N5 string fills it (its last attack's 30 past 120): the others unseal, and it stays
     // full while Doom is ready, until Doom's 3rd hit
     const dooms = honor.actions.filter(

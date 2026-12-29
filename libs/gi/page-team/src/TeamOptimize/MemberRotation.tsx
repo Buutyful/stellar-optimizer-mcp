@@ -1,19 +1,26 @@
-import { useBoolState } from '@genshin-optimizer/common/react-util'
-import { DropdownButton, SuspenseTooltip } from '@genshin-optimizer/common/ui'
+import { section, useBoolState } from '@genshin-optimizer/common/react-util'
+import {
+  DropdownButton,
+  Fold,
+  SuspenseTooltip,
+} from '@genshin-optimizer/common/ui'
 import type { TeamOptEvaluation } from '@genshin-optimizer/engine/optimizers/team'
 import type {
   BuffRef,
   TeamDataOverrides,
   TeamOptMember,
 } from '@genshin-optimizer/engine/team'
-import { buffRefKey, sameBuff } from '@genshin-optimizer/engine/team'
-import type { CharacterKey } from '@genshin-optimizer/gi/consts'
+import { buffRefKey, memberRotation } from '@genshin-optimizer/engine/team'
+import {
+  type CharacterKey,
+  charKeyToLocGenderedCharKey,
+} from '@genshin-optimizer/gi/consts'
 import type { TeamOptAttack, TeamOptBuffOwner } from '@genshin-optimizer/gi/db'
 import {
   initTeamOptAttack,
   TEAM_OPT_MAX_ATTACKS,
 } from '@genshin-optimizer/gi/db'
-import { useDBMeta } from '@genshin-optimizer/gi/db-ui'
+import { useDatabase, useDBMeta } from '@genshin-optimizer/gi/db-ui'
 import { getCharEle } from '@genshin-optimizer/gi/stats'
 import { giTokens } from '@genshin-optimizer/gi/theme'
 import type { TeamData } from '@genshin-optimizer/gi/ui'
@@ -26,13 +33,12 @@ import CloseIcon from '@mui/icons-material/Close'
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline'
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
 import IndeterminateCheckBoxIcon from '@mui/icons-material/IndeterminateCheckBox'
-import type { ButtonBaseProps } from '@mui/material'
+import type { BoxProps } from '@mui/material'
 import {
   alpha,
   Box,
   Button,
   ButtonBase,
-  Collapse,
   IconButton,
   MenuItem,
   Skeleton,
@@ -55,6 +61,7 @@ import {
 } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TargetSelectorModal } from '../CharacterDisplay/Tabs/TabOptimize/Components/TargetSelectorModal'
+import { MemberBadges } from '../Members/MemberBadges'
 import { AttackEditor, AttackFiguresContext } from './AttackEditor'
 import { AttackName } from './AttackName'
 import {
@@ -80,7 +87,7 @@ import {
 } from './ui'
 
 /** One member's rotation: its attacks, what each deals, and the member's share of the team */
-export function MemberRotation({
+export const MemberRotation = section(function MemberRotation({
   teamId,
   member,
   teamData,
@@ -95,12 +102,15 @@ export function MemberRotation({
   footer,
   expanded = true,
   expandStore,
+  isFolding = false,
   onToggle,
   disabled,
   figures = true,
   played = false,
   overrides,
   gear,
+  onEdit,
+  head,
 }: {
   teamId: string
   member: TeamOptMember
@@ -123,6 +133,8 @@ export function MemberRotation({
   expanded?: boolean
   /** …read from this shared flag instead: flipping it re-renders the header and the fold only */
   expandStore?: ExpandStore
+  /** They are being folded: not drawn open first */
+  isFolding?: boolean
   onToggle?: () => void
   /** A run is going: its attacks can't be edited */
   disabled?: boolean
@@ -146,8 +158,13 @@ export function MemberRotation({
    * attacks carry the buff states of every weapon and set it could pick, which then name no part
    */
   gear?: MemberGear
+  /** Opens its setup from its level, constellation and talents (none: they are not shown) */
+  onEdit?: () => void
+  /** For its header, which a mouse can take it by to move it in the team */
+  head?: Pick<BoxProps, 'onPointerDown'>
 }) {
-  const { t } = useTranslation('page_team')
+  const { t } = useTranslation(['page_team', 'charNames_gen'])
+  const database = useDatabase()
   const { gender } = useDBMeta()
   const { characterKey, teamChar } = member
   const data = teamData?.[characterKey]?.target
@@ -238,13 +255,24 @@ export function MemberRotation({
       : undefined
   const full = attacks.length >= TEAM_OPT_MAX_ATTACKS
 
+  // (a buff the rotation times is on only where an attack lists it: a new one has those most of the
+  // member's hits have)
+  // (KQM's own switches hold them on its tab)
+  const withRotationStates = (attack: TeamOptAttack) => {
+    const teamOpt = figures ? database.teams.get(teamId)?.teamOpt : undefined
+    const states = memberRotation(teamOpt, characterKey)
+      ?.states.filter(({ value }) => value)
+      .map(({ owner, path, value }) => ({ owner, path, value }))
+    return states?.length ? { ...attack, states } : attack
+  }
+
   const addAttack = (path: string[], multi?: number) => {
     onHidePicker()
     const attack = initTeamOptAttack(path, multi && multi > 0 ? multi : 1)
     // start from the member's own settings: its reaction and infusion
     if (teamChar.reaction) attack.reaction = teamChar.reaction
     if (teamChar.infusionAura) attack.infusionAura = teamChar.infusionAura
-    setAttacks((list) => [...list, attack])
+    setAttacks((list) => [...list, withRotationStates(attack)])
     setEditing(attacks.length)
   }
   /**
@@ -285,7 +313,7 @@ export function MemberRotation({
         updated++
       } else if (next.length < TEAM_OPT_MAX_ATTACKS) {
         matched.add(next.length)
-        next.push(attack)
+        next.push(withRotationStates(attack))
         added++
       }
     }
@@ -308,33 +336,18 @@ export function MemberRotation({
         bgcolor: tokens.inset,
       }}
     >
-      {/* the member, its attacks and its share of the rotation: also the button that shows or
-          hides every member's attacks (a chevron says which) */}
-      <FoldButton
-        store={expandStore}
-        expanded={expanded}
-        foldable={!!onToggle}
-        component="div"
-        role="button"
-        tabIndex={onToggle ? 0 : -1}
-        disabled={!onToggle}
+      {/* the member and its share of the rotation: a click shows or hides every member's attacks (the
+          chevron is the button for it) */}
+      <Box
+        {...head}
         onClick={onToggle}
-        onKeyDown={(e) => {
-          if (onToggle && (e.key === 'Enter' || e.key === ' ')) {
-            e.preventDefault()
-            onToggle()
-          }
-        }}
         sx={(theme) => ({
-          display: 'block',
-          textAlign: 'left',
-          width: '100%',
           position: 'relative',
-          cursor: onToggle ? 'pointer' : 'default',
-          ...quickSx,
-          ...focusSx,
-          '&.Mui-focusVisible': { outlineOffset: -2 },
           overflow: 'hidden',
+          containerType: 'inline-size',
+          cursor: onToggle ? 'pointer' : 'default',
+          userSelect: 'none',
+          ...quickSx,
           '& .member-art img': { transition: `transform .9s ${tokens.ease}` },
           '&:hover': onToggle
             ? { bgcolor: alpha(theme.palette.text.primary, 0.035) }
@@ -345,7 +358,6 @@ export function MemberRotation({
               transform: 'translateX(-4px) scale(1.04)',
             },
           },
-          '&.Mui-disabled': { pointerEvents: 'none' },
           '@media (prefers-reduced-motion: reduce)': {
             '& .member-art img': { transition: 'none' },
             '&:hover .member-art img': { transform: 'none' },
@@ -356,7 +368,7 @@ export function MemberRotation({
           characterKey={characterKey}
           zoom={11}
           byHeight
-          anchorX={0.56}
+          anchorX={0.57}
           anchorY={0.5}
           sizes="680px"
           className="member-art"
@@ -365,10 +377,10 @@ export function MemberRotation({
         <Box
           sx={{
             position: 'relative',
-            px: 1.5,
-            pt: 1.375,
+            pl: 1.5,
+            pt: 1.25,
             pb: 1.25,
-            pr: onToggle ? 4.25 : 1.5,
+            pr: onToggle ? 4.75 : 1.5,
           }}
         >
           <Box
@@ -376,10 +388,10 @@ export function MemberRotation({
               display: 'flex',
               alignItems: 'center',
               gap: 1.125,
-              minHeight: 34,
+              minHeight: 42,
             }}
           >
-            <MemberAvatar characterKey={characterKey} size={32} />
+            <MemberAvatar characterKey={characterKey} size={36} />
             <Box sx={{ minWidth: 0, flexGrow: 1, lineHeight: 1.25 }}>
               <Typography
                 noWrap
@@ -392,10 +404,77 @@ export function MemberRotation({
               >
                 <CharacterName characterKey={characterKey} gender={gender} />
               </Typography>
+              {onEdit && (
+                <MemberBadges
+                  member={member}
+                  data={data}
+                  label={t('member.edit', 'Edit levels and gear…')}
+                  onClick={onEdit}
+                  disabled={disabled}
+                  // (one row beside its damage: no talents on a phone, nor what doesn't fit there)
+                  sx={{
+                    mt: 0.25,
+                    minHeight: 0,
+                    height: 22,
+                    overflow: 'hidden',
+                    '@container (max-width: 360px)': {
+                      '& .member-talents': { display: 'none' },
+                    },
+                  }}
+                />
+              )}
+            </Box>
+            <Box
+              sx={{
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'flex-end',
+                flexShrink: 0,
+                lineHeight: 1.25,
+                ...numSx,
+              }}
+            >
+              {!!damage && (
+                <Typography
+                  component="span"
+                  sx={{
+                    fontSize: 14,
+                    fontWeight: 700,
+                    letterSpacing: '-0.02em',
+                    lineHeight: 1.25,
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {formatRate(damage, rotationTime)}
+                  <Box
+                    component="span"
+                    sx={{
+                      ...type.label,
+                      fontSize: 11,
+                      fontWeight: 500,
+                      ml: 0.375,
+                    }}
+                  >
+                    {rotationTime
+                      ? t('teamOpt.rotation.dps', 'DPS')
+                      : t('teamOpt.rotation.dmg', 'DMG')}
+                  </Box>
+                </Typography>
+              )}
               <Typography
-                noWrap
-                sx={{ ...type.label, fontSize: 12, lineHeight: 1.25, ...numSx }}
+                component="span"
+                sx={{
+                  ...type.label,
+                  mt: damage ? 0.375 : 0,
+                  fontSize: 11.5,
+                  fontWeight: 600,
+                  lineHeight: 1.25,
+                  whiteSpace: 'nowrap',
+                }}
               >
+                {!!damage &&
+                  share !== undefined &&
+                  `${Math.round(share * 100)}% · `}
                 {t('teamOpt.rotation.hitCount', {
                   defaultValue_one: '{{hits}} hit',
                   defaultValue_other: '{{hits}} hits',
@@ -404,66 +483,6 @@ export function MemberRotation({
                 })}
               </Typography>
             </Box>
-            {!!damage && (
-              <Tooltip
-                placement="top"
-                title={t(
-                  'teamOpt.rotation.memberShareTip',
-                  'DPS, and its share of the team’s damage'
-                )}
-              >
-                <Box
-                  sx={{
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'flex-end',
-                    flexShrink: 0,
-                    lineHeight: 1.25,
-                    ...numSx,
-                  }}
-                >
-                  <Typography
-                    component="span"
-                    sx={{
-                      fontSize: 14,
-                      fontWeight: 700,
-                      letterSpacing: '-0.02em',
-                      lineHeight: 1.25,
-                      whiteSpace: 'nowrap',
-                    }}
-                  >
-                    {formatRate(damage, rotationTime)}
-                    <Box
-                      component="span"
-                      sx={{
-                        ...type.label,
-                        fontSize: 11,
-                        fontWeight: 500,
-                        ml: 0.375,
-                      }}
-                    >
-                      {rotationTime
-                        ? t('teamOpt.rotation.dps', 'DPS')
-                        : t('teamOpt.rotation.dmg', 'DMG')}
-                    </Box>
-                  </Typography>
-                  {share !== undefined && (
-                    <Typography
-                      component="span"
-                      sx={{
-                        ...type.label,
-                        fontSize: 11.5,
-                        fontWeight: 600,
-                        lineHeight: 1.25,
-                        textAlign: 'right',
-                      }}
-                    >
-                      {Math.round(share * 100)}%
-                    </Typography>
-                  )}
-                </Box>
-              </Tooltip>
-            )}
           </Box>
           {/* (its place is kept while there is no damage yet: nothing moves when it comes) */}
           <ShareBar
@@ -472,10 +491,24 @@ export function MemberRotation({
             sx={{ mt: 1.25 }}
           />
         </Box>
-        {onToggle && <FoldChevron store={expandStore} expanded={expanded} />}
-      </FoldButton>
+        {onToggle && (
+          <FoldButton
+            store={expandStore}
+            isFolding={isFolding}
+            expanded={expanded}
+            name={t(
+              `charNames_gen:${charKeyToLocGenderedCharKey(characterKey, gender)}`
+            )}
+            onClick={onToggle}
+          />
+        )}
+      </Box>
 
-      <Fold store={expandStore} expanded={expanded}>
+      <AttacksFold
+        store={expandStore}
+        isFolding={isFolding}
+        expanded={expanded}
+      >
         <Box
           component="fieldset"
           disabled={disabled}
@@ -747,11 +780,12 @@ export function MemberRotation({
           {/* the member's settings, at the bottom: in line with the other members' */}
           <Box sx={{ mt: 'auto' }}>{footer}</Box>
         </Box>
-      </Fold>
+      </AttacksFold>
 
       {dataContextValue && (
         <DataContext.Provider value={dataContextValue}>
           <TargetSelectorModal
+            title={t('teamOpt.rotation.add', 'Add attack')}
             show={showPicker}
             onClose={onHidePicker}
             setTarget={addAttack}
@@ -806,7 +840,7 @@ export function MemberRotation({
       )}
     </Box>
   )
-}
+})
 
 /** The column's quiet text actions (Add attack, From multi-target, Select...) */
 const actionSx = {
@@ -840,7 +874,7 @@ const memberScrimSx = {
   position: 'absolute',
   inset: 0,
   pointerEvents: 'none',
-  background: `linear-gradient(90deg, ${tokens.inset} 0%, ${alpha(tokens.inset, 0.9)} 28%, ${alpha(tokens.inset, 0.35)} 52%, ${alpha(tokens.inset, 0.82)} 74%, ${tokens.inset} 100%)`,
+  background: `linear-gradient(90deg, ${tokens.inset} 0%, ${alpha(tokens.inset, 0.94)} 30%, ${alpha(tokens.inset, 0.76)} 43%, ${alpha(tokens.inset, 0.42)} 55%, ${alpha(tokens.inset, 0.84)} 69%, ${alpha(tokens.inset, 0.96)} 84%, ${tokens.inset} 100%)`,
 } as const
 
 /**
@@ -872,7 +906,7 @@ export function ShareBar({
         {
           mt: 1,
           height: 3,
-          borderRadius: 2,
+          borderRadius: 1,
           bgcolor: share === undefined ? 'transparent' : tokens.hairline,
           overflow: 'hidden',
         },
@@ -883,7 +917,7 @@ export function ShareBar({
         sx={(theme) => ({
           height: '100%',
           width: `${Math.round((share ?? 0) * 100)}%`,
-          borderRadius: 2,
+          borderRadius: 1,
           bgcolor: memberHue(theme, characterKey),
           opacity: 0.85,
           transition: `width .3s ${tokens.ease}`,
@@ -906,92 +940,105 @@ function sameAttack(a: TeamOptAttack, b: TeamOptAttack) {
 
 const noSubscribe = () => () => {}
 /** Whether the member's attacks are shown: the shared flag's, else the prop's */
-function useFoldOpen(store: ExpandStore | undefined, expanded: boolean) {
-  return useSyncExternalStore(
+function useFoldOpen(
+  store: ExpandStore | undefined,
+  expanded: boolean,
+  isFolding: boolean
+) {
+  const open = useSyncExternalStore(
     store?.subscribe ?? noSubscribe,
     store?.get ?? (() => expanded),
     store?.get ?? (() => expanded)
   )
+  return open && !isFolding
 }
 
 /** The member's header: the button that opens and closes the attacks (its content is the card's) */
 function FoldButton({
   store,
+  isFolding,
   expanded,
-  foldable,
-  ...props
-}: ButtonBaseProps & {
-  store: ExpandStore | undefined
-  expanded: boolean
-  foldable: boolean
-  role?: string
-}) {
-  const open = useFoldOpen(store, expanded)
-  return <ButtonBase {...props} aria-expanded={foldable ? open : undefined} />
-}
-
-function FoldChevron({
-  store,
-  expanded,
+  name,
+  onClick,
 }: {
   store: ExpandStore | undefined
+  isFolding: boolean
   expanded: boolean
+  /** Whose attacks it shows */
+  name: string
+  onClick: () => void
 }) {
-  const open = useFoldOpen(store, expanded)
+  const { t } = useTranslation('page_team')
+  const open = useFoldOpen(store, expanded, isFolding)
   return (
-    <ExpandMoreIcon
-      className="member-chevron"
-      aria-hidden
-      sx={{
-        position: 'absolute',
-        top: 19,
-        right: 10,
-        fontSize: 18,
-        color: 'text.secondary',
-        opacity: 0.65,
-        transition: `transform .18s ${tokens.ease}, color .12s, opacity .12s`,
-        transform: open ? 'rotate(180deg)' : 'none',
-        '@media (prefers-reduced-motion: reduce)': { transition: 'none' },
+    <IconButton
+      size="small"
+      aria-expanded={open}
+      aria-label={
+        open
+          ? t('teamOpt.rotation.hideAttacks', {
+              defaultValue: 'Hide the attacks: {{name}}',
+              name,
+            })
+          : t('teamOpt.rotation.showAttacks', {
+              defaultValue: 'Show the attacks: {{name}}',
+              name,
+            })
+      }
+      onClick={(e) => {
+        e.stopPropagation()
+        onClick()
       }}
-    />
+      sx={{ position: 'absolute', top: 16, right: 5, p: 0.5, ...focusSx }}
+    >
+      <ExpandMoreIcon
+        className="member-chevron"
+        sx={{
+          fontSize: 18,
+          color: 'text.secondary',
+          opacity: 0.65,
+          transition: `transform .18s ${tokens.ease}, color .12s, opacity .12s`,
+          transform: open ? 'rotate(180deg)' : 'none',
+          '@media (prefers-reduced-motion: reduce)': { transition: 'none' },
+        }}
+      />
+    </IconButton>
   )
 }
 
 /**
- * The member's attacks, folded or shown: re-rendered alone when the flag flips. Folded, they
- * mount once the page is idle (they are most of a tab's elements), so a tab opens without them
- * and the first unfold is still instant
+ * The member's attacks, folded or shown: re-rendered alone when the flag flips. Folded, they are
+ * drawn, and drawn again after a change, once the page is idle (they are most of a tab's
+ * elements): a tab opens and a rotation is used without them, and the unfold is still instant
  */
-function Fold({
+function AttacksFold({
   store,
+  isFolding,
   expanded,
   children,
 }: {
   store: ExpandStore | undefined
+  isFolding: boolean
   expanded: boolean
   children: ReactNode
 }) {
-  const open = useFoldOpen(store, expanded)
-  const [mounted, setMounted] = useState(open)
+  const open = useFoldOpen(store, expanded, isFolding)
+  const [folded, setFolded] = useState(open ? children : null)
   useEffect(() => {
-    if (mounted) return undefined
+    if (folded === children) return undefined
     if (open) {
-      setMounted(true)
+      setFolded(children)
       return undefined
     }
-    const mount = () => startTransition(() => setMounted(true))
+    const draw = () => startTransition(() => setFolded(children))
     if (typeof requestIdleCallback === 'function') {
-      const id = requestIdleCallback(mount, { timeout: 1500 })
+      const id = requestIdleCallback(draw, { timeout: 1500 })
       return () => cancelIdleCallback(id)
     }
-    const id = setTimeout(mount, 300)
+    const id = setTimeout(draw, 300)
     return () => clearTimeout(id)
-  }, [open, mounted])
-  return (
-    <Collapse in={open} timeout={180}>
-      {mounted || open ? children : null}
-    </Collapse>
-  )
+  }, [open, folded, children])
+  return <Fold in={open}>{open ? children : folded}</Fold>
 }
 
 /**
@@ -1064,6 +1111,7 @@ const AttackRow = memo(function AttackRow({
                   data={data}
                   path={attack.path}
                   oneLine
+                  wrap
                   playedElement={attack.element}
                 />
                 <AttackMarks attack={attack} />
@@ -1187,15 +1235,18 @@ const AttackGroupRow = memo(function AttackGroupRow({
                 data={data}
                 path={attack.path}
                 oneLine
+                wrap
                 playedElement={attack.element}
               />
               <AttackMarks attack={attack} />
             </Box>
-            <Typography noWrap sx={{ ...type.label, fontSize: 12, ...numSx }}>
-              {parts}
-            </Typography>
           </Box>
-          <RowFigures figures={figures} damage={damage} hits={hits} />
+          <RowFigures
+            figures={figures}
+            damage={damage}
+            hits={hits}
+            parts={parts}
+          />
         </ButtonBase>
         {!selecting && !readOnly && (
           <RemoveButton
@@ -1204,7 +1255,7 @@ const AttackGroupRow = memo(function AttackGroupRow({
           />
         )}
       </Box>
-      <Collapse in={open || selecting} timeout={180} unmountOnExit>
+      <Fold in={open || selecting} unmountOnExit>
         <Box
           sx={{
             display: 'flex',
@@ -1219,7 +1270,7 @@ const AttackGroupRow = memo(function AttackGroupRow({
             {children}
           </Suspense>
         </Box>
-      </Collapse>
+      </Fold>
     </>
   )
 })
@@ -1464,16 +1515,13 @@ function useBuffNames(
   teamData: TeamData | undefined
 ): BuffNames {
   return useMemo(() => {
-    const described = new Map<
-      string,
-      Pick<
-        TeamBuff,
-        'name' | 'label' | 'title' | 'states' | 'unnamed' | 'talent'
-      >
-    >()
+    const described = new Map<string, ReturnType<BuffNames>>()
+    // Preserve the first match even if the build and rotation both describe a buff.
+    for (const buff of buffs) {
+      const key = buffRefKey(buff.ref)
+      if (!described.has(key)) described.set(key, buff)
+    }
     return (ref, value = 'on') => {
-      const own = buffs.find((b) => sameBuff(b.ref, ref))
-      if (own) return own
       const key = buffRefKey(ref)
       let found = described.get(key)
       if (!found) {
@@ -1564,46 +1612,57 @@ function AttackMarks({ attack }: { attack: TeamOptAttack }) {
   )
 }
 
-/** A row's damage over the rotation and its hits, in columns */
+/** A row's damage over the rotation and its hits, in columns; a group's `parts` under them */
 function RowFigures({
   figures,
   damage,
   hits,
+  parts,
 }: {
   figures: boolean
   damage: number | undefined
   hits: number
+  parts?: string
 }) {
   return (
-    <>
-      {figures && (
+    <Box sx={{ flexShrink: 0, textAlign: 'right' }}>
+      <Box
+        sx={{
+          display: 'flex',
+          alignItems: 'baseline',
+          justifyContent: 'flex-end',
+          gap: 1,
+        }}
+      >
+        {figures && (
+          <Typography
+            component="span"
+            sx={{ ...type.label, ...numSx, minWidth: '3.4em' }}
+          >
+            {formatDamage(damage)}
+          </Typography>
+        )}
         <Typography
           component="span"
           sx={{
-            ...type.label,
+            fontSize: 13.5,
+            fontWeight: 650,
             ...numSx,
-            flexShrink: 0,
-            minWidth: '3.4em',
-            textAlign: 'right',
+            minWidth: '2.4em',
           }}
         >
-          {formatDamage(damage)}
+          ×{formatHits(hits)}
+        </Typography>
+      </Box>
+      {parts && (
+        <Typography
+          component="div"
+          sx={{ ...type.label, fontSize: 12, ...numSx }}
+        >
+          {parts}
         </Typography>
       )}
-      <Typography
-        component="span"
-        sx={{
-          fontSize: 13.5,
-          fontWeight: 650,
-          ...numSx,
-          flexShrink: 0,
-          minWidth: '2.4em',
-          textAlign: 'right',
-        }}
-      >
-        ×{formatHits(hits)}
-      </Typography>
-    </>
+    </Box>
   )
 }
 

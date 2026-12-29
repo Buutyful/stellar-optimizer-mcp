@@ -7,7 +7,7 @@ import {
   withHitlag,
 } from '@genshin-optimizer/engine/sim'
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
-import { searchRotations } from '../rotationSearch'
+import { searchWith } from './searchWith'
 
 const run = (
   text: string,
@@ -32,20 +32,20 @@ it('advances Windborne levels using Sword Essence and ends Armed after three max
   const sim = run('Vesna E E E Q E N6 E N6 E N1 W1')
   expect(sim.warnings).toEqual([])
   expect(
-    sim.hits.filter((h) => h.label === 'Windborne Blade Lv. 1')
+    sim.hits.filter((h) => h.label === 'Windborne Sword Lv. 1')
   ).toHaveLength(1)
   expect(
-    sim.hits.filter((h) => h.label === 'Windborne Blade Lv. 2')
+    sim.hits.filter((h) => h.label === 'Windborne Sword Lv. 2')
   ).toHaveLength(1)
   expect(
-    sim.hits.filter((h) => h.label === 'Windborne Blade Lv. 2 Spirit Blade')
+    sim.hits.filter((h) => h.label === 'Windborne Sword Lv. 2 Spirit Blade')
   ).toHaveLength(1)
   expect(
-    sim.hits.filter((h) => h.label === 'Windborne Blade Lv. 3 Spirit Blade')
+    sim.hits.filter((h) => h.label === 'Windborne Sword Lv. 3 Spirit Blade')
   ).toHaveLength(12)
   expect(
     sim.hits.filter(
-      (h) => h.label === 'Windborne Blade Lv. 3 Spirit Blade Final'
+      (h) => h.label === 'Windborne Sword Lv. 3 Spirit Blade Final'
     )
   ).toHaveLength(3)
   expect(sim.hits.filter((h) => h.tag === 'normal').at(-1)?.element).toBe(
@@ -66,50 +66,48 @@ it('summons Wind Pinions only in Armed for Action', () => {
 })
 
 it.each([
-  ['Vesna E N1 E C W1', 1, 0],
-  ['Vesna E N6 C W1', 6, 0],
-  ['Vesna E N1 C E W1', 2, 1],
-  ['Vesna E N1 W1 C E W1', 2, 1],
-])('checks the Charged Attack input in %s', (text, pinions, charges) => {
+  ['Vesna E N1 E C W1', 1, 0, 'needs a Normal Attack right before it'],
+  ['Vesna E N6 C W1', 6, 0, "a Normal Attack string's last hit"],
+  ['Vesna E N1 C E W1', 2, 1, undefined],
+  ['Vesna E N1 W1 C E W1', 2, 1, undefined],
+])('checks the Charged Attack input in %s', (text, pinions, charges, warning) => {
   const sim = run(text)
   expect(sim.hits.filter(({ label }) => label === 'Wind Pinion')).toHaveLength(
     pinions
   )
   expect(sim.hits.filter(({ tag }) => tag === 'charged')).toHaveLength(charges)
-  if (charges) expect(sim.warnings).toEqual([])
-  else
-    expect(sim.warnings).toEqual([
-      expect.stringContaining('requires a Normal Attack'),
-    ])
+  expect(sim.warnings).toEqual(
+    warning ? [expect.stringContaining(warning)] : []
+  )
 })
 
-it('does not recommend putting a Skill between N1 and Charged Attack', async () => {
+it('does not try putting a Skill between N1 and Charged Attack', async () => {
   const invalid = 'Vesna E N1 E C'
-  const tried = new Set<string>()
-  const result = await searchRotations({
-    seed: 'Vesna E N1 C E',
-    members: [{ characterKey: 'Vesna', name: 'Vesna' }],
-    deadline: Date.now() + 60_000,
-    maxRounds: 1,
-    score: async (texts) =>
-      texts.map((text) => {
-        tried.add(text)
-        return {
-          dps: text === invalid ? 100 : 1,
-          time: 1,
-          er: {},
-          warnings: run(text).warnings,
-        }
-      }),
-  })
-  expect(tried.has(invalid)).toBe(true)
-  expect(result.best.every(({ warnings }) => !warnings.length)).toBe(true)
+  const { best, plays } = await searchWith(
+    ({ text }) => ({
+      dps: text === invalid ? 100 : 1,
+      time: 1,
+      er: {},
+      warnings: run(text).warnings,
+    }),
+    {
+      job: {
+        members: [{ characterKey: 'Vesna', name: 'Vesna' }],
+        main: 'Vesna',
+        starts: ['Vesna E N1 C E'],
+      },
+      plays: 60,
+    }
+  )
+  expect(plays.length).toBeGreaterThan(10)
+  expect(plays.map(({ text }) => text)).not.toContain(invalid)
+  expect(best.every(({ warnings }) => !warnings.length)).toBe(true)
 })
 
 it('keeps a Burst’s Sword Essence for her next Skill, and caps Sword Essence at 3', () => {
   const lv3 = (text: string) =>
     run(text).hits.filter(
-      (h) => h.label === 'Windborne Blade Lv. 3 Spirit Blade Final'
+      (h) => h.label === 'Windborne Sword Lv. 3 Spirit Blade Final'
     ).length
   // Q (+1) then E (+2): Lv. 1, 2 and 3 with no normal attacks in between
   const opener = run('Vesna Q E E E E W1')
@@ -151,10 +149,10 @@ it('chooses the Spirit Blade variant when the delayed character task executes', 
   const sim = run('Vesna E E E W2', {
     reactions: { onHit() {}, stellarSwirlAt: (t) => t >= 80 },
   })
-  expect(sim.hits.find((h) => h.label === 'Windborne Blade Lv. 2')?.t).toBe(69)
+  expect(sim.hits.find((h) => h.label === 'Windborne Sword Lv. 2')?.t).toBe(69)
   expect(
     sim.hits.find(
-      (h) => h.label === 'Windborne Blade Lv. 2 Spirit Blade (Stellar Swirl)'
+      (h) => h.label === 'Windborne Sword Lv. 2 Spirit Blade (Stellar Swirl)'
     )?.t
   ).toBe(99)
 })

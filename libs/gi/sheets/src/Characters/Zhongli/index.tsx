@@ -1,12 +1,26 @@
 import { objKeyMap, range } from '@genshin-optimizer/common/util'
 import { characterFormulas } from '@genshin-optimizer/engine/formulas'
-import { infoMut, input } from '@genshin-optimizer/gi/wr'
+import { equal, greaterEq, infoMut, input } from '@genshin-optimizer/gi/wr'
 import { st, stg } from '../../SheetUtil'
 import { CharacterSheet } from '../CharacterSheet'
 import { charTemplates } from '../charTemplates'
+import { enlightenedTalent } from '../enlightened'
 import type { TalentSheet } from '../ICharacterSheet.d'
 
 const {
+  accord_burst_dmgInc,
+  c2_all_dmg_disp,
+  c4_burst_dmg_,
+  c4_hp_,
+  c6_critDMG_disp,
+  condC1TwoSteles,
+  condC1TwoStelesPath,
+  condC4AfterBurst,
+  condC4AfterBurstPath,
+  condEmpyreanHit,
+  condEmpyreanHitPath,
+  condLithicUnity,
+  condLithicUnityPath,
   condP1,
   condP1Path,
   condSkill,
@@ -14,10 +28,13 @@ const {
   data,
   dm,
   dmgFormulas,
+  en,
+  grandAccord_hp_disp,
   key,
   nodeC3,
   nodeC5,
   nodeP1,
+  nodesEmpyrean,
   nodesSkill,
   p4BurstDmgInc,
   p4ChargedDmgInc,
@@ -26,7 +43,14 @@ const {
   p4normalDmgInc,
 } = characterFormulas.Zhongli
 
-const ct = charTemplates(key)
+const ct = charTemplates(key, en.isEnlightened)
+const lithicUnity = {
+  path: condLithicUnityPath,
+  value: condLithicUnity,
+  teamBuff: true,
+  canShow: en.accord,
+  name: ct.ch('enlightened.lithicUnity'),
+}
 
 const sheet: TalentSheet = {
   auto: ct.talentTem('auto', [
@@ -203,12 +227,112 @@ const sheet: TalentSheet = {
     }),
   ]),
   passive3: ct.talentTem('passive3'),
-  constellation1: ct.talentTem('constellation1'),
-  constellation2: ct.talentTem('constellation2'),
+  lockedPassive: enlightenedTalent(ct, key, 'both', en, [
+    ct.fieldsTem('lockedPassive', {
+      canShow: en.accord,
+      fields: [
+        { text: st('enlightened.accord') },
+        { node: accord_burst_dmgInc },
+        {
+          node: infoMut(dmgFormulas.lockedPassive.empyreanDmg, {
+            name: ct.ch('enlightened.empyreanDmg'),
+          }),
+        },
+        {
+          text: st('triggerCD'),
+          value: dm.lockedPassive.empyreanCd,
+          unit: 's',
+        },
+      ],
+    }),
+    ct.condTem('lockedPassive', {
+      path: condEmpyreanHitPath,
+      value: condEmpyreanHit,
+      teamBuff: true,
+      canShow: en.accord,
+      name: ct.ch('enlightened.empyreanHit'),
+      states: {
+        on: {
+          fields: [
+            ...Object.values(nodesEmpyrean).map((node) => ({ node })),
+            {
+              text: stg('duration'),
+              value: dm.lockedPassive.enemyResDuration,
+              unit: 's',
+            },
+          ],
+        },
+      },
+    }),
+    ct.fieldsTem('lockedPassive', {
+      canShow: equal(en.isEnlightened, 1, en.grandAccord),
+      teamBuff: true,
+      fields: [
+        { text: st('enlightened.grandAccordCond') },
+        { text: st('enlightened.partyMembers') },
+        { node: grandAccord_hp_disp },
+      ],
+    }),
+  ]),
+  constellation1: ct.talentTem('constellation1', [
+    ct.condTem('constellation1', {
+      path: condC1TwoStelesPath,
+      value: condC1TwoSteles,
+      canShow: en.accord,
+      name: ct.ch('enlightened.c1TwoSteles'),
+      states: {
+        on: {
+          fields: [
+            {
+              text: ct.ch('enlightened.empyreanMult'),
+              value: dm.constellation1.twoStelesMult * 100,
+              unit: '%',
+            },
+          ],
+        },
+      },
+    }),
+  ]),
+  constellation2: ct.talentTem('constellation2', [
+    ct.condTem('constellation2', {
+      ...lithicUnity,
+      states: {
+        on: {
+          fields: [
+            { text: ct.ch('enlightened.lithicUnityFor') },
+            { node: c2_all_dmg_disp },
+          ],
+        },
+      },
+    }),
+  ]),
   constellation3: ct.talentTem('constellation3', [
     { fields: [{ node: nodeC3 }] },
   ]),
-  constellation4: ct.talentTem('constellation4'),
+  constellation4: ct.talentTem('constellation4', [
+    ct.fieldsTem('constellation4', {
+      canShow: equal(en.isEnlightened, 1, 1),
+      fields: [{ node: c4_burst_dmg_ }],
+    }),
+    ct.condTem('constellation4', {
+      path: condC4AfterBurstPath,
+      value: condC4AfterBurst,
+      canShow: equal(en.isEnlightened, 1, 1),
+      name: st('afterUse.burst'),
+      states: {
+        on: {
+          fields: [
+            { node: c4_hp_ },
+            {
+              text: stg('duration'),
+              value: dm.constellation4.hpDuration,
+              unit: 's',
+            },
+          ],
+        },
+      },
+    }),
+  ]),
   constellation5: ct.talentTem('constellation5', [
     { fields: [{ node: nodeC5 }] },
   ]),
@@ -219,6 +343,32 @@ const sheet: TalentSheet = {
           node: infoMut(dmgFormulas.constellation6.heal, {
             name: ct.ch('c6heal'),
           }),
+        },
+      ],
+    }),
+    ct.condTem('constellation6', {
+      ...lithicUnity,
+      states: {
+        on: {
+          fields: [
+            { text: ct.ch('enlightened.lithicUnityFor') },
+            { node: c6_critDMG_disp },
+          ],
+        },
+      },
+    }),
+    ct.fieldsTem('constellation6', {
+      canShow: greaterEq(input.constellation, 6, en.accord),
+      fields: [
+        {
+          node: infoMut(dmgFormulas.constellation6.spearDmg, {
+            name: ct.ch('enlightened.c6SpearDmg'),
+          }),
+        },
+        {
+          text: st('triggerCD'),
+          value: dm.constellation6.spearCd,
+          unit: 's',
         },
       ],
     }),

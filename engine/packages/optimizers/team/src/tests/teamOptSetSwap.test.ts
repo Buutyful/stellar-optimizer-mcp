@@ -18,7 +18,6 @@ import {
   charKeyToLocCharKey,
 } from '@genshin-optimizer/gi/consts'
 import type {
-  ArtSetExclusion,
   ICachedArtifact,
   LoadoutDatum,
   TeamOpt,
@@ -27,11 +26,14 @@ import type {
 import { ArtCharDatabase, initTeamOpt } from '@genshin-optimizer/gi/db'
 import type { OptNode } from '@genshin-optimizer/gi/wr'
 import { precompute } from '@genshin-optimizer/gi/wr'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { teamOptArtValues } from '../evaluate'
+import * as proof from '../proof'
 import { meetsSetRules } from '../setRules'
-import { optimizeTeam } from '../solve'
-import type { TeamOptResult, TeamOptSolver } from '../solveTypes'
+import { clearTeamOptSolveMemo } from '../solveMemo'
+import type { TeamOptResult, TeamOptSolver, TeamOptStep } from '../solveTypes'
+import { TeamOptCancelled } from '../solveTypes'
+import { optimizeAndCheck } from './teamOptCertificate'
 
 const ayaka: CharacterKey = 'KamisatoAyaka'
 const shenhe: CharacterKey = 'Shenhe'
@@ -156,26 +158,33 @@ const teamOpt: TeamOpt = {
     [ayaka]: [attack(['burst', 'cutting'], 19), attack(['normal', '0'], 30)],
     [shenhe]: [attack(['skill', 'press'], 2)],
   },
-  fullSearch: true,
 }
 
 async function run(
   noblesseOn: CharacterKey,
   gladiatorsOn: CharacterKey | 'inventory',
-  shenheExclusion?: ArtSetExclusion
+  onStep?: (step: TeamOptStep) => void,
+  {
+    prepare,
+    team: { database, teamId } = setup(noblesseOn, gladiatorsOn),
+    ...request
+  }: {
+    prepare?: (database: ArtCharDatabase) => void
+    team?: ReturnType<typeof setup>
+    solve?: TeamOptSolver
+    isCancelled?: () => boolean
+  } = {}
 ) {
-  const { database, teamId, shenheId } = setup(noblesseOn, gladiatorsOn)
-  if (shenheExclusion)
-    database.optConfigs.set(database.teamChars.get(shenheId)!.optConfigId, {
-      artSetExclusion: shenheExclusion,
-    })
-  const result = (await optimizeTeam({
+  prepare?.(database)
+  const result = (await optimizeAndCheck({
     database,
     teamId,
     gender: 'F',
     teamOpt,
     solve: bruteForce,
     skipRankings: true,
+    onStep,
+    ...request,
   })) as TeamOptResult
   /** Its pieces of `setKey` */
   const piecesOf = (characterKey: CharacterKey, setKey: ArtifactSetKey) =>
@@ -185,9 +194,18 @@ async function run(
   return { result, piecesOf }
 }
 
-describe('a set swap between two members (Full search)', () => {
+describe('two members trading the sets they wear', () => {
+  beforeEach(() => {
+    clearTeamOptSolveMemo()
+    vi.spyOn(proof, 'provenBest')
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
   it('puts Gladiator’s on Ayaka and Noblesse on Shenhe, whoever wore which', async () => {
-    const swapped = await run(ayaka, shenhe)
+    const steps: TeamOptStep[] = []
+    const swapped = await run(ayaka, shenhe, (step) => steps.push(step))
     const direct = await run(shenhe, ayaka)
     // (the flowers are alike: either one with the 4 other pieces of a set)
     for (const { piecesOf } of [swapped, direct]) {
@@ -198,16 +216,107 @@ describe('a set swap between two members (Full search)', () => {
     expect(swapped.result.after.total).toBeGreaterThan(
       swapped.result.before.total * 1.01
     )
+
+    // Everyone's gear comes first, then the rounds that check it, counted from 1
+    const rounds = steps.filter((s) => !s.together)
+    expect(steps.findLastIndex((s) => s.together)).toBeLessThan(
+      steps.indexOf(rounds[0])
+    )
+    expect(rounds[0].round).toBe(1)
+    expect(swapped.result.rounds).toBe(Math.max(...rounds.map((s) => s.round)))
+    // The stages only move on, and the best team so far only gets better, up to the result
+    const stages = [...new Set(steps.map((s) => s.stage))]
+    expect(stages[0]).toBe('find')
+    expect(stages.at(-1)).toBe('check')
+    const progress = steps.map((s) => s.progress)
+    expect(progress).toEqual([...progress].sort((a, b) => a - b))
+    const found = steps.map((s) => s.best!.total)
+    expect(found).toEqual([...found].sort((a, b) => a - b))
+    expect(found[0]).toBeCloseTo(swapped.result.before.total, 6)
+    expect(found.at(-1)).toBeCloseTo(swapped.result.after.total, 6)
+    expect(steps.at(-1)?.best?.gain).toBeCloseTo(
+      swapped.result.after.total / swapped.result.before.total - 1,
+      6
+    )
+    expect(steps.at(-1)?.done).toEqual(expect.arrayContaining([ayaka, shenhe]))
   }, 120_000)
+
+  it('only confirms what it found: each member proven once, nothing left to sweep', async () => {
+    let searches = 0
+    await run(ayaka, shenhe, undefined, {
+      solve: (input) => {
+        searches++
+        return bruteForce(input)
+      },
+    })
+    expect(searches).toBe(0)
+    expect(vi.mocked(proof.provenBest).mock.calls.length).toBe(2)
+  }, 120_000)
+
+  it('takes a better piece nobody wears', async () => {
+    let better = ''
+    const { result } = await run(shenhe, ayaka, undefined, {
+      prepare: (database) => {
+        better = database.arts.new({
+          setKey: gladiators,
+          slotKey: 'circlet',
+          level: 20,
+          rarity: 5,
+          mainStatKey: 'critDMG_',
+          location: '',
+          lock: false,
+          substats: [
+            { key: 'critRate_', value: 14 },
+            { key: 'atk_', value: 11.7 },
+            { key: 'atk', value: 35 },
+            { key: 'hp', value: 299 },
+          ],
+        })
+      },
+    })
+    expect(result.builds[ayaka]?.circlet).toBe(better)
+  }, 120_000)
+
+  it('proves nothing again in a second run of the same team, until a piece changes', async () => {
+    const team = setup(ayaka, shenhe)
+    const proofsOf = async (prepare?: (database: ArtCharDatabase) => void) => {
+      vi.mocked(proof.provenBest).mockClear()
+      const { result } = await run(ayaka, shenhe, undefined, { prepare, team })
+      return { result, proofs: vi.mocked(proof.provenBest).mock.calls.length }
+    }
+    const first = await proofsOf()
+    expect(first.proofs).toBeGreaterThan(0)
+    const again = await proofsOf()
+    expect(again.proofs).toBe(0)
+    expect(again.result.builds).toEqual(first.result.builds)
+    expect(again.result.after.total).toBe(first.result.after.total)
+    const changed = await proofsOf((database) =>
+      database.arts.set(database.arts.keys[0], { substats: [substats[0]] })
+    )
+    expect(changed.proofs).toBeGreaterThan(0)
+  }, 120_000)
+
+  it('stops at once when the run is cancelled', async () => {
+    let steps = 0
+    await expect(
+      run(ayaka, shenhe, () => void steps++, {
+        isCancelled: () => steps > 1,
+      })
+    ).rejects.toBeInstanceOf(TeamOptCancelled)
+    expect(steps).toBe(2)
+  })
 })
 
 // (player report: Furnace required on Odette, Valeriy took the only Furnace set and Odette ended with no
 // artifacts, as an empty build counted as keeping to "4-piece Furnace")
 describe('a 4-piece set a member must wear, its only pieces on a member without rules', () => {
   it('the member with the rule gets the set, not an empty build', async () => {
-    const { piecesOf } = await run(ayaka, 'inventory', {
-      GladiatorsFinale: [2, 4],
+    const team = setup(ayaka, 'inventory')
+    const { database, shenheId } = team
+    database.optConfigs.set(database.teamChars.get(shenheId)!.optConfigId, {
+      artSetExclusion: { GladiatorsFinale: [2, 4] },
     })
+    const { piecesOf } = await run(ayaka, 'inventory', undefined, { team })
     expect(piecesOf(shenhe, noblesse)).toBeGreaterThanOrEqual(4)
     expect(piecesOf(ayaka, gladiators)).toBeGreaterThanOrEqual(4)
   }, 120_000)

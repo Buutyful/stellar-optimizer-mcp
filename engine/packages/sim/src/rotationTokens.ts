@@ -10,16 +10,67 @@ const CHARGE_BEAMS: Partial<
 const CHARGE_BULLETS: Partial<Record<CharacterKey, number>> = { Chasca: 6 }
 
 /** The Charged Attacks held for spins with a finisher (KQM's "C3F"), at most this many spins */
-const CHARGE_SPINS: Partial<Record<CharacterKey, number>> = { Mavuika: 8 }
+export const MOST_SPINS = 8
+const CHARGE_SPINS: Partial<Record<CharacterKey, number>> = {
+  Mavuika: MOST_SPINS,
+}
 
 /** Members whose Charged Attack can be cancelled before it hits ("CA[cancel]") */
 const CHARGE_CANCEL: Partial<Record<CharacterKey, true>> = { Arlecchino: true }
 
-/** Members whose held Skill is held for a number of stacks ("hE[stacks=1]"), and the most */
+/** Members whose aimed shot can be fired at the ground, only its bloom hitting ("CA[ground]") */
+const CHARGE_GROUND: Partial<Record<CharacterKey, true>> = { Ganyu: true }
+
+/**
+ * Members whose held Skill is held for a number of stacks ("hE[stacks=1]"), or whose tap catches
+ * that many hits ("E[counter=1]"), and the most
+ */
 const SKILL_STACKS: Partial<Record<CharacterKey, number>> = { Beidou: 2 }
 
 /** Members whose Skill can recall their summon while it is out ("E[recast]") */
 const SKILL_RECAST: Partial<Record<CharacterKey, true>> = { Fischl: true }
+
+/** Members whose Skill sets the order of Subtle Foresight's buffs ("E[foresight=crit,er]") */
+const SKILL_FORESIGHT: Partial<Record<CharacterKey, true>> = {
+  Qingping: true,
+}
+/** Whether the member's Skill takes "[foresight]" (the writer's hint for it) */
+export const skillSetsForesight = (characterKey: CharacterKey) =>
+  !!SKILL_FORESIGHT[characterKey]
+/** Subtle Foresight's buffs in the game text's order: the order without "[foresight]" */
+export const FORESIGHT_BUFFS = ['dmg', 'crit', 'er'] as const
+const FORESIGHT_WORDS: Record<string, (typeof FORESIGHT_BUFFS)[number]> = {
+  dmg: 'dmg',
+  crit: 'crit',
+  cr: 'crit',
+  er: 'er',
+}
+/** "crit,er" as the whole order ("crit,er,dmg"), "average", or undefined when it isn't one */
+function foresightOrder(value: string | undefined) {
+  const words = (value ?? '')
+    .toLowerCase()
+    .split(/[\s,]+/)
+    .filter(Boolean)
+  if (words.length === 1 && (words[0] === 'average' || words[0] === 'avg'))
+    return 'average'
+  const buffs = words.map((word) => FORESIGHT_WORDS[word])
+  if (
+    !buffs.length ||
+    buffs.some((b) => !b) ||
+    new Set(buffs).size < buffs.length
+  )
+    return undefined
+  return [...buffs, ...FORESIGHT_BUFFS.filter((b) => !buffs.includes(b))].join(
+    ','
+  )
+}
+/** Plunges that have a short form (gcsim's low_plunge[short=1]: Alhaitham's after his held Skill) */
+const SHORT_PLUNGE: Partial<Record<CharacterKey, true>> = { Alhaitham: true }
+/** Held Skills that have a short form (gcsim's skill[short_hold=1]: Kirara's) */
+const SHORT_HOLD: Partial<Record<CharacterKey, true>> = { Kirara: true }
+
+/** Members whose dash picks up their Skill's drops ("D[pickup=2]"), and the most out at once */
+const DASH_PICKUP: Partial<Record<CharacterKey, number>> = { TravelerHydro: 4 }
 
 /** The most Normal Attacks one "N" plays (past its member's string, the string starts again) */
 export const MOST_NORMALS = 20
@@ -69,11 +120,12 @@ export interface TokenRead {
 
 const SWAP_WORD = /(entry|swap)(?![a-z])/iy
 const OUT_WORD = /out(?![a-z])(?:[^\S\n]*((?:\d+(?:\.\d*)?|\.\d+)f?))?/iy
+const PICKUP_WORD = /pu(?![a-z])/iy
 const TOKEN =
   /(?:(w)[^\S\n]*((?:k[^\S\n]*)?[\d.]+f?|k)|([ht])?(e)|(q)|(n)[^\S\n]*(\d+(?:[-–]n?\d+)?)|(ca|c)(\d+)?(f)?|([hl])?(p)|(d)|(j))/iy
 /** A setting in brackets after an action ("[movement=4]", "[recast]", "[beams = 2]") */
 const SETTING =
-  /^\s*(movement|stacks|recast|beams|bullets|cancel|early_cancel|weakspot|collision|[a-z_]+(?=\s*=))\s*(?:=\s*(.*?))?\s*$/i
+  /^\s*(movement|stacks|recast|beams|bullets|cancel|early_cancel|weakspot|ground|collision|short|pyro|hydro|electro|cryo|[a-z_]+(?=\s*=))\s*(?:=\s*(.*?))?\s*$/i
 
 /** Seconds of a wait written "1.5" or "90f" (NaN: not a length) */
 const seconds = (length: string) =>
@@ -107,7 +159,8 @@ export function readAction(
   }
   const swapRead = word(SWAP_WORD)
   const outRead = !swapRead && word(OUT_WORD)
-  const tokenRead = !swapRead && !outRead ? word(TOKEN) : null
+  const pickupRead = !swapRead && !outRead && word(PICKUP_WORD)
+  const tokenRead = !swapRead && !outRead && !pickupRead ? word(TOKEN) : null
   const swap = swapRead?.m
   const out = outRead ? outRead.m : undefined
   const m = tokenRead?.m
@@ -132,6 +185,9 @@ export function readAction(
         true
       )
     else action = { kind: 'wait', count, outOfRange: true, text }
+  } else if (pickupRead) {
+    end = pickupRead.end
+    action = { kind: 'wait', count: 0, shard: 'any', text: s.slice(i, end) }
   } else if (m?.[0] && tokenRead) {
     end = tokenRead.end
     action = tokenAction(m, s.slice(i, end), characterKey, say)
@@ -192,6 +248,12 @@ export function readAction(
   }
   for (const { key, value, text: setting } of settings)
     applySetting(action, key, value, setting, text, characterKey, say)
+  if (action.ground && action.weakspot) {
+    delete action.weakspot
+    say(
+      `"${text}": a shot at the ground hits no weak point (played without weakspot)`
+    )
+  }
   return { end, action, problems }
 }
 
@@ -275,6 +337,9 @@ function tokenAction(
   return { kind: 'jump', text: raw }
 }
 
+/** The longest walk back written for Suanni Man Chai, in frames: longer than Wushou Stance's 12 s */
+const MOST_MAN_CHAI_DELAY = 720
+
 /** The furthest one action moves, in metres ("[movement=100]") */
 const LONGEST_MOVE = 100
 
@@ -302,23 +367,36 @@ const SETTING_FIELD: Partial<
     string,
     | 'movement'
     | 'stacks'
+    | 'counter'
     | 'recast'
+    | 'foresight'
     | 'beams'
     | 'bullets'
     | 'cancel'
     | 'weakspot'
+    | 'ground'
     | 'collision'
+    | 'pickup'
+    | 'short'
+    | 'manChaiDelay'
   >
 > = {
   movement: 'movement',
   stacks: 'stacks',
+  counter: 'counter',
   recast: 'recast',
+  foresight: 'foresight',
   beams: 'beams',
   bullets: 'bullets',
   cancel: 'cancel',
   early_cancel: 'cancel',
   weakspot: 'weakspot',
+  ground: 'ground',
   collision: 'collision',
+  pickup: 'pickup',
+  pickup_droplets: 'pickup',
+  short: 'short',
+  man_chai_delay: 'manChaiDelay',
 }
 
 /** One "[setting]" after an action, checked against the action and its member's kit */
@@ -378,12 +456,43 @@ function applySetting(
       else action.stacks = n
       return
     }
+    case 'counter': {
+      if (kind !== 'skill') return ignored()
+      const n = whole(value)
+      const most = characterKey && SKILL_STACKS[characterKey]
+      if (!most)
+        say(`"${text}": only Beidou's Skill parries (played without it)`)
+      else if (action.hold)
+        say(
+          `"${text}": a parry is a tap, write E[counter=${value}] (played as a full hold)`
+        )
+      else if (n === undefined || n > most)
+        say(`"${text}": 0 to ${most} hits (played as a tap without any)`)
+      else if (n) action.counter = n
+      return
+    }
     case 'recast': {
       const on = flag(value)
       if (kind !== 'skill' || on === undefined) return ignored()
       if (!on) return
       if (characterKey && SKILL_RECAST[characterKey]) action.recast = true
       else say(`"${text}": only Fischl's Skill recalls a summon (played as E)`)
+      return
+    }
+    case 'foresight': {
+      if (kind !== 'skill') return ignored()
+      if (!characterKey || !SKILL_FORESIGHT[characterKey]) {
+        say(
+          `"${text}": only a Skill with an order of buffs takes [foresight] (played without it)`
+        )
+        return
+      }
+      const order = foresightOrder(value)
+      if (order) action.foresight = order
+      else
+        say(
+          `"${text}": write the buffs in order from dmg, crit and er, as [foresight=crit,er], or [foresight=average] (played without it)`
+        )
       return
     }
     case 'beams':
@@ -425,6 +534,31 @@ function applySetting(
       if (on) action.weakspot = true
       return
     }
+    case 'ground': {
+      const on = flag(value)
+      if (!plainCharge || on === undefined) return ignored()
+      if (!on) return
+      if (characterKey && CHARGE_GROUND[characterKey]) action.ground = true
+      else
+        say(
+          `"${text}": only Ganyu's Frostflake Arrow is shot at the ground (played as a plain Charged Attack)`
+        )
+      return
+    }
+    case 'pickup':
+    case 'pickup_droplets': {
+      if (kind !== 'dash') return ignored()
+      const most = characterKey && DASH_PICKUP[characterKey]
+      const count = whole(value)
+      if (!most)
+        say(
+          `"${text}": only Hydro Traveler's dash picks up Sourcewater Droplets (played as D)`
+        )
+      else if (count === undefined || count > most)
+        say(`"${text}": 0 to ${most} Droplets (played as D, none picked up)`)
+      else if (count) action.pickup = count
+      return
+    }
     case 'collision': {
       if (kind !== 'plunge') return ignored()
       const n = value === undefined ? 1 : decimal(value)
@@ -439,6 +573,56 @@ function applySetting(
         )
         if (share) action.collision = share
       } else if (n) action.collision = n
+      return
+    }
+    case 'man_chai_delay': {
+      if (kind !== 'burst' && kind !== 'plunge') return ignored()
+      if (characterKey !== 'Gaming') {
+        say(
+          `"${text}": only Gaming's Burst and E-plunge send Suanni Man Chai (played without it)`
+        )
+        return
+      }
+      const n = whole(value)
+      if (!n || n > MOST_MAN_CHAI_DELAY)
+        say(
+          `"${text}": write the frames Man Chai takes to come back, 1 to ${MOST_MAN_CHAI_DELAY}, as [man_chai_delay=40] (played without it)`
+        )
+      else action.manChaiDelay = n
+      return
+    }
+    case 'pyro':
+    case 'hydro':
+    case 'electro':
+    case 'cryo': {
+      if (!action.shard || value !== undefined) return ignored()
+      action.shard = key
+      return
+    }
+    case 'short': {
+      const on = flag(value)
+      if ((kind !== 'plunge' && kind !== 'skill') || on === undefined)
+        return ignored()
+      if (!on) return
+      if (kind === 'skill') {
+        if (characterKey && SHORT_HOLD[characterKey] && action.hold)
+          action.short = true
+        else
+          say(
+            `"${text}": only Kirara's held Skill has a short hold, written hE[short] (played as written)`
+          )
+        return
+      }
+      if (
+        characterKey &&
+        SHORT_PLUNGE[characterKey] &&
+        action.height !== 'high'
+      )
+        action.short = true
+      else
+        say(
+          `"${text}": only Alhaitham's low plunge after his held Skill is short (played as written)`
+        )
       return
     }
     default:

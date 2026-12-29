@@ -1,4 +1,5 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
+import { seconds } from '../timing'
 import type {
   ActionResult,
   SimBuffSnapshot,
@@ -13,21 +14,21 @@ import {
   particleMarker,
   shieldMarker,
   templateJump,
-  withHitlag,
 } from './common'
 
 /* Adapted from KQM-git/kqmsim (AGPLv3), commit 7bdf45f, internal/characters/danica.
  * The pinned source has no Anchor Normal Attacks, On-Field Skill E2 / Battle Maid or C2 Toast;
  * those follow the game text (and the Excitement tooltip), with the frames marked ESTIMATE. */
 /**
- * Her N3 is "×2" in the game data; kqmsim queues one instance. The second instance is added on
- * the same hitmark (ESTIMATE: no timing data), without extra hitlag, so the verified cancels hold.
+ * kqmsim's hitmarks and the game's pauses; hit to next hit from live 7.3 recordings (pauses
+ * included): N2→N3 44, N3→N4 87, N4→N1 72, and N3's second instance ("×2" in the game data, one in
+ * kqmsim) 28 after the first.
  */
 const normals: NormalHit[] = [
   {
     hitmarks: [27],
-    hitlag: [10],
-    toNormal: 38,
+    hitlag: [9],
+    toNormal: 39,
     toCharged: 41,
     toAbil: 27,
     frames: 54,
@@ -35,60 +36,70 @@ const normals: NormalHit[] = [
   {
     hitmarks: [24],
     hitlag: [10],
-    toNormal: 46,
+    toNormal: 39,
     toCharged: 48,
     toAbil: 24,
     frames: 66,
   },
   {
-    hitmarks: [19, 19],
-    hitlag: [9, 0],
-    // both instances land together (the second is not pushed back by the first's hitlag)
-    worldTimeHits: true,
-    toNormal: 31,
+    hitmarks: [19, 38],
+    hitlag: [9, 9],
+    toNormal: 47,
     toCharged: 40,
     toAbil: 19,
     frames: 72,
   },
   {
     hitmarks: [41],
-    hitlag: [13],
-    toNormal: 106,
+    hitlag: [11],
+    toNormal: 75,
     toCharged: 109,
     toAbil: 41,
     frames: 112,
   },
 ]
 /**
- * The Anchor's Normal Attacks, from a game recording: hit to next hit N1→N2 34, N2→N3 46 (an upper
- * bound), N3→N4 25 frames, N3's second hit 5 after its first (hitlag included, so none is added);
- * N1 lands 21 frames into its swing (E → first Anchor N1 hit 65 with E's 44 into a Normal Attack).
- * ESTIMATE: N2–N4 land as late into theirs; N4's recovery and its cancel into the next round keep
- * her normal string's.
+ * The Anchor's Normal Attacks, hit to next hit from live 7.3 recordings: N1→N2 38, N2→N3 47,
+ * N3→N4 75, N4→N1 64, N3's second hit 25 after its first. ESTIMATE: each lands 21 frames into
+ * its swing.
  */
 const anchorNormals: NormalHit[] = [
-  { hitmarks: [21], toNormal: 34, toCharged: 34, toAbil: 21, frames: 48 },
-  { hitmarks: [21], toNormal: 46, toCharged: 46, toAbil: 21, frames: 63 },
+  { hitmarks: [21], toNormal: 38, toCharged: 38, toAbil: 21, frames: 48 },
+  { hitmarks: [21], toNormal: 47, toCharged: 47, toAbil: 21, frames: 63 },
   {
-    hitmarks: [21, 26],
+    hitmarks: [21, 46],
     worldTimeHits: true,
-    toNormal: 25,
-    toCharged: 25,
+    toNormal: 75,
+    toCharged: 75,
     toAbil: 21,
-    frames: 74,
+    frames: 92,
   },
-  { hitmarks: [21], toNormal: 86, toCharged: 86, toAbil: 21, frames: 92 },
+  { hitmarks: [21], toNormal: 64, toCharged: 64, toAbil: 21, frames: 92 },
 ]
-/**
- * Will to Purge (On-Field Skill E2), from a game recording: the hit at 33, the Burst usable at 59,
- * a Normal Attack at 78 (Purge → N4 hit 99 at 3 A4 stacks, its hit 21 into the swing)
- */
-const ON_FIELD_HITMARK = 33
+/** Live 7.3 hit log: the first two Anchor hits out of Burst land at Q+125 and Q+167. */
+const anchorAfterBurst = { ...anchorNormals[0], toNormal: 42 }
+/** Live 7.3 hit logs: N3's two hits at two A4 stacks are 14–16 frames apart. */
+const anchorThirdAtTwoStacks = { ...anchorNormals[2], hitmarks: [21, 36] }
+/** Live 7.3: the Purge icon returns to cooldown 2–4 frames after the filling Anchor hit. */
+const PURGE_AFTER_ANCHOR_HIT = 3
+/** Live 7.3: about 44 frames from icon change to damage, even at full A4. */
+const ON_FIELD_HITMARK = 44
+/** Live 7.3: consecutive Purges hit 59.4 frames apart. */
 const ON_FIELD_FRAMES = 59
-const ON_FIELD_INTO_NORMAL = 78
+/** Live 7.3: Purge hit to next Anchor hit ≈60 frames, including the Anchor's 21-frame swing. */
+const ON_FIELD_INTO_NORMAL = ON_FIELD_HITMARK + 60 - 21
 const ANCHOR_DURATION = 1500
-/** Her E's Anchor lands this long after the press (game recording) */
-const ANCHOR_HITMARK = 50
+/**
+ * Her Burst's hits (live 7.3 hit logs), and how long each pauses her own timers, off the field too:
+ * what puts those frames later than the game file has them, and the last hit's own. Recorded with
+ * her Burst in it: Will to Protect's cooldown 16.3–16.6 s (16.0 without), the Burst's state
+ * 20.2–20.5 s, the Anchor still out after 25.2 s.
+ */
+const BURST_HITS = [102, 109, 118, 137, 168]
+const BURST_HOLDS = [1, 3, 7, 5, 4]
+const BURST_HELD = BURST_HOLDS.reduce((a, b) => a + b)
+/** Her E's Anchor lands this long after the press (live 7.3; kqmsim 22) */
+const ANCHOR_HITMARK = 23
 /** Entry Skill E2 (Will to Protect) cooldown: 16 s */
 const ENTRY_CD = 960
 /** Noted when her E is cast with a Storm Anchor out: it keeps its time (beta 7.2.53) */
@@ -135,8 +146,10 @@ interface State {
   ballReady: number
   /** Why her last swap-in with the Anchor out gave no Will to Protect (none: it did) */
   lastBlock?: string
-  /** The Anchor whose running out a note already explained */
-  expiryNoted: number
+  /** The Anchor her last Purge in Cleaner ended: it did not run out */
+  purgedId: number
+  /** What notes said of Anchors that ran out: her `lastBlock` then ('': none) */
+  expirySaid: string[]
   /** When the Anchor her E threw lands: her Normal Attacks are the Anchor's from the press */
   anchorLands: number
   /** C2: her next swap-in plays Will to Protect (once per fight) */
@@ -152,7 +165,9 @@ const hit = (
   path: string[],
   label: string,
   applies = false,
-  tag: SimHit['tag'] = 'directStellarConduct'
+  tag: SimHit['tag'] = 'directStellarConduct',
+  /** A heavy hit's poise */
+  poise?: number
 ) =>
   c.hit(delay, {
     path,
@@ -161,7 +176,10 @@ const hit = (
     element: tag === 'normal' ? 'physical' : 'electro',
     applies,
     icd: 'none',
+    ...(poise && { blunt: true, poiseDamage: poise }),
   })
+/** Her anchor's Normal Attacks' poise (they are heavy hits, as are her Skill's) */
+const ANCHOR_POISE = [84.9, 77.7, 50.6, 124.1]
 const set = (c: SimContext, name: string, value: string) =>
   c.state('Danica', ['Danica', name], value)
 const radiance = (c: SimContext) =>
@@ -235,6 +253,28 @@ function anchor(c: SimContext, s: State, duration: number) {
   }
   tick(c)
 }
+/** A4: +20% ATK SPD per On-Field Skill E2 (max 3) until Battle Maid ends */
+const a4Speed = (c: SimContext, s: State) =>
+  c.modifyAttackSpeed(
+    'DanicaA4',
+    0.2 * s.a4,
+    Math.max(1, s.anchorEnd - c.now),
+    'Danica'
+  )
+/** A pause of her own holds each of her timers still running */
+function holdTimers(c: SimContext, s: State, frames: number) {
+  for (const timer of [
+    'anchorEnd',
+    'burstEnd',
+    'entryReady',
+    'edictEnd',
+  ] as const)
+    if (s[timer] > c.now) s[timer] += frames
+  if (s.a4) a4Speed(c, s)
+}
+/** Whether the Anchor she had ran out, with none summoned since */
+const ranOut = (s: State, now: number) =>
+  now >= s.anchorEnd && s.anchorId > 0 && s.anchorId !== s.purgedId
 const addExcite = (s: State, amount: number) => {
   s.excite = Math.min(100, s.excite + amount)
 }
@@ -271,14 +311,8 @@ function onFieldE2(c: SimContext, s: State, edict = false): ActionResult {
     if (c.constellation('Danica') >= 4) aegisOn(c, s, 'Royal Aegis (C4)')
   }
   s.battleUses++
-  // A4: +20% ATK SPD per On-Field Skill E2 (max 3) until Battle Maid ends.
   s.a4 = Math.min(3, s.a4 + 1)
-  c.modifyAttackSpeed(
-    'DanicaA4',
-    0.2 * s.a4,
-    Math.max(1, s.anchorEnd - c.now),
-    'Danica'
-  )
+  a4Speed(c, s)
   // (entering Cleaner inside a lit Burst window fills Will to Cleanse again: Combat_State)
   syncMaid(c, s)
   const lastPurge = s.battleUses >= 5
@@ -294,11 +328,19 @@ function onFieldE2(c: SimContext, s: State, edict = false): ActionResult {
         'Will to Purge (C2 Cleansing Edict, Stellar-Conduct)'
       )
     else
-      hit(c2, 0, ['skill', 'onFieldDmg'], 'On-Field Skill E2 (Stellar-Conduct)')
+      hit(
+        c2,
+        0,
+        ['skill', 'onFieldDmg'],
+        'On-Field Skill E2 (Stellar-Conduct)',
+        false,
+        undefined,
+        100
+      )
     if (lastPurge)
       c2.at(1, (after) => {
         s.anchorEnd = after.now
-        s.expiryNoted = ++s.anchorId
+        s.purgedId = ++s.anchorId
         set(after, 'anchor', '')
         s.toast = {}
         endMaid(after, s)
@@ -322,10 +364,18 @@ function willToProtect(ctx: SimContext, s: State): ActionResult {
   // Defense Maid's party shield (kqmsim newShield), until the form ends: 25 s from the Entry
   // Skill's refreshed Anchor at most
   aegisOn(ctx, s, 'Defense Maid shield')
-  hit(ctx, 42, ['skill', 'entryDmg'], 'Entry Skill (Stellar-Conduct)')
-  dropBall(ctx, s, 42, 'Entry Skill')
-  // (the Burst pressed 63 frames after the swap-in: footage and Lunaris runs)
-  return { frames: 63 }
+  // (live 7.3 hit log: the hit 52 frames and the Burst 72 after the swap, less its 15 at that ping)
+  hit(
+    ctx,
+    37,
+    ['skill', 'entryDmg'],
+    'Entry Skill (Stellar-Conduct)',
+    false,
+    undefined,
+    100
+  )
+  dropBall(ctx, s, 37, 'Entry Skill')
+  return { frames: 57 }
 }
 /**
  * C2 Cleansing Edict (dump Avatar_Danica_ExtraAttack and AnchorAttack_ButtonHold): Normal Attack
@@ -352,7 +402,13 @@ const anchorNormal = (s: State, now: number) =>
 const onFieldReady = (s: State, now: number) =>
   now < s.anchorEnd && s.excite >= 100 && s.maid !== 'defense'
 /** The anchor string with Battle Maid skips: each new round starts at stage min(uses, 3). */
-function anchorString(c: SimContext, s: State, count: number, from?: number) {
+function anchorString(
+  c: SimContext,
+  s: State,
+  count: number,
+  afterBurst: boolean,
+  from?: number
+) {
   const engineFirst = c.normalSequence(4, count)
   const skip = s.maid === 'battle' ? Math.min(3, s.battleUses) : 0
   // ("N3-4": written to carry on from its 3rd hit)
@@ -374,29 +430,42 @@ function anchorString(c: SimContext, s: State, count: number, from?: number) {
     get: (target, prop) =>
       prop === 'normalSequence' ? () => 0 : Reflect.get(target, prop),
   })
-  return normalString(
-    stages.map((i) => anchorNormals[i]),
+  // Will to Cleanse fills once per attack, even on N3's double hit.
+  const gain = s.maid === 'defense' ? 0 : 25 * (1 + s.a4)
+  const result = normalString(
+    stages.map((i, step) => {
+      if (afterBurst && step === 0 && i === 0) return anchorAfterBurst
+      if (i === 2 && s.a4 === 2) return anchorThirdAtTwoStacks
+      return anchorNormals[i]
+    }),
     count,
     (step, t, j) => {
       const i = stages[step]
       c.hit(t, {
         path: ['skill', `anchor${i}`],
+        blunt: true,
+        poiseDamage: ANCHOR_POISE[i],
         tag: 'normal',
         element: 'electro',
         applies: true,
         icd: 'normal',
         label: `Anchor N${i + 1}`,
       })
-      // Excitement: 25 per anchor attack (once per attack), +25 per A4 stack in Battle Maid;
-      // in Defense Maid only the active-member Electro/Cryo rule applies.
-      if (j === 0)
+      if (j === 0 && gain)
         c.at(t, (c2) => {
-          if (s.maid === 'defense' || c2.now >= s.anchorEnd) return
-          addExcite(s, 25 * (1 + (s.maid === 'battle' ? s.a4 : 0)))
+          if (c2.now < s.anchorEnd) addExcite(s, gain)
         })
     },
     ordered
   )
+  const beforeLast = s.excite + (count - 1) * gain
+  if (
+    beforeLast < 100 &&
+    beforeLast + gain >= 100 &&
+    result.framesInto?.skill !== undefined
+  )
+    result.framesInto.skill += PURGE_AFTER_ANCHOR_HIT
+  return result
 }
 
 export const kit = defineKit({
@@ -419,7 +488,8 @@ export const kit = defineKit({
     aegisEnd: -1,
     toast: {},
     ballReady: -1,
-    expiryNoted: 0,
+    purgedId: 0,
+    expirySaid: [],
     anchorLands: -1,
     c2Entry: false,
     edictEnd: -1,
@@ -460,7 +530,6 @@ export const kit = defineKit({
     switch (action.kind) {
       case 'skill':
         if (onFieldReady(s, ctx.now)) return onFieldE2(ctx, s)
-        // (the Anchor lands 50 frames after the press, from a game recording; kqmsim has 22)
         hit(
           ctx,
           ANCHOR_HITMARK,
@@ -486,21 +555,28 @@ export const kit = defineKit({
             c.note(E_KEEPS_ANCHOR_TIME)
           } else anchor(c, s, ANCHOR_DURATION)
         })
-        return withHitlag(
-          {
-            frames: 44,
-            // (the Burst usable at 33, from a game recording)
-            framesInto: { burst: 33, dash: 34, jump: 34 },
-            cooldown: { key: 'skill', frames: 1080, delay: 20 },
-          },
-          { hitmarks: [ANCHOR_HITMARK], hitlag: [6] }
-        )
+        // (the Burst usable at 33 and the first Anchor N1 hit at 56: game recordings)
+        return {
+          frames: 44,
+          framesInto: { normal: 35, burst: 33, dash: 34, jump: 34 },
+          cooldown: { key: 'skill', frames: 1080, delay: 20 },
+        }
       case 'burst':
-        // (the first hit 102 frames after the press, then +10/18/32/67: game recording and Lunaris
-        // runs' logs)
-        ;[102, 112, 120, 134, 169].forEach((delay, i) =>
+        // Live 7.3 hit logs: Stellar-Conduct lands alongside the first and last hits.
+        BURST_HITS.forEach((delay, i) =>
           ctx.at(delay, (c) => {
+            holdTimers(c, s, BURST_HOLDS[i])
             radiance(c)
+            if ((i === 0 || i === 4) && c.radiance === 'conduct')
+              hit(
+                c,
+                0,
+                ['burst', i === 0 ? 'hit1ScDmg' : 'hit5ScDmg'],
+                'Burst (Stellar-Conduct)',
+                false,
+                undefined,
+                20
+              )
             hit(
               c,
               0,
@@ -510,15 +586,9 @@ export const kit = defineKit({
               ],
               'Burst',
               [0, 2, 4].includes(i),
-              'burst'
+              'burst',
+              i === 0 ? 60 : i === 4 ? 90 : undefined
             )
-            if ((i === 0 || i === 4) && c.radiance === 'conduct')
-              hit(
-                c,
-                1,
-                ['burst', i === 0 ? 'hit1ScDmg' : 'hit5ScDmg'],
-                'Burst (Stellar-Conduct)'
-              )
           })
         )
         // FormalDress_State: added at the cast for 20 s, whatever the form (dump
@@ -535,16 +605,27 @@ export const kit = defineKit({
           s.noAnchorNoted = true
           ctx.note(NO_ANCHOR)
         }
-        ctx.at(1200, (c) => syncMaid(c, s))
+        ctx.at(1200 + BURST_HELD, (c) => syncMaid(c, s))
         // (the 18 s cooldown starts 0.4 s into the cast: 18.4 s from press to press, tested in game)
-        // (the cutscene ends 99 frames after the press)
+        // (live 7.3: the cutscene ends 99 frames after the press; the hit log has the swap at 101,
+        // and it shows on screen 12 later)
         return {
           frames: 99,
+          framesInto: {
+            normal: anchorNormal(s, ctx.now) ? 104 : 99,
+            swap: 101,
+          },
           cooldown: { key: 'burst', frames: 1080, delay: 24 },
         }
       case 'normal':
         if (anchorNormal(s, ctx.now))
-          return anchorString(ctx, s, action.count ?? 1, action.from)
+          return anchorString(
+            ctx,
+            s,
+            action.count ?? 1,
+            previous?.kind === 'burst' && ctx.now < s.burstEnd,
+            action.from
+          )
         return normalString(
           normals,
           action.count ?? 1,
@@ -631,9 +712,12 @@ export const kit = defineKit({
     if (s.maid === 'battle') aegisOff(ctx, s)
     s.edictEnd = -1
   },
+  // (an Anchor that ran out is noted as she comes in: `onSwapIn`)
   noEntryReason: (s: State, now) =>
     now >= s.anchorEnd
-      ? 'her Anchor was not out (her E summons it for 25 s)'
+      ? ranOut(s, now)
+        ? undefined
+        : 'her Anchor was not out (her E summons it for 25 s)'
       : s.maid === 'battle'
         ? 'she was still in Maid: Cleaner'
         : s.excite < 100
@@ -651,15 +735,14 @@ export const kit = defineKit({
       return willToProtect(ctx, s)
     }
     if (ctx.now >= s.anchorEnd) {
-      // an Anchor she had ran out: say why her swap-ins didn't refresh it (once per Anchor)
-      if (s.anchorId && s.expiryNoted !== s.anchorId) {
-        s.expiryNoted = s.anchorId
+      const before = s.lastBlock ?? ''
+      // (a rotation that repeats comes in late every time: said once)
+      if (ranOut(s, ctx.now) && !s.expirySaid.includes(before)) {
+        s.expirySaid.push(before)
         ctx.note(
-          `Danica: her Storm Anchor ran out before a swap-in, so Will to Protect couldn't refresh it${
-            s.lastBlock
-              ? ` (at her swap-in before, ${s.lastBlock})`
-              : ' (she wasn’t swapped in while it was out)'
-          }. Her E summons it again.`
+          `Danica: her Storm Anchor ran out ${seconds(Math.max(1, ctx.now - s.anchorEnd))} s before her next swap-in, so she had no Entry Skill (Will to Protect) to refresh it${
+            before && ` (at the swap-in before, ${before})`
+          }. The Anchor lasts 25 s (${(BURST_HELD / 60).toFixed(1)} s longer with her Burst in it): swap her in sooner, or use her E to summon it again.`
         )
       }
       return

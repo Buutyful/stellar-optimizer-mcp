@@ -1,8 +1,23 @@
+import type { CharacterKey } from '@genshin-optimizer/gi/consts'
+import {
+  betaKits,
+  ENLIGHTENED_CHARACTERS,
+  partyHasAccord,
+} from '../enlightened'
 import type { ActionResult, SimContext, SimCountedBuff, SimHit } from '../types'
 import { defineKit } from '../types'
-import { GCSIM, type NormalHit, normalString, templateJump } from './common'
+import {
+  enemyHitlag,
+  GCSIM,
+  type NormalHit,
+  normalString,
+  renewedBuff,
+  templateJump,
+} from './common'
 
 /* Adapted from gcsim (https://github.com/genshinsim/gcsim, AGPLv3), internal/characters/shenhe, main as of 2026-11-10. */
+/* 7.4 Enlightened kit (beta 7.3.50 text, no reference sim yet): C1 quota, C6 normals/charged
+ * without quills, Accord's Hydro quills. A4, C2/C4/C6 Accord and Grand Accord are sheet values. */
 
 /** The normal attack string (gcsim's attackHitmarks and attackFrames) */
 const shenheNormals: NormalHit[] = [
@@ -78,13 +93,29 @@ const freshQuill = (): QuillState => ({
   mantraUntil: -1,
 })
 
+/** C1 Enlightened: a press's / hold's quills trigger 2 / 3 more times */
+const C1_QUOTA = { press: 2, hold: 3 }
+
+/** Accord: an Enlightened member's Hydro DMG triggers Icy Quill too */
+const quillElement = (hit: SimHit, accord: boolean) =>
+  hit.element === 'cryo' ||
+  (accord &&
+    hit.element === 'hydro' &&
+    ENLIGHTENED_CHARACTERS.includes(hit.characterKey))
+
 /**
  * Icy Quill, hit by hit: a press or hold sets it (from one frame before its own hit, so the
  * hit itself is under it). A Cryo hit of a member under it gets the bonus while that member has
  * stacks: burst, skill, plunge (and normal and charged, which don't use a stack from C6) use one.
  * Each boosted hit is a C4 Skyfrost Mantra stack. Returns whether the hit is boosted.
+ * Enlightened C6: normal and charged attacks get it for the quill's 10 / 15 s, stacks or not.
  */
-function quillHit(q: QuillState, hit: SimHit, c: number): boolean {
+function quillHit(
+  q: QuillState,
+  hit: SimHit,
+  c: number,
+  accord = false
+): boolean {
   if (
     hit.characterKey === 'Shenhe' &&
     hit.path[0] === 'skill' &&
@@ -93,13 +124,17 @@ function quillHit(q: QuillState, hit: SimHit, c: number): boolean {
     const press = hit.path[1] === 'press'
     q.start = hit.t - 1
     q.until = q.start + (press ? 600 : 900)
-    q.stacks = press ? 5 : 7
+    q.stacks =
+      (press ? 5 : 7) +
+      (betaKits && c >= 1 ? C1_QUOTA[press ? 'press' : 'hold'] : 0)
     q.used = {}
   }
-  if (hit.element !== 'cryo' || hit.t < q.start || hit.t >= q.until)
+  if (!quillElement(hit, accord) || hit.t < q.start || hit.t >= q.until)
     return false
   const used = q.used[hit.characterKey] ?? 0
-  if (used >= q.stacks) return false
+  const freeAttack =
+    betaKits && c >= 6 && (hit.tag === 'normal' || hit.tag === 'charged')
+  if (used >= q.stacks && !freeAttack) return false
   let useStack: boolean
   switch (hit.tag) {
     case 'burst':
@@ -157,9 +192,12 @@ function press(ctx: SimContext, s: ShenheState): ActionResult {
     applies: true,
     label: 'Spring Spirit Summoning (press)',
   })
+  enemyHitlag(ctx, 4)
   mantraBonus(ctx, s, 4)
   // A4: the team's Skill and Burst DMG, 10 s from the quill (3 frames in)
-  ctx.buff('Shenhe', ['Shenhe', 'asc4'], 'press', 3, 600)
+  ctx.buff('Shenhe', ['Shenhe', 'asc4'], 'press', 3, 600, {
+    hitlag: 'recipient',
+  })
   return {
     cooldown: { key: 'skill', frames: spendCharge(ctx, s, 600, 2) },
     frames: 38,
@@ -185,7 +223,9 @@ function hold(ctx: SimContext, s: ShenheState): ActionResult {
   })
   mantraBonus(ctx, s, 33)
   // A4: the team's Normal, Charged and Plunging DMG, 15 s from the quill (32 frames in)
-  ctx.buff('Shenhe', ['Shenhe', 'asc4Hold'], 'hold', 32, 900)
+  ctx.buff('Shenhe', ['Shenhe', 'asc4Hold'], 'hold', 32, 900, {
+    hitlag: 'recipient',
+  })
   return {
     cooldown: { key: 'skill', frames: spendCharge(ctx, s, 900, 32) },
     frames: 78,
@@ -235,6 +275,7 @@ export const kit = defineKit({
           icd: 'PoleExtraAttack',
           label: 'Charged Attack',
         })
+        enemyHitlag(ctx, 25)
         return {
           frames: 81,
           framesInto: {
@@ -251,6 +292,8 @@ export const kit = defineKit({
       case 'burst': {
         ctx.hit(78, {
           path: ['burst', 'dmg'],
+          blunt: true,
+          poiseDamage: 250,
           tag: 'burst',
           element: 'cryo',
           applies: true,
@@ -260,7 +303,6 @@ export const kit = defineKit({
         // (gcsim snapshots the DoT when the field appears)
         const ticks = c >= 2 ? 9 : 6
         // (its snapshot task runs before the field's first A1 tick on that frame)
-        const snapshot = { t: ctx.now + 46, onField: ctx.onField }
         for (let i = 0; i < ticks; i++)
           for (let j = 0; j < 2; j++)
             ctx.hit(129 + 117 * i + j * (30 + burstTickOffset[i]), {
@@ -270,21 +312,30 @@ export const kit = defineKit({
               applies: true,
               icd: 'burst',
               label: "Divine Maiden's Deliverance (DoT)",
-              statSnapshots: [
-                { stat: 'atk', path: ['total', 'atk'], ...snapshot },
-                {
-                  stat: 'cryo_dmg_',
-                  path: ['total', 'cryo_dmg_'],
-                  ...snapshot,
-                },
-              ],
+              snapshotDelay: 46,
             })
         // the field: 12 s (18 s at C2), its RES shred and A1 (C2 and A1 use the same field state),
         // refreshed for 0.6 s every 18 frames while it lasts: up to 0.6 s after its last check
         const duration = c >= 2 ? 1080 : 720
-        const covered = 18 * Math.floor((duration - 1) / 18) + 36
-        ctx.buff('Shenhe', ['Shenhe', 'burst'], 'burst', 47, covered)
-        ctx.buff('Shenhe', ['Shenhe', 'asc1'], 'field', 47, covered)
+        const checks = [47, 47 + 18 * Math.floor((duration - 1) / 18)] as const
+        renewedBuff(
+          ctx,
+          'Shenhe',
+          ['Shenhe', 'burst'],
+          'burst',
+          checks,
+          36,
+          'enemy'
+        )
+        renewedBuff(
+          ctx,
+          'Shenhe',
+          ['Shenhe', 'asc1'],
+          'field',
+          checks,
+          36,
+          'recipient'
+        )
         return {
           cooldown: { key: 'burst', frames: 1200 },
           frames: 100,
@@ -297,20 +348,28 @@ export const kit = defineKit({
       case 'jump':
         // the template's jump (Lady body): longer right after a dash
         return templateJump('lady', 'polearm', previous, ctx)
+      case 'plunge':
+        ctx.note('Shenhe: plunging attacks are not modelled (gcsim has none).')
+        return { frames: 30 }
       default:
-        // gcsim has no plunge for Shenhe: no damage
         return { frames: 30 }
     }
   },
   onHit(ctx, s: ShenheState, hit) {
-    quillHit(s.quill, hit, ctx.constellation('Shenhe'))
+    quillHit(
+      s.quill,
+      hit,
+      ctx.constellation('Shenhe'),
+      partyHasAccord(ctx.members)
+    )
   },
   // Icy Quill's bonus is a hit count (each member's stacks): the hits it boosts
-  countedBuffs(hits, c) {
+  countedBuffs(hits, c, members?: readonly CharacterKey[]) {
     const q = freshQuill()
     const covered = new Set<number>()
+    const accord = !!members && partyHasAccord(members)
     hits.forEach((hit, i) => {
-      if (quillHit(q, hit, c)) covered.add(i)
+      if (quillHit(q, hit, c, accord)) covered.add(i)
     })
     const buffs: SimCountedBuff[] = [
       {

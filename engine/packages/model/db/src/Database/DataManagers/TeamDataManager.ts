@@ -1,5 +1,6 @@
 import {
   deepClone,
+  keepSame,
   objKeyMap,
   objMap,
   range,
@@ -44,14 +45,31 @@ import {
   teamEquipmentUndoSchema,
 } from './TeamEquipmentUndo'
 import { migrateLegacyRotations } from './TeamRotationMigration'
-import { membersAttacksOnly } from './teamAttacks'
-import { validateImportedFrom, validateVersionCons } from './teamFields'
+import { keepOnField, membersAttacksOnly } from './teamAttacks'
+import { packTeamAttacks } from './teamExportPack'
 import {
+  hasTeamContentChanged,
+  validateBuffsByHand,
+  validateImportedFrom,
+  validateVersionCons,
+} from './teamFields'
+import {
+  fillFirstPlace,
+  followBuild,
   importedLoadoutData,
   isolatedLoadoutData,
+  loadoutArtifactData,
+  slotCompare,
   slotPreviousBuild,
 } from './teamLoadouts'
 import { validateTeamOpt, validateTeamOptFrom } from './teamOptSchema'
+import {
+  markNextTeam,
+  openedTeam,
+  parsedJson,
+  splitTeamText,
+  teamText,
+} from './teamText'
 import type { ICachedWeapon } from './WeaponDataManager'
 import { defaultInitialWeapon } from './WeaponDataManager'
 
@@ -65,8 +83,47 @@ export class TeamDataManager extends DataManager<
   constructor(database: ArtCharDatabase) {
     super(database, 'teams')
     for (const key of this.database.storage.keys)
-      if (key.startsWith('team_') && !this.set(key, {}))
+      if (key.startsWith('team_') && !this.open(key))
         this.database.storage.remove(key)
+  }
+  /** Teams with settings that an older version saved, without the marks of `teamText` */
+  private unmarked: string[] = []
+  /** Opens a saved team: its settings are left as text, and one still as it was is not saved again */
+  private open(key: string): boolean {
+    const { fields, settings, isMarked } = splitTeamText(
+      this.database.storage.getString(key) ?? ''
+    )
+    const saved = parsedJson(fields)
+    const team = saved ? this.validate(saved, key) : undefined
+    if (!team) return this.set(key, {})
+    const opened = openedTeam(
+      this.toCache(team, key)!,
+      settings,
+      this.members(team)
+    )
+    this.hold(key, opened)
+    if (JSON.stringify(team) !== fields) this.saveStorageEntry(key, opened)
+    else if (!isMarked) this.unmarked.push(key)
+    return true
+  }
+  /** Gives the next unmarked team its marks (some work: when idle); false: none is left */
+  tidy() {
+    return markNextTeam(this.database.storage, this.unmarked)
+  }
+  /**
+   * A change copies all of a team, its thousands of attacks too: what it left as it was stays the
+   * same objects, for whoever shows only that part
+   */
+  override setCached(key: string, team: Team) {
+    super.setCached(key, keepSame(this.data[key], team))
+  }
+  override saveStorageEntry(key: string, team: Team) {
+    this.database.storage.setString(this.toStorageKey(key), teamText(team))
+  }
+  private members({ loadoutData }: Pick<Team, 'loadoutData'>) {
+    return loadoutData.flatMap((datum) =>
+      datum ? [this.database.teamChars.get(datum.teamCharId)!.key] : []
+    )
   }
   /** "Team N": the first number from (team count + 1) that no team is named with yet */
   newName() {
@@ -75,7 +132,12 @@ export class TeamDataManager extends DataManager<
     while (names.has(`Team ${num}`)) num++
     return `Team ${num}`
   }
-  override validate(obj: unknown, key = ''): Team | undefined {
+  /** `byItself`: a change the app makes (`initializeSettings`): no edit of the team */
+  override validate(
+    obj: unknown,
+    key = '',
+    byItself = false
+  ): Team | undefined {
     if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return undefined
     let {
       name,
@@ -94,6 +156,7 @@ export class TeamDataManager extends DataManager<
       Array.isArray(enemyOverride)
     )
       enemyOverride = {}
+    else enemyOverride = { ...enemyOverride }
 
     if (typeof enemyOverride.enemyLevel !== 'number')
       enemyOverride.enemyLevel = 100
@@ -127,15 +190,7 @@ export class TeamDataManager extends DataManager<
       const loadoutDatum = loadoutData[ind]
       if (!loadoutDatum || typeof loadoutDatum !== 'object') return undefined
       const { teamCharId } = loadoutDatum
-      let {
-        buildType,
-        buildId,
-        buildTcId,
-        compare,
-        compareType,
-        compareBuildId,
-        compareBuildTcId,
-      } = loadoutDatum
+      let { buildType, buildId, buildTcId } = loadoutDatum
       const teamChar = this.database.teamChars.get(teamCharId)
       if (!teamChar) return undefined
 
@@ -163,30 +218,6 @@ export class TeamDataManager extends DataManager<
       )
         buildType = 'equipped'
 
-      if (typeof compare !== 'boolean') compare = false
-      if (!buildTypeKeys.includes(compareType)) compareType = 'equipped'
-
-      if (
-        typeof compareBuildId !== 'string' ||
-        !this.database.builds.get(compareBuildId) ||
-        this.database.builds.get(compareBuildId)?.characterKey !==
-          teamChar.key ||
-        !this.database.builds.get(compareBuildId)?.weaponId
-      ) {
-        compareBuildId = ''
-        if (compareType === 'real') compareType = 'equipped'
-      }
-
-      const compareBuildTc = this.database.buildTcs.get(compareBuildTcId)
-      if (
-        typeof compareBuildTcId !== 'string' ||
-        !compareBuildTc ||
-        compareBuildTc.characterKey !== teamChar.key
-      ) {
-        compareBuildTcId = ''
-        if (compareType === 'tc') compareType = 'equipped'
-      }
-
       const previousBuild =
         buildType === 'tc'
           ? slotPreviousBuild(this.database, loadoutDatum, before, teamChar.key)
@@ -197,20 +228,12 @@ export class TeamDataManager extends DataManager<
         buildType,
         buildId,
         buildTcId,
-        compare,
-        compareType,
-        compareBuildId,
-        compareBuildTcId,
+        ...slotCompare(this.database, loadoutDatum, teamChar.key),
         ...(previousBuild && { previousBuild }),
       } as LoadoutDatum
     })
 
-    // make sure there isnt a team without "Active" character, by shifting characters forward.
-    if (!loadoutData[0] && loadoutData.some((loadoutData) => loadoutData)) {
-      const index = loadoutData.findIndex((loadoutData) => !!loadoutData)
-      loadoutData[0] = loadoutData[index]
-      loadoutData[index] = undefined
-    }
+    fillFirstPlace(loadoutData)
 
     if (typeof lastEdit !== 'number') lastEdit = Date.now()
 
@@ -224,9 +247,7 @@ export class TeamDataManager extends DataManager<
       : validateTeamOpt(rawTeamOpt)
     // (a member who left the team takes its attacks along; a team written before its members, as
     // `import` validates it first, keeps them)
-    const members = loadoutData.flatMap((datum) =>
-      datum ? [this.database.teamChars.get(datum.teamCharId)!.key] : []
-    )
+    const members = this.members({ loadoutData })
     const teamOpt =
       settings && members.length
         ? membersAttacksOnly(settings, members)
@@ -280,6 +301,8 @@ export class TeamDataManager extends DataManager<
     if (imported) validated.importedFrom = imported
     const cons = validated.versionOf && validateVersionCons(versionCons)
     if (cons) validated.versionCons = cons
+    const buffsByHand = validateBuffsByHand((obj as Team).buffsByHand, members)
+    if (buffsByHand) validated.buffsByHand = buffsByHand
     const equipmentUndo = teamEquipmentUndoSchema.safeParse(
       (obj as Team).equipmentUndo
     )
@@ -294,33 +317,61 @@ export class TeamDataManager extends DataManager<
     )
     if (Object.keys(rotationDocuments).length)
       validated.rotationDocuments = rotationDocuments
-    if (previous && previous.lastEdit === lastEdit) {
-      const {
-        lastEdit: _,
-        id: _id,
-        rotationDocuments: _documents,
-        ...before
-      } = this.deCache(previous) as Team & { id?: string }
-      const {
-        lastEdit: _next,
-        rotationDocuments: _nextDocuments,
-        ...after
-      } = validated
-      if (JSON.stringify(before) !== JSON.stringify(after))
-        validated.lastEdit = Date.now()
-    }
+    if (
+      previous &&
+      !byItself &&
+      previous.lastEdit === lastEdit &&
+      hasTeamContentChanged(
+        this.deCache(previous) as Team & { id?: string },
+        validated
+      )
+    )
+      validated.lastEdit = Date.now()
     return validated
   }
 
-  /** Persist defaults filled in when a tab first opens without recording a user edit. */
+  /**
+   * Saves what the app fills in by itself (a tab's defaults on its first opening, a rotation played
+   * again) without recording a user edit
+   */
   initializeSettings(teamId: string, update: (team: Team) => void) {
     const current = this.get(teamId)
     if (!current) return
     const next = structuredClone(this.deCache(current))
     update(next)
-    const validated = this.validate(next)
+    const validated = this.validate(next, teamId, true)
     const cached = validated && this.toCache(validated, teamId)
     if (cached) this.setCached(teamId, cached)
+  }
+
+  /**
+   * Puts a team's members in another order: `order[i]` is the place that the one at `i` had. That
+   * is all it changes: the same member stays on the field (`keepOnField`), and it is no edit (a
+   * list by last edit leaves the team where it is). False when `order` is not one of its places
+   */
+  moveMembers(teamId: string, order: readonly number[]): boolean {
+    const team = this.get(teamId)
+    const places = team?.loadoutData
+    if (
+      places?.length !== order.length ||
+      !places.every((_, place) => order.includes(place))
+    )
+      return false
+    const loadoutData = order.map((place) => places[place])
+    fillFirstPlace(loadoutData)
+    // (all valid already: the settings stay the same object, with their thousands of attacks)
+    this.setCached(teamId, {
+      ...team!,
+      loadoutData,
+      ...(team!.teamOpt && {
+        teamOpt: keepOnField(
+          team!.teamOpt,
+          this.members(team!),
+          this.members({ loadoutData })
+        ),
+      }),
+    })
+    return true
   }
 
   getRotationField(rotationId: string, field: RotationDocumentField) {
@@ -371,15 +422,16 @@ export class TeamDataManager extends DataManager<
   /** Stage old rotations and report which source entries are ready to delete after saving. */
   migrateLocalRotations(
     storage: Storage,
-    extraTeams: readonly TeamDataManager[] = []
+    others: () => readonly TeamDataManager[] = () => []
   ) {
-    return migrateLegacyRotations(storage, [this, ...extraTeams])
+    return migrateLegacyRotations(storage, this, others)
   }
 
   override remove(key: string, notify = true) {
     const removed = super.remove(key, notify)
     if (removed) {
       this.database.teamOptResults?.setRun(key, undefined)
+      this.database.teamOptResults?.setCurrent(key, undefined)
       this.database.teamKqmResults?.setRun(key, undefined)
       this.database.teamKqmResults?.setSummary(key, undefined)
       // (its versions stay, as teams of their own)
@@ -398,11 +450,13 @@ export class TeamDataManager extends DataManager<
     return !!(team?.versionOf && this.get(team.versionOf) && !team.showInTeams)
   }
   new(value: Partial<Team> = {}): string {
-    const id = `team_${crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) => n.toString(16).padStart(2, '0')).join('')}`
+    const id = this.generateKey()
     return this.set(id, value) ? id : ''
   }
   override clear(): void {
-    super.clear()
+    this.database.teamOptResults?.clear()
+    this.database.teamKqmResults?.clear()
+    for (const key in this.data) super.remove(key)
   }
 
   /** A copy of the team; `isolateLoadouts`: on copies of its loadouts (a KQM version shares them) */
@@ -525,15 +579,14 @@ export class TeamDataManager extends DataManager<
         : {}),
     })
   }
-  override importGOOD(good: IGOOD & IGO, result: ImportResult): void {
-    result.teams.beforeImport = this.entries.length
-
-    const teams = good[this.dataKey]
-    if (teams && Array.isArray(teams)) {
-      result.teams.import = teams.length
-    }
-
-    super.importGOOD(good, result)
+  // (each team's attack lists packed: most of an export otherwise)
+  override exportGOOD(go: Partial<IGOOD & IGO>) {
+    super.exportGOOD(go)
+    const teams = go[this.dataKey]
+    if (Array.isArray(teams)) go[this.dataKey] = teams.map(packTeamAttacks)
+  }
+  protected override importCounter(result: ImportResult) {
+    return result.teams
   }
 
   getActiveTeamChar(teamId: string) {
@@ -680,88 +733,33 @@ export class TeamDataManager extends DataManager<
     loadouDatum: LoadoutDatum
   ): Record<ArtifactSlotKey, ICachedArtifact | undefined> {
     const artIds = this.getLoadoutArtifactIds(loadouDatum)
-    return objMap(artIds, (id) => this.database.arts.get(id))
+    return objMap(artIds, (id, slotKey) => {
+      const artifact = this.database.arts.get(id)
+      // (its slot can have been changed since the build was saved)
+      return artifact?.slotKey === slotKey ? artifact : undefined
+    })
   }
   getLoadoutArtifactData(loadoutDatum: LoadoutDatum): ArtifactData {
-    const { buildType, buildTcId } = loadoutDatum
-    if (buildType === 'tc') {
-      const buildTc = this.database.buildTcs.get(buildTcId)
-      if (!buildTc) return { setNum: {}, mains: {} }
-      return {
-        setNum: buildTc.artifact.sets,
-        mains: {
-          sands: buildTc.artifact.slots.sands.statKey,
-          goblet: buildTc.artifact.slots.goblet.statKey,
-          circlet: buildTc.artifact.slots.circlet.statKey,
-        },
-      }
-    }
-    const artifacts = this.getLoadoutArtifacts(loadoutDatum)
-    return {
-      setNum: Object.values(artifacts).reduce(
-        (acc, art) => {
-          if (!art) return acc
-          acc[art.setKey] = (acc[art.setKey] ?? 0) + 1
-          return acc
-        },
-        {} as Exclude<ArtifactData['setNum'], undefined>
-      ),
-      mains: {
-        sands: artifacts.sands?.mainStatKey,
-        goblet: artifacts.goblet?.mainStatKey,
-        circlet: artifacts.circlet?.mainStatKey,
-      },
-    }
+    return loadoutArtifactData(this.database, loadoutDatum)
   }
 
   followLoadoutDatum(
     { buildType, buildId, buildTcId }: LoadoutDatum,
     callback: () => void
   ) {
-    if (buildType === 'real') {
-      const build = this.database.builds.get(buildId)
-      if (!build) return () => {}
-      const unfollowBuild = this.database.builds.follow(buildId, callback)
-      const unfollowWeapon = build.weaponId
-        ? this.database.weapons.follow(build.weaponId, callback)
-        : () => {}
-      const unfollowArts = Object.values(build.artifactIds).map((id) =>
-        id ? this.database.arts.follow(id, callback) : () => {}
-      )
-      return () => {
-        unfollowBuild()
-        unfollowWeapon()
-        unfollowArts.forEach((unfollow) => unfollow())
-      }
-    } else if (buildType === 'tc')
-      return this.database.buildTcs.follow(buildTcId, callback)
-    return () => {}
+    return followBuild(this.database, buildType, buildId, buildTcId, callback)
   }
   followLoadoutDatumCompare(
     { compareType, compareBuildId, compareBuildTcId }: LoadoutDatum,
     callback: () => void
   ) {
-    if (compareType === 'real') {
-      const build = this.database.builds.get(compareBuildId)
-      if (!build) return () => {}
-      const unfollowBuild = this.database.builds.follow(
-        compareBuildId,
-        callback
-      )
-      const unfollowWeapon = build.weaponId
-        ? this.database.weapons.follow(build.weaponId, callback)
-        : () => {}
-      const unfollowArts = Object.values(build.artifactIds).map((id) =>
-        id ? this.database.arts.follow(id, callback) : () => {}
-      )
-      return () => {
-        unfollowBuild()
-        unfollowWeapon()
-        unfollowArts.forEach((unfollow) => unfollow())
-      }
-    } else if (compareType === 'tc')
-      return this.database.buildTcs.follow(compareBuildTcId, callback)
-    return () => {}
+    return followBuild(
+      this.database,
+      compareType,
+      compareBuildId,
+      compareBuildTcId,
+      callback
+    )
   }
   getActiveBuildName(
     { buildType, buildId, buildTcId }: LoadoutDatum,

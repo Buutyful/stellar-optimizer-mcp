@@ -1,4 +1,5 @@
 import type { WeaponKey } from '@genshin-optimizer/gi/consts'
+import { getWeaponStat } from '@genshin-optimizer/gi/stats'
 
 /**
  * The energy weapons the calculator counts per trigger (a member's "energy weapon triggers"),
@@ -45,6 +46,8 @@ const ENERGY_WEAPONS: Partial<
   TheDockhandsAssistant: { energy: [6, 7.5, 9, 10.5, 12], cooldown: 15 },
   TomeOfTheEternalFlow: { energy: [8, 9, 10, 11, 12], cooldown: 12 },
   WhitelakeFrostfeather: { energy: [4, 4.5, 5, 5.5, 6], cooldown: 3.5 },
+  AdeptalMelody: { energy: [2, 2, 2, 2, 2], cooldown: 2 },
+  GeoContract: { energy: [14, 15, 16, 17, 18], cooldown: 18 },
 }
 
 const energyOf = (key: WeaponKey | undefined, refinement = 1) => {
@@ -96,3 +99,7 @@ export const favoniusCooldown = (refinement = 1) =>
 /** A Favonius weapon's chance on a CRIT hit: 60/70/80/90/100% (R1–R5) */
 export const favoniusChance = (refinement = 1) =>
   0.5 + 0.1 * Math.min(5, Math.max(1, Math.round(refinement)))
+
+/** Whether the weapon's second stat is Energy Recharge */
+export const hasEnergyRecharge = (key: WeaponKey) =>
+  getWeaponStat(key)?.subStat?.type === 'enerRech_'

@@ -1,3 +1,4 @@
+import { objKeyMap } from '@genshin-optimizer/common/util'
 import {
   type ArtifactSetKey,
   allArtifactSlotKeys,
@@ -15,6 +16,7 @@ import {
   sum,
   threshold,
 } from '@genshin-optimizer/gi/wr'
+import { afterEach, vi } from 'vitest'
 import type {
   ArtifactBuildData,
   ArtifactsBySlot,
@@ -24,6 +26,7 @@ import type {
 import { filterArts, mergePlot } from '../common.js'
 import { computeFullArtRange } from '../ranges.js'
 import { artSetPerm, filterFeasiblePerm } from '../setPerm.js'
+import type { WorkerCommand, WorkerResult } from '../type.js'
 import { testing as kernelTesting } from './kernel.js'
 import { solveLocal } from './local.js'
 import { insideBin, PlotStore } from './plotStore.js'
@@ -516,6 +519,255 @@ describe('kernel interval bounds are sound', () => {
           expect(x).toBeGreaterThanOrEqual(out[2 * i] - 1e-9 * Math.abs(x))
           expect(x).toBeLessThanOrEqual(out[2 * i + 1] + 1e-9 * Math.abs(x))
         })
+      }
+    }
+  })
+})
+
+describe('solver worker lifecycle', () => {
+  const problem = () => ({
+    arts: makeArts(rng(42), 3, false),
+    optimizationTarget: formula().target,
+    constraints: [],
+    exclusion: {},
+    topN: 1,
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+    vi.resetModules()
+  })
+
+  test('CPU leads solve the listed work directly, GPU leads wait for a decision for the same run', async () => {
+    const scope = { onmessage: (_event: { data: WorkerCommand }) => {} }
+    const replies: WorkerResult[] = []
+    vi.stubGlobal('self', scope)
+    vi.stubGlobal('postMessage', (msg: WorkerResult) => replies.push(msg))
+    await import('./BackgroundWorker.js')
+    const input = problem()
+    const send = (data: WorkerCommand) => scope.onmessage({ data })
+    const init = (run: number, waitForCPU: boolean) =>
+      send({
+        command: 'init',
+        lead: true,
+        run,
+        problem: input,
+        localMax: 1e6,
+        waitForCPU,
+        gpuMinTotal: 1,
+      })
+    init(1, false)
+    expect(replies.map((r) => r.resultType)).toEqual(['started', 'ready'])
+    const expected = solveLocal(preprocess(input), input.exclusion)
+    expect(replies[1]).toMatchObject({ lead: { local: expected } })
+    replies.length = 0
+    init(2, true)
+    send({ command: 'discard', run: 2 })
+    send({ command: 'proceed', run: 2 })
+    expect(replies.map((r) => r.resultType)).toEqual(['started', 'prepared'])
+    replies.length = 0
+    init(3, true)
+    send({ command: 'discard', run: 2 })
+    send({ command: 'proceed', run: 3 })
+    expect(replies.map((r) => r.resultType)).toEqual([
+      'started',
+      'prepared',
+      'ready',
+    ])
+    expect(replies[2]).toMatchObject({ lead: { local: expected } })
+  })
+
+  test('discards CPU fallback work if cancelled during GPU setup', async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal('navigator', { gpu: {} })
+    const { GPUSolver } = await import('./gpu.js')
+    vi.spyOn(GPUSolver, 'create').mockResolvedValue(undefined)
+    const commands: WorkerCommand[] = []
+    class Lead {
+      onmessage?: (e: { data: WorkerResult }) => void
+      terminate = vi.fn()
+      postMessage(msg: WorkerCommand) {
+        commands.push(msg)
+        if (msg.command === 'init' && msg.lead) {
+          const setup = preprocess(msg.problem)
+          this.onmessage?.({
+            data: {
+              resultType: 'prepared',
+              run: msg.run,
+              setup,
+              plot: setup.plot,
+              fullTotal: 1000,
+            },
+          })
+        }
+      }
+    }
+    vi.stubGlobal('Worker', Lead)
+    const { GOSolver } = await import('./GOSolver.js')
+    const solver = new GOSolver(
+      problem(),
+      {
+        total: 0,
+        tested: 0,
+        skipped: 0,
+        failed: 0,
+        testedPerSecond: 0,
+        skippedPerSecond: 0,
+      },
+      1,
+      { gpu: true, gpuMinTotal: 1 }
+    )
+    const done = solver.solve()
+    solver.cancel()
+    await expect(done).rejects.toThrow('Solver cancelled')
+    expect(commands.map((c) => c.command)).toEqual(['init', 'discard'])
+    expect(commands[1].run).toBe(commands[0].run)
+    vi.runOnlyPendingTimers()
+  })
+
+  test('retires a silent lead once and clears its replacement timer on a matching reply', async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal('navigator', { gpu: {} })
+    const leads: Lead[] = []
+    class Lead {
+      run = -1
+      waitForCPU?: boolean
+      onmessage?: (e: { data: WorkerResult }) => void
+      terminate = vi.fn()
+      postMessage(msg: WorkerCommand) {
+        this.run = msg.run
+        if (msg.command === 'init' && msg.lead) this.waitForCPU = msg.waitForCPU
+      }
+      constructor() {
+        leads.push(this)
+      }
+    }
+    vi.stubGlobal('Worker', Lead)
+    const { GOSolver } = await import('./GOSolver.js')
+    const solver = new GOSolver(
+      problem(),
+      {
+        total: 0,
+        tested: 0,
+        skipped: 0,
+        failed: 0,
+        testedPerSecond: 0,
+        skippedPerSecond: 0,
+      },
+      1,
+      { gpu: true }
+    )
+    const done = solver.solve()
+    expect(leads[0].waitForCPU).toBe(false)
+    vi.advanceTimersByTime(20_000)
+    expect(leads).toHaveLength(2)
+    expect(leads[0].terminate).toHaveBeenCalledOnce()
+    const current = leads[1]
+    const pending = vi.getTimerCount()
+    current.onmessage?.({
+      data: { resultType: 'started', run: current.run - 1 },
+    })
+    expect(vi.getTimerCount()).toBe(pending)
+    current.onmessage?.({ data: { resultType: 'started', run: current.run } })
+    expect(vi.getTimerCount()).toBe(pending - 1)
+    vi.advanceTimersByTime(20_000)
+    expect(current.terminate).not.toHaveBeenCalled()
+    solver.cancel()
+    await expect(done).rejects.toThrow('Solver cancelled')
+    expect(current.terminate).toHaveBeenCalledOnce()
+  })
+})
+
+describe('dominance with penalties and upper limits', () => {
+  const arts: ArtifactsBySlot = {
+    base: { atk: 0 },
+    values: objKeyMap(allArtifactSlotKeys, (slot) =>
+      (slot === 'flower' ? [1, 2, 3] : [0]).map((atk) => ({
+        id: slot + atk,
+        values: { atk },
+      }))
+    ),
+  }
+  const atk = r('atk')
+  test.each([
+    true,
+    'minimums',
+    false,
+  ] as const)('keeps a lower stat that wins or is required (range pass %s)', (range) => {
+    for (const [optimizationTarget, constraints, expected] of [
+      [prod(-1, atk), [], -1],
+      [res(atk), [], 1 / 5],
+      [frac(2, atk), [], 2 / 3],
+      [threshold(1, atk, 5, -2), [], 5],
+      [prod(atk, sum(2, prod(-1, atk))), [], 1],
+      [sum(atk, threshold(atk, 3, -10, 0)), [], 2],
+      [atk, [{ value: prod(-1, atk), min: -1 }], 1],
+      [prod(atk, sum(4, prod(-1, atk))), [], 4],
+    ] as const) {
+      const setup = preprocess(
+        {
+          arts,
+          optimizationTarget,
+          constraints: [...constraints],
+          topN: 1,
+          exclusion: {},
+        },
+        range
+      )
+      expect(solveLocal(setup, {}).builds[0]?.value).toBe(expected)
+    }
+  })
+
+  test('agrees with exhaustive scoring across mixed stat effects', () => {
+    const er = r('er')
+    const probes: [OptNode, { value: OptNode; min: number }[]][] = [
+      [sum(atk, threshold(er, 12, -10, 0)), []],
+      [sum(prod(10, atk), er), [{ value: prod(-1, er), min: -9 }]],
+      [prod(atk, sum(10, prod(-1, er))), []],
+      [prod(er, sum(18, prod(-1, er))), []],
+      [prod(atk, res(prod(1 / 16, er))), []],
+      [frac(atk, sum(2, er)), []],
+    ]
+    for (let seed = 1; seed <= 20; seed++) {
+      const random = rng(seed)
+      const pool = {
+        base: { atk: 0, er: 0 },
+        values: objKeyMap(allArtifactSlotKeys, (slot) =>
+          Array.from({ length: 4 }, (_, i) => ({
+            id: slot + i,
+            set: A,
+            values: {
+              atk: Math.floor(random() * 5),
+              er: Math.floor(random() * 5),
+            },
+          }))
+        ),
+      }
+      for (const [
+        index,
+        [optimizationTarget, constraints],
+      ] of probes.entries()) {
+        const expected = bruteForce(
+          pool,
+          [optimizationTarget, ...constraints.map((c) => c.value)],
+          constraints.map((c) => c.min),
+          {},
+          1,
+          false
+        ).top[0]?.value
+        const setup = preprocess({
+          arts: pool,
+          optimizationTarget,
+          constraints,
+          topN: 1,
+          exclusion: {},
+        })
+        const actual = solveLocal(setup, {}).builds[0]?.value
+        const label = JSON.stringify({ seed, index })
+        if (expected === undefined) expect(actual, label).toBeUndefined()
+        else expect(actual, label).toBeCloseTo(expected, 9)
       }
     }
   })

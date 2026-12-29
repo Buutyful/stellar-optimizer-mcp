@@ -6,6 +6,8 @@ import {
   GCSIM,
   type NormalHit,
   normalString,
+  pausedBy,
+  rotationBuffsOf,
   templateJump,
 } from './common'
 
@@ -62,25 +64,31 @@ interface EscoffierState {
   coldEnd?: number
   /** The Surging Blade's ICD ends (frame) */
   bladeIcdEnd: number
-  /** C6: Special-Grade Frozen Parfait triggers left, and its ICD ends (frame) */
+  /** C6: Special-Grade Frozen Parfait triggers left, and its ICD ends (her clock) */
   c6Count: number
   c6IcdEnd: number
+  /** C4's extra heals: their chance accumulated over the Rehab Diet heals (the expected ones) */
+  c4Chance: number
 }
 
 /** A4: the shred from a Skill or Burst hit, `delay` frames from now */
 const a4 = (ctx: SimContext, delay: number) =>
-  ctx.buff('Escoffier', ['Escoffier', 'a4SkillBurstHit'], 'on', delay, A4_DUR)
+  ctx.buff('Escoffier', ['Escoffier', 'a4SkillBurstHit'], 'on', delay, A4_DUR, {
+    hitlag: 'enemy',
+  })
 
 export const kit = defineKit({
   characterKey: 'Escoffier',
   element: 'cryo',
   source: `${GCSIM}/escoffier`,
+  simOnlyBuffs: rotationBuffsOf('Escoffier', { c2Stacks: 2 }),
   init: (): EscoffierState => ({
     cast: -1,
     healToken: 0,
     bladeIcdEnd: 0,
     c6Count: 0,
-    c6IcdEnd: 0,
+    c6IcdEnd: -1,
+    c4Chance: 0,
   }),
   act(ctx, s: EscoffierState, action, previous) {
     const c = ctx.constellation('Escoffier')
@@ -107,17 +115,21 @@ export const kit = defineKit({
           applies: true,
           label: 'Charged Attack',
         })
-        return {
-          frames: 65,
-          framesInto: {
-            normal: 53,
-            skill: 52,
-            burst: 52,
-            dash: 20,
-            jump: 20,
-            swap: 52,
+        return pausedBy(
+          ctx,
+          {
+            frames: 65,
+            framesInto: {
+              normal: 53,
+              skill: 52,
+              burst: 52,
+              dash: 20,
+              jump: 20,
+              swap: 52,
+            },
           },
-        }
+          { hitmarks: [20], hitlag: [10] }
+        )
       case 'plunge':
         // gcsim has low and high plunges (the rotation has no height): modelled as a low plunge
         ctx.hit(41, {
@@ -161,7 +173,7 @@ export const kit = defineKit({
             a4(c2, TRAVEL)
           })
         // Surging Blade (Arkhe is not modelled: gcsim does not model it yet)
-        ctx.at(BLADE_HIT, (c2) => {
+        ctx.atCharacter('Escoffier', BLADE_HIT, (c2) => {
           if (s.bladeIcdEnd > c2.now) return
           s.bladeIcdEnd = c2.now + BLADE_ICD
           c2.hit(0, {
@@ -179,13 +191,14 @@ export const kit = defineKit({
             ['Escoffier', 'c1AfterSkillBurst'],
             'on',
             0,
-            15 * 60
+            15 * 60,
+            { hitlag: 'recipient' }
           )
         if (c >= 6) s.c6Count = 6
         return {
           cooldown: { key: 'skill', frames: 15 * 60, delay: 22 },
           frames: 35,
-          framesInto: { normal: 32, burst: 32, swap: 31 },
+          framesInto: { normal: 32, burst: 32, swap: 31, walk: 32 },
         }
       }
       case 'burst': {
@@ -197,8 +210,10 @@ export const kit = defineKit({
           weight: ctx.members.length,
           label: 'Scoring Cuts (Heal)',
         })
-        // C4: each Rehab Diet heal restores 2 Energy to Escoffier at her CRIT Rate's chance, 7
-        // times a Burst (counted by its expected triggers)
+        // C4: each Rehab Diet heal, at her CRIT Rate's chance, heals once more and restores 2
+        // Energy to Escoffier, 7 times a Burst (counted by its expected triggers). The extra heal
+        // is the Rehab Diet heal again (the game's C4 handler applies its heal trigger twice;
+        // kqmsim adds 100% ATK to the one heal)
         let c4Left = 7
         for (let i = 0; i < 9 + (c >= 4 ? 6 : 0); i++)
           ctx.at(157 + Math.ceil(58.5 * i), (c2) => {
@@ -215,6 +230,16 @@ export const kit = defineKit({
               flatEnergy(c2, 0, 2 * procs, 'Escoffier C4', {
                 owner: 'Escoffier',
               })
+              s.c4Chance += procs
+              if (s.c4Chance >= 1 - 1e-9) {
+                s.c4Chance -= 1
+                c2.hit(0, {
+                  path: ['_heal', 'passive1', 'heal'],
+                  tag: 'other',
+                  element: 'physical',
+                  label: 'Rehab Diet (C4)',
+                })
+              }
             }
           })
         ctx.hit(92, {
@@ -232,7 +257,8 @@ export const kit = defineKit({
             ['Escoffier', 'c1AfterSkillBurst'],
             'on',
             0,
-            15 * 60
+            15 * 60,
+            { hitlag: 'recipient' }
           )
         return {
           cooldown: { key: 'burst', frames: 15 * 60 },
@@ -257,9 +283,10 @@ export const kit = defineKit({
     if (s.coldEnd === undefined || hit.t >= s.coldEnd) return
     if (hit.characterKey !== hit.onField) return
     if (!['normal', 'charged', 'plunge'].includes(hit.tag)) return
-    if (s.c6Count <= 0 || hit.t < s.c6IcdEnd) return
+    const frame = ctx.characterFrame('Escoffier')
+    if (s.c6Count <= 0 || frame <= s.c6IcdEnd) return
     s.c6Count--
-    s.c6IcdEnd = hit.t + 30
+    s.c6IcdEnd = frame + 30
     ctx.hit(TRAVEL, {
       characterKey: 'Escoffier',
       path: ['constellation6', 'dmg'],

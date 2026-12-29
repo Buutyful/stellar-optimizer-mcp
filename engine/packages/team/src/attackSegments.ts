@@ -6,7 +6,21 @@ import type { BuffRef } from './members'
 export interface AttackSegment {
   hits: number
   /** Buffs that are off for these hits */
-  excluded: BuffRef[]
+  excluded: readonly BuffRef[]
+}
+
+type Limits = NonNullable<TeamOptAttack['limits']>
+/** By limits that turn their buffs off for every hit: those buffs (many attacks have one list) */
+const turnedOff = new WeakMap<Limits, readonly BuffRef[] | null>()
+function offFor(limits: Limits) {
+  let off = turnedOff.get(limits)
+  if (off === undefined) {
+    off = limits.every(({ hits }) => hits <= 0)
+      ? limits.map(({ owner, path }) => ({ owner, path }))
+      : null
+    turnedOff.set(limits, off)
+  }
+  return off
 }
 
 /**
@@ -14,9 +28,13 @@ export interface AttackSegment {
  * (Shenhe's quills are used by the first hits that come, a buff that runs out covers the
  * earliest ones); a limit of 0 hits turns the buff off for the whole attack.
  */
-export function attackSegments(attack: TeamOptAttack): AttackSegment[] {
+export function attackSegments(
+  attack: Pick<TeamOptAttack, 'hits' | 'limits'>
+): AttackSegment[] {
   const total = attack.hits
   if (!(total > 0)) return []
+  const off = attack.limits && offFor(attack.limits)
+  if (off) return [{ hits: total, excluded: off }]
   const limits = (attack.limits ?? []).map(({ owner, path, hits }) => ({
     ref: { owner, path },
     hits: Math.max(0, Math.min(total, hits)),

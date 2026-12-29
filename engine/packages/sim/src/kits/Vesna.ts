@@ -1,6 +1,12 @@
 import type { ActionResult, SimContext } from '../types'
 import { defineKit } from '../types'
-import { KQMSIM, type NormalHit, normalString, withHitlag } from './common'
+import {
+  KQMSIM,
+  ledString,
+  type NormalHit,
+  normalString,
+  pausedBy,
+} from './common'
 
 /* Adapted from KQM-git/kqmsim (AGPLv3), pinned by KQMSIM, internal/characters/vesna. */
 const normals: NormalHit[] = [
@@ -76,20 +82,6 @@ interface State {
   /** Armed for Action has not ended (its last Lv. 3, its duration or leaving the field ends it) */
   inMode: boolean
 }
-/** The same context with every scheduled event `offset` frames later (a string after a lead-in). */
-function shifted(c: SimContext, offset: number): SimContext {
-  return new Proxy(c, {
-    get(target, prop) {
-      if (prop === 'hit')
-        return (d: number, h: Parameters<SimContext['hit']>[1]) =>
-          target.hit(d + offset, h)
-      if (prop === 'at')
-        return (d: number, fn: (x: SimContext) => void) =>
-          target.at(d + offset, fn)
-      return Reflect.get(target, prop)
-    },
-  })
-}
 const active = (c: SimContext, s: State) => c.now < s.end
 /**
  * Sword Essence (dump `_ABILITY_Vesna_MagicValue`: 30 a Sword Essence, at most 90), kept as whole
@@ -140,7 +132,7 @@ function showEssence(c: SimContext, s: State) {
       text: `${s.essence} +${s.normalPoints}/6`,
     }),
     about:
-      'Armed for Action gives 2, her Burst 1. In Armed for Action Normal Attacks 1–5 give 1 point, the 6th 3 and a Charged Attack 2; 6 points make one (3 at most). Each Windborne Blade spends one; leaving Armed for Action loses them all.',
+      'Armed for Action gives 2, her Burst 1. In Armed for Action Normal Attacks 1–5 give 1 point, the 6th 3 and a Charged Attack 2; 6 points make one (3 at most). Each Windborne Sword spends one; leaving Armed for Action loses them all.',
   })
 }
 function stack(c: SimContext, s: State) {
@@ -225,7 +217,7 @@ function transpose(c: SimContext, s: State): ActionResult {
     tag: 'skill',
     element: 'anemo',
     applies: true,
-    icd: 'skill',
+    icd: 'transpose',
     icdGroup: 'VesnaSkill',
     label: 'Windborne Sword: Transpose (C6)',
   })
@@ -234,7 +226,7 @@ function transpose(c: SimContext, s: State): ActionResult {
     tag: stellar ? 'directStellarSwirl' : 'skill',
     element: 'anemo',
     applies: !stellar,
-    icd: 'skill',
+    icd: 'transpose',
     icdGroup: 'VesnaSkill',
     label: `Windborne Sword: Transpose Spirit Blade (C6)${stellar ? ' (Stellar Swirl)' : ''}`,
     states: [
@@ -260,6 +252,7 @@ export const kit = defineKit({
   element: 'anemo',
   moonsign: 1,
   source: `${KQMSIM}/vesna`,
+  dropsUnledCharge: true,
   init: (): State => ({
     end: -1,
     token: 0,
@@ -295,7 +288,7 @@ export const kit = defineKit({
     !freeSword(s)
       ? s.end
       : c.now,
-  // In Armed for Action her E is Windborne Blade Lv. 1, 2 or 3 (each with frames of its own); in
+  // In Armed for Action her E is Windborne Sword Lv. 1, 2 or 3 (each with frames of its own); in
   // C6's window after a Lv. 3 her E or normal attack is Windborne Sword: Transpose
   variant(c, s: State, action) {
     if (action.kind !== 'skill' && action.kind !== 'normal') return undefined
@@ -310,7 +303,7 @@ export const kit = defineKit({
     const level = Math.min(3, s.level)
     return {
       key: `blade${level}`,
-      label: `Windborne Blade Lv. ${level}`,
+      label: `Windborne Sword Lv. ${level}`,
       mode: 'Armed for Action',
     }
   },
@@ -367,7 +360,7 @@ export const kit = defineKit({
         if (s.essence <= 0 && !freeSword(s))
           return {
             frames: 0,
-            failed: 'Vesna: Windborne Blade requires Sword Essence.',
+            failed: 'Vesna: Windborne Sword requires Sword Essence.',
           }
         const level = Math.min(3, s.level)
         stack(c, s)
@@ -384,7 +377,7 @@ export const kit = defineKit({
             applies: true,
             icd: 'skill',
             icdGroup: 'VesnaSkill',
-            label: `Windborne Blade Lv. ${level}`,
+            label: `Windborne Sword Lv. ${level}`,
           })
           if (level === 2)
             spirit(
@@ -392,7 +385,7 @@ export const kit = defineKit({
               s,
               47,
               'sword2Spirit',
-              'Windborne Blade Lv. 2 Spirit Blade'
+              'Windborne Sword Lv. 2 Spirit Blade'
             )
           return level === 1
             ? {
@@ -428,7 +421,7 @@ export const kit = defineKit({
             s,
             t,
             'sword3Spirit',
-            'Windborne Blade Lv. 3 Spirit Blade',
+            'Windborne Sword Lv. 3 Spirit Blade',
             false,
             last
           )
@@ -437,7 +430,7 @@ export const kit = defineKit({
           s,
           70,
           'sword3SpiritFinal',
-          'Windborne Blade Lv. 3 Spirit Blade Final',
+          'Windborne Sword Lv. 3 Spirit Blade Final',
           false,
           last
         )
@@ -466,74 +459,53 @@ export const kit = defineKit({
       case 'normal': {
         // C6: the first press within the window is Transpose; the rest of the string follows it.
         const lead = transposeReady(c, s) ? transpose(c, s) : undefined
-        const count = (action.count ?? 1) - (lead ? 1 : 0)
-        if (lead && count <= 0) return lead
-        const sc = lead ? shifted(c, lead.frames) : c
         const armed = active(c, s)
         const queued = new Set<number>()
-        const result = normalString(
-          normals,
-          count,
-          (i, delay, j) => {
-            sc.hit(delay, {
-              path: ['normal', String(i)],
-              tag: 'normal',
-              element: armed ? 'anemo' : 'physical',
-              applies: true,
-              icd: 'normal',
-              label: `Normal ${i + 1}`,
-              states: [
-                {
-                  owner: 'Vesna',
-                  path: ['Vesna', 'skillArmed'],
-                  value: armed ? 'on' : '',
-                },
-                ...(armed
-                  ? [
-                      {
-                        owner: 'Vesna' as const,
-                        path: ['Vesna', '_swordEssence'],
-                        value: String(essencePoints[i]),
-                      },
-                    ]
-                  : []),
-              ],
-            })
-            // (Wind Pinions only in Armed for Action: dump _ABILITY_Vesna_MagicSword_Enabled)
-            if (j === 0 && armed) {
-              const start = delay - normals[i].hitmarks[0]
-              if (!queued.has(start)) {
-                queued.add(start)
-                pinion(sc, start + 30)
+        const string = (sc: SimContext, count: number) =>
+          normalString(
+            normals,
+            count,
+            (i, delay, j) => {
+              sc.hit(delay, {
+                path: ['normal', String(i)],
+                tag: 'normal',
+                element: armed ? 'anemo' : 'physical',
+                applies: true,
+                icd: 'normal',
+                label: `Normal ${i + 1}`,
+                states: [
+                  {
+                    owner: 'Vesna',
+                    path: ['Vesna', 'skillArmed'],
+                    value: armed ? 'on' : '',
+                  },
+                  ...(armed
+                    ? [
+                        {
+                          owner: 'Vesna' as const,
+                          path: ['Vesna', '_swordEssence'],
+                          value: String(essencePoints[i]),
+                        },
+                      ]
+                    : []),
+                ],
+              })
+              // (Wind Pinions only in Armed for Action: dump _ABILITY_Vesna_MagicSword_Enabled)
+              if (j === 0 && armed) {
+                const start = delay - normals[i].hitmarks[0]
+                if (!queued.has(start)) {
+                  queued.add(start)
+                  pinion(sc, start + 30)
+                }
               }
-            }
-          },
-          sc
-        )
-        if (!lead) return result
-        return {
-          ...result,
-          frames: lead.frames + result.frames,
-          normalStarts: result.normalStarts?.map((n) => ({
-            ...n,
-            offset: n.offset + lead.frames,
-          })),
-          framesInto: Object.fromEntries(
-            Object.entries(result.framesInto ?? {}).map(([k, v]) => [
-              k,
-              lead.frames + (v as number),
-            ])
-          ),
-        }
+            },
+            sc
+          )
+        return lead
+          ? ledString(c, lead, action.count ?? 1, string)
+          : string(c, action.count ?? 1)
       }
       case 'charged': {
-        // Vesna uses KQMSim's sword-input rule: the normal string must still be open.
-        if (c.normalSequence(normals.length, 0) === 0)
-          return {
-            frames: 0,
-            failed:
-              'Vesna: Charged Attack requires a Normal Attack that leaves the combo open.',
-          }
         const armed = active(c, s)
         c.hit(31, {
           path: ['charged', 'dmg'],
@@ -560,14 +532,8 @@ export const kit = defineKit({
           ],
         })
         if (armed) pinion(c, 30)
-        c.hit(31, {
-          path: ['_marker', 'hitlag'],
-          tag: 'other',
-          element: 'physical',
-          animationPause: 6,
-          label: 'Melee hitlag',
-        })
-        return withHitlag(
+        return pausedBy(
+          c,
           {
             frames: 59,
             framesInto: {
@@ -580,7 +546,7 @@ export const kit = defineKit({
               wait: 31,
             },
           },
-          { hitmarks: [31], hitlag: [6], worldTimeHits: true }
+          { hitmarks: [31], hitlag: [2] }
         )
       }
       case 'burst':
@@ -599,6 +565,7 @@ export const kit = defineKit({
             dash: 126,
             swap: 126,
             wait: 112,
+            walk: 112,
           },
           cooldown: { key: 'burst', frames: 900 },
         }

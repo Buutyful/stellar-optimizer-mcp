@@ -13,10 +13,12 @@ import {
   constantFolder,
   data,
   dynamicData,
+  dynamicDataOf,
   greaterEq,
   input,
   max,
   mergeData,
+  mergeIdentical,
   min,
   none,
   optimize,
@@ -26,8 +28,10 @@ import {
   sum,
 } from '@genshin-optimizer/gi/wr'
 import type { BuffContext, TeamDataOverrides } from './data'
-import { buffContextKey, getTeamDataSelect, getTeamDataWith } from './data'
+import { buffContextKey, getTeamDataWith } from './data'
 import { teamRuleConditionals } from './ruleConditionals'
+import type { TeamDataSelect } from './teamDataSelect'
+import { getTeamDataSelect } from './teamDataSelect'
 
 type Team = ReturnType<typeof uiDataForTeam>
 
@@ -38,7 +42,7 @@ const shouldFold = ({ path: [p] }: { path: readonly string[] }) => p !== 'dyn'
 type AttackNodes = WeakMap<object, Map<string, NumNode | undefined>>
 
 /** A team calculation in one buff context */
-interface TeamView {
+export interface TeamView {
   team: Team
   /**
    * `nodes`, read in `data` (a member's data in `team`; `{}` for nodes that carry their own),
@@ -61,10 +65,22 @@ export interface TeamSource {
   finish?: (nodes: OptNode[]) => OptNode[]
 }
 
-/** The optimized member's artifact stats become variables, also in the buffs it gives */
-function withDynamic(team: Team, dyn: CharacterKey | undefined): Team {
-  const own = dyn && team[dyn]?.target.data[0]
-  if (own) Object.assign(own, mergeData([own, dynamicData]))
+/** The members whose artifact stats are variables: one (`stat`), or several (`member|stat`) */
+export type RotationVariables = CharacterKey | readonly CharacterKey[]
+
+/** The optimized members' artifact stats become variables, also in the buffs they give */
+function withDynamic(team: Team, dyn: RotationVariables | undefined): Team {
+  for (const key of typeof dyn === 'string' ? [dyn] : (dyn ?? [])) {
+    const own = team[key]?.target.data[0]
+    if (own)
+      Object.assign(
+        own,
+        mergeData([
+          own,
+          typeof dyn === 'string' ? dynamicData : dynamicDataOf(key),
+        ])
+      )
+  }
   return team
 }
 
@@ -108,7 +124,7 @@ export function contextSource(
   teamId: string,
   gender: GenderKey,
   overrides: TeamDataOverrides,
-  dyn?: CharacterKey
+  dyn?: RotationVariables
 ): TeamSource {
   const view = (team: Team | undefined): TeamView | undefined =>
     team && {
@@ -173,30 +189,90 @@ export function contextSource(
 
 // (simplified, not put in one canonical order: what takes the formulas does its own sharing; kept
 // at module scope so calling `finish` never retains `sharedSource`'s folder caches in a closure)
-const finishShared = (all: OptNode[]) => optimizeFolded(all, {}, false)
+const finishShared = (all: OptNode[]) =>
+  optimizeFolded(mergeIdentical(all), {}, false)
+
+/** One team calculation for many buff contexts (`sharedTeam`) */
+export interface SharedTeam
+  extends Pick<TeamDataSelect, 'covers' | 'switches' | 'values' | 'columns'> {
+  /** The team with `active` on the field; a conditional that contexts change is a switch in it */
+  teamOn: (active: CharacterKey) => Team | undefined
+  /** `nodes` read in `data`, folded with one memory: variables and switches stay */
+  fold: (nodes: NumNode[], data: Data) => OptNode[]
+  nodes: AttackNodes
+}
 
 /**
  * One team calculation for every buff context (`getTeamDataSelect`: a conditional that differs
  * between contexts is a switch), folded with one memory, so what the contexts and the attacks
- * share is computed once; each context's own comes from its switches' values. The same
- * formulas as `contextSource`, for a fraction of the work when a rotation has many contexts.
+ * share is computed once.
+ */
+export function sharedTeam(
+  database: ArtCharDatabase,
+  teamId: string,
+  gender: GenderKey,
+  overrides: TeamDataOverrides,
+  dyn: RotationVariables | undefined,
+  /** By key (`buffContextKey`) */
+  contexts: ReadonlyMap<string, BuffContext>
+): SharedTeam | undefined {
+  const select = getTeamDataSelect(database, teamId, overrides, contexts)
+  if (!select) return undefined
+  const teams = new Map<CharacterKey, Team | undefined>()
+  return {
+    teamOn(active) {
+      if (!teams.has(active)) {
+        const { teamData } = select
+        teams.set(
+          active,
+          teamData[active]
+            ? withDynamic(
+                uiDataForTeam(
+                  { [active]: teamData[active], ...teamData },
+                  gender,
+                  active,
+                  {},
+                  true
+                ),
+                dyn
+              )
+            : undefined
+        )
+      }
+      return teams.get(active)
+    },
+    fold: constantFolder(shouldFold),
+    nodes: new WeakMap(),
+    covers: select.covers,
+    values: select.values,
+    columns: select.columns,
+    switches: select.switches,
+  }
+}
+
+/** A switch's read: under `dyn`, its key marked (see `getTeamDataSelect`) */
+export const isSwitch = (key: string) => key.charCodeAt(0) === 0xa7
+
+/**
+ * `sharedTeam` as a rotation's team calculations: each context's own comes from its switches'
+ * values. The same formulas as `contextSource`, for a fraction of the work when a rotation has
+ * many contexts.
  */
 export function sharedSource(
   database: ArtCharDatabase,
   teamId: string,
   gender: GenderKey,
   overrides: TeamDataOverrides,
-  dyn: CharacterKey | undefined,
-  contexts: readonly BuffContext[],
+  dyn: RotationVariables | undefined,
+  /** By key (`contextKey`) */
+  contexts: ReadonlyMap<string, BuffContext>,
   /** `buffContextKey`, as the caller has them already (the same keys) */
   contextKey: (context: BuffContext) => string = buffContextKey
 ): TeamSource | undefined {
-  const select = getTeamDataSelect(database, teamId, overrides, contexts)
-  if (!select) return undefined
-  const fold = constantFolder(shouldFold)
-  const nodes: AttackNodes = new WeakMap()
+  const shared = sharedTeam(database, teamId, gender, overrides, dyn, contexts)
+  if (!shared) return undefined
+  const { fold, nodes } = shared
   const holds = new WeakMap<OptNode, boolean>()
-  const teams = new Map<CharacterKey, Team | undefined>()
   const views = new Map<string, TeamView | undefined>()
   const keys = new WeakMap<object, string>()
   const keyOf = (context: BuffContext, by: object) => {
@@ -211,29 +287,12 @@ export function sharedSource(
     const key = keyOf(context, by)
     const id = `${key}@${active}`
     if (!views.has(id)) {
-      const values = select.values(key)
+      const values = shared.values(context)
       if (!values) throw new Error(`Buff context not prepared: ${key}`)
-      if (!teams.has(active)) {
-        const { teamData } = select
-        teams.set(
-          active,
-          teamData[active]
-            ? withDynamic(
-                uiDataForTeam(
-                  { [active]: teamData[active], ...teamData },
-                  gender,
-                  active
-                ),
-                dyn
-              )
-            : undefined
-        )
-      }
-      const team = teams.get(active)
-      // a switch's read: under `dyn`, its key marked (see `getTeamDataSelect`)
+      const team = shared.teamOn(active)
       const value = (read: { path: readonly string[] }) =>
-        read.path[0] === 'dyn' && read.path[1].charCodeAt(0) === 0xa7
-          ? values[read.path[1]]
+        read.path[0] === 'dyn' && isSwitch(read.path[1])
+          ? values(read.path[1])
           : undefined
       views.set(
         id,
@@ -258,7 +317,7 @@ export function sharedSource(
 }
 
 /** What an attack's stat snapshots change of its attacker's stats: premod ones and totals */
-type SnapshotAdjustments = Record<
+export type SnapshotAdjustments = Record<
   'premod' | 'total',
   Partial<Record<string, NumNode>>
 >
@@ -274,6 +333,8 @@ export function attackFormula(
     attack.healing?.length
   ) {
     const healing = attack.healing.map(({ path, count }) => {
+      // (a heal without a sheet node: its amount, as the simulation healed it)
+      if (path.length === 1 && path[0] === '_amount') return constant(count)
       const heal = objPathValue(display ?? {}, path) as NumNode | undefined
       return heal?.operation ? prod(heal, count) : constant(0)
     })
@@ -526,7 +587,7 @@ export function rankedReactionNode(
 }
 
 /** Whether an attack has a buff off for all its hits (a limit of 0, or a state of '') */
-function buffOff(
+export function buffOff(
   attack: TeamOptAttack,
   buff: { owner: string; path: string[] }
 ) {
@@ -538,10 +599,54 @@ function buffOff(
   )
 }
 
+type StatSnapshot = NonNullable<TeamOptAttack['statSnapshots']>[number]
+
 /**
- * Fold the snapshot's context, while retaining artifact variables for the optimized member. A
- * snapshot of a buff the attack has off adds nothing (a "without this buff" comparison).
+ * What an attack's stat snapshots change in its attacker's stats: each one's value in its own
+ * context less its value as the hit has it. A snapshot of a buff the attack has off adds nothing
+ * (a "without this buff" comparison). `statAt`: a member's stat `at` a snapshot (absent: at the
+ * hit itself).
  */
+export function snapshotAdjustments(
+  characterKey: CharacterKey,
+  attack: TeamOptAttack,
+  statAt: (
+    member: CharacterKey,
+    path: string[],
+    at?: Pick<StatSnapshot, 'states' | 'onField'>
+  ) => NumNode | undefined
+): SnapshotAdjustments {
+  const adjustments: SnapshotAdjustments = { premod: {}, total: {} }
+  for (const snapshot of attack.statSnapshots ?? []) {
+    if (snapshot.recipient && snapshot.recipient !== characterKey) continue
+    if (snapshot.buff && buffOff(attack, snapshot.buff)) continue
+    const source = snapshot.characterKey ?? characterKey
+    // A captured total already contains the buff as it was at that earlier time.
+    // Replace a captured component relative to that total's context, not the hit's
+    // current context, or later source buffs can be counted twice.
+    const totalSnapshot = attack.statSnapshots?.find(
+      (s) =>
+        s !== snapshot &&
+        (!s.recipient || s.recipient === characterKey) &&
+        s.stat === snapshot.stat &&
+        (s.characterKey ?? characterKey) === characterKey &&
+        s.path.join('.') === `total.${snapshot.stat}`
+    )
+    // (otherwise the source as the hit itself has it: its buffs on and off as at the hit)
+    const before = statAt(source, snapshot.path, totalSnapshot)
+    const after = before && statAt(source, snapshot.path, snapshot)
+    if (!before || !after) continue
+    const level = adjustments[snapshot.level ?? 'premod']
+    level[snapshot.stat] = sum(
+      level[snapshot.stat] ?? constant(0),
+      after,
+      prod(-1, before)
+    )
+  }
+  return adjustments
+}
+
+/** Fold the snapshots' contexts, while retaining artifact variables for the optimized member */
 export function snapshotReader(teams: TeamSource) {
   const dataOf = (view: TeamView | undefined, member: CharacterKey) => {
     const data = view?.team[member]?.target.data[0]
@@ -569,58 +674,15 @@ export function snapshotReader(teams: TeamSource) {
     /** The member's data in the hit's own team, and that team */
     current: Data,
     currentView: TeamView
-  ): SnapshotAdjustments => {
-    const adjustments: SnapshotAdjustments = { premod: {}, total: {} }
-    for (const snapshot of attack.statSnapshots ?? []) {
-      if (snapshot.recipient && snapshot.recipient !== characterKey) continue
-      if (snapshot.buff && buffOff(attack, snapshot.buff)) continue
-      const source = snapshot.characterKey ?? characterKey
-      // A captured total already contains the buff as it was at that earlier time.
-      // Replace a captured component relative to that total's context, not the hit's
-      // current context, or later source buffs can be counted twice.
-      const totalSnapshot = attack.statSnapshots?.find(
-        (s) =>
-          s !== snapshot &&
-          (!s.recipient || s.recipient === characterKey) &&
-          s.stat === snapshot.stat &&
-          (s.characterKey ?? characterKey) === characterKey &&
-          s.path.join('.') === `total.${snapshot.stat}`
-      )
-      const captured = dataOf(
-        teams.captured(snapshot.states, snapshot.onField),
-        source
-      )
-      // (otherwise the source as the hit itself has it: its buffs on and off as at the hit)
-      const currentSource = totalSnapshot
-        ? dataOf(
-            teams.captured(totalSnapshot.states, totalSnapshot.onField),
-            source
-          )
-        : source === characterKey
+  ): SnapshotAdjustments =>
+    snapshotAdjustments(characterKey, attack, (member, path, at) => {
+      const from = at
+        ? dataOf(teams.captured(at.states, at.onField), member)
+        : member === characterKey
           ? { view: currentView, data: current }
-          : dataOf(currentView, source)
-      const original =
-        currentSource &&
-        (objPathValue(currentSource.data, snapshot.path) as NumNode | undefined)
-      const replacement =
-        captured &&
-        (objPathValue(captured.data, snapshot.path) as NumNode | undefined)
-      if (
-        !original?.operation ||
-        !replacement?.operation ||
-        !captured ||
-        !currentSource
-      )
-        continue
-      const before = foldOne(currentSource.view, currentSource.data, original)
-      const after = foldOne(captured.view, captured.data, replacement)
-      const level = adjustments[snapshot.level ?? 'premod']
-      level[snapshot.stat] = sum(
-        level[snapshot.stat] ?? constant(0),
-        after,
-        prod(-1, before)
-      )
-    }
-    return adjustments
-  }
+          : dataOf(currentView, member)
+      if (!from) return undefined
+      const node = objPathValue(from.data, path) as NumNode | undefined
+      return node?.operation ? foldOne(from.view, from.data, node) : undefined
+    })
 }

@@ -12,6 +12,22 @@ export const RULE = '#e1e5ed'
 export const INK = '#1a2130'
 export const SLATE = '#5b6577'
 export const MIST = 'rgba(26, 33, 48, 0.4)'
+/*
+ * The charts' look (weapons, sets, constellations, investment): neutral graphite and white, the
+ * members' element colours the only hues
+ */
+export const GROUND_TOP = '#0f1013'
+export const GROUND_BOTTOM = '#191a1f'
+export const BAR = '#e6e8ec'
+export const BAR_TEXT = '#15161a'
+export const BAR_UNMET = '#33353d'
+export const TEXT = '#f4f5f7'
+/** The charts' quieter white */
+export const pale = (alpha: number) => `rgba(228, 231, 238, ${alpha})`
+export const MUTED = pale(0.62)
+export const HAIRLINE = pale(0.14)
+/** `betaMark` on graphite and on white bars alike */
+export const BETA_GRAY = 'rgba(128, 133, 146, 0.13)'
 /** The pictures' type: Inter (from a CDN, `loadShareFont`), else the system's */
 export const FONT =
   '"Inter", "SF Pro Display", system-ui, -apple-system, "Segoe UI Variable", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
@@ -31,9 +47,17 @@ const FONT_FILES = [
   },
 ]
 let fontLoading: Promise<void> | undefined
+/** Drawn in the system's font so far: told once the pictures' own is in */
+const waiting = new Set<() => void>()
+export function onLateShareFont(redraw: () => void) {
+  waiting.add(redraw)
+  return () => {
+    waiting.delete(redraw)
+  }
+}
 /**
  * The pictures' font, loaded the first time a picture is drawn (not with the page). Slow or
- * offline (4 s at most): the system's font instead.
+ * offline: the system's font meanwhile, and `onLateShareFont` when it comes after all.
  */
 export function loadShareFont(): Promise<void> {
   fontLoading ??= (async () => {
@@ -46,12 +70,16 @@ export function loadShareFont(): Promise<void> {
             unicodeRange,
           })
       )
+      let late = false
       const loaded = Promise.all(faces.map((f) => f.load())).then(() => {
         for (const f of faces) document.fonts.add(f)
+        if (late) for (const redraw of waiting) redraw()
       })
       await Promise.race([
         loaded,
-        new Promise((resolve) => setTimeout(resolve, 350)),
+        new Promise((resolve) => setTimeout(resolve, 350)).then(() => {
+          late = true
+        }),
       ])
     } catch {
       // (the system's font)
@@ -111,6 +139,28 @@ export function ink(
   const width = ctx.measureText(shown).width
   ;(ctx as { letterSpacing?: string }).letterSpacing = '0px'
   return width
+}
+
+/** A chart's percentage: its whole number large, the rest smaller */
+export function figure(
+  ctx: CanvasRenderingContext2D,
+  ratio: number,
+  digits: number,
+  x: number,
+  y: number,
+  size: number,
+  color: string
+) {
+  const [whole, part] = (ratio * 100).toFixed(digits).split('.')
+  const w = ink(ctx, whole, x, y, { size, weight: 750, color })
+  ctx.save()
+  ctx.globalAlpha = 0.72
+  ink(ctx, `${part ? `.${part}` : ''}%`, x + w + 1, y, {
+    size: Math.round(size * 0.7),
+    weight: 650,
+    color,
+  })
+  ctx.restore()
 }
 
 export function rounded(
@@ -212,17 +262,19 @@ export function betaMark(
   ctx: CanvasRenderingContext2D,
   W: number,
   H: number,
-  word: string
+  word: string,
+  /** a muted gold: it shows on every tint and still lets the text read */
+  color = 'rgba(176, 132, 44, 0.12)',
+  size = 30
 ) {
   ctx.save()
-  ctx.font = `700 30px ${FONT}`
+  ctx.font = `700 ${size}px ${FONT}`
   ;(ctx as { letterSpacing?: string }).letterSpacing = '1px'
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  // (a muted gold, the site's accent: it shows on every tint and still lets the text read)
-  ctx.fillStyle = 'rgba(176, 132, 44, 0.12)'
-  const stepX = ctx.measureText(word).width + 90
-  const stepY = 92
+  ctx.fillStyle = color
+  const stepX = ctx.measureText(word).width + size * 3
+  const stepY = Math.round(size * 3.07)
   ctx.translate(W / 2, H / 2)
   ctx.rotate(-Math.PI / 9)
   const R = Math.hypot(W, H) / 2 + stepX

@@ -128,7 +128,7 @@ describe('kit shield markers', () => {
     const hold = run('Diona hE W1', ['Diona'])
     const h = hold.start('Diona')
     expect(hold.shields).toEqual(
-      [0, 1, 2, 3, 4].map((i) => [h + 34 + i, (i + 1) * 144 - i, '', ''])
+      [0, 1, 2, 3, 4].map((i) => [h + 41 + i, (i + 1) * 144 - i, '', ''])
     )
   })
 })
@@ -439,13 +439,13 @@ describe('kit shield markers (kqmsim Shields.Add)', () => {
     expect(shields('YunJin', 0, 'YunJin E W1').markers).toEqual([self(13)])
     expect(shields('YunJin', 0, 'YunJin hE W1').markers).toEqual([self(50)])
   })
-  it('Zhongli: the Jade Shield 48 frames into the hold, and at the cast of a C2 Burst', () => {
+  it('Zhongli: the Jade Shield 48 frames into the hold, and at a C2 Burst’s Planet Befall hit (game files’ GeoOrder_End; kqmsim at the cast)', () => {
     expect(shields('Zhongli', 0, 'Zhongli hE W1').markers).toEqual([
       party('Zhongli', 48, 1200),
     ])
     expect(shields('Zhongli', 1, 'Zhongli E W1 Q W1').markers).toEqual([])
     expect(shields('Zhongli', 2, 'Zhongli Q W1').markers).toEqual([
-      party('Zhongli', 0, 1200),
+      party('Zhongli', 101, 1200),
     ])
   })
 })

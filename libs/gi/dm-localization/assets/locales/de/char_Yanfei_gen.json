@@ -132,6 +132,15 @@
       "0": "Zeigt alle <strong>Besonderheiten Liyues</strong> in der Nähe auf der Minikarte an."
     }
   },
+  "lockedPassive": {
+    "name": "Erleuchtung – Feuerschwur",
+    "description": {
+      "0": "Verwandelt Yanfei nach dem Abschluss von <strong>Annalen der Erleuchtung – Der Nebel lichtet sich</strong> in eine <strong>„Erleuchtung – Xianyang“</strong>-Figur.",
+      "1": "<br/>",
+      "2": "<tooltip ns=tooltips_gen baseKey18=11420001 values=[]><strong>Einklang</strong></tooltip>: Heftige Schläge verursachen 240 % des ursprünglichen Schadens. Verleiht Yanfei zudem, wenn die Flammensiegel die Obergrenze erreichen, den Effekt <strong>Besiegelt</strong>: Verleiht beim nächsten durch heftige Schläge zugefügten Schaden einen <pyro>Pyro-SCH-Bonus</pyro> von 20 %.",
+      "3": "<tooltip ns=tooltips_gen baseKey18=11420002 values=[]><strong>Großer Einklang</strong></tooltip>: Verleiht einen <pyro>Pyro-SCH-Bonus</pyro> von 30 %."
+    }
+  },
   "constellation1": {
     "name": "Rechthaberei",
     "description": {
@@ -170,6 +179,11 @@
     "name": "Extraklausel",
     "description": {
       "0": "Erhöht die Höchstmenge an Flammensiegeln um 1."
+    },
+    "upgradedDescription": {
+      "0": "Erhöht die Höchstzahl an Flammensiegeln, die Yanfei besitzen kann, um 1.",
+      "1": "Verleiht Yanfei, wenn sie über kein Flammensiegel verfügt, beim Treffen von Gegnern mit Standardangriffen oder wenn sie durch den Effekt „Sengende Hitze“ ein Flammensiegel erhält, zusätzlich 1 Flammensiegel.",
+      "2": "Erhöht zudem für jedes verbrauchte Flammensiegel die KT des jeweiligen heftigen Schlags um 5 %."
     }
   }
 }

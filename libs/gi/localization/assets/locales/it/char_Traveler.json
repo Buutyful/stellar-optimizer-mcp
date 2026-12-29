@@ -1,0 +1,17 @@
+{
+  "questBonusTitle": "Bonus delle missioni",
+  "bonusCanned": "Dopo aver usato le Conoscenze in scatola attivate nella missione dell'Archon «Così vicini»",
+  "bonusSkirk1": "Dopo aver completato il passaggio 2 dell'addestramento speciale nella missione leggendaria di Skirk",
+  "bonusSkirk2": "Dopo aver completato il passaggio 6 dell'addestramento speciale nella missione leggendaria di Skirk",
+  "bonusSkirk3": "Dopo aver completato il passaggio 9 dell'addestramento speciale nella missione leggendaria di Skirk",
+  "lockedPassiveCond": "Dopo aver completato la missione dell'Archon «Luna vera»",
+  "resonance": {
+    "anemo": "Risonanza con <anemo>Anemo</anemo>",
+    "geo": "Risonanza con <geo>Geo</geo>",
+    "electro": "Risonanza con <electro>Electro</electro>",
+    "dendro": "Risonanza con <dendro>Dendro</dendro>",
+    "hydro": "Risonanza con <hydro>Hydro</hydro>",
+    "pyro": "Risonanza con <pyro>Pyro</pyro>",
+    "cryo": "Risonanza con <cryo>Cryo</cryo>"
+  }
+}

@@ -1,0 +1,558 @@
+import type {
+  RotationEditKinds,
+  RotationSearchResult,
+} from '@genshin-optimizer/engine/optimizers/rotation'
+import {
+  allRotationEdits,
+  fightStart,
+  mainMember,
+  openerTiming,
+} from '@genshin-optimizer/engine/optimizers/rotation'
+import type {
+  FrameData,
+  RotationMember,
+  RotationTimingSettings,
+} from '@genshin-optimizer/engine/sim'
+import {
+  firstRotations,
+  openerCounted,
+  rotationWords,
+} from '@genshin-optimizer/engine/sim'
+import type { BonusStats, RunAttackState } from '@genshin-optimizer/engine/team'
+import { tabStartsWithoutEnergy } from '@genshin-optimizer/engine/team'
+import type { CharacterKey } from '@genshin-optimizer/gi/consts'
+import type { ArtCharDatabase, TeamOpt } from '@genshin-optimizer/gi/db'
+import { useDatabase, useDBMeta, useTeam } from '@genshin-optimizer/gi/db-ui'
+import { useNumWorkers } from '@genshin-optimizer/gi/ui'
+import { countRun } from '@genshin-optimizer/gi/usage'
+import {
+  type RefObject,
+  startTransition,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
+import { searchSettingsKey } from './foundRotation'
+import { likelyMain } from './likelyMain'
+import {
+  type SearchRun,
+  type StaleReason,
+  searchBuildsKey,
+} from './RotationSearchStatus'
+import { withOpenerCounted } from './RotationTiming'
+import {
+  type SearchFrom,
+  type SearchMemory,
+  searchMemory,
+  useRemembered,
+  useSearchMemory,
+} from './rotationSearchMemory'
+import { NoFirstBuilds } from './rotationSearchRun'
+import {
+  kqmSearchSource,
+  type RotationPlayed,
+  type RotationSearchBase,
+  type TabRotation,
+  teamSearchSource,
+} from './rotationSearchSource'
+import {
+  type SearchFight,
+  searchSettings,
+  startRotationSearch,
+} from './rotationSearchStart'
+import type {
+  FoundRotation,
+  SearchOutcome,
+  SearchStage,
+  SearchView,
+  TriedNow,
+} from './rotationSearchView'
+import { LONGEST_ROTATION } from './rotationSearchView'
+import {
+  kqmRotationId,
+  playedRotationKey,
+  useRotationSettings,
+} from './rotationStore'
+import type { RunFailure } from './runFailure'
+import { loggedFailure, whyOf } from './runFailure'
+import { yieldToPage } from './yieldToPage'
+
+/** What a search is for: a tab's team, its rotation if one is written, and its last run's builds */
+export interface RotationSearchInput {
+  tab: RotationSearchBase['tab']
+  teamId: string
+  /** The rotation written; empty: none is */
+  text: string
+  names: RotationMember[]
+  /** The builds the tab shows, unless something changed since they were found */
+  base?: RotationSearchBase
+  /** The tab's settings now: those its builds are found with */
+  teamOpt: TeamOpt
+  /** What a run adds now: the states every attack gets (Wolf's Gravestone's uptime)… */
+  attackStates?: RefObject<readonly RunAttackState[] | undefined>
+  /** …and the bonus stats Team optimize ranks builds with */
+  rankingBonusStats?: RefObject<
+    Partial<Record<CharacterKey, BonusStats>> | undefined
+  >
+  /** The fight against the tab's enemy shown: a search ranks rotations by their clear time */
+  fight?: RefObject<SearchFight | undefined>
+  /** The writer's own rotation settings, when it is opened from there */
+  savedOverride?: {
+    opener: string
+    timing: RotationTimingSettings
+    frameData: FrameData
+  }
+  /** Counts and plays rotations otherwise, in the tab too (in the writer, when opened from there) */
+  onTiming: (timing: RotationTimingSettings) => void
+}
+
+/** Any rotation for the team, or only changes to the one written */
+export type SearchScope = 'any' | 'yours'
+
+/** How long a search may take (s), from when it has builds to play with */
+export const BUDGETS = [30, 120, 300, 900] as const
+
+/** How long a rotation of a search may be (s); 0: any length */
+export const LENGTHS = [20, LONGEST_ROTATION, 30, 0] as const
+
+/** A rotation of the list as the tab is to use it */
+export interface UsedRotation {
+  rotation: FoundRotation
+  /** The tab's rotation settings the search played with */
+  saved: TabRotation
+  /** Its builds are still for the tab's settings: the tab takes them too */
+  withBuilds: boolean
+}
+
+/** What the last search was set to: the next one starts from it */
+let lastKinds: RotationEditKinds = allRotationEdits
+let lastBudget: (typeof BUDGETS)[number] = 120
+let lastLongest: (typeof LENGTHS)[number] = LONGEST_ROTATION
+
+/** A search, as its dialog shows it (kept in `useSearchMemory` when the dialog closes) */
+interface RememberedSearch {
+  run: SearchRun
+  running: boolean
+  stage: SearchStage
+  view: SearchView
+  ended: RotationSearchResult['ended']
+  /** Why it found none */
+  error: RunFailure
+  /** Who it had on the field, whether only the rotation written was changed, and its settings */
+  searched: {
+    main: CharacterKey
+    scope: SearchScope
+    /** The longest one it looked for (s); none: any length */
+    longest?: number
+    saved: TabRotation
+  }
+  /** The main DPS and scope picked for the next one */
+  main: CharacterKey
+  scope: SearchScope
+  /** Where the tab has no first rotation: whether those found are to be counted (as by default) */
+  countsFirst: boolean
+}
+
+/** The builds of what these many searches found are kept: megabytes for each rotation */
+const WITH_BUILDS = 3
+/** The searches that have them, the last one first */
+let withBuilds: SearchMemory<RememberedSearch>[] = []
+
+/** Keeps the builds a search finds; the ones before the last few keep only their rotations */
+function keepBuilds(memory: SearchMemory<RememberedSearch>) {
+  withBuilds = [memory, ...withBuilds.filter((m) => m !== memory)]
+  const isShown = ({ values, setters }: SearchMemory<RememberedSearch>) =>
+    !!values.running || Object.keys(setters).length > 0
+  const old = withBuilds.slice(WITH_BUILDS).filter((m) => !isShown(m))
+  withBuilds = withBuilds.filter((m) => !old.includes(m))
+  const bare = ({ run: _, ...rotation }: FoundRotation) => rotation
+  for (const { values } of old)
+    if (values.view)
+      values.view = {
+        ...values.view,
+        found: values.view.found.map(bare),
+        yours: values.view.yours && bare(values.view.yours),
+      }
+}
+
+/** Keeps a KQM search run elsewhere (a version's) as its tab's last one: the dialog shows it there */
+export function rememberSearch(
+  database: ArtCharDatabase,
+  {
+    teamId,
+    text,
+    saved,
+    main,
+    counted,
+    run,
+    outcome: { ended, ...view },
+  }: {
+    teamId: string
+    /** The rotation it started from, `saved` its first rotation and timing */
+    text: string
+    saved: TabRotation
+    main: CharacterKey
+    counted: boolean
+    run: SearchRun
+    outcome: SearchOutcome
+  }
+) {
+  const memory = searchMemory<RememberedSearch>('kqm', teamId)
+  if (memory.values.running) return
+  memory.from = {
+    seed: text,
+    opener: saved.opener.trim(),
+    settings: searchSettingsKey(database, teamId, 'kqm', saved),
+    counted,
+    builds: '',
+  }
+  memory.values = {
+    ...memory.values,
+    run,
+    view,
+    ended,
+    main,
+    searched: { main, scope: 'any', longest: LONGEST_ROTATION, saved },
+    error: undefined,
+  }
+  keepBuilds(memory)
+}
+
+/**
+ * A tab's rotation search as its dialog shows it: its settings, the search running or the last one
+ * (kept when the dialog closes), and what changed in the tab since
+ */
+export function useRotationSearch({
+  tab,
+  teamId,
+  text,
+  names,
+  base,
+  teamOpt: tabTeamOpt,
+  attackStates,
+  rankingBonusStats,
+  fight,
+  savedOverride,
+  onTiming,
+}: RotationSearchInput) {
+  const database = useDatabase()
+  const { gender } = useDBMeta()
+  const [maxWorkers] = useNumWorkers()
+  // (its enemy and game mode are changed in the dialog too)
+  useTeam(teamId)
+  const team = tab === 'team'
+  const teamOpt = useMemo(
+    () => searchSettings(tab, tabTeamOpt),
+    [tab, tabTeamOpt]
+  )
+  const memory = useSearchMemory<RememberedSearch>(tab, teamId)
+  const [countsFirst = true, setCountsFirst] = useRemembered(
+    memory,
+    'countsFirst'
+  )
+  const stored = useRotationSettings(team ? teamId : kqmRotationId(teamId))
+  const { opener, timing: tabTiming, frameData } = savedOverride ?? stored
+  const hasOpener = !!opener.trim()
+  /** The first rotation is counted: as the tab's own is, where it has one */
+  const counted =
+    firstRotations(tabTiming) !== undefined &&
+    (hasOpener ? openerCounted(tabTiming) : countsFirst)
+  const timing = useMemo(
+    () => openerTiming(tabTiming, { text: opener, counted }),
+    [tabTiming, opener, counted]
+  )
+  const saved = useMemo<TabRotation>(
+    () => ({ opener, timing, frameData }),
+    [opener, timing, frameData]
+  )
+  const zeroEnergy = tabStartsWithoutEnergy(database, teamId, !team, teamOpt)
+  const startOf = useMemo(
+    () => fightStart(timing, zeroEnergy),
+    [timing, zeroEnergy]
+  )
+
+  const [run, setRun] = useRemembered(memory, 'run')
+  const [running, setRunning] = useRemembered(memory, 'running')
+  const [stage, setStage] = useRemembered(memory, 'stage')
+  const [view, setView] = useRemembered(memory, 'view')
+  const [ended, setEnded] = useRemembered(memory, 'ended')
+  const [error, setError] = useRemembered(memory, 'error')
+  const [searched, setSearched] = useRemembered(memory, 'searched')
+  const [pickedMain, setMain] = useRemembered(memory, 'main')
+  const [pickedScope, setScope] = useRemembered(memory, 'scope')
+  const [budget, setBudgetNow] = useState(lastBudget)
+  const [length, setLengthNow] = useState(lastLongest)
+  const [kinds, setKindsNow] = useState(lastKinds)
+  /** The rotations just played, newest first, shown while it searches */
+  const [recent, setRecent] = useState<TriedNow[]>([])
+
+  const ownMain = useMemo(
+    () => mainMember(rotationWords(text, names)),
+    [text, names]
+  )
+  const main =
+    pickedMain && names.some((n) => n.characterKey === pickedMain)
+      ? pickedMain
+      : likelyMain(text, names)
+  // (another main DPS's rotation is another rotation)
+  const canKeep = !!ownMain && ownMain === main
+  const scope: SearchScope = canKeep ? (pickedScope ?? 'any') : 'any'
+
+  /** The builds shown, when they are for the rotation as it is written now */
+  const current =
+    base?.rotationKey &&
+    base.rotationKey === playedRotationKey(text, opener, tabTiming, frameData)
+      ? base
+      : undefined
+  /** The last run's builds, when they are for the rotation written */
+  const source = useMemo(() => {
+    const args = { database, gender, teamId, names, saved }
+    if (current?.tab === 'kqm')
+      return kqmSearchSource({
+        ...args,
+        teamOpt: current.teamOpt,
+        result: current.result,
+      })
+    if (current?.tab === 'team')
+      return teamSearchSource({
+        ...args,
+        teamOpt: current.teamOpt,
+        liveTeamOpt: teamOpt,
+        result: current.result,
+      })
+    return undefined
+  }, [current, teamOpt, database, gender, teamId, names, saved])
+  // (what Energy Recharge costs the builds takes a long step: worked out while the dialog waits,
+  // not after Search; kept with the result)
+  useEffect(() => {
+    if (!source || typeof window === 'undefined') return undefined
+    const work = () => void source.prices(yieldToPage).catch(() => undefined)
+    if (!window.requestIdleCallback) {
+      const id = window.setTimeout(work, 500)
+      return () => clearTimeout(id)
+    }
+    const id = window.requestIdleCallback(work, { timeout: 2000 })
+    return () => window.cancelIdleCallback(id)
+  }, [source])
+
+  const cancel = useCallback(() => {
+    if (memory.token) memory.token.cancelled = true
+  }, [memory])
+  useEffect(() => cancel, [cancel])
+  const stop = useCallback(() => {
+    const { token, values } = memory
+    const isTrying =
+      values.stage?.phase === 'search' || values.stage?.phase === 'starting'
+    if (!token || token.stopped || !isTrying) return cancel()
+    token.stopped = true
+    setStage({ phase: 'finishing' })
+  }, [memory, cancel, setStage])
+
+  /** What a search would start from now */
+  const fromNow = (): SearchFrom => ({
+    seed: text,
+    opener: opener.trim(),
+    settings: searchSettingsKey(database, teamId, tab, saved),
+    counted,
+    builds: base ? searchBuildsKey(base) : '',
+  })
+
+  const start = () => {
+    cancel()
+    const token = { stopped: false, cancelled: false }
+    memory.token = token
+    memory.from = fromNow()
+    /**
+     * (one that a later search replaced says nothing more; what one says never holds up what is
+     * pressed or typed meanwhile)
+     */
+    const live =
+      <T extends unknown[]>(tell: (...args: T) => void) =>
+      (...args: T) => {
+        if (memory.token === token) startTransition(() => tell(...args))
+      }
+    setView(undefined)
+    setEnded(undefined)
+    setError(undefined)
+    setStage(undefined)
+    setRecent([])
+    const longest = scope === 'yours' ? undefined : length || undefined
+    setSearched({ main, scope, longest, saved })
+    setRun({ start: Date.now() })
+    setRunning(true)
+    keepBuilds(memory)
+    const endRun = countRun('rotation-search')
+    startRotationSearch({
+      database,
+      gender,
+      tab,
+      teamId,
+      names,
+      teamOpt,
+      text,
+      counted,
+      saved,
+      maxWorkers,
+      attackStates: () => attackStates?.current ?? undefined,
+      rankingBonusStats: () => rankingBonusStats?.current ?? undefined,
+      fight: fight?.current ?? undefined,
+      main,
+      only: scope === 'yours' ? kinds : undefined,
+      longest,
+      source,
+      buildSeconds: current?.seconds,
+      seconds: budget,
+      isStopped: () => token.stopped,
+      isCancelled: () => token.cancelled,
+      // (told to stop, it only finishes)
+      onStage: live((next) => {
+        if (!token.stopped) setStage(next)
+      }),
+      onStarted: live(() => setRun({ start: Date.now(), budget })),
+      onView: live(setView),
+      onTried: live(setRecent),
+    })
+      .then(
+        live(({ ended, ...found }) => {
+          endRun(ended === 'cancelled' ? 'stopped' : 'done')
+          setView(found)
+          setEnded(ended)
+        })
+      )
+      .catch(
+        live((e: unknown) => {
+          const isKnown = e instanceof NoFirstBuilds
+          if (!isKnown && token.cancelled) return
+          const failure = isKnown ? e.failure : loggedFailure(e)
+          endRun('failed', whyOf(failure))
+          setError(failure)
+        })
+      )
+      .finally(() => endRun('stopped'))
+      .finally(
+        live(() => {
+          setRun((r) => r && { ...r, end: Date.now() })
+          setRunning(false)
+          setStage(undefined)
+          setRecent([])
+        })
+      )
+  }
+
+  const inUse = useCallback(
+    (r: RotationPlayed) => {
+      const own = r.opener?.text ?? ''
+      return (
+        r.text === text &&
+        own === opener.trim() &&
+        (!own || !!r.opener?.counted === counted)
+      )
+    },
+    [text, opener, counted]
+  )
+
+  // (a search kept from before the tab changed: shown, and said to be from before)
+  const { from } = memory
+  let stale: StaleReason | undefined
+  if (run && !running && from) {
+    const now = fromNow()
+    if (from.settings !== now.settings || from.counted !== now.counted)
+      stale = 'settings'
+    else if (from.seed !== now.seed || from.opener !== now.opener)
+      stale = view?.found.some(inUse) ? 'used' : 'rotation'
+    else if (from.builds !== now.builds) stale = 'builds'
+  }
+  const staleFrom = useMemo(
+    () =>
+      stale === 'rotation' && from?.seed.trim()
+        ? rotationWords(from.seed, names)
+        : undefined,
+    [stale, from, names]
+  )
+  const isOther = stale === 'settings'
+  const usedOf = useCallback(
+    (rotation: FoundRotation): UsedRotation => ({
+      rotation,
+      saved: isOther || !searched ? saved : searched.saved,
+      withBuilds: !!rotation.run && !isOther,
+    }),
+    [isOther, searched, saved]
+  )
+
+  const setBudget = useCallback((seconds: number) => {
+    lastBudget = seconds as (typeof BUDGETS)[number]
+    setBudgetNow(lastBudget)
+  }, [])
+  const setLength = useCallback((seconds: number) => {
+    lastLongest = seconds as (typeof LENGTHS)[number]
+    setLengthNow(lastLongest)
+  }, [])
+  const setKinds = useCallback((next: RotationEditKinds) => {
+    lastKinds = next
+    setKindsNow(next)
+  }, [])
+  const setCounted = (isCounted: boolean) =>
+    hasOpener
+      ? onTiming(withOpenerCounted(tabTiming, isCounted))
+      : setCountsFirst(isCounted)
+  // (the settings column stays put while a search reports progress)
+  const latest = useRef({ start, onTiming, setCounted })
+  latest.current = { start, onTiming, setCounted }
+  return {
+    settings: {
+      main,
+      scope,
+      canKeep,
+      timing: tabTiming,
+      counted,
+      budget,
+      length,
+      kinds,
+    },
+    setMain,
+    setScope,
+    /** Counts and plays rotations otherwise, in the tab too */
+    setTiming: useCallback(
+      (next: RotationTimingSettings) => latest.current.onTiming(next),
+      []
+    ),
+    setCounted: useCallback(
+      (isCounted: boolean) => latest.current.setCounted(isCounted),
+      []
+    ),
+    setBudget,
+    setLength,
+    setKinds,
+    start: useCallback(() => latest.current.start(), []),
+    /**
+     * Stops the search once the best one's builds are found; again, or with nothing tried yet, at
+     * once
+     */
+    stop,
+    /** Stops it at once */
+    cancel,
+    source,
+    /** Energy Recharge requirements are typed in: what a rotation needs is not priced */
+    manualEr: team
+      ? teamOpt.energySource === 'manual'
+      : teamOpt.kqm?.energySource !== 'calculator',
+    opener,
+    /** How the tab's fight begins */
+    fightStart: startOf,
+    run,
+    running: !!running,
+    stage,
+    recent,
+    view,
+    ended,
+    error,
+    searched,
+    stale,
+    staleFrom,
+    /** Whether the tab has a rotation now, its first rotation too */
+    inUse,
+    usedOf,
+  }
+}

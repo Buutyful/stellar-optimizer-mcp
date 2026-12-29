@@ -1,17 +1,18 @@
-import { evalIfFunc, valueString } from '@genshin-optimizer/common/util'
+import { evalIfFunc, figureText } from '@genshin-optimizer/common/util'
 import type { KqmResult } from '@genshin-optimizer/engine/optimizers/kqm'
 import type { BuffRef, TeamDataOverrides } from '@genshin-optimizer/engine/team'
 import {
   buffRefKey,
   getTeamDataWith,
   teamConditionals,
-  teamOptBonusStats,
+  teamOptExtraBuffs,
   teamOptMembers,
   teamRuleConditionals,
 } from '@genshin-optimizer/engine/team'
 import type {
   ArtifactSetKey,
   CharacterKey,
+  GenderKey,
   WeaponKey,
 } from '@genshin-optimizer/gi/consts'
 import { allArtifactSetKeys, allWeaponKeys } from '@genshin-optimizer/gi/consts'
@@ -23,27 +24,28 @@ import type {
 import { useDatabase, useDBMeta } from '@genshin-optimizer/gi/db-ui'
 import type {
   CharacterSheet,
-  DocumentConditional,
-  DocumentSection,
   IFieldDisplay,
 } from '@genshin-optimizer/gi/sheets'
 import {
-  getArtSheet,
   getMoonsignSheet,
-  getWeaponSheet,
   hexereiSheet,
-  MoonsignConditionalSection,
   reactionConditionals,
-  resonanceSheets,
 } from '@genshin-optimizer/gi/sheets'
-import { getCharStat } from '@genshin-optimizer/gi/stats'
 import type { TeamData } from '@genshin-optimizer/gi/ui'
 import { resolveInfo } from '@genshin-optimizer/gi/ui'
 import type { UIData } from '@genshin-optimizer/gi/uidata'
 import { uiDataForTeam } from '@genshin-optimizer/gi/uidata'
-import { input } from '@genshin-optimizer/gi/wr'
 import type { ReactNode } from 'react'
 import { useEffect, useMemo, useState } from 'react'
+import type { SheetSection } from '../Buffs/sections'
+import {
+  kitSections,
+  resonanceSections,
+  setSections,
+  sheetSections,
+  weaponSections,
+} from '../Buffs/sections'
+import { givesTeam, isConditional, linkedFields } from './sheetLinks'
 import { useTeamOpt } from './useTeamOpt'
 
 /** A conditional that is on in the team, as Team Optimize lists it */
@@ -111,43 +113,21 @@ export function clearToAuto(database: ArtCharDatabase, buff: TeamBuff) {
 const samePath = (a: readonly string[], b: readonly string[]) =>
   a.length === b.length && a.every((x, i) => x === b[i])
 
-function isConditional(
-  section: DocumentSection
-): section is DocumentConditional {
-  return 'states' in section && !!section.states
-}
-
-/** A sheet section, and whether it is in use now (its weapon or set equipped, its resonance active) */
-interface SectionEntry {
-  section: DocumentSection
-  inUse?: { reason: 'gear' | 'hidden'; test: (data: UIData) => boolean }
-  /** A character's: the talent it is in */
-  talent?: string
-}
-
-const entries = (
-  sections: readonly DocumentSection[],
-  inUse?: SectionEntry['inUse'],
-  talent?: string
-): SectionEntry[] => sections.map((section) => ({ section, inUse, talent }))
-
 /** The sections that may define the conditional at `ref` */
 function sectionsFor(
   ref: BuffRef,
   teamData: TeamData
-): { sections: SectionEntry[]; uiData?: UIData } {
+): { sections: SheetSection[]; uiData?: UIData } {
   const [sheetKey] = ref.path
   if (ref.owner === 'team') {
     const uiData = Object.values(teamData)[0]?.target
     if (sheetKey === 'reaction')
-      return { sections: entries(reactionConditionals), uiData }
+      return { sections: sheetSections(reactionConditionals), uiData }
     return {
       sections: [
-        ...resonanceSheets.flatMap((r) =>
-          entries(r.sections, { reason: 'hidden', test: r.canShow })
-        ),
-        ...entries(hexereiSheet.sections),
-        ...entries(getMoonsignSheet(uiData).sections),
+        ...resonanceSections(),
+        ...sheetSections(hexereiSheet.sections),
+        ...sheetSections(getMoonsignSheet(uiData).sections),
       ],
       uiData,
     }
@@ -155,50 +135,22 @@ function sectionsFor(
   const bundle = teamData[ref.owner]
   if (!bundle) return { sections: [] }
   const uiData = bundle.target
-  if (allArtifactSetKeys.includes(sheetKey as ArtifactSetKey)) {
-    const setKey = sheetKey as ArtifactSetKey
-    const sheet = getArtSheet(setKey)
-    return {
-      sections: ([1, 2, 4] as const).flatMap((pieces) =>
-        entries(sheet.setEffectDocument(pieces) ?? [], {
-          reason: 'gear',
-          test: (data) => (data.get(input.artSet[setKey]).value ?? 0) >= pieces,
-        })
-      ),
-      uiData,
-    }
-  }
+  if (allArtifactSetKeys.includes(sheetKey as ArtifactSetKey))
+    return { sections: setSections(sheetKey as ArtifactSetKey), uiData }
   if (allWeaponKeys.includes(sheetKey as WeaponKey))
-    return {
-      sections: entries(getWeaponSheet(sheetKey as WeaponKey).document, {
-        reason: 'gear',
-        test: (data) => data.get(input.weapon.key).value === sheetKey,
-      }),
-      uiData,
-    }
-  const characterSheet = bundle.characterSheet as CharacterSheet
-  const characterKey = ref.owner as CharacterKey
+    return { sections: weaponSections(sheetKey as WeaponKey), uiData }
   return {
-    sections: [
-      // as in Team settings: Nod-Krai characters have no such section
-      ...(getCharStat(characterKey).region === 'nodKrai'
-        ? []
-        : entries(
-            [MoonsignConditionalSection(characterKey, characterSheet)],
-            undefined,
-            'moonsign'
-          )),
-      ...Object.entries(characterSheet.talent).flatMap(([talent, t]) =>
-        entries(t?.sections ?? [], undefined, talent)
-      ),
-    ],
+    sections: kitSections(
+      ref.owner as CharacterKey,
+      bundle.characterSheet as CharacterSheet
+    ),
     uiData,
   }
 }
 
 /** Why the conditional of `entry` does nothing now (undefined: it may do something) */
 function inactiveIn(
-  { section, inUse }: SectionEntry,
+  { section, inUse }: SheetSection,
   uiData: UIData | undefined
 ): TeamBuff['inactive'] {
   if (!uiData) return undefined
@@ -214,10 +166,14 @@ function inactiveIn(
 
 /**
  * Switches the rotation sets for itself that stand for a sheet conditional in one of its states:
- * the timeline names and describes them as that one
+ * the timeline names and describes them as that one. `replaces`: the sheet's switches it stands
+ * in for, which the rotation turns off on every hit it plays (not listed beside it)
  */
 const SHOWN_AS: Partial<
-  Record<string, { path: readonly string[]; value: string }>
+  Record<
+    string,
+    { path: readonly string[]; value: string; replaces?: readonly string[] }
+  >
 > = {
   // the member Bennett's field reached at its last tick: his "active character in the field"
   'Bennett.fieldRecipient': {
@@ -228,6 +184,22 @@ const SHOWN_AS: Partial<
     path: ['Cyno', 'c1Together'],
     value: 'on',
   },
+  // the hit spent a Lead Vocal or Chorus stack (the same effects)
+  'Vodyanitsa.a4Hit': {
+    path: ['Vodyanitsa', 'a4LeadVocal'],
+    value: 'on',
+    replaces: ['Vodyanitsa.a4LeadVocal', 'Vodyanitsa.a4Chorus'],
+  },
+}
+
+/** `buffs` without the sheet switches a timed buff among them stands in for */
+export function withoutStoodIn<T extends Pick<TeamBuff, 'ref'>>(buffs: T[]) {
+  const replaced = new Set(
+    buffs.flatMap((b) => SHOWN_AS[b.ref.path.join('.')]?.replaces ?? [])
+  )
+  return replaced.size
+    ? buffs.filter((b) => !replaced.has(b.ref.path.join('.')))
+    : buffs
 }
 
 /** `describe` for a buff the simulation timed: its own switches as the conditional they stand for */
@@ -289,7 +261,9 @@ function describeFromSheets(
     const header = {
       title: section.header?.title,
       icon: uiData ? evalIfFunc(section.header?.icon, uiData) : undefined,
-      teamBuff: !!section.teamBuff,
+      teamBuff:
+        !!section.teamBuff ||
+        (!!uiData && givesTeam(sections, ref.path, uiData)),
       ...(inactive ? { inactive } : {}),
       ...(entry.talent ? { talent: entry.talent } : {}),
     }
@@ -303,6 +277,7 @@ function describeFromSheets(
         name: state.name ?? key,
       }))
       const stateName = all.find((s) => s.value === value)?.name
+      const linked = linkedFields(sections, ref.path)
       return {
         ...header,
         // a toggle's state ("on") says nothing: only states of a choice are named
@@ -317,7 +292,10 @@ function describeFromSheets(
         label: section.name,
         ...(all.length > 1 ? { states: all } : {}),
         fields: Object.fromEntries(
-          entries.map(([key, state]) => [key, state.fields ?? []])
+          entries.map(([key, state]) => [
+            key,
+            [...(state.fields ?? []), ...linked],
+          ])
         ),
       }
     }
@@ -335,7 +313,12 @@ function describeFromSheets(
         return {
           ...header,
           name: state.name,
-          fields: { [value]: state.fields ?? [] },
+          fields: {
+            [value]: [
+              ...(state.fields ?? []),
+              ...linkedFields(sections, ref.path),
+            ],
+          },
         }
   }
   // not found in the sheets (e.g. a leftover of a sheet that changed): its path is all there is
@@ -460,26 +443,35 @@ export function useTeamOptBuffs(
   attacks: Partial<Record<CharacterKey, readonly TeamOptAttack[]>>
 ): TeamBuff[] {
   const buffs = useTeamBuffs(teamId, teamData)
-  return useMemo(() => {
-    if (!teamData) return buffs
-    const known = new Set(buffs.map((b) => b.key))
-    const timed = new Map<string, TeamBuff>()
-    for (const list of Object.values(attacks))
-      for (const attack of list ?? [])
-        for (const { owner, path, value } of attack.states ?? []) {
-          const ref = { owner, path }
-          const key = buffRefKey(ref)
-          if (known.has(key) || timed.has(key)) continue
-          timed.set(key, {
-            ref,
-            key,
-            value,
-            fromRotation: true,
-            ...describeTimed(ref, value, teamData),
-          })
-        }
-    return timed.size ? [...buffs, ...timed.values()] : buffs
-  }, [buffs, attacks, teamData])
+  return useMemo(
+    () => (teamData ? withTimedBuffs(buffs, attacks, teamData) : buffs),
+    [buffs, attacks, teamData]
+  )
+}
+
+/** The team's switches (`buffs`), and the ones `attacks`' rotation turns on for some hits */
+export function withTimedBuffs(
+  buffs: TeamBuff[],
+  attacks: Partial<Record<CharacterKey, readonly TeamOptAttack[]>>,
+  teamData: TeamData
+): TeamBuff[] {
+  const known = new Set(buffs.map((b) => b.key))
+  const timed = new Map<string, TeamBuff>()
+  for (const list of Object.values(attacks))
+    for (const attack of list ?? [])
+      for (const { owner, path, value } of attack.states ?? []) {
+        const ref = { owner, path }
+        const key = buffRefKey(ref)
+        if (known.has(key) || timed.has(key)) continue
+        timed.set(key, {
+          ref,
+          key,
+          value,
+          fromRotation: true,
+          ...describeTimed(ref, value, teamData),
+        })
+      }
+  return timed.size ? withoutStoodIn([...buffs, ...timed.values()]) : buffs
 }
 
 /** One thing a buff gives, as its sheet shows it: a stat and its value, or a line of text */
@@ -493,6 +485,8 @@ export interface BuffEffect {
   variant?: string
   /** The stat's key ("atk", "electro_enemyRes_"): its short name */
   stat?: string
+  /** Not counted: a teammate gives the same, and it doesn't stack */
+  struck?: boolean
 }
 
 /** "90.0%" → "90%", "12.50" → "12.5": the value as the sheet gives it, without trailing zeros */
@@ -528,9 +522,8 @@ export function buffEffects(
           !Number.isFinite(calc.value)
         )
           return
-        const { name, unit, fixed, variant, textSuffix, multi } = resolveInfo(
-          calc.info
-        )
+        const { name, unit, fixed, variant, textSuffix, multi, strikethrough } =
+          resolveInfo(calc.info)
         if (!name) return
         values.push({
           key,
@@ -541,9 +534,10 @@ export function buffEffects(
           ) : (
             name
           ),
-          value: `${multi ? `${multi}×` : ''}${tidy(valueString(calc.value, unit, fixed))}`,
+          value: `${multi ? `${multi}×` : ''}${tidy(figureText(calc.value, unit, fixed))}`,
           variant: variant && variant !== 'invalid' ? variant : undefined,
           stat: calc.info.path,
+          struck: strikethrough,
         })
       } else if (field.text) {
         const value = evalIfFunc(field.value, data)
@@ -592,11 +586,13 @@ export function useAttackTeamData(
     const frame = requestAnimationFrame(() => {
       timer = setTimeout(() => {
         const keys = teamOptMembers(database, teamId).map((m) => m.characterKey)
+        const extra = teamOptExtraBuffs(teamOpt, keys)
         const data = getTeamDataWith(database, teamId, {
           ...overrides,
           states: attack.states ?? [],
           mainStatAssumptionLevel,
-          bonusStats: overrides?.bonusStats ?? teamOptBonusStats(teamOpt, keys),
+          bonusStats: overrides?.bonusStats ?? extra.bonusStats,
+          ownBonusStats: overrides?.ownBonusStats ?? extra.ownBonusStats,
         })
         if (!data) return
         const onFieldNow = data[active] ? active : keys[0]
@@ -618,11 +614,88 @@ export function useAttackTeamData(
     active,
     mainStatAssumptionLevel,
     teamOpt.bonusStats,
+    teamOpt.extraBuffsOff,
     version,
     overrides,
     enabled,
   ])
   return enabled ? teamData : undefined
+}
+
+/** The members' sheets (`teamData`'s) with the calculation data of other builds (`overrides`) */
+function buildsTeamData(
+  database: ArtCharDatabase,
+  teamId: string,
+  gender: GenderKey,
+  teamData: TeamData,
+  overrides: TeamDataOverrides
+): TeamData | undefined {
+  const data = getTeamDataWith(database, teamId, overrides)
+  if (!data) return undefined
+  const keys = Object.keys(data) as CharacterKey[]
+  if (!keys.length) return undefined
+  const ui = uiDataForTeam(data, gender, keys[0])
+  return Object.fromEntries(
+    keys.flatMap((ck) => {
+      const bundle = teamData[ck]
+      const target = ui[ck]?.target
+      return bundle && target ? [[ck, { ...bundle, target }]] : []
+    })
+  )
+}
+
+/**
+ * Team optimize's buffs for a result's builds (`overrides`: their artifacts and weapons), as
+ * `useTeamOptBuffs` lists them for the members' own: the weapons and sets those builds hold are
+ * the ones in use, and `attacks` (the result's, as the run played them) the timed states
+ */
+export function teamOptResultBuffs(
+  database: ArtCharDatabase,
+  teamId: string,
+  gender: GenderKey,
+  teamData: TeamData,
+  overrides: TeamDataOverrides,
+  attacks: Partial<Record<CharacterKey, readonly TeamOptAttack[]>>
+): TeamBuff[] | undefined {
+  const resultData = buildsTeamData(
+    database,
+    teamId,
+    gender,
+    teamData,
+    overrides
+  )
+  return (
+    resultData &&
+    withTimedBuffs(
+      teamBuffsOf(database, teamId, resultData),
+      attacks,
+      resultData
+    )
+  )
+}
+
+export function useTeamOptResultBuffs(
+  teamId: string,
+  teamData: TeamData | undefined,
+  overrides: TeamDataOverrides | undefined,
+  attacks: Partial<Record<CharacterKey, readonly TeamOptAttack[]>>
+): TeamBuff[] | undefined {
+  const database = useDatabase()
+  const { gender } = useDBMeta()
+  return useMemo(
+    () =>
+      teamData && overrides
+        ? teamOptResultBuffs(
+            database,
+            teamId,
+            gender,
+            teamData,
+            overrides,
+            attacks
+          )
+        : undefined,
+    [database, teamId, gender, teamData, overrides, attacks]
+  )
 }
 
 /**
@@ -641,19 +714,14 @@ export function useKqmTeamBuffs(
   const { gender } = useDBMeta()
   return useMemo(() => {
     if (!teamData || !overrides || !result) return []
-    const data = getTeamDataWith(database, teamId, overrides)
-    if (!data) return []
-    const keys = Object.keys(data) as CharacterKey[]
-    if (!keys.length) return []
-    const ui = uiDataForTeam(data, gender, keys[0])
-    // (the sheets are the members'; the calculation data the builds')
-    const kqmData: TeamData = Object.fromEntries(
-      keys.flatMap((ck) => {
-        const bundle = teamData[ck]
-        const target = ui[ck]?.target
-        return bundle && target ? [[ck, { ...bundle, target }]] : []
-      })
+    const kqmData = buildsTeamData(
+      database,
+      teamId,
+      gender,
+      teamData,
+      overrides
     )
+    if (!kqmData) return []
     const refs = new Map<string, { ref: BuffRef; value: string }>()
     const add = (ref: BuffRef, value: string) => {
       const key = buffRefKey(ref)
@@ -685,17 +753,19 @@ export function useKqmTeamBuffs(
       for (const attack of attacks ?? [])
         for (const { owner, path, value } of attack.states ?? [])
           add({ owner, path }, value)
-    return [...refs.values()]
-      .map(({ ref, value }) => ({
-        ref,
-        key: buffRefKey(ref),
-        value,
-        ...describe(ref, value, kqmData),
-      }))
-      .filter(
-        (buff) =>
-          buff.inactive !== 'gear' && kqmBuildHas(result.builds, buff.ref)
-      )
+    return withoutStoodIn(
+      [...refs.values()]
+        .map(({ ref, value }) => ({
+          ref,
+          key: buffRefKey(ref),
+          value,
+          ...describeTimed(ref, value, kqmData),
+        }))
+        .filter(
+          (buff) =>
+            buff.inactive !== 'gear' && kqmBuildHas(result.builds, buff.ref)
+        )
+    )
   }, [database, gender, teamId, teamData, overrides, result])
 }
 

@@ -1,9 +1,11 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import { getCharStat } from '@genshin-optimizer/gi/stats'
+import type { CoreReach } from './coreReach'
 import { icdTracker } from './reactionIcd'
 import type { Attack, Mod, ReactionOptions } from './reactionTables'
 import {
   FRZ_DECAY_CAP,
+  FRZ_DELTA,
   INNATE_DURABILITY,
   MOD_ELEMENT,
   MODS,
@@ -19,6 +21,8 @@ export interface Core {
   owner: CharacterKey
   born: number
   alive: boolean
+  /** The largest `coreReach` of the attacks that have missed it, by their side */
+  missedBy: Record<CoreReach['side'], number>
 }
 
 export function createReactionCore({
@@ -49,8 +53,12 @@ export function createReactionCore({
     number
   >
   decay.frozen = FRZ_DECAY_CAP
-  // (a loop, not Math.max over a spread: this runs on every aura check of every hit)
-  const memberAura = (m: Mod) => {
+  /** The highest of the members' gauges of each, kept as they change: read every frame */
+  const highest = Object.fromEntries(MODS.map((m) => [m, 0])) as Record<
+    Mod,
+    number
+  >
+  const highestOf = (m: Mod) => {
     let most = 0
     for (const v of dur[m].values()) {
       if (v > most) most = v
@@ -58,6 +66,7 @@ export function createReactionCore({
     }
     return most
   }
+  const memberAura = (m: Mod) => highest[m]
   /**
    * An aura on the enemy: the members' gauges of it, or its own element whatever they are (theirs
    * still attach and decay as gcsim's do, for who contributes to a reaction)
@@ -70,14 +79,20 @@ export function createReactionCore({
     Object.fromEntries(
       MODS.filter((m) => aura(m) > ZERO).map((m) => [m, aura(m)])
     )
-  const set = (m: Mod, d: number, src: CharacterKey) => dur[m].set(src, d)
+  const set = (m: Mod, d: number, src: CharacterKey) => {
+    dur[m].set(src, d)
+    highest[m] = highestOf(m)
+  }
   const add = (m: Mod, d: number, src: CharacterKey) =>
-    dur[m].set(src, (dur[m].get(src) ?? 0) + d)
+    set(m, (dur[m].get(src) ?? 0) + d, src)
   const reduceMod = (m: Mod, amt: number) => {
-    for (const [k, v] of dur[m]) dur[m].set(k, v - Math.min(amt, v))
+    if (highest[m] === 0) return
+    for (const [k, v] of dur[m]) if (v) dur[m].set(k, v - Math.min(amt, v))
+    highest[m] = highestOf(m)
   }
   const removeMod = (m: Mod) => {
     dur[m].clear()
+    highest[m] = 0
     decay[m] = 0
   }
   /** Reduce the auras of an element by `d·factor` at most; what it used, in the attack's units */
@@ -269,6 +284,65 @@ export function createReactionCore({
     )[a.element]
     if (m) attachNormal(m, a.dur, a.hit.characterKey)
   }
+  /** Read-only check whether an enemy aura is present `dt` frames ahead, without mutating gauges */
+  const peekAura = (
+    element: string,
+    dt: number,
+    hitlag: number,
+    burningActive: boolean
+  ): boolean => {
+    if (element === innateAura) return true
+    const steps = Math.max(0, Math.min(7200, dt - hitlag))
+    const left = (m: Mod): boolean => {
+      if (m === 'frozen') {
+        let f = memberAura('frozen')
+        let r = decay.frozen
+        for (let k = 0; k < steps && f > ZERO; k++) {
+          r += FRZ_DELTA
+          f -= r
+        }
+        return f > ZERO
+      }
+      if (m === 'burning')
+        return (
+          aura('burning') > ZERO &&
+          (!burningActive ||
+            memberAura('burningFuel') - decay.burningFuel * steps > ZERO)
+        )
+      if (m === 'dendro' || m === 'quicken') {
+        const a = memberAura(m)
+        if (a <= ZERO) return false
+        const fuel = memberAura('burningFuel')
+        if (fuel > ZERO) {
+          if (burningActive && fuel - decay.burningFuel * steps <= ZERO)
+            return false
+          const rate =
+            m === 'dendro'
+              ? Math.max(decay.burningFuel, decay[m] * 2)
+              : decay.burningFuel
+          return a - rate * steps > ZERO
+        }
+        return a - decay[m] * steps > ZERO
+      }
+      const a = memberAura(m)
+      return a > ZERO && a - decay[m] * steps > ZERO
+    }
+    switch (element) {
+      case 'pyro':
+        return left('pyro') || left('burning')
+      case 'dendro':
+        return left('dendro') || left('burningFuel')
+      case 'hydro':
+      case 'electro':
+      case 'cryo':
+      case 'quicken':
+      case 'frozen':
+      case 'burning':
+        return left(element)
+      default:
+        return false
+    }
+  }
 
   return {
     lunarCharged,
@@ -307,6 +381,7 @@ export function createReactionCore({
     trySpread,
     blunt,
     attachOrRefill,
+    peekAura,
   }
 }
 

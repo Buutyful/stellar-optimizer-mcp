@@ -5,6 +5,7 @@ import type { IGO } from '../exim'
 import van from '../Van_2025-07-16_19-59-13.json'
 import type { TeamOpt } from './TeamOpt'
 import { initTeamOpt } from './TeamOpt'
+import { unpackTeamAttacks } from './teamExportPack'
 import { validateTeamOpt, validateTeamOptFrom } from './teamOptSchema'
 
 /** A team's fields (`id` is the cache's), as before Team Optimize */
@@ -33,6 +34,20 @@ describe('team.teamOpt (Team Optimize settings)', () => {
         validateTeamOpt({ ...initTeamOpt(), excludedLocations: [] })!
     ).toBe(false)
     expect('excludedLocations' in validateTeamOpt(initTeamOpt())!).toBe(false)
+  })
+
+  it('keeps the Extra buffs switch off, on each tab, and drops anything but true or false', () => {
+    const result = validateTeamOpt({
+      ...initTeamOpt(),
+      extraBuffsOff: true,
+      kqm: { ...initTeamOpt().kqm, extraBuffsOff: true },
+    })!
+    expect(result.extraBuffsOff).toBe(true)
+    expect(result.kqm?.extraBuffsOff).toBe(true)
+    expect(
+      'extraBuffsOff' in
+        validateTeamOpt({ ...initTeamOpt(), extraBuffsOff: 'yes' as never })!
+    ).toBe(false)
   })
 
   it('is not added to teams without it (GOOD import)', () => {
@@ -518,6 +533,7 @@ describe('team.teamOpt (Team Optimize settings)', () => {
                 },
               ],
               cadence: { KamisatoAyaka: 2 },
+              particleTravel: { KamisatoAyaka: 77 },
             },
           },
           rotationTime: 20,
@@ -768,6 +784,7 @@ describe('team.teamOpt (Team Optimize settings)', () => {
       assumeMaxMain: true,
       optimizeWeapons: true,
       shareWeapons: true,
+      excludedArtsOff: true,
       excludedWeapons: ['weapon_9'],
       weaponEnergy: { weapon_1: { Shenhe: 20, KamisatoAyaka: 12.5 } },
       onField: 'Shenhe',
@@ -796,10 +813,14 @@ describe('team.teamOpt (Team Optimize settings)', () => {
     )
     const again = second.exportGOOD()
     expect(again['teams']).toEqual(exported['teams'])
-    const roundTripped = (again['teams'] as { teamOpt?: TeamOpt }[]).find(
-      (t) => t.teamOpt
-    )?.teamOpt
-    expect(roundTripped).toEqual(teamOpt)
+    expect(second.teams.get(teamId)!.teamOpt).toEqual(teamOpt)
+    // (the export holds the attack lists packed beside the settings: the same once unpacked)
+    const team = (exported['teams'] as { id: string }[]).find(
+      (t) => t.id === teamId
+    )
+    expect(unpackTeamAttacks(team) as { teamOpt?: TeamOpt }).toMatchObject({
+      teamOpt,
+    })
   })
 
   it('keeps a team build count of 2 to 5 only (absent: 1, never stored)', () => {
@@ -813,6 +834,16 @@ describe('team.teamOpt (Team Optimize settings)', () => {
     ] as const)
       expect(validateTeamOpt({ ...initTeamOpt(), topN })?.topN).toBe(kept)
     expect('topN' in validateTeamOpt(initTeamOpt())!).toBe(false)
+  })
+
+  it('drops the quick or full search older data picks: there is one now', () => {
+    expect(validateTeamOpt({ ...initTeamOpt(), fullSearch: true })).toEqual(
+      validateTeamOpt(initTeamOpt())
+    )
+    const kqm = { refinement5: 1, refinement4: 5 }
+    expect(validateTeamOpt({ kqm: { ...kqm, fullSearch: true } })).toEqual(
+      validateTeamOpt({ kqm })
+    )
   })
 
   it('loads a save from before the newer settings', () => {
@@ -1005,5 +1036,58 @@ describe('validateTeamOptFrom (a team write over its saved settings)', () => {
     expect(validateTeamOptFrom(structuredClone(saved), saved)).toBe(saved)
     expect(validateTeamOptFrom(saved, saved)).toBe(saved)
     expect(validateTeamOptFrom(undefined, saved)).toBeUndefined()
+  })
+
+  it('preserves statSnapshots key order and rejects undefined reactionContributorStates values', () => {
+    const parsed = validateTeamOpt({
+      attacks: {
+        Bennett: [
+          {
+            path: ['burst', 'dmg'],
+            hits: 1,
+            hitMode: 'avgHit',
+            statSnapshots: [
+              {
+                stat: 'atk',
+                characterKey: 'Bennett',
+                recipient: 'KamisatoAyaka',
+                path: ['burst', 'atk'],
+                level: 'total',
+                buff: { owner: 'Bennett', path: ['burst'] },
+                onField: 'Bennett',
+                states: [{ owner: 'Bennett', path: ['burst'], value: 'on' }],
+              },
+            ],
+            reactionContributorStates: {
+              Bennett: undefined,
+            },
+          },
+        ],
+      },
+    })
+    const attack = parsed?.attacks?.Bennett?.[0]
+    expect(attack).toBeDefined()
+    expect(Object.keys(attack!.statSnapshots![0])).toEqual([
+      'stat',
+      'characterKey',
+      'recipient',
+      'path',
+      'level',
+      'buff',
+      'onField',
+      'states',
+    ])
+    expect(attack!.reactionContributorStates).toBeUndefined()
+  })
+
+  it('TeamDataManager.validate does not mutate a frozen enemyOverride input', () => {
+    const database = new ArtCharDatabase(1, new SandboxStorage())
+    const frozenEnemy = Object.freeze({ enemyLevel: 95 })
+    const id = database.teams.new({
+      name: 'Frozen Enemy',
+      enemyOverride: frozenEnemy,
+    })
+    expect(database.teams.get(id)?.enemyOverride.enemyLevel).toBe(95)
+    expect(frozenEnemy).toEqual({ enemyLevel: 95 })
   })
 })

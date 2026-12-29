@@ -22,6 +22,8 @@ import type { TFunction } from 'i18next'
 import type { ReactElement } from 'react'
 import { Fragment } from 'react'
 import { useTranslation } from 'react-i18next'
+import { betaFightText } from './betaFightText'
+import { formatDuration } from './fightTime'
 import {
   StygianResSummary,
   stygianBossName,
@@ -56,13 +58,21 @@ const enemyValues = (e: Team['enemyOverride']) => [
 export const sameEnemy = (a: Team['enemyOverride'], b: Team['enemyOverride']) =>
   enemyValues(a).every((v, i) => v === enemyValues(b)[i])
 /**
+ * What a run depends on of its enemy, as text: the damage it takes, whether it can be frozen, and
+ * its innate aura
+ */
+export const runEnemyKey = (enemy: RunEnemy) =>
+  JSON.stringify([
+    ...enemyValues(enemy.enemyOverride),
+    enemyFreezeImmune(enemy),
+    enemy.innateAura ?? null,
+  ])
+/**
  * Whether a run's enemy is the one now: the same damage taken, frozen or not alike, and the same
  * innate aura
  */
 export const sameRunEnemy = (a: RunEnemy, b: RunEnemy) =>
-  sameEnemy(a.enemyOverride, b.enemyOverride) &&
-  enemyFreezeImmune(a) === enemyFreezeImmune(b) &&
-  a.innateAura === b.innateAura
+  runEnemyKey(a) === runEnemyKey(b)
 
 /** A summary's parts with "·" between them */
 const dotted = (parts: ReactElement[]) =>
@@ -304,43 +314,15 @@ const compact = (digits: number) =>
     maximumSignificantDigits: digits,
   })
 
-/** A fight's length: 4:33 (an hour or more: 1:02:05) */
-export function formatFightTime(seconds: number) {
-  if (!Number.isFinite(seconds) || seconds < 0) return '–'
-  const total = Math.round(seconds)
-  const pad = (n: number) => String(n).padStart(2, '0')
-  const h = Math.floor(total / 3600)
-  const m = Math.floor((total % 3600) / 60)
-  const s = total % 60
-  return h ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`
-}
-
 /**
- * A fight's length in words, not to be misread: 43s, 1m 43s, 10m, 1h 02m (`formatFightTime`'s
- * 0:43 is for a time axis)
+ * A fight without modelled mechanics that starts at 0 Energy: its opening rotation's stretch, then
+ * the rest at the steady DPS (none: its opener defeated it). Undefined: no opener in its time
  */
-export function formatDuration(t: TFunction, seconds: number) {
-  if (!Number.isFinite(seconds) || seconds < 0) return '–'
-  const total = Math.round(seconds)
-  const pad = (n: number) => String(n).padStart(2, '0')
-  const h = Math.floor(total / 3600)
-  const m = Math.floor((total % 3600) / 60)
-  const s = total % 60
-  if (h)
-    return t('page_team:enemyEditor.duration.hm', {
-      defaultValue: '{{h}}h {{m}}m',
-      h,
-      m: pad(m),
-    })
-  if (m)
-    return s
-      ? t('page_team:enemyEditor.duration.ms', {
-          defaultValue: '{{m}}m {{s}}s',
-          m,
-          s: pad(s),
-        })
-      : t('page_team:enemyEditor.duration.m', { defaultValue: '{{m}}m', m })
-  return t('page_team:enemyEditor.duration.s', { defaultValue: '{{s}}s', s })
+export function openerSplit(estimate: FightEstimate) {
+  if (estimate.modelled || !estimate.notes.includes('opening')) return undefined
+  const [opening, steady] = estimate.timeline.segments
+  if (opening?.start !== 0) return undefined
+  return { opening, steady }
 }
 
 /** The breakdown of a fight's estimate, line by line */
@@ -356,7 +338,34 @@ export function FightBreakdown({
 }) {
   const { t } = useTranslation('page_team')
   const pct = (v: number) => `${Math.round(v * 100)}%`
-  const lines = estimate.parts.map((part) => {
+  const opener = openerSplit(estimate)
+  const openerLines = opener
+    ? [
+        t('enemyEditor.fight.opener', {
+          defaultValue:
+            'Opening rotation: {{time}} at {{dps}} DPS ({{hp}} of its HP)',
+          time: formatDuration(t, opener.opening.end - opener.opening.start),
+          dps: compact(3).format(opener.opening.dps ?? 0),
+          hp: pct(opener.opening.hpStart - opener.opening.hpEnd),
+        }),
+        ...(opener.steady
+          ? [
+              t('enemyEditor.fight.steady', {
+                defaultValue:
+                  'Then the remaining HP at {{dps}} steady DPS: {{time}}',
+                time: formatDuration(
+                  t,
+                  opener.steady.end - opener.steady.start
+                ),
+                dps: compact(3).format(opener.steady.dps ?? 0),
+              }),
+            ]
+          : []),
+      ]
+    : []
+  const partLines = estimate.parts.map((part) => {
+    const beta = betaFightText?.part(t, part)
+    if (beta !== undefined) return beta
     switch (part.key) {
       case 'phase':
         return t('enemyEditor.fight.phase', {
@@ -421,6 +430,7 @@ export function FightBreakdown({
           hp: pct(part.hp),
         })
       case 'custom':
+        if (opener) return ''
         return t('enemyEditor.fight.custom', {
           defaultValue: '{{time}} at {{dps}} DPS (its HP ÷ the team’s DPS)',
           time: formatDuration(t, part.seconds),
@@ -480,6 +490,15 @@ export function FightBreakdown({
         return t('enemyEditor.fight.sculptures', {
           defaultValue:
             '{{count}} sculptings, {{interrupted}} turned to statues by Radiance: Stellar Glimmer (2 × 499,999 DMG and 2 stacks of RES down each): {{hp}} of its HP',
+          count: part.count,
+          interrupted: part.interrupted,
+          hp: pct(part.hp),
+        })
+      case 'spins':
+        return t('enemyEditor.fight.spins', {
+          defaultValue:
+            'Rage {{rage}}/s from the team’s hits (Cryo Stellar 10, other Cryo 3, the rest 1): {{count}} spins, {{interrupted}} interrupted by Radiance: Stellar Glimmer (5% of its HP each): {{hp}} of its HP',
+          rage: part.rage.toFixed(1),
           count: part.count,
           interrupted: part.interrupted,
           hp: pct(part.hp),
@@ -563,6 +582,7 @@ export function FightBreakdown({
     (note) =>
       (
         ({
+          ...betaFightText?.notes(t),
           sip: t(
             'enemyEditor.fight.note.sip',
             'Not counted: after a drink cut short, its next one has a 50% chance to be a sip of 189 Courage (a full drink counted)'
@@ -644,13 +664,19 @@ export function FightBreakdown({
             'enemyEditor.fight.note.noNightsoul',
             'No written rotation: Nightsoul’s Blessing not known, its Adaptive Countermeasures fill on their own (100 s)'
           ),
-          mechanics: t(
-            'enemyEditor.fight.note.mechanics',
-            'Its HP ÷ the team’s DPS: its mechanics are not counted'
-          ),
+          mechanics: opener
+            ? t(
+                'enemyEditor.fight.note.mechanicsOpener',
+                'Its mechanics are not counted'
+              )
+            : t(
+                'enemyEditor.fight.note.mechanics',
+                'Its HP ÷ the team’s DPS: its mechanics are not counted'
+              ),
         }) as Record<FightNote, string>
       )[note]
   )
+  const lines = [...partLines, ...openerLines]
   return (
     <Box sx={{ display: 'grid', gap: 0.5, maxWidth: 380 }}>
       <Box component="span" sx={{ fontWeight: 650 }}>

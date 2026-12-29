@@ -1,4 +1,5 @@
-import type { SimContext, SimHit } from '../types'
+import type { RotationAction } from '../parse'
+import type { ActionResult, SimContext, SimHit } from '../types'
 import { defineKit } from '../types'
 import {
   KQMSIM,
@@ -8,15 +9,46 @@ import {
   turretReady,
 } from './common'
 
-/* Adapted from KQM-git/kqmsim (AGPLv3), commit pinned by KQMSIM, internal/characters/vodyanitsa. */
+/*
+ * Adapted from KQM-git/kqmsim (AGPLv3), commit pinned by KQMSIM, internal/characters/vodyanitsa.
+ * Normal attack, charged attack and Burst frames from gcsim (https://github.com/genshinsim/gcsim,
+ * AGPLv3), internal/characters/vodyanitsa as of 346047506 (2026-12-14): kqmsim's were its beta
+ * estimates. The Skill's from gcsim's count sheet; Song of Ages Past lasts 16 s from the hit (its
+ * ten heals there), not gcsim's 1042 frames.
+ */
+/** Normal and charged attack projectiles: gcsim's default travel (frames) */
+const TRAVEL = 10
 const normals: NormalHit[] = [
-  { hitmarks: [18], toNormal: 33, toCharged: 33, toAbil: 18, frames: 33 },
-  { hitmarks: [12], toNormal: 26, toCharged: 26, toAbil: 12, frames: 26 },
-  { hitmarks: [24], toNormal: 45, toCharged: 45, toAbil: 24, frames: 45 },
-  { hitmarks: [32], toNormal: 60, toCharged: 60, toAbil: 32, frames: 60 },
+  { hitmarks: [13], toNormal: 20, toCharged: 26, toAbil: 13, frames: 26 },
+  { hitmarks: [13], toNormal: 30, toCharged: 28, toAbil: 13, frames: 34 },
+  { hitmarks: [23], toNormal: 37, toCharged: 36, toAbil: 23, frames: 48 },
+  {
+    hitmarks: [34],
+    toNormal: 67,
+    toCharged: 105,
+    toAbil: 34,
+    into: { walk: 99 },
+    frames: 105,
+  },
 ]
+/** An N1 out of her own normal, charged attack or Skill has a 9-frame windup, out of the Burst 2 */
+const n1Windup = (prev: RotationAction['kind'] | undefined) =>
+  prev === 'normal' || prev === 'charged' || prev === 'skill'
+    ? 9
+    : prev === 'burst'
+      ? 2
+      : 0
+/** The charged attack's windup: 15 from idle or the Burst, 17 from the Skill, 32 from itself */
+const chargedWindup = (prev: RotationAction['kind'] | undefined) =>
+  prev === 'normal' || prev === 'dash' || prev === 'jump'
+    ? 0
+    : prev === 'skill'
+      ? 17
+      : prev === 'charged'
+        ? 32
+        : 15
 /** Rechitativ's cast hit and Song of Ages Past's start, frames after the press */
-const CAST_HIT = 37
+const CAST_HIT = 34
 interface State {
   /** Turret particle ICDs (kqmsim's particle callbacks): each one's next ready frame */
   particles: Map<string, number>
@@ -36,7 +68,12 @@ interface State {
    * detonation count for A1 and for A4/C2's Stellar Swirl bonuses
    */
   wanderingUntil: number
-  normalEnd: number
+  /**
+   * Her last action, while she stays on the field, and when its animation ends (gcsim's windups;
+   * its state lasts through that frame: gcsim ends it once the time passed exceeds the length)
+   */
+  lastKind?: RotationAction['kind']
+  lastEnd: number
   dashed: boolean
 }
 const state = (c: SimContext, condition: string, value: string) =>
@@ -100,7 +137,7 @@ export const kit = defineKit({
     chorus: 0,
     recentSwirlEnd: -1,
     wanderingUntil: -1,
-    normalEnd: -1,
+    lastEnd: -1,
     dashed: false,
   }),
   onStart(c) {
@@ -124,176 +161,35 @@ export const kit = defineKit({
         'Vodyanitsa C4: HP is not tracked, so every Song heal is assumed to land on a character at 40% HP or more (Max HP stacks).'
       )
   },
-  act(c, s: State, action) {
-    switch (action.kind) {
-      case 'skill': {
-        // Holding only changes the skill outside combat (Water Imp swimming); in combat it is the
-        // ordinary cast, as in the reference (which ignores the hold parameter).
-        if (action.hold)
-          c.note(
-            'Vodyanitsa: the held skill (Water Imp swimming) only exists outside combat; hE is played as E.'
-          )
-        // C2: Song of Ages Past lasts 9 s longer (the cooldown stays 16 s).
-        const song = 960 + (c.constellation('Vodyanitsa') >= 2 ? 540 : 0)
-        const id = ++s.skillId
-        // its particle: 1, 0.2 s ICD on her clock (kqmsim particleCB), as from each Horn attack
-        const particle = (at: SimContext) => {
-          if (
-            turretReady(
-              s.particles,
-              'skill',
-              at.characterFrame('Vodyanitsa'),
-              12
-            )
-          )
-            turretParticles(at, 0, 1, 'Vodyanitsa')
-        }
-        // The cast hit and Song of Ages Past start together (dump: one ability's actions), 37 frames
-        // in: real runs land the hit 0.57-0.63 s after the press, and the Song's first Horn 3 s later
-        // fits it (226); kqmsim has the hit at 0
-        c.at(CAST_HIT, (cast) => {
-          particle(cast)
-          cast.hit(0, {
-            path: ['skill', 'skillDmg'],
-            tag: 'skill',
-            element: 'hydro',
-            applies: true,
-            icd: 'skill',
-            label: 'Rechitativ: Sonorous Dawn',
-            // It lands before the new Song of Ages Past (C6's DMG Bonus) starts, as native.
-            states: [
-              {
-                owner: 'Vodyanitsa',
-                path: ['Vodyanitsa', 'skillSong'],
-                value: cast.now < s.skillEnd ? 'on' : '',
-              },
-            ],
-          })
-          // Native resolves the initial hit before refreshing the A4 pools.
-          cast.at(0, (at) => {
-            s.skillEnd = at.now + song
-            s.poolEnd = at.now + 1800
-            s.lead = 25
-            s.chorus = 10
-            state(at, 'skillSong', 'on')
-            at.at(song, (end) => {
-              if (s.skillId === id) state(end, 'skillSong', '')
-            })
-          })
-        })
-        const heal = (at: SimContext) => {
-          if (id !== s.skillId || at.now >= s.skillEnd) return
-          const cons = at.constellation('Vodyanitsa')
-          // C4: below 40% HP the heal is 50% stronger; otherwise Vodyanitsa gains a 6 s Max HP stack.
-          const low = cons >= 4 && (at.hpRatio(at.onField) ?? 1) < 0.4
-          // Heals are evaluated from the live conditions at their frame (not per-hit states).
-          if (low)
-            at.buff('Vodyanitsa', ['Vodyanitsa', 'c4State'], 'below', 0, 1)
-          at.hit(0, {
-            path: ['_heal', 'skill', 'songHeal'],
-            tag: 'other',
-            element: 'hydro',
-            label: 'Song of Ages Past (Heal)',
-          })
-          // C1: each heal grants the party ATK equal to 0.8% of her Max HP for 5 s.
-          if (cons >= 1)
-            at.buff('Vodyanitsa', ['Vodyanitsa', 'c1Heal'], 'on', 0, 300)
-          if (cons >= 4 && !low) {
-            s.c4Stacks = [...s.c4Stacks, at.now + 360].slice(-3)
-            syncC4(at, s)
-            at.at(360, (end) => syncC4(end, s))
-          }
-          at.at(90, heal)
-        }
-        const attack = (at: SimContext) => {
-          if (id !== s.skillId || at.now >= s.skillEnd) return
-          at.hit(0, {
-            path: ['skill', 'hornDmg'],
-            tag: 'skill',
-            element: 'hydro',
-            applies: true,
-            icd: 'skill',
-            label: "Horn of Spring's Call",
-          })
-          particle(at)
-          // C2: each Horn attack grants "Two Voices in Black and White" for 5 s (after this hit).
-          if (at.constellation('Vodyanitsa') >= 2)
-            at.at(0, (after) => {
-              s.c2End = after.now + 300
-            })
-          at.at(180, attack)
-        }
-        c.at(136, heal)
-        c.at(226, attack)
-        return {
-          frames: 56,
-          framesInto: { wait: 32 },
-          cooldown: { key: 'skill', frames: 960 },
-        }
-      }
-      case 'burst':
-        c.hit(91, {
-          path: ['burst', 'skillDmg'],
-          tag: 'burst',
-          element: 'hydro',
-          applies: true,
-          // (2U: the dump's Sink With Thee attack has durability 50)
-          durability: 50,
-          icd: 'none',
-          label: 'Sink With Thee',
-          states: [
-            {
-              owner: 'Vodyanitsa',
-              path: ['Vodyanitsa', 'skillSong'],
-              value: c.now < s.skillEnd ? 'on' : '',
-            },
-          ],
-        })
-        return { frames: 99, cooldown: { key: 'burst', frames: 900 } }
-      case 'normal': {
-        const result = normalString(
-          normals,
-          action.count ?? 1,
-          (i, delay) =>
-            c.hit(delay, {
-              path: ['normal', String(i)],
-              tag: 'normal',
-              element: 'hydro',
-              applies: true,
-              icd: 'normal',
-              label: `Normal ${i + 1}`,
-            }),
-          c
-        )
-        s.normalEnd = c.now + result.frames
-        return result
-      }
-      case 'charged': {
-        const windup = c.now < s.normalEnd ? 14 : 0
-        c.hit(34 - windup, {
-          path: ['charged', 'dmg'],
-          tag: 'charged',
-          element: 'hydro',
-          applies: true,
-          icd: 'none',
-          label: 'Charged Attack',
-        })
-        return { frames: 41 - windup, framesInto: { wait: 34 - windup } }
-      }
-      case 'dash':
-        s.dashed = true
-        return { frames: 20, framesInto: { jump: 4 } }
-      case 'jump':
-        return { frames: s.dashed ? 34 : 31, framesInto: { plunge: 4 } }
-      default:
-        return {
-          frames: 0,
-          failed: `Vodyanitsa: ${action.text} is not implemented.`,
-        }
+  timingVariant(c, s: State, action, previous) {
+    const prev = stillDoing(c, s, previous)
+    if (!prev || (action.kind !== 'charged' && action.kind !== 'normal'))
+      return undefined
+    const code = {
+      skill: 'E',
+      burst: 'Q',
+      normal: 'N',
+      charged: 'CA',
+      dash: 'D',
+      jump: 'J',
+      wait: 'W',
+      plunge: 'P',
+      swap: 'swap',
+    }[prev]
+    return {
+      key: `after${code}`,
+      label: action.kind === 'normal' ? 'Normal Attack' : 'Charged Attack',
+      mode: `After ${code}`,
     }
   },
+  act(c, s: State, action, previous) {
+    const r = vodyanitsaAct(c, s, action, stillDoing(c, s, previous))
+    s.lastKind = action.kind
+    s.lastEnd = c.now + r.frames
+    return r
+  },
   onSwapOut(_c, s: State) {
-    s.normalEnd = -1
+    s.lastKind = undefined
     s.dashed = false
   },
   onPartyAction(_c, s: State, actor, action) {
@@ -302,11 +198,6 @@ export const kit = defineKit({
       (action.kind !== 'dash' && action.kind !== 'wait')
     )
       s.dashed = false
-    if (
-      actor !== 'Vodyanitsa' ||
-      (action.kind !== 'normal' && action.kind !== 'wait')
-    )
-      s.normalEnd = -1
   },
   onReactionSnapshot(c, s: State, hit) {
     if (!sharedSwirl(hit)) return
@@ -315,7 +206,9 @@ export const kit = defineKit({
     if (c.now < s.skillEnd) s.wanderingUntil = c.now + 182
     if (c.now < s.wanderingUntil) {
       s.recentSwirlEnd = c.now + 300
-      c.buff('Vodyanitsa', ['Vodyanitsa', 'a1Vortex'], 'on', 0, 360)
+      c.buff('Vodyanitsa', ['Vodyanitsa', 'a1Vortex'], 'on', 0, 360, {
+        hitlag: 'enemy',
+      })
     }
     markBonus(hit, recentVortex(c, s) && pool(c, s, hit) ? 'stellar' : '')
     markC2(c, s, hit)
@@ -356,7 +249,229 @@ export const kit = defineKit({
             : '',
         },
       ]
-      c.buff('Vodyanitsa', ['Vodyanitsa', 'skillHit'], 'on', 0, 360)
+      c.buff('Vodyanitsa', ['Vodyanitsa', 'skillHit'], 'on', 0, 360, {
+        hitlag: 'enemy',
+      })
     }
   },
 })
+
+/** Her own action whose animation is still running (a walk ends it) */
+const stillDoing = (
+  c: SimContext,
+  s: State,
+  previous: RotationAction | undefined
+) =>
+  c.now - c.late <= s.lastEnd && previous?.kind !== 'wait'
+    ? s.lastKind
+    : undefined
+
+/** Her actions; `prev`: her own action whose animation is still running (gcsim's current state) */
+function vodyanitsaAct(
+  c: SimContext,
+  s: State,
+  action: RotationAction,
+  prev: RotationAction['kind'] | undefined
+): ActionResult {
+  switch (action.kind) {
+    case 'skill': {
+      // Holding only changes the skill outside combat (Water Imp swimming); in combat it is the
+      // ordinary cast, as in the reference (which ignores the hold parameter).
+      if (action.hold)
+        c.note(
+          'Vodyanitsa: the held skill (Water Imp swimming) only exists outside combat; hE is played as E.'
+        )
+      // C2: Song of Ages Past lasts 9 s longer (the cooldown stays 16 s).
+      const song = 960 + (c.constellation('Vodyanitsa') >= 2 ? 540 : 0)
+      const id = ++s.skillId
+      // its particle: 1, 0.2 s ICD on her clock (kqmsim particleCB), as from each Horn attack
+      const particle = (at: SimContext) => {
+        if (
+          turretReady(s.particles, 'skill', at.characterFrame('Vodyanitsa'), 12)
+        )
+          turretParticles(at, 0, 1, 'Vodyanitsa')
+      }
+      // The cast hit and Song of Ages Past start together (dump: one ability's actions)
+      c.at(CAST_HIT, (cast) => {
+        particle(cast)
+        cast.hit(0, {
+          path: ['skill', 'skillDmg'],
+          tag: 'skill',
+          element: 'hydro',
+          applies: true,
+          icd: 'skill',
+          label: 'Rechitativ: Sonorous Dawn',
+          // It lands before the new Song of Ages Past (C6's DMG Bonus) starts, as native.
+          states: [
+            {
+              owner: 'Vodyanitsa',
+              path: ['Vodyanitsa', 'skillSong'],
+              value: cast.now < s.skillEnd ? 'on' : '',
+            },
+          ],
+        })
+        // Native resolves the initial hit before refreshing the A4 pools.
+        cast.at(0, (at) => {
+          s.skillEnd = at.now + song
+          s.poolEnd = at.now + 1800
+          s.lead = 25
+          s.chorus = 10
+          state(at, 'skillSong', 'on')
+          at.at(song, (end) => {
+            if (s.skillId === id) state(end, 'skillSong', '')
+          })
+        })
+      })
+      const heal = (at: SimContext) => {
+        if (id !== s.skillId || at.now >= s.skillEnd) return
+        const cons = at.constellation('Vodyanitsa')
+        // C4: below 40% HP the heal is 50% stronger; otherwise Vodyanitsa gains a 6 s Max HP stack.
+        const low = cons >= 4 && (at.hpRatio(at.onField) ?? 1) < 0.4
+        // Heals are evaluated from the live conditions at their frame (not per-hit states).
+        if (low) at.buff('Vodyanitsa', ['Vodyanitsa', 'c4State'], 'below', 0, 1)
+        at.hit(0, {
+          path: ['_heal', 'skill', 'songHeal'],
+          tag: 'other',
+          element: 'hydro',
+          label: 'Song of Ages Past (Heal)',
+        })
+        // C1: each heal grants the party ATK equal to 0.8% of her Max HP for 5 s.
+        if (cons >= 1)
+          at.buff('Vodyanitsa', ['Vodyanitsa', 'c1Heal'], 'on', 0, 300, {
+            hitlag: 'recipient',
+          })
+        if (cons >= 4 && !low) {
+          s.c4Stacks = [...s.c4Stacks, at.now + 360].slice(-3)
+          syncC4(at, s)
+          at.at(360, (end) => syncC4(end, s))
+        }
+        at.at(88, heal)
+      }
+      const attack = (at: SimContext) => {
+        if (id !== s.skillId || at.now >= s.skillEnd) return
+        at.hit(0, {
+          path: ['skill', 'hornDmg'],
+          tag: 'skill',
+          element: 'hydro',
+          applies: true,
+          icd: 'skill',
+          label: "Horn of Spring's Call",
+        })
+        particle(at)
+        // C2: each Horn attack grants "Two Voices in Black and White" for 5 s (after this hit).
+        if (at.constellation('Vodyanitsa') >= 2)
+          at.at(0, (after) => {
+            s.c2End = after.now + 300
+          })
+        at.at(176, attack)
+      }
+      c.at(139, heal)
+      c.at(CAST_HIT + 190, attack)
+      return {
+        frames: 59,
+        framesInto: {
+          normal: 57,
+          charged: 57,
+          skill: 58,
+          burst: 58,
+          dash: 57,
+          swap: 57,
+          wait: CAST_HIT,
+          walk: 57,
+        },
+        cooldown: { key: 'skill', frames: 960, delay: 31 },
+      }
+    }
+    case 'burst':
+      c.hit(95, {
+        path: ['burst', 'skillDmg'],
+        tag: 'burst',
+        element: 'hydro',
+        applies: true,
+        // (2U: the dump's Sink With Thee attack has durability 50)
+        durability: 50,
+        icd: 'none',
+        label: 'Sink With Thee',
+        states: [
+          {
+            owner: 'Vodyanitsa',
+            path: ['Vodyanitsa', 'skillSong'],
+            value: c.now < s.skillEnd ? 'on' : '',
+          },
+        ],
+      })
+      return {
+        frames: 102,
+        framesInto: {
+          normal: 101,
+          charged: 99,
+          dash: 101,
+          jump: 101,
+          swap: 99,
+          walk: 100,
+        },
+        cooldown: { key: 'burst', frames: 900 },
+      }
+    case 'normal':
+      return normalAttacks(c, action.count ?? 1, prev)
+    case 'charged': {
+      const w = chargedWindup(prev)
+      c.frameTrace?.windups.push({ at: 0, frames: w })
+      c.hit(37 + w + TRAVEL, {
+        path: ['charged', 'dmg'],
+        tag: 'charged',
+        element: 'hydro',
+        applies: true,
+        icd: 'none',
+        label: 'Charged Attack',
+      })
+      return {
+        frames: 60 + w,
+        framesInto: {
+          charged: 46 + w,
+          skill: 41 + w,
+          burst: 39 + w,
+          dash: 37 + w,
+          jump: 37 + w,
+          swap: 45 + w,
+          walk: 53 + w,
+        },
+      }
+    }
+    case 'dash':
+      s.dashed = true
+      return { frames: 20, framesInto: { jump: 4 } }
+    case 'jump':
+      return { frames: s.dashed ? 34 : 31, framesInto: { plunge: 4 } }
+    default:
+      return {
+        frames: 0,
+        failed: `Vodyanitsa: ${action.text} is not implemented.`,
+      }
+  }
+}
+
+/** Her normal string: an N1 restarting it out of her own action has a windup (gcsim attack.go) */
+const normalAttacks = (
+  c: SimContext,
+  count: number,
+  prev: RotationAction['kind'] | undefined
+): ActionResult =>
+  normalString(
+    normals,
+    count,
+    (i, d) =>
+      c.hit(d + TRAVEL, {
+        path: ['normal', String(i)],
+        tag: 'normal',
+        element: 'hydro',
+        applies: true,
+        icd: 'normal',
+        label: `Normal ${i + 1}`,
+      }),
+    c,
+    (hit, i, step) => ({
+      ...hit,
+      windup: i ? 0 : step ? 9 : n1Windup(prev),
+    })
+  )

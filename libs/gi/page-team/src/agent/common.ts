@@ -76,8 +76,8 @@ export function wholeNumber(
   return value
 }
 
-/** The Claude app's browser pane blocks the workers Team optimize starts (`runErrorMessage`) */
-export { inClaudePane } from '../TeamOptimize/runErrorMessage'
+/** The Claude app's browser pane blocks the workers Team optimize starts */
+export { inClaudePane } from '../TeamOptimize/claudePane'
 
 export const CLAUDE_PANE_RUN =
   "This tab is in the Claude app's browser pane, which blocks the workers Team optimize starts from its own worker, so a run cannot work there. Ask the user to open the site in their own browser (Chrome, Edge or Firefox) at the same address: a tab there is driven instead of the pane's (a tab another one took over connects again once it is looked at)."

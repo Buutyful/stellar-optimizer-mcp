@@ -1,5 +1,8 @@
+import type { KqmStage } from '@genshin-optimizer/engine/optimizers/kqm'
+import type { TeamOptStage } from '@genshin-optimizer/engine/optimizers/team'
 import { statName } from '@genshin-optimizer/gi/ui'
-import type { TFunction } from 'i18next'
+
+export { mainStatCaption } from '@genshin-optimizer/gi/ui'
 
 const compact = new Intl.NumberFormat('en', {
   notation: 'compact',
@@ -17,8 +20,7 @@ export function formatDamage(value: number | undefined, precise = false) {
 }
 
 /** Damage per rotation, or per second (DPS) when the rotation's length is known */
-/** A rotation's length when the team has none set (seconds) */
-export const defaultRotationTime = 20
+export { defaultRotationTime } from '@genshin-optimizer/gi/ui'
 
 export function formatRate(
   value: number | undefined,
@@ -72,6 +74,15 @@ export function formatGain(ratio: number) {
   return `${pct > 0 ? '+' : '−'}${text}%`
 }
 
+/** What a Team optimize or KQM run is doing (translated as `teamOpt.run.stage`) */
+export const stageNames: Record<TeamOptStage | KqmStage, string> = {
+  find: 'Finding builds',
+  improve: 'Improving builds',
+  swap: 'Swapping gear',
+  rank: 'Ranking gear',
+  check: 'Final check',
+}
+
 /** Hits per rotation: integers as they are, averages with up to two decimals */
 export function formatHits(hits: number) {
   return Number.isInteger(hits) ? `${hits}` : `${Math.round(hits * 100) / 100}`
@@ -83,20 +94,4 @@ export function mainStatLabel(key: string) {
   return ['hp_', 'atk_', 'def_'].includes(key) && !name.includes('%')
     ? `${name}%`
     : name
-}
-
-const captionShort: Record<string, [string, string]> = {
-  eleMas: ['teamOpt.short.eleMas', 'EM'],
-  enerRech_: ['teamOpt.short.enerRech_', 'ER'],
-  critRate_: ['teamOpt.short.critRate_', 'CR'],
-  critDMG_: ['teamOpt.short.critDMG_', 'CD'],
-  heal_: ['teamOpt.short.heal_', 'Healing'],
-}
-/** An artifact main stat under its piece: HP, ATK%, EM, ER, CR, CD, Electro */
-export function mainStatCaption(key: string, t: TFunction) {
-  const short = captionShort[key]
-  if (short) return t(short[0], short[1])
-  if (/^(atk|hp|def)$/.test(key)) return statName(key)
-  if (/^(atk|hp|def)_$/.test(key)) return `${statName(key.slice(0, -1))}%`
-  return statName(key).replace(/ DMG Bonus$/, '')
 }

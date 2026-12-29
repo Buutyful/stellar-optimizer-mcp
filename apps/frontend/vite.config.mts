@@ -7,12 +7,20 @@ import { resolve } from 'node:path'
 import { nxViteTsPaths } from '@nx/vite/plugins/nx-tsconfig-paths.plugin'
 /// <reference types="vitest" />
 import react from '@vitejs/plugin-react'
-import { defineConfig, normalizePath, type Plugin } from 'vite'
+import { defineConfig, minifySync, normalizePath, type Plugin } from 'vite'
 import { viteStaticCopy } from 'vite-plugin-static-copy'
 // biome-ignore lint/style/noRestrictedImports: the build plugin below must run the exact derivation used at runtime
 import { deriveCoreStats } from '../../engine/packages/data/stats/src/coreStats/derive'
 import { testTier } from '../../engine/tools/testTier.mjs'
+// biome-ignore lint/style/noRestrictedImports: put into the page as text
+import { siteLanguage } from '../../libs/gi/i18n/src/siteLanguage'
+// biome-ignore lint/style/noRestrictedImports: as above
+import * as changelog from '../../libs/gi/ui/src/changelog/types'
+// biome-ignore lint/style/noRestrictedImports: put into the page as text
+import * as early from '../../libs/gi/usage/src/early'
 import pkg from '../../package.json' with { type: 'json' }
+import { missingLocales } from './locales-missing.mts'
+import { importHelpers } from './src/app/importAgain'
 import { engineVersionPlugin } from './vite-plugin-engine-version.mts'
 import {
   betaKeys,
@@ -73,48 +81,70 @@ function coreStatsPlugin(): Plugin {
   }
 }
 
+const changelogDir = resolve(__dirname, '../../libs/gi/ui/src/changelog')
+const changelogFile = resolve(changelogDir, 'changelog.json')
+/** The releases, without the lines about beta content in the released-only build */
+function readReleases(): changelog.Release[] {
+  const releases = JSON.parse(readFileSync(changelogFile, 'utf8'))
+  if (released) {
+    stripBetaKeys(releases, betaKeyTest(beta))
+    dropLinesNaming(releases, [
+      ...beta.characters,
+      ...beta.leakNames,
+      ...(beta.otherNames ?? []),
+    ])
+  }
+  return releases
+}
+
 /**
- * The footer and home page only need the latest release version and the latest release's notes,
- * not the full ~125 kB changelog history. Precompute that tiny summary at build time so
- * `changelog.json` is only downloaded when a user actually opens the Changelog dialog.
+ * The footer and home page only need the latest release version and the newest notes, not the full
+ * ~125 kB changelog history: they are in the page (`pageGlobals`), and `changelog.json` is only
+ * downloaded when a user actually opens the Changelog dialog. The dialog itself gets its releases a
+ * page at a time: the first inlined, each later page its own chunk.
  */
 function changelogSummaryPlugin(): Plugin {
-  const changelogDir = resolve(__dirname, '../../libs/gi/ui/src/changelog')
   const summaryModule = normalizePath(resolve(changelogDir, 'summary.ts'))
+  const pagesModule = normalizePath(resolve(changelogDir, 'pages.ts'))
+  const pageId = 'virtual:changelog-page-'
+  const PAGE_SIZE = 10
+  const page = (releases: changelog.Release[], i: number) =>
+    releases
+      .filter(changelog.hasNotes)
+      .slice(i * PAGE_SIZE, (i + 1) * PAGE_SIZE)
   return {
     name: 'go-changelog-summary',
     apply: 'build',
     enforce: 'pre',
+    resolveId(id) {
+      return id.startsWith(pageId) ? `\0${id}` : null
+    },
     load(id) {
-      if (normalizePath(id) !== summaryModule) return null
-      const jsonFile = resolve(changelogDir, 'changelog.json')
-      this.addWatchFile(jsonFile)
-      const data = JSON.parse(readFileSync(jsonFile, 'utf8')) as Array<{
-        version: string
-        date: string
-        title?: string
-        new?: string[]
-        improved?: string[]
-        fixed?: string[]
-      }>
-      if (released) {
-        stripBetaKeys(data, betaKeyTest(beta))
-        dropLinesNaming(data, [
-          ...beta.characters,
-          ...beta.leakNames,
-          ...(beta.otherNames ?? []),
-        ])
+      const path = normalizePath(id)
+      const isPage = id.startsWith(`\0${pageId}`)
+      if (path !== summaryModule && path !== pagesModule && !isPage) return null
+      if (path === summaryModule)
+        return `export const { currentRelease, whatsNew, hasEarlierReleases } = ${PAGE_GLOBAL}`
+      this.addWatchFile(changelogFile)
+      const data = readReleases()
+      if (isPage) {
+        const i = Number(id.slice(`\0${pageId}`.length))
+        return `export default JSON.parse(${JSON.stringify(JSON.stringify(page(data, i)))})`
       }
-      const noted = data.filter(
-        (r) => !!(r.new?.length || r.improved?.length || r.fixed?.length)
+      const count = Math.ceil(
+        data.filter(changelog.hasNotes).length / PAGE_SIZE
       )
-      const current = data[0]
-      const latestNoted = noted[0] ?? current
-      const hasEarlier = noted.length > 1
+      const loaders = Array.from({ length: count }, (_, i) =>
+        i === 0
+          ? 'async () => firstPage'
+          : `() => import(${JSON.stringify(`${pageId}${i}`)}).then((m) => m.default)`
+      )
       return [
-        `export const currentRelease = ${JSON.stringify(current)}`,
-        `export const latestNotedRelease = ${JSON.stringify(latestNoted)}`,
-        `export const hasEarlierReleases = ${JSON.stringify(hasEarlier)}`,
+        `export const PAGE_SIZE = ${PAGE_SIZE}`,
+        `export const firstPage = ${JSON.stringify(page(data, 0))}`,
+        `export const pageCount = ${count}`,
+        `const loaders = [${loaders.join(', ')}]`,
+        'export const loadPage = (page) => loaders[page]()',
       ].join('\n')
     },
   }
@@ -208,29 +238,114 @@ const CF_WEB_ANALYTICS_TOKENS: Record<string, string> = {
 /** The site search engines show (canonical links, sitemap): the released one, not the beta */
 const PUBLIC_HOST = 'stellaroptimizer.com'
 const BETA_HOST = 'gi-beta73.github.io'
+const siteHost = released ? PUBLIC_HOST : BETA_HOST
 // the beacon finds its config by the data-cf-beacon attribute when inserted this way
-const CF_BEACON_INLINE = `(() => {
+const cfBeacon = (host: string) => `(() => {
   try {
     const q = new URLSearchParams(location.search)
     if (q.get('notrack') === 'off') localStorage.removeItem('stellar-notrack')
     else if (q.has('notrack')) localStorage.setItem('stellar-notrack', '1')
     if (localStorage.getItem('stellar-notrack')) return
   } catch {}
-  const token = ${JSON.stringify(CF_WEB_ANALYTICS_TOKENS)}[location.hostname.replace(/^www./, '')]
-  if (!token) return
+  if (location.hostname.replace(/^www[.]/, '') !== ${JSON.stringify(host)}) return
   const s = document.createElement('script')
   s.type = 'module'
   s.src = 'https://static.cloudflareinsights.com/beacon.min.js'
-  s.dataset.cfBeacon = JSON.stringify({ token })
+  s.dataset.cfBeacon = JSON.stringify({ token: ${JSON.stringify(CF_WEB_ANALYTICS_TOKENS[host])} })
   document.head.appendChild(s)
 })()`
-function cloudflareWebAnalyticsPlugin(): Plugin {
+function cloudflareWebAnalyticsPlugin(host: string): Plugin {
   return {
     name: 'cf-web-analytics',
     apply: 'build',
     transformIndexHtml: () => [
-      { tag: 'script', children: CF_BEACON_INLINE, injectTo: 'body' },
+      { tag: 'script', children: cfBeacon(host), injectTo: 'body' },
     ],
+  }
+}
+
+/** What it says to the visitor, in each language: the page has it before any text is loaded */
+function startWords() {
+  const base = resolve(__dirname, '../../libs/gi/localization/assets/locales')
+  const words: Record<string, early.StartWords> = {}
+  for (const language of readdirSync(base)) {
+    const file = resolve(base, language, 'page_error.json')
+    const { start, refresh } = JSON.parse(readFileSync(file, 'utf8'))
+    words[language] = { ...start, again: refresh }
+  }
+  return JSON.stringify(words).replaceAll('<', '\\u003c')
+}
+/** The page's first script: it tells of an app that never starts (see libs/gi/usage/src/early.ts) */
+function earlyWatchPlugin(): Plugin {
+  const { code } = minifySync(
+    'early.js',
+    `(${early.replaceBlockedStorage})();(${early.watchStart})(${startWords()}, ${siteLanguage})`
+  )
+  return {
+    name: 'go-early-watch',
+    apply: 'build',
+    transformIndexHtml: (html) =>
+      // (after the charset, which has to be in the page's first 1024 bytes)
+      html.replace(
+        '<meta charset="utf-8" />',
+        (meta) => `${meta}<script>${code}</script>`
+      ),
+  }
+}
+
+/** A script that did not arrive is asked for again (see src/app/importAgain.ts) */
+function importAgainPlugin(): Plugin {
+  // (main.tsx reloads the page: until it is gone, the import would come back as `undefined`)
+  const unlessReloaded =
+    '(error) => { handlePreloadError(error); return new Promise(() => {}) }'
+  const address = '(file) => import.meta.resolve?.(file)'
+  const once = 'baseModule().catch(handlePreloadError)'
+  const isSeen = 'if (dep in seen) return;'
+  let isIn = false
+  return {
+    name: 'go-import-again',
+    apply: 'build',
+    transform: {
+      filter: { id: /vite\/preload-helper/ },
+      handler(code) {
+        isIn = code.includes(once) && code.includes(isSeen)
+        return [
+          code
+            .replace(
+              once,
+              `importAgain(baseModule, ${address}).catch(${unlessReloaded})`
+            )
+            // (the page has all styles in it: inlineSmallCssPlugin)
+            .replace(
+              isSeen,
+              `if (dep.endsWith('.css')) return; if (arrives(dep)) return arrives(dep); ${isSeen}`
+            ),
+          importHelpers,
+        ].join('\n')
+      },
+    },
+    generateBundle() {
+      if (!isIn) this.error('Vite imports scripts another way: see importAgain')
+    },
+    writeBundle(_, bundle) {
+      const files = Object.values(bundle)
+      const textOf = (name: string) => {
+        const file = bundle[name]
+        return file?.type === 'asset' ? file.source.toString() : ''
+      }
+      const page = textOf('index.html')
+      if (
+        !files.some(
+          (file) =>
+            file.type === 'chunk' && file.code.includes('__vite__mapDeps([')
+        )
+      )
+        this.error('No import preloads the scripts it needs')
+      for (const { fileName } of files)
+        if (fileName.endsWith('.css'))
+          if (!page.includes(textOf(fileName)) && !page.includes(fileName))
+            this.error(`Nothing loads ${fileName}: see importAgainPlugin`)
+    },
   }
 }
 
@@ -262,40 +377,98 @@ function hashLocales() {
 /**
  * This build's id: in the app (__GO_BUILD_ID__), in version.json (what the live site serves, never
  * cached) and in sw.js (a new id makes a new service worker, which takes over when the update
- * notice's Reload asks for it or once the open pages are closed). See src/app/updateCheck.ts.
+ * notice's Reload asks for it or once the open pages are closed; it also gets the list of the
+ * build's scripts, to know which cached ones are still used). See src/app/updateCheck.ts.
  */
 const buildId = Date.now().toString(36)
-/** The release this build is: the newest entry of the changelog (tools/site/release.mjs adds them) */
-const releaseVersion: string = JSON.parse(
-  readFileSync(
-    resolve(__dirname, '../../libs/gi/ui/src/changelog/changelog.json'),
-    'utf8'
+/**
+ * What every deploy changes is in the page, not in the scripts, so a script nobody changed keeps
+ * its file name (and stays in the visitors' caches) from one deploy to the next.
+ */
+const PAGE_GLOBAL = 'globalThis.__GO_BUILD__'
+/** The workers a run starts with, by the page it starts from (see src/app/runFiles.ts) */
+const RUN_WORKERS = {
+  'team-optimize': ['teamOpt.worker', 'rotationSearch.worker'],
+  'team-kqm': ['kqmRun.worker', 'kqmBuild.worker'],
+}
+function runFiles(files: readonly string[]) {
+  const fileOf = (worker: string) => {
+    const file = files.find((file) => file.startsWith(`assets/${worker}-`))
+    if (!file) throw new Error(`No file for ${worker} (RUN_WORKERS)`)
+    return file
+  }
+  return Object.fromEntries(
+    Object.entries(RUN_WORKERS).map(([page, of]) => [page, of.map(fileOf)])
   )
-)[0].version
+}
+function pageGlobals(files: readonly string[]) {
+  const releases = readReleases()
+  const { version, date } = releases[0]
+  return {
+    id: buildId,
+    locales: hashLocales(),
+    currentRelease: { version, date },
+    whatsNew: changelog.newestNotes(releases),
+    hasEarlierReleases: releases.filter(changelog.hasNotes).length > 1,
+    runFiles: runFiles(files),
+  }
+}
+/**
+ * stellaroptimizer.com (Cloudflare Pages): files with a content hash in their name never change, so
+ * neither Cloudflare nor the browser asks for them again. Not the rest of assets/ (texts, sounds).
+ */
+const CLOUDFLARE_HEADERS = ['js', 'css', 'webp', 'png', 'svg']
+  .map(
+    (ext) =>
+      `/assets/*.${ext}\n  Cache-Control: public, max-age=31536000, immutable\n`
+  )
+  .join('')
 function buildVersionPlugin(): Plugin {
   return {
     name: 'go-build-version',
     apply: 'build',
+    transformIndexHtml: (_html, { bundle = {} }) => [
+      {
+        tag: 'script',
+        children: `${PAGE_GLOBAL}=${JSON.stringify(pageGlobals(Object.keys(bundle))).replaceAll('<', '\\u003c')}`,
+        injectTo: 'head',
+      },
+    ],
     generateBundle() {
       this.emitFile({
         type: 'asset',
         fileName: 'version.json',
-        source: JSON.stringify({ build: buildId, version: releaseVersion }),
+        source: JSON.stringify({
+          build: buildId,
+          version: readReleases()[0].version,
+        }),
       })
+      if (released)
+        this.emitFile({
+          type: 'asset',
+          fileName: '_headers',
+          source: CLOUDFLARE_HEADERS,
+        })
     },
-    writeBundle(options) {
+    writeBundle(options, bundle) {
       const sw = resolve(options.dir ?? '', 'sw.js')
       if (!existsSync(sw)) return
+      const code = Object.keys(bundle)
+        .filter((file) => /^assets\/[^/]+\.(js|css)$/.test(file))
+        .map((file) => file.slice('assets/'.length))
       writeFileSync(
         sw,
-        readFileSync(sw, 'utf8').replaceAll('__GO_BUILD_ID__', buildId)
+        readFileSync(sw, 'utf8')
+          .replaceAll('__GO_BUILD_ID__', buildId)
+          .replaceAll('__GO_LOCALES_VERSION__', hashLocales())
+          .replaceAll('__GO_CODE_FILES__', code.join(' '))
       )
     },
   }
 }
 
 export default defineConfig(({ command }) => ({
-  base: '',
+  base: './',
   root: __dirname,
   cacheDir: '../../node_modules/.vite/apps/frontend',
 
@@ -321,15 +494,17 @@ export default defineConfig(({ command }) => ({
     bootLocalesPlugin(),
     inlineSmallCssPlugin(),
     buildVersionPlugin(),
+    earlyWatchPlugin(),
+    importAgainPlugin(),
     // the engine code's hash: saved Team optimize results are reused only with the same code
     engineVersionPlugin(resolve(__dirname, '../../engine/packages')),
-    cloudflareWebAnalyticsPlugin(),
+    cloudflareWebAnalyticsPlugin(siteHost),
     // static landing pages (/<name>-optimizer/, /optimizers/), sitemap.xml and robots.txt
     seoPagesPlugin({
-      siteUrl: `https://${released ? PUBLIC_HOST : BETA_HOST}/`,
+      siteUrl: `https://${siteHost}/`,
       publicSiteUrl: `https://${PUBLIC_HOST}/`,
       siteName: 'Stellar Optimizer',
-      bodyEndHtml: `<script>${CF_BEACON_INLINE}</script>`,
+      bodyEndHtml: `<script>${cfBeacon(siteHost)}</script>`,
       upcoming: new Set(beta.characters),
       // the released-only build: no beta characters' pages, no beta weapons or sets in rankings
       exclude: released
@@ -352,6 +527,9 @@ export default defineConfig(({ command }) => ({
           src: normalizePath(resolve('../../docs/import-spec.html')),
           dest: 'import-spec',
           rename: 'index.html',
+          // (nothing on the released site names the beta one)
+          transform: (html: string) =>
+            released ? html.replace(/<!--beta-->.*<!--\/beta-->/s, '') : html,
         },
       ],
       // Force page to reload if we change any of the above files
@@ -362,6 +540,8 @@ export default defineConfig(({ command }) => ({
   ],
 
   define: {
+    // 7.4 beta kit updates to live characters (Enlightenment): off in the released-only build
+    __GO_BETA_KITS__: JSON.stringify(!released),
     // Experimental KQM: local development only by default. Explicit 1/0 enables/disables it.
     __GO_KQM_THEORYCRAFTING__: JSON.stringify(
       process.env.GO_KQM_THEORYCRAFTING === undefined
@@ -380,8 +560,17 @@ export default defineConfig(({ command }) => ({
       )
     ),
     __VERSION__: `"${pkg.version}"`,
-    __GO_LOCALES_VERSION__: JSON.stringify(hashLocales()),
-    __GO_BUILD_ID__: JSON.stringify(buildId),
+    __GO_LOCALES_VERSION__:
+      command === 'build'
+        ? `${PAGE_GLOBAL}?.locales`
+        : JSON.stringify(hashLocales()),
+    __GO_LOCALES_MISSING__: JSON.stringify(
+      missingLocales(localeDirs, released ? betaKeyTest(beta) : undefined)
+    ),
+    __GO_BUILD_ID__:
+      command === 'build' ? `${PAGE_GLOBAL}?.id` : JSON.stringify(buildId),
+    __GO_RUN_FILES__:
+      command === 'build' ? `${PAGE_GLOBAL}?.runFiles` : 'undefined',
     // unreleased content's keys and the beta's name, for the mark on share pictures that show it
     // (neither on the released site: no names)
     __GO_BETA_KEYS__: JSON.stringify(released ? [] : betaKeys(beta)),
@@ -405,6 +594,12 @@ export default defineConfig(({ command }) => ({
     outDir: released
       ? '../../dist/apps/frontend-released'
       : '../../dist/apps/frontend',
+    // Scripts import each other by names that stay the same, and the page's import map says which
+    // file each one is: a changed script no longer renames every script that uses it.
+    chunkImportMap: true,
+    // GO_SOURCEMAPS=1: a deploy's, which tools/site/keep-source-maps.mjs moves out of the build to read
+    // the errors players run into with; the scripts do not name them
+    sourcemap: process.env.GO_SOURCEMAPS === '1' ? 'hidden' : false,
     reportCompressedSize: true,
     // The bundled npm packages' licences (they ask for their notices to travel with the
     // code). Not linked from the UI; next to LICENSE.txt (public/) at the site root.
@@ -417,6 +612,9 @@ export default defineConfig(({ command }) => ({
     assetsInlineLimit: (file: string) =>
       file.includes('/libs/gi/assets/') ? false : undefined,
     rolldownOptions: {
+      // (Vite lists the scripts to preload with an import by this one's base, '/' when unset: with
+      // ours it found none of them)
+      experimental: { chunkImportMap: { baseUrl: './' } },
       output: {
         // Keep the initial boot graph compact (a couple of well-sized chunks instead of 25+ tiny
         // micro-chunks that amplify CDN cold-miss tail latency on first load).

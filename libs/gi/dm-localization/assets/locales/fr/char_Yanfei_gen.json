@@ -132,6 +132,15 @@
       "0": "Affiche l'emplacement des <strong>produits de Liyue</strong> sur la mini-carte."
     }
   },
+  "lockedPassive": {
+    "name": "Illumination : Flamme de serment",
+    "description": {
+      "0": "Après avoir terminé la <strong>chronique d'illumination « Lever la brume »</strong>, Yanfei obtient une <strong>illumination « Yang radieux »</strong>.",
+      "1": "<br/>",
+      "2": "<tooltip ns=tooltips_gen baseKey18=11420001 values=[]><strong>Accord</strong></tooltip> : Les attaques chargées infligent 240 % de leurs DGT d'origine. De plus, Yanfei obtient l'effet <strong>Verdict scellé</strong> lorsqu'elle atteint la limite de sceaux écarlates : accorde un <pyro>bonus de DGT Pyro</pyro> de 20 % lorsque la prochaine attaque chargée inflige des DGT.",
+      "3": "<tooltip ns=tooltips_gen baseKey18=11420002 values=[]><strong>Grand accord</strong></tooltip> : Accorde un <pyro>bonus de DGT Pyro</pyro> de 30 %."
+    }
+  },
   "constellation1": {
     "name": "Plaidoyer convaincant",
     "description": {
@@ -170,6 +179,11 @@
     "name": "Clause complémentaire",
     "description": {
       "0": "Augmente le nombre maximum de sceaux écarlates de 1."
+    },
+    "upgradedDescription": {
+      "0": "La limite de sceaux écarlates que Yanfei peut détenir augmente de 1.",
+      "1": "Si elle n'a pas de sceau écarlate, Yanfei en obtient un supplémentaire lorsqu'elle touche un ennemi avec une attaque normale ou lorsque l'effet de brillance lui en confère un.",
+      "2": "De plus, chaque sceau écarlate consommé augmente le taux CRIT de l'attaque chargée correspondante de 5 %."
     }
   }
 }

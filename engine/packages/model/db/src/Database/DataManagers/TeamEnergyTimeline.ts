@@ -1,5 +1,6 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import {
+  allArtifactSetKeys,
   allCharacterKeys,
   allElementKeys,
   allWeaponKeys,
@@ -52,6 +53,14 @@ const event = z.discriminatedUnion('kind', [
     character,
     weapon: z.enum(allWeaponKeys),
   }),
+  /** A set's 4 pieces take Energy (Shimenawa's Reminiscence), from a build wearing them */
+  z.object({
+    kind: z.literal('setDrain'),
+    frame,
+    amount: amount.nonnegative(),
+    character,
+    set: z.enum(allArtifactSetKeys),
+  }),
   z.object({ kind: z.literal('resonance'), frame, catcher: character }),
   z.object({ kind: z.literal('nightsoul'), frame }),
 ])
@@ -67,6 +76,8 @@ export const energyTraceSchema = z.object({
   cadence: z.partialRecord(character, z.number().nonnegative()).optional(),
   /** A whole steady run: the frame its counted rotations start (late arrivals kept past the end). */
   countedFrom: frame.optional(),
+  /** How long the members' particles travel, where a player set it (Favonius' come later). */
+  particleTravel: z.partialRecord(character, frame).optional(),
 })
 export const energyTimelineSchema = z.object({
   rotation: energyTraceSchema.optional(),

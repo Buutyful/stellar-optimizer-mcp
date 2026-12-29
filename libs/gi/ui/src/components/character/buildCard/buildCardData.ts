@@ -9,6 +9,7 @@ import {
   charCard,
   charIllustration,
   charSplash,
+  charSplashFace,
 } from '@genshin-optimizer/gi/char-cards'
 import type {
   ArtifactSetKey,
@@ -25,28 +26,31 @@ import {
   getCharLevelString,
   getLevelString,
 } from '@genshin-optimizer/gi/consts'
-import type { ArtCharDatabase } from '@genshin-optimizer/gi/db'
+import type {
+  ArtCharDatabase,
+  BuildTc,
+  ICachedArtifact,
+  ICachedWeapon,
+} from '@genshin-optimizer/gi/db'
+import { buildTcPieces, cachedArtifact } from '@genshin-optimizer/gi/db'
 import {
   useCharMeta,
   useDatabase,
   useDBMeta,
 } from '@genshin-optimizer/gi/db-ui'
 import type { TalentSheetElementKey } from '@genshin-optimizer/gi/sheets'
-import {
-  getCharDataBundle,
-  getCharSheet,
-  getWeaponSheet,
-} from '@genshin-optimizer/gi/sheets'
+import { getCharDataBundle, getCharSheet } from '@genshin-optimizer/gi/sheets'
 import { getWeaponStat, weaponHasRefinement } from '@genshin-optimizer/gi/stats'
 import type { UIData } from '@genshin-optimizer/gi/uidata'
-import { computeUIData, uiDataForTeam } from '@genshin-optimizer/gi/uidata'
+import { uiDataForTeam } from '@genshin-optimizer/gi/uidata'
 import {
-  artDisplayValue,
+  artFigureText,
   getArtifactEfficiency,
   getMainStatDisplayStr,
   getMainStatDisplayValue,
+  getSubstatValue,
 } from '@genshin-optimizer/gi/util'
-import { dataObjForWeapon, input } from '@genshin-optimizer/gi/wr'
+import { input } from '@genshin-optimizer/gi/wr'
 import type { Theme } from '@mui/material'
 import { useTheme } from '@mui/material'
 import type { TFunction } from 'i18next'
@@ -54,6 +58,7 @@ import { useContext, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { DataContext } from '../../../context'
 import { GetCalcDisplay, statName } from '../../../util'
+import { weaponStatTexts } from '../../gear/weaponStats'
 
 /** A stat on the card: its key (for its icon), name and formatted value */
 export type CardStat = { key: string; label: string; value: string }
@@ -74,6 +79,8 @@ export type CardArtifact = {
   rv: number
   /** Crit Value: 2 × CRIT Rate + CRIT DMG of its substats */
   cv: number
+  /** Its substats are not known (a theorycraft build's piece: only the build's sums are) */
+  subsUnknown?: boolean
 }
 
 /** Everything the build card shows, as plain text and image URLs (the canvas draws only this) */
@@ -95,6 +102,8 @@ export type BuildCardData = {
   artCrop: { left: number; top: number }
   /** the character's splash art, if it has one (large: downloaded only when the card is drawn) */
   splash?: string
+  /** where the face is in it (fractions of its width and height) */
+  splashFace?: readonly [number, number]
   weapon?: {
     name: string
     icon: string
@@ -106,6 +115,8 @@ export type BuildCardData = {
   }
   /** one per slot, flower to circlet: undefined when the slot is empty */
   artifacts: (CardArtifact | undefined)[]
+  /** the pieces are not known (a build of stat totals): a slot without one is not empty */
+  piecesUnknown?: boolean
   /** the active set bonuses: 2 or 4 pieces ("4-piece") */
   sets: { name: string; pieces: string; icon: string }[]
   stats: CardStat[]
@@ -123,6 +134,8 @@ export type BuildCardData = {
   rollColors: string[]
   labels: {
     emptySlot: string
+    unknownPiece: string
+    unknownSubs: string
     level: string
     siteName: string
     rv: string
@@ -157,6 +170,81 @@ export function rollColorsOf(theme: Theme): string[] {
       (theme.palette as unknown as Record<string, { main: string }>)[`roll${n}`]
         ?.main ?? '#ece5d8'
   )
+}
+
+/**
+ * A build's gear when its pieces are no inventory records (a theorycraft build: imported, converted
+ * or a KQM result's): its weapon, its pieces by slot (absent: not known), its sets, and its
+ * substats summed over the pieces when only the sums are known
+ */
+export type BuildCardGear = {
+  weapon: ICachedWeapon
+  artifacts?: Partial<Record<ArtifactSlotKey, ICachedArtifact>>
+  sets: Partial<Record<ArtifactSetKey, number>>
+  substats?: Partial<Record<SubstatKey, number>>
+}
+
+/**
+ * A theorycraft build's pieces as artifacts to show: each slot's rarity, level and main stat, with
+ * its own substats and set where the build kept them (`buildTcPieces`). Else none, and its set from
+ * the build's sets in slot order (4 + the off-piece, or 2 + 2 + the off-piece, which shows the
+ * first set)
+ */
+export function tcPieces(
+  artifact: BuildTc['artifact']
+): Record<ArtifactSlotKey, ICachedArtifact> {
+  const order = (Object.entries(artifact.sets) as [ArtifactSetKey, number][])
+    .sort(([, a], [, b]) => b - a)
+    .flatMap(([key, n]) => Array<ArtifactSetKey>(n).fill(key))
+  const own = buildTcPieces(artifact)
+  return Object.fromEntries(
+    allArtifactSlotKeys.map((slotKey, i) => {
+      const { rarity, level, statKey } = artifact.slots[slotKey]
+      const piece = own?.[slotKey]
+      return [
+        slotKey,
+        cachedArtifact(
+          {
+            setKey: piece?.setKey ?? order[i] ?? order[0],
+            slotKey,
+            rarity,
+            level,
+            mainStatKey: statKey,
+            substats: piece?.substats ?? [],
+            location: '',
+            lock: false,
+          },
+          `${madePieceId}${slotKey}`
+        ).artifact,
+      ]
+    })
+  ) as Record<ArtifactSlotKey, ICachedArtifact>
+}
+const madePieceId = 'tc:'
+/** Whether a piece is a theorycraft build's (`tcPieces`), not one of the inventory */
+export const isMadePiece = ({ id }: Pick<ICachedArtifact, 'id'>) =>
+  id.startsWith(madePieceId)
+/** Whether a theorycraft build's pieces (`tcPieces`) have their own substats, not only their sum */
+export const piecesKnown = (
+  pieces: Partial<Record<ArtifactSlotKey, ICachedArtifact>>
+) => Object.values(pieces).some(({ substats }) => substats.length > 0)
+
+/**
+ * A theorycraft build's gear for its card, as the team sheet shows it: its weapon, its pieces
+ * (`tcPieces`; none without a set, not known for stat totals typed in), its sets and its substats
+ * summed, where the pieces do not have them
+ */
+export function buildTcCardGear(buildTc: BuildTc): BuildCardGear {
+  const { weapon, artifact, directStats } = buildTc
+  const artifacts = Object.keys(artifact.sets).length ? tcPieces(artifact) : {}
+  return {
+    weapon: { id: 'tc:weapon', ...weapon, location: '', lock: false },
+    sets: artifact.sets,
+    ...(!directStats && {
+      artifacts,
+      ...(!piecesKnown(artifacts) && { substats: artifact.substats.stats }),
+    }),
+  }
 }
 
 /** What a card's data is made from, besides the character's calculation data */
@@ -216,12 +304,14 @@ function panelData(
 
 /**
  * A character's build as card data, from its calculation data (`build`: which character, weapon
- * and artifacts; on a team page, with the team's buffs). Its stats are the character's own with
- * that build (see `panelData`). `undefined` when it has no character.
+ * and artifacts; on a team page, with the team's buffs), its weapon and pieces from `gear` where
+ * the inventory has none of them. Its stats are the character's own with that build (see
+ * `panelData`). `undefined` when it has no character.
  */
 export function makeBuildCardData(
   build: UIData,
-  { database, gender, t, rollColors, rvKeys }: BuildCardDeps
+  { database, gender, t, rollColors, rvKeys }: BuildCardDeps,
+  gear?: BuildCardGear
 ): BuildCardData | undefined {
   const characterKey = build.get(input.charKey).value as
     | CharacterKey
@@ -245,7 +335,7 @@ export function makeBuildCardData(
     label: statName(key),
     value: getUnitStr(key)
       ? GetCalcDisplay(total(key)).valueString
-      : String(Math.round(Number(total(key).value))),
+      : Math.round(Number(total(key).value)).toLocaleString('en-US'),
   })
 
   // talents: their levels with constellation boosts (boosted ones are highlighted)
@@ -256,49 +346,44 @@ export function makeBuildCardData(
   }))
 
   // weapon: its own main and secondary stats, as its card shows them
-  const dbWeapon = weaponId ? database.weapons.get(weaponId) : undefined
-  const weaponSheet = dbWeapon && getWeaponSheet(dbWeapon.key)
+  const shownWeapon =
+    (weaponId ? database.weapons.get(weaponId) : undefined) ?? gear?.weapon
   let weapon: BuildCardData['weapon']
-  if (dbWeapon && weaponSheet) {
-    const weaponData = computeUIData([
-      weaponSheet.data,
-      dataObjForWeapon(dbWeapon),
-    ])
-    const weaponStat = (node: typeof input.weapon.main) => {
-      const res = weaponData.get(node)
-      const key = res.info.path
-      return key && res.value
-        ? {
-            key,
-            label: statName(key),
-            value: GetCalcDisplay(res).valueString,
-          }
-        : undefined
-    }
+  if (shownWeapon) {
+    const [main, sub] = weaponStatTexts(shownWeapon).map(({ key, text }) => ({
+      key,
+      label: statName(key),
+      value: text,
+    }))
     weapon = {
-      name: t(`weaponNames_gen:${dbWeapon.key}`),
-      icon: weaponAsset(dbWeapon.key, dbWeapon.ascension >= 2),
-      rarity: getWeaponStat(dbWeapon.key).rarity,
-      level: getLevelString(dbWeapon.level, dbWeapon.ascension),
-      refinement: weaponHasRefinement(dbWeapon.key)
-        ? dbWeapon.refinement
+      name: t(`weaponNames_gen:${shownWeapon.key}`),
+      icon: weaponAsset(shownWeapon.key, shownWeapon.ascension >= 2),
+      rarity: getWeaponStat(shownWeapon.key).rarity,
+      level: getLevelString(shownWeapon.level, shownWeapon.ascension),
+      refinement: weaponHasRefinement(shownWeapon.key)
+        ? shownWeapon.refinement
         : undefined,
-      main: weaponStat(input.weapon.main),
-      sub: weaponStat(input.weapon.sub),
+      main,
+      sub,
     }
   }
 
   // artifacts, slot by slot; and each stat summed over them
   const rvSet = new Set<SubstatKey>(rvKeys)
-  const setCounts = new Map<ArtifactSetKey, number>()
+  const setCounts = new Map<ArtifactSetKey, number>(
+    (Object.entries(gear?.sets ?? {}) as [ArtifactSetKey, number][]).filter(
+      ([, n]) => n > 0
+    )
+  )
   const sums = new Map<string, number>()
   const add = (key: string, value: number) =>
     sums.set(key, (sums.get(key) ?? 0) + value)
   const artifacts = allArtifactSlotKeys.map((slotKey) => {
     const id = build.get(input.art[slotKey].id).value as string | undefined
-    const art = id ? database.arts.get(id) : undefined
+    const stored = id ? database.arts.get(id) : undefined
+    const art = stored ?? gear?.artifacts?.[slotKey]
     if (!art) return undefined
-    setCounts.set(art.setKey, (setCounts.get(art.setKey) ?? 0) + 1)
+    if (!gear) setCounts.set(art.setKey, (setCounts.get(art.setKey) ?? 0) + 1)
     add(
       art.mainStatKey,
       getMainStatDisplayValue(art.mainStatKey, art.rarity, art.level)
@@ -308,6 +393,7 @@ export function makeBuildCardData(
     const subValue = (key: string) =>
       subs.find((s) => s.key === key)?.value ?? 0
     return {
+      ...(!stored && !subs.length && { subsUnknown: true }),
       slotKey,
       setName: t(`artifactNames_gen:${art.setKey}`),
       icon: artifactAsset(art.setKey, slotKey),
@@ -326,12 +412,22 @@ export function makeBuildCardData(
         return {
           key: s.key,
           label: statName(s.key),
-          value: `${artDisplayValue(s.value, unit)}${unit}`,
+          value: `${artFigureText(s.value, unit)}${unit}`,
           rolls: s.rolls?.length ?? 0,
         }
       }),
     } satisfies CardArtifact
   })
+  // (a theorycraft build's substats: their sums only, in its Roll Value as each piece's would be)
+  let summedRv = 0
+  for (const [key, value] of Object.entries(gear?.substats ?? {}) as [
+    SubstatKey,
+    number,
+  ][]) {
+    if (!value) continue
+    add(key, value)
+    if (rvSet.has(key)) summedRv += (value / getSubstatValue(key)) * 100
+  }
   const sets = [...setCounts.entries()]
     .filter(([, n]) => n >= 2)
     .sort(([, a], [, b]) => b - a)
@@ -385,7 +481,7 @@ export function makeBuildCardData(
       return {
         key,
         label: statName(key),
-        value: `${artDisplayValue(sums.get(key) ?? 0, unit)}${unit}`,
+        value: `${artFigureText(sums.get(key) ?? 0, unit)}${unit}`,
       }
     })
   const present = artifacts.filter((a) => !!a)
@@ -418,18 +514,22 @@ export function makeBuildCardData(
     art: illustration ?? charCard(characterKey, gender),
     artCrop: illustration ? { left: 0, top: 0 } : { left: 0.07, top: 0.13 },
     splash: charSplash(characterKey, gender),
+    splashFace: charSplashFace(characterKey, gender),
     weapon,
     artifacts,
+    ...(gear && !gear.artifacts && { piecesUnknown: true }),
     sets,
     stats,
     artifactTotals,
-    rv: present.reduce((sum, a) => sum + a.rv, 0),
+    rv: present.reduce((sum, a) => sum + a.rv, 0) + summedRv,
     rvKeys,
     // the build's Crit Value counts main stats too (a crit circlet): it matches the totals
     cv: 2 * (sums.get('critRate_') ?? 0) + (sums.get('critDMG_') ?? 0),
     rollColors,
     labels: {
       emptySlot: t('ui:buildCard.emptySlot', 'Empty'),
+      unknownPiece: t('ui:buildCard.unknownPiece', 'Not known'),
+      unknownSubs: t('ui:buildCard.unknownSubs', 'Substats not known'),
       level: t('ui:buildCard.level', 'Lv.'),
       siteName: 'Stellar Optimizer',
       rv: t('ui:buildCard.rv', 'RV'),

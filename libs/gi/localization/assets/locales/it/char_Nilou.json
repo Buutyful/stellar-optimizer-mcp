@@ -1,0 +1,22 @@
+{
+  "skill": {
+    "dance1": "DAN da 1º colpo Danza della spada",
+    "dance2": "DAN da 2º colpo Danza della spada",
+    "whirl1": "DAN da 1º colpo Passi vorticosi",
+    "whirl2": "DAN da 2º colpo Passi vorticosi",
+    "illusion": "DAN da Illusione luminosa",
+    "wheel": "DAN da Ruota acquatica"
+  },
+  "passive1": {
+    "underChaliceEffect": "Con Dorato calice dell'abbondanza",
+    "notDendroHydroTeam": "Suggerimento: crea una squadra di soli personaggi Dendro e Hydro per vedere altre condizioni ed effetti",
+    "condName": "Dopo aver subito <dendro>DAN da Dendro</dendro> con l'effetto di Dorato calice dell'abbondanza",
+    "bountifulCores": "La reazione di Fioritura crea Nuclei munifici"
+  },
+  "c1": {
+    "illusion_dmg_": "Bonus DAN Illusione luminosa"
+  },
+  "c4": {
+    "condName": "Dopo che il terzo passo di danza di Piroetta colpisce gli avversari"
+  }
+}

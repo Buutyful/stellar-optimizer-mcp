@@ -8,6 +8,7 @@ import type {
   TeamOpt,
   TeamOptAttack,
 } from '@genshin-optimizer/gi/db'
+import { yieldTask } from '@genshin-optimizer/gi/solver'
 import type { Data, NumNode, OptNode } from '@genshin-optimizer/gi/wr'
 import {
   constant,
@@ -20,7 +21,7 @@ import type { BuffContext, CharacterOverride, TeamDataOverrides } from './data'
 import { excludedKey, statesKey } from './data'
 import type { BonusStats, BuffRef } from './members'
 import { teamOptMembers } from './members'
-import type { TeamSource } from './teamSources'
+import type { RotationVariables, TeamSource } from './teamSources'
 import {
   contextSource,
   reactionAttackNode,
@@ -54,9 +55,9 @@ export interface TeamRotationNodes {
 
 /**
  * The team's rotation damage, attack by attack, and every member's stat constraints, as nodes.
- * With `dyn`, that member's artifact stats are variables (`dyn` reads, as in the optimizer) and
- * everything else is folded in; without, every node is a constant: the rotation's damage with
- * the given builds.
+ * With `dyn`, that member's artifact stats are variables (`dyn` reads, as in the optimizer; a list
+ * of members': by `member|stat`) and everything else is folded in; without, every node is a
+ * constant: the rotation's damage with the given builds.
  *
  * Each hit is computed with whoever is on the field during it as the active character (the
  * attack's `onField`, else `onField`, else the first member, as in the app), and with the
@@ -80,6 +81,39 @@ export function teamRotationNodes(
 }
 
 /**
+ * `teamRotationNodes`, in slices of a few milliseconds with the page's other tasks between them (a
+ * long rotation's formulas take a few hundred)
+ */
+export async function teamRotationNodesAsync(
+  database: ArtCharDatabase,
+  teamId: string,
+  gender: GenderKey,
+  settings: TeamRotationSettings
+): Promise<TeamRotationNodes | undefined> {
+  const inSlices = async (shared: boolean) => {
+    const steps = rotationNodeSteps(database, teamId, gender, settings, shared)
+    let slice = performance.now()
+    let step = steps.next()
+    while (!step.done) {
+      if (performance.now() - slice > 8) {
+        await yieldTask()
+        slice = performance.now()
+      }
+      step = steps.next()
+    }
+    return step.value
+  }
+  if (teamRotationEngine.shared)
+    try {
+      return await inSlices(true)
+    } catch (e) {
+      teamRotationEngine.fallbacks++
+      teamRotationEngine.lastError = e
+    }
+  return inSlices(false)
+}
+
+/**
  * How `teamRotationNodes` computes: `shared` (one team calculation for all buff contexts, see
  * `sharedSource`) or one per context; `fallbacks` counts the times the shared one could not be
  * used.
@@ -91,7 +125,7 @@ export const teamRotationEngine: {
 } = { shared: true, fallbacks: 0 }
 
 export interface TeamRotationSettings {
-  dyn?: CharacterKey
+  dyn?: RotationVariables
   /** Builds of the members (missing: their loadout's) */
   arts: Partial<Record<CharacterKey, ICachedArtifact[] | Data>>
   attacks: TeamOpt['attacks']
@@ -114,6 +148,8 @@ export interface TeamRotationSettings {
   conditionalOverrides?: TeamDataOverrides['conditionalOverrides']
   /** Whether the members' own build settings count (`TeamDataOverrides.ownBuild`) */
   ownBuild?: boolean
+  /** Whether the members' own bonus stats count (`TeamDataOverrides.ownBonusStats`) */
+  ownBonusStats?: boolean
   /** Whether the members' own kit switches count (`TeamDataOverrides.ownKit`) */
   ownKit?: boolean
   /** The team's switches instead of its own (`TeamDataOverrides.teamConditional`) */
@@ -123,6 +159,16 @@ export interface TeamRotationSettings {
 }
 
 function rotationNodes(
+  ...args: Parameters<typeof rotationNodeSteps>
+): TeamRotationNodes | undefined {
+  const steps = rotationNodeSteps(...args)
+  let step = steps.next()
+  while (!step.done) step = steps.next()
+  return step.value
+}
+
+/** Stops after each part that takes long, for the caller to go on when it has time */
+function* rotationNodeSteps(
   database: ArtCharDatabase,
   teamId: string,
   gender: GenderKey,
@@ -140,18 +186,20 @@ function rotationNodes(
     conditionalOverrides,
     enemyOverride,
     ownBuild,
+    ownBonusStats,
     ownKit,
     teamConditional,
     enemy,
   }: TeamRotationSettings,
   shared: boolean
-): TeamRotationNodes | undefined {
+): Generator<void, TeamRotationNodes | undefined, void> {
   const members = teamOptMembers(database, teamId)
   const memberKeys = members.map((m) => m.characterKey)
   const defaultActive =
     onField && memberKeys.includes(onField) ? onField : memberKeys[0]
   if (!defaultActive) return undefined
-  if (dyn && !memberKeys.includes(dyn)) return undefined
+  const variable = typeof dyn === 'string' ? [dyn] : (dyn ?? [])
+  if (variable.some((key) => !memberKeys.includes(key))) return undefined
 
   type Item = {
     characterKey: CharacterKey
@@ -165,7 +213,7 @@ function rotationNodes(
   const groups = new Map<
     string,
     {
-      excluded: BuffRef[]
+      excluded: readonly BuffRef[]
       states: BuffState[]
       byActive: Map<CharacterKey, Item[]>
     }
@@ -183,7 +231,7 @@ function rotationNodes(
     }
     return `${excludedKey(excluded)}#${half}`
   }
-  const groupFor = (excluded: BuffRef[], states: BuffState[]) => {
+  const groupFor = (excluded: readonly BuffRef[], states: BuffState[]) => {
     const key = keyOf(excluded, states)
     let group = groups.get(key)
     if (!group) {
@@ -210,7 +258,10 @@ function rotationNodes(
     })
 
   const overrides: TeamDataOverrides = {
-    arts: dyn ? { ...arts, [dyn]: [] } : arts,
+    arts: {
+      ...arts,
+      ...Object.fromEntries(variable.map((key) => [key, []])),
+    },
     mainStatAssumptionLevel,
     weapons,
     extraConditionals: withRules(
@@ -225,6 +276,7 @@ function rotationNodes(
     conditionalOverrides,
     enemyOverride,
     ownBuild,
+    ownBonusStats,
     ownKit,
     teamConditional,
     enemy,
@@ -254,9 +306,10 @@ function rotationNodes(
       gender,
       overrides,
       dyn,
-      [...contexts.values()],
+      contexts,
       (context) => keyOf(context.excluded, context.states)
     )
+    yield
   }
   source ??= contextSource(database, teamId, gender, overrides, dyn)
   let snapshotFor: ReturnType<typeof snapshotReader> | undefined =
@@ -270,7 +323,7 @@ function rotationNodes(
       const view = source.group(group, active)
       if (!view) continue
       const uiData = view.team
-      if (dyn && !uiData[dyn]?.target.data[0]) return undefined
+      if (variable.some((key) => !uiData[key]?.target.data[0])) return undefined
       // Every member's hits and requirements are folded together, each in its own data: the
       // teammates' parts they share (buffs, auras) are folded once, not once per member
       const batch: { node: NumNode; add: (node: OptNode) => void }[] = []
@@ -326,6 +379,7 @@ function rotationNodes(
             {}
           )
           .forEach((node, i) => batch[i].add(node as OptNode))
+      yield
     }
   }
   const finish = source.finish
@@ -351,111 +405,3 @@ function rotationNodes(
 /** The value of constant nodes (what `teamRotationNodes` returns without `dyn`) */
 export const constValue = (node: OptNode) =>
   node.operation === 'const' ? (node.value as number) : Number.NaN
-
-/**
- * One hit's damage of each run of an attack's hits `rotationDamage` has worked out, kept for one
- * team and one set of builds (its settings but the attacks): another set needs another cache
- */
-export type RotationDamageCache = Map<string, number>
-
-/**
- * The rotation's damage with the given builds, as `evaluateTeamNodes` totals `teamRotationNodes`,
- * with each run of an attack's hits worked out once per cache: a rotation search plays thousands
- * of rotations with the same builds, and their attacks are mostly the same ones
- */
-export function rotationDamage(
-  database: ArtCharDatabase,
-  teamId: string,
-  gender: GenderKey,
-  settings: TeamRotationSettings,
-  cache: RotationDamageCache
-):
-  | {
-      total: number
-      members: Partial<Record<CharacterKey, number>>
-      /** Each member's damage by talent (its attacks' first path key: normal, skill, burst…) */
-      talents: Partial<Record<CharacterKey, Record<string, number>>>
-      /** Each member's damage by attack, in the order of its attacks */
-      attacks: Partial<Record<CharacterKey, number[]>>
-    }
-  | undefined {
-  const memberKeys = teamOptMembers(database, teamId).map((m) => m.characterKey)
-  const defaultActive =
-    settings.onField && memberKeys.includes(settings.onField)
-      ? settings.onField
-      : memberKeys[0]
-  if (!defaultActive) return undefined
-  const runs: {
-    characterKey: CharacterKey
-    attack: number
-    talent: string
-    key: string
-    hits: number
-  }[] = []
-  const missing = new Map<
-    string,
-    { characterKey: CharacterKey; attack: TeamOptAttack }
-  >()
-  for (const characterKey of memberKeys)
-    for (const [attack, def] of (
-      settings.attacks[characterKey] ?? []
-    ).entries()) {
-      const active =
-        def.onField && memberKeys.includes(def.onField)
-          ? def.onField
-          : defaultActive
-      // (the hits and limits only split the attack into runs, each its own buffs off)
-      const { hits: _hits, limits: _limits, description: _d, ...rest } = def
-      const attackKey = JSON.stringify([characterKey, active, rest])
-      for (const { hits, excluded } of attackSegments(def)) {
-        const key = `${attackKey}|${JSON.stringify(excluded)}`
-        runs.push({ characterKey, attack, talent: def.path[0], key, hits })
-        if (!cache.has(key) && !missing.has(key))
-          missing.set(key, {
-            characterKey,
-            attack: {
-              ...def,
-              hits: 1,
-              limits: excluded.map(({ owner, path }) => ({
-                owner,
-                path: [...path],
-                hits: 0,
-              })),
-            },
-          })
-      }
-    }
-  if (missing.size) {
-    const attacks: TeamOpt['attacks'] = {}
-    const keys: Partial<Record<CharacterKey, string[]>> = {}
-    for (const [key, { characterKey, attack }] of missing) {
-      ;(attacks[characterKey] ??= []).push(attack)
-      ;(keys[characterKey] ??= []).push(key)
-    }
-    const nodes = teamRotationNodes(database, teamId, gender, {
-      ...settings,
-      attacks,
-      statFilters: {},
-    })
-    if (!nodes) return undefined
-    for (const key of missing.keys()) cache.set(key, 0)
-    for (const { characterKey, attack, node } of nodes.terms) {
-      const key = keys[characterKey]![attack]
-      cache.set(key, cache.get(key)! + (constValue(node) || 0))
-    }
-  }
-  const members: Partial<Record<CharacterKey, number>> = {}
-  const talents: Partial<Record<CharacterKey, Record<string, number>>> = {}
-  const attacks: Partial<Record<CharacterKey, number[]>> = {}
-  let total = 0
-  for (const { characterKey, attack, talent, key, hits } of runs) {
-    const damage = hits * cache.get(key)!
-    total += damage
-    members[characterKey] = (members[characterKey] ?? 0) + damage
-    const own = (talents[characterKey] ??= {})
-    own[talent] = (own[talent] ?? 0) + damage
-    const byAttack = (attacks[characterKey] ??= [])
-    byAttack[attack] = (byAttack[attack] ?? 0) + damage
-  }
-  return { total, members, talents, attacks }
-}

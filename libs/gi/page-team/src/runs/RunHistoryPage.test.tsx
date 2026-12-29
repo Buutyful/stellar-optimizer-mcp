@@ -344,6 +344,63 @@ describe('an Investment comparison in the Run history', () => {
   })
 })
 
+describe('the Run history by character', () => {
+  const withMembers = (base: AgentRun, keys: string[]): AgentRun => ({
+    ...base,
+    members: keys.map((key, i) => ({
+      ...base.members[Math.min(i, base.members.length - 1)],
+      key: key as AgentRun['members'][number]['key'],
+    })),
+  })
+
+  it('shows the teams with every character picked, their teams and costs only', () => {
+    saveAgentRuns({
+      next: 12,
+      runs: [
+        { ...run('r2', 'team_a', 207455, 'Full team'), savedAt: 42 },
+        withMembers(run('r7', 'team_b', 90297, 'Odette team'), [
+          'Anastasya',
+          'Odette',
+        ]),
+        withMembers(run('r9', 'team_c', 120000, 'Mitya team'), [
+          'Mitya',
+          'Odette',
+        ]),
+      ],
+      nextComparison: 2,
+      comparisons: [comparison],
+    })
+    renderPage()
+    const picker = screen.getByRole('group', { name: 'Teams with' })
+    // (the comparison counts its run's team: Anastasya and Fischl, not the members it compared)
+    expect(
+      within(picker)
+        .getAllByRole('button')
+        .map((b) => b.textContent)
+    ).toEqual(['Anyone', 'Anastasya3', 'Fischl2', 'Odette2', 'Mitya1'])
+    expect(rowLabels()).toHaveLength(4)
+
+    fireEvent.click(within(picker).getByRole('button', { name: /^Odette/ }))
+    expect(rowLabels().map((row) => row.split(/r\d/)[0])).toEqual([
+      'Mitya team',
+      'Odette team',
+    ])
+    // (only the teams with Odette, both named "Old test")
+    expect(screen.getAllByRole('button', { name: /^Old test/ })).toHaveLength(2)
+    expect(screen.queryByRole('button', { name: /^Stand-alone/ })).toBeNull()
+
+    fireEvent.click(within(picker).getByRole('button', { name: /^Anastasya/ }))
+    expect(rowLabels()).toHaveLength(1)
+    expect(rowLabels()[0]).toMatch(/^Odette team/)
+
+    fireEvent.click(within(picker).getByRole('button', { name: /^Mitya/ }))
+    expect(screen.getByText('No team with all these characters')).toBeTruthy()
+
+    fireEvent.click(within(picker).getByRole('button', { name: 'Anyone' }))
+    expect(rowLabels()).toHaveLength(4)
+  })
+})
+
 describe('the Run history by team cost', () => {
   // (Anastasya C2 with her Silverdawn R1: 3 + 1; Fischl is a 4★)
   const withSignature = (runId: string, teamId: string, dps: number) => {

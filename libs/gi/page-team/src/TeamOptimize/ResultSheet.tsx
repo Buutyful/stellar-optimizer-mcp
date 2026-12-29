@@ -1,6 +1,10 @@
 import { BootstrapTooltip } from '@genshin-optimizer/common/ui'
 import type { TeamOptResult } from '@genshin-optimizer/engine/optimizers/team'
-import type { TeamOptMember } from '@genshin-optimizer/engine/team'
+import type {
+  RotationPace,
+  TeamOptMember,
+} from '@genshin-optimizer/engine/team'
+import { memberCharacter } from '@genshin-optimizer/engine/team'
 import {
   artifactDefIcon,
   characterAsset,
@@ -11,11 +15,7 @@ import type {
   CharacterKey,
   WeaponKey,
 } from '@genshin-optimizer/gi/consts'
-import {
-  allArtifactSlotKeys,
-  charKeyToLocGenderedCharKey,
-  maxLevel,
-} from '@genshin-optimizer/gi/consts'
+import { allArtifactSlotKeys, maxLevel } from '@genshin-optimizer/gi/consts'
 import type { ICachedWeapon, TeamOpt } from '@genshin-optimizer/gi/db'
 import { useDatabase, useDBMeta, useTeam } from '@genshin-optimizer/gi/db-ui'
 import { getCharEle } from '@genshin-optimizer/gi/stats'
@@ -28,18 +28,14 @@ import {
   BETA_LABEL,
   bentoTileInSx,
   bentoTileSx,
-  CardImageDialog,
   CharacterName,
   EnemySummary,
   enemyDetails,
-  KQM_CARD_HEIGHT,
-  KQM_CARD_WIDTH,
+  joinNotes,
   kqmCardFace,
   quickTooltipProps,
-  renderKqmCard,
-  SheetThemePicker,
-  safeName,
-  useSheetTheme,
+  TeamPictureDialog,
+  tcPieces,
   WeaponDetails,
   WeaponName,
 } from '@genshin-optimizer/gi/ui'
@@ -53,14 +49,24 @@ import {
   useTheme,
 } from '@mui/material'
 import { visuallyHidden } from '@mui/utils'
+import type { TFunction } from 'i18next'
 import type { MouseEvent, ReactNode } from 'react'
 import { Fragment, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { picturedGameMode } from '../Enemy/gameMode'
+import { cardRotations } from './cardTurns'
 import { formatRateFull, mainStatCaption } from './format'
-import { betaOf, rotationTurns, shareStamp } from './KqmShareMenu'
+import { betaOf, shareStamp } from './KqmShareMenu'
 import { memberLevel, NewDot } from './memberBadges'
 import type { ResultDetailsData } from './ResultDetails'
-import { tcPieces } from './TcBuildGear'
+import {
+  firstRotationNote,
+  shownField,
+  shownLength,
+  usePacedPlay,
+} from './rotationLength'
+import { useMemberNames } from './rotationReplay'
+import { type ShownRotation, shownRotation } from './shownRotation'
 import { focusSx, numSx, pieceCaptionSx } from './ui'
 
 /** The sheet's grid lines, and a cell's surface tinted toward a color */
@@ -80,37 +86,20 @@ type Row = {
   er?: string
 }
 
-/**
- * A tab's written rotation as its turns (a member written by its key, "TravelerCryo": by its
- * name), and the names used; none when the tab plays the attacks entered
- */
-export function useRotationTurns(
+/** A tab's written rotation as `shownRotation` has it, and its members' names */
+export function useShownRotation(
   teamId: string,
   members: readonly TeamOptMember[],
-  document: 'inventory' | 'kqm'
+  tab: 'inventory' | 'kqm'
 ) {
-  const { t } = useTranslation('charNames_gen')
-  const { gender } = useDBMeta()
-  const rotation = useTeam(teamId)?.rotationDocuments?.[document]
-  const names = members.map(
-    ({ characterKey }) =>
-      [
-        characterKey,
-        t(
-          `charNames_gen:${charKeyToLocGenderedCharKey(characterKey, gender)}`
-        ) as string,
-      ] as const
+  const { t } = useTranslation('page_team')
+  const document = useTeam(teamId)?.rotationDocuments?.[tab]
+  const names = useMemberNames(members)
+  const rotation = useMemo(
+    () => shownRotation(document, names, t as unknown as TFunction),
+    [document, names, t]
   )
-  const turns = rotationTurns(
-    rotation?.UseAttacks === '1' ? undefined : rotation?.Text
-  ).map((turn) =>
-    names.reduce(
-      (text, [key, name]) =>
-        text.replace(new RegExp(`\\b${key}\\b`, 'g'), name),
-      turn
-    )
-  )
-  return { names, turns }
+  return { names, rotation }
 }
 
 /** What the sheet shows (its picture too): the members' rows, the written rotation, the totals */
@@ -132,8 +121,10 @@ function useSheetData({
   const theme = useTheme()
   const database = useDatabase()
   const team = useTeam(teamId)
-  const { names, turns } = useRotationTurns(teamId, members, 'inventory')
+  const { names, rotation } = useShownRotation(teamId, members, 'inventory')
   const { total } = result.after
+  const paced = usePacedPlay(result)
+  const field = shownField(paced)
   const fieldTimes = runTeamOpt.energyCalculator?.members
   const rows: Row[] = members.map((member) => {
     const { characterKey, isTc, loadoutDatum } = member
@@ -161,17 +152,14 @@ function useSheetData({
       }
     const damage = result.after.members[characterKey] ?? 0
     const fieldTime = fieldTimes?.[characterKey]?.fieldTime
-    const playedField = result.fieldTime?.[characterKey]
+    const playedField = field?.[characterKey]
     const er = details?.after[characterKey]?.find(
       ([k]) => k === 'enerRech_'
     )?.[1]
     return {
       characterKey,
       color: palette?.main ?? giTokens.parchment,
-      constellation: isTc
-        ? database.buildTcs.get(loadoutDatum.buildTcId)?.character
-            ?.constellation
-        : database.chars.get(characterKey)?.constellation,
+      constellation: memberCharacter(database, member)?.constellation,
       ...(level !== undefined && level < maxLevel && { levelBelowCap: level }),
       weapon: weapon && { key: weapon.key, refinement: weapon.refinement },
       weaponDetails: tc
@@ -199,7 +187,16 @@ function useSheetData({
   })
   const hasField = rows.some((r) => r.field)
   const optimized = result.optimized.length > 0
-  return { team, names, turns, rows, total, hasField, optimized }
+  return {
+    team,
+    names,
+    rotation,
+    rows,
+    total,
+    hasField,
+    optimized,
+    pace: paced.pace,
+  }
 }
 
 /**
@@ -244,7 +241,7 @@ export function ResultSheet({
 }) {
   const { t } = useTranslation('page_team')
   const database = useDatabase()
-  const { turns, rows, total, hasField, optimized } = useSheetData({
+  const { rotation, rows, total, hasField, optimized, pace } = useSheetData({
     teamId,
     members,
     result,
@@ -292,8 +289,9 @@ export function ResultSheet({
       rows={views}
       total={total}
       rotationTime={rotationTime}
+      pace={pace}
       hasField={hasField}
-      turns={turns}
+      rotation={rotation}
       reveal={reveal}
       notes={
         <>
@@ -350,10 +348,8 @@ const headSx = {
   py: 1,
   display: 'flex',
   alignItems: 'center',
-  fontSize: 11,
-  fontWeight: 700,
-  letterSpacing: '0.07em',
-  textTransform: 'uppercase',
+  fontSize: 12.5,
+  fontWeight: 600,
   color: 'text.secondary',
   bgcolor: alpha(giTokens.parchment, 0.035),
   borderBottom: `1px solid ${LINE}`,
@@ -380,8 +376,9 @@ export function SheetBody({
   rows,
   total,
   rotationTime,
+  pace,
   hasField,
-  turns,
+  rotation: { turns, opener },
   notes,
   reveal,
 }: {
@@ -390,8 +387,9 @@ export function SheetBody({
   rows: SheetRowView[]
   total: number
   rotationTime?: number
+  pace?: RotationPace
   hasField: boolean
-  turns: string[]
+  rotation: ShownRotation
   notes?: ReactNode
   reveal?: boolean
 }) {
@@ -618,7 +616,7 @@ export function SheetBody({
                 sx={{
                   width: 56,
                   height: 3,
-                  borderRadius: 2,
+                  borderRadius: 1,
                   overflow: 'hidden',
                   bgcolor: alpha(giTokens.parchment, 0.08),
                 }}
@@ -667,75 +665,15 @@ export function SheetBody({
       {/* the rotation as written, and what the result is */}
       {(!!turns.length || notes || onPicture) && (
         <Box sx={{ display: 'grid', gap: 1.25, minWidth: 0 }}>
+          {opener && <SheetTurns label={opener.label} turns={opener.turns} />}
           {!!turns.length && (
-            <Box
-              sx={{
-                display: 'flex',
-                flexWrap: 'wrap',
-                alignItems: 'center',
-                columnGap: 0.75,
-                rowGap: 0.75,
-                minWidth: 0,
-              }}
-            >
-              <Typography
-                component="span"
-                sx={{
-                  ...headSx,
-                  p: 0,
-                  bgcolor: 'transparent',
-                  border: 0,
-                  mr: 0.75,
-                }}
-              >
-                {t('teamOpt.kqm.share.rotation', 'Rotation')}
-                {!!rotationTime && (
-                  <Box
-                    component="span"
-                    sx={{
-                      ml: 0.75,
-                      textTransform: 'none',
-                      letterSpacing: 0,
-                      fontSize: 12.5,
-                      fontWeight: 600,
-                      color: 'text.primary',
-                      ...numSx,
-                    }}
-                  >
-                    {rotationTime}s
-                  </Box>
-                )}
-              </Typography>
-              {turns.map((turn, i) => (
-                // biome-ignore lint/suspicious/noArrayIndexKey: the rotation's turns in order (a member can come twice)
-                <Fragment key={i}>
-                  {i > 0 && (
-                    <Box
-                      component="span"
-                      aria-hidden
-                      sx={{ color: 'text.disabled', fontSize: 13 }}
-                    >
-                      ›
-                    </Box>
-                  )}
-                  <Box
-                    component="span"
-                    sx={{
-                      px: 1.125,
-                      py: 0.375,
-                      borderRadius: 999,
-                      fontSize: { xs: 12.5, sm: 13.5 },
-                      fontWeight: 600,
-                      bgcolor: alpha(giTokens.parchment, 0.05),
-                      boxShadow: `inset 0 0 0 1px ${RULE}`,
-                      whiteSpace: 'nowrap',
-                    }}
-                  >
-                    {turn}
-                  </Box>
-                </Fragment>
-              ))}
-            </Box>
+            <SheetTurns
+              label={t('teamOpt.kqm.share.rotation', 'Rotation')}
+              length={
+                rotationTime ? `${shownLength(rotationTime, pace)}s` : undefined
+              }
+              turns={turns}
+            />
           )}
           {/* what the result is, and the sheet as a picture to share */}
           <Box
@@ -784,6 +722,83 @@ export function SheetBody({
           </Box>
         </Box>
       )}
+    </Box>
+  )
+}
+
+/** The written rotation, or its first one: its label (and length), then its members' turns */
+function SheetTurns({
+  label,
+  length,
+  turns,
+}: {
+  label: string
+  length?: string
+  turns: readonly string[]
+}) {
+  return (
+    <Box
+      sx={{
+        display: 'flex',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        columnGap: 0.75,
+        rowGap: 0.75,
+        minWidth: 0,
+      }}
+    >
+      <Typography
+        component="span"
+        sx={{ ...headSx, p: 0, bgcolor: 'transparent', border: 0, mr: 0.75 }}
+      >
+        {label}
+        {length && (
+          <Box
+            component="span"
+            sx={{
+              ml: 0.75,
+              textTransform: 'none',
+              letterSpacing: 0,
+              fontSize: 12.5,
+              fontWeight: 600,
+              color: 'text.primary',
+              ...numSx,
+            }}
+          >
+            {length}
+          </Box>
+        )}
+      </Typography>
+      {turns.map((turn, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: the turns in order (a member can come twice)
+        <Fragment key={i}>
+          {i > 0 && (
+            <Box
+              component="span"
+              aria-hidden
+              sx={{ color: 'text.disabled', fontSize: 13 }}
+            >
+              ›
+            </Box>
+          )}
+          <Box
+            component="span"
+            sx={{
+              px: 1.125,
+              py: 0.375,
+              borderRadius: '14px',
+              fontSize: { xs: 12.5, sm: 13.5 },
+              fontWeight: 600,
+              bgcolor: alpha(giTokens.parchment, 0.05),
+              boxShadow: `inset 0 0 0 1px ${RULE}`,
+              minWidth: 0,
+              overflowWrap: 'anywhere',
+            }}
+          >
+            {turn}
+          </Box>
+        </Fragment>
+      ))}
     </Box>
   )
 }
@@ -1112,7 +1127,7 @@ export function SheetPictureDialog({
     'sheet_gen',
   ])
   const { gender } = useDBMeta()
-  const { team, names, turns, rows, total, optimized } = useSheetData({
+  const { team, names, rotation, rows, total, optimized, pace } = useSheetData({
     teamId,
     members,
     result,
@@ -1121,7 +1136,7 @@ export function SheetPictureDialog({
     rotationTime,
   })
   const teamName = team?.name ?? ''
-  const name = new Map(names)
+  const name = new Map(names.map((n) => [n.characterKey, n.name]))
   const data: KqmCardData = {
     name: teamName,
     members: rows.map((row) => ({
@@ -1150,18 +1165,30 @@ export function SheetPictureDialog({
     seconds: rotationTime
       ? t('page_team:teamOpt.kqm.share.seconds', {
           defaultValue: '{{seconds}}s rotation',
-          seconds: rotationTime,
+          seconds: shownLength(rotationTime, pace),
         })
       : undefined,
-    length: rotationTime ? `${rotationTime}s` : undefined,
-    rotation: turns,
+    rotations: cardRotations(
+      rotation,
+      rows.map(({ characterKey }) => ({
+        characterKey,
+        name: name.get(characterKey) ?? characterKey,
+      })),
+      t('page_team:teamOpt.kqm.share.rotation', 'Rotation')
+    ),
     ...(enemy ? { enemy: enemyDetails(t as never, enemy) } : {}),
-    notes: optimized
-      ? t(
-          'page_team:teamOpt.sheet.notesOptimized',
-          'Optimized with your artifacts'
-        )
-      : t('page_team:teamOpt.sheet.notesAsIs', 'Builds run as they are'),
+    notes: joinNotes([
+      picturedGameMode(t as never, runTeamOpt.energyCalculator),
+      optimized
+        ? t(
+            'page_team:teamOpt.sheet.notesOptimized',
+            'Optimized with your artifacts'
+          )
+        : t('page_team:teamOpt.sheet.notesAsIs', 'Builds run as they are'),
+      rotationTime
+        ? firstRotationNote(t as unknown as TFunction, pace)
+        : undefined,
+    ]),
     beta: betaOf(
       rows.flatMap((row) => [
         row.characterKey,
@@ -1174,39 +1201,35 @@ export function SheetPictureDialog({
     labels: {
       team: t('page_team:teamOpt.kqm.share.colTeam', 'Team'),
       damage: t('page_team:teamOpt.kqm.share.colDamage', 'Damage'),
-      dist: t('page_team:teamOpt.kqm.share.colShare', 'Share'),
+      share: t('page_team:teamOpt.kqm.share.colShare', 'Share'),
       field: t('page_team:teamOpt.kqm.share.colField', 'Field'),
       er: 'ER',
       total: t('page_team:teamOpt.kqm.share.total', 'Total'),
       dpr: 'DPR',
       dps: 'DPS',
-      rotation: t('page_team:teamOpt.kqm.share.rotation', 'Rotation'),
       enemy: t('page_team:teamOpt.kqm.share.enemy', 'Enemy'),
       notes: t('page_team:teamOpt.kqm.share.notes', 'Notes'),
       siteName: shareStamp(),
       member: t('page_team:teamOpt.kqm.share.colMember', 'Member'),
       weapon: t('page_team:teamOpt.kqm.share.colWeapon', 'Weapon'),
       sets: t('page_team:teamOpt.kqm.share.colSets', 'Artifacts'),
-      teamDps: t('page_team:teamOpt.kqm.share.teamDps', 'Team DPS'),
-      perRotation: t('page_team:teamOpt.kqm.share.perRotation', 'Per rotation'),
     },
   }
-  const [theme, setTheme] = useSheetTheme()
   // (drawn again only when what it shows changes, e.g. the members' ER once worked out)
   const key = JSON.stringify(data)
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` stands for `data`
-  const render = useMemo(() => () => renderKqmCard(data, theme), [key, theme])
+  const shown = useMemo(() => data, [key])
   return (
-    <CardImageDialog
+    <TeamPictureDialog
+      use="picture-team"
       title={t('page_team:teamOpt.sheet.pictureTitle', 'Team sheet')}
       alt={t('page_team:teamOpt.sheet.pictureAlt', {
         defaultValue: 'The builds and rotation of {{team}}',
         team: teamName,
       })}
-      fileName={`${safeName(teamName)}-sheet`}
-      aspectRatio={`${KQM_CARD_WIDTH} / ${KQM_CARD_HEIGHT}`}
-      render={render}
-      header={<SheetThemePicker value={theme} onChange={setTheme} />}
+      kind="sheet"
+      teamId={teamId}
+      data={shown}
       onClose={onClose}
     />
   )

@@ -88,6 +88,23 @@ interface NoelleState {
   shieldUntil: number
   /** Breastplate's heal: its chance accumulated over the attacks (the expected heals) */
   healChance: number
+  /** A1's 60 s cooldown ends (frame) */
+  a1Ready: number
+}
+
+/**
+ * A1: off the field, when the active member's HP falls below 30%, a 20 s shield on them, once per
+ * 60 s (kqmsim noelle/asc.go: checked as HP is lost; starting below 30% counts)
+ */
+function a1(ctx: SimContext, s: NoelleState) {
+  const active = ctx.onField
+  if (active === 'Noelle' || ctx.now < s.a1Ready) return
+  if ((ctx.hpRatio(active) ?? 1) >= 0.3) return
+  s.a1Ready = ctx.now + 3600
+  shieldMarker(ctx, 0, 1200, 'Devotion (A1)', {
+    target: active,
+    kind: 'NoelleA1',
+  })
 }
 
 /** Breastplate's heal chance by skill level (1-15) */
@@ -98,6 +115,10 @@ const HEAL_CHANCE = [
 
 const inBurst = (ctx: SimContext, s: NoelleState) =>
   ctx.characterFrame('Noelle') <= s.burstEnd
+
+/** What her spin takes in `frames`: 40 a second (C2: 20% less) */
+const spinStamina = (ctx: SimContext, frames: number) =>
+  ((40 * frames) / 60) * (ctx.constellation('Noelle') >= 2 ? 0.8 : 1)
 
 /** The windup before a Charged Attack, by Noelle's state (gcsim's windupFrames) */
 function caWindup(
@@ -168,13 +189,20 @@ export const kit = defineKit({
     a4Ready: -1,
     shieldUntil: -1,
     healChance: 0,
+    a1Ready: -1,
   }),
-  onStart(ctx) {
+  onHpChange(ctx, s: NoelleState, change) {
+    if (change.kind === 'drain' && change.amount > 0) a1(ctx, s)
+  },
+  onStart(ctx, s: NoelleState) {
+    a1(ctx, s)
     if (ctx.constellation('Noelle') >= 6)
       ctx.note(
         'Noelle C6: Sweeping Time is not extended (it needs defeated opponents; gcsim assumes 10 by default).'
       )
   },
+  staminaCost: (ctx, _s: NoelleState, action) =>
+    action.kind === 'charged' ? spinStamina(ctx, CA_SPIN_HIT) : undefined,
   act(ctx, s: NoelleState, action, previous) {
     const burst = inBurst(ctx, s)
     const c = ctx.constellation('Noelle')
@@ -206,6 +234,7 @@ export const kit = defineKit({
       }
       case 'charged': {
         const windup = caWindup(ctx, s, previous)
+        ctx.frameTrace?.windups.push({ at: 0, frames: windup })
         const token = ++s.caToken
         const clock = ctx.characterFrame('Noelle')
         s.caStart = ctx.now
@@ -221,9 +250,15 @@ export const kit = defineKit({
         })
         hitlag(ctx, windup + CA_SPIN_HIT, CA_SPIN_LAG, 'Charged Attack hitlag')
         const finalAt = windup + CA_SPIN_END + CA_FINAL_HIT
-        const frames = windup + CA_SPIN_END + 108
+        const cancel = (f: number) => windup + CA_SPIN_END + f
+        const frames = cancel(108)
         s.caFinalStart = clock + windup + CA_SPIN_END
         s.caEnd = clock + frames
+        // (the hit's 23 frames are the action's cost; the rest of the spin when nothing cuts it)
+        ctx.atCharacter('Noelle', windup + CA_SPIN_END, (c2: SimContext) => {
+          if (s.caToken === token)
+            c2.stamina.spend(spinStamina(c2, CA_SPIN_END - CA_SPIN_HIT))
+        })
         ctx.atCharacter('Noelle', finalAt, (c2: SimContext) => {
           // a later action (another Charged Attack continuing the spin, or anything else) has
           // replaced this one before its final
@@ -244,13 +279,14 @@ export const kit = defineKit({
             {
               frames,
               framesInto: {
-                normal: windup + CA_SPIN_END + 106,
+                normal: cancel(106),
                 charged: windup + CA_SPIN_HIT,
-                skill: windup + CA_SPIN_END + 63,
-                burst: windup + CA_SPIN_END + 63,
+                skill: cancel(63),
+                burst: cancel(63),
                 dash: windup + CA_SPIN_HIT,
                 jump: windup + CA_SPIN_HIT,
                 swap: windup + CA_SPIN_HIT,
+                walk: cancel(103),
                 wait: windup + CA_SPIN_HIT,
               },
             },
@@ -298,8 +334,7 @@ export const kit = defineKit({
         hitlag(ctx, 14, 4, 'Breastplate hitlag')
         s.a4Count = 0
         s.shieldUntil = ctx.now + 720
-        // Breastplate: a party shield at the cast (kqmsim's NoelleSkill type). A1's shield, for an
-        // active member whose HP falls below 30%, is not modelled.
+        // Breastplate: a party shield at the cast (kqmsim's NoelleSkill type)
         shieldMarker(ctx, 0, 720, 'Breastplate', { kind: 'NoelleSkill' })
         if (c >= 4) {
           // C4: a shield still up bursts when replaced; this one bursts when it expires
@@ -323,6 +358,7 @@ export const kit = defineKit({
               burst: 14,
               dash: 11,
               jump: 11,
+              walk: 43,
             },
           },
           { hitmarks: [14], hitlag: [4] }
@@ -333,7 +369,7 @@ export const kit = defineKit({
         // extension needs defeated opponents); the ATK is her DEF at the cast (the game's modifier
         // takes her NONEXTRA DEF on attach, as gcsim's burst does)
         s.burstEnd = ctx.characterFrame('Noelle') + BURST_DUR
-        ctx.infuse('geo', 0, BURST_DUR + 1, 'Noelle')
+        ctx.infuse('geo', 0, BURST_DUR + 1, 'Noelle', 'fixed')
         ctx.buff('Noelle', ['Noelle', 'SweepingTime'], 'on', 0, BURST_DUR + 1, {
           hitlag: 'recipient',
           snapshot: [
@@ -379,6 +415,7 @@ export const kit = defineKit({
               skill: 82,
               dash: 81,
               jump: 81,
+              walk: 90,
             },
           },
           { hitmarks: [24, 65], hitlag: [13, 13] }
@@ -402,15 +439,15 @@ export const kit = defineKit({
     s.caToken++
   },
   onHit(ctx, s: NoelleState, hit) {
+    if (hit.characterKey !== 'Noelle' || hit.path[0].startsWith('_')) return
+    const strike = hit.tag === 'normal' || hit.tag === 'charged'
+    // Breastplate: while it is up, her Normal and Charged Attack hits may heal the party, and so
+    // may her Skill's and Burst's own hits (the game's attack tags, KQM's library). C1: always in
+    // Sweeping Time. The expected heals: the chance accumulated over the hits
     if (
-      hit.characterKey !== 'Noelle' ||
-      (hit.tag !== 'normal' && hit.tag !== 'charged') ||
-      hit.path[0].startsWith('_')
-    )
-      return
-    // Breastplate: while it is up, her normal and charged attack hits may heal the party
-    // (C1: always in Sweeping Time); the expected heals, the chance accumulated over the hits
-    if (ctx.now < s.shieldUntil) {
+      ctx.now < s.shieldUntil &&
+      (strike || hit.path[0] === 'skill' || hit.path[0] === 'burst')
+    ) {
       const level = ctx.calculate('Noelle', ['total', 'skillIndex'])
       const chance =
         ctx.constellation('Noelle') >= 1 && inBurst(ctx, s)
@@ -429,7 +466,7 @@ export const kit = defineKit({
       }
     }
     // A4: every 4 normal or charged hits (one per 0.1 s) cut Breastplate's cooldown by 1 s
-    if (ctx.now < s.a4Ready) return
+    if (!strike || ctx.now < s.a4Ready) return
     s.a4Ready = ctx.now + 6
     if (++s.a4Count < 4) return
     s.a4Count = 0

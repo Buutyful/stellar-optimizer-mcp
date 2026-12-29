@@ -1,0 +1,21 @@
+{
+  "skill": {
+    "amuletGenAmt": "Numero di Amuleti dell'abbondanza generati",
+    "absorb": "Dopo aver assorbito un Amuleto dell'abbondanza",
+    "enerRest": {
+      "none": "Energia rigenerata per amuleto",
+      "over35": "Energia rigenerata per amuleto (con più del 35% di energia)",
+      "under35": "Energia rigenerata per amuleto (con meno del 35% di energia)"
+    }
+  },
+  "burst": {
+    "3rd": "DAN dalla 3ª Pioggia di tuoni",
+    "thunderCd": "TdR Pioggia di tuoni"
+  },
+  "passive2": {
+    "enerRech_": "Ricarica di energia aggiuntiva dell'Amuleto dell'abbondanza"
+  },
+  "c2": {
+    "thunderHit": "Avversario colpito da <strong>Pioggia di tuoni</strong>"
+  }
+}

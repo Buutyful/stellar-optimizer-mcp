@@ -1,4 +1,5 @@
 import { SandboxStorage } from '@genshin-optimizer/common/database'
+import { postedError } from '@genshin-optimizer/common/util'
 import {
   teamOptMembers,
   writtenKqmReplay,
@@ -10,10 +11,12 @@ import type { KqmReplayRequest, KqmReplayResponse } from './kqmReplayClient'
 let replay:
   | ReturnType<typeof writtenKqmReplay>
   | ReturnType<typeof writtenTeamReplay>
-let setupError: string | undefined
+let setupError: unknown
 
 self.onmessage = ({ data }: MessageEvent<KqmReplayRequest>) => {
   if (data.type === 'setup') {
+    replay = undefined
+    setupError = undefined
     try {
       const { dbIndex, entries } = data.snapshot
       const database = new ArtCharDatabase(dbIndex, new SandboxStorage(entries))
@@ -30,13 +33,13 @@ self.onmessage = ({ data }: MessageEvent<KqmReplayRequest>) => {
           members: teamOptMembers(database, data.setup.teamId),
         })
     } catch (error) {
-      setupError = String((error as Error)?.message ?? error)
+      setupError = error
     }
     return
   }
   const { id, input } = data
   try {
-    if (setupError !== undefined) throw new Error(setupError)
+    if (setupError !== undefined) throw setupError
     self.postMessage({
       id,
       played: replay?.(input),
@@ -44,7 +47,7 @@ self.onmessage = ({ data }: MessageEvent<KqmReplayRequest>) => {
   } catch (error) {
     self.postMessage({
       id,
-      error: String((error as Error)?.message ?? error),
+      error: postedError(error),
     } satisfies KqmReplayResponse)
   }
 }

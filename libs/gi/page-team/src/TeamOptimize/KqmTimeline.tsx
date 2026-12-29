@@ -1,25 +1,21 @@
+import { section } from '@genshin-optimizer/common/react-util'
 import type { KqmBuild } from '@genshin-optimizer/engine/optimizers/kqm'
+import { previewRotation } from '@genshin-optimizer/engine/optimizers/team'
 import type {
-  SimBuffOwner,
   SimGear,
   SimHit,
   SimulationResult,
 } from '@genshin-optimizer/engine/sim'
-import {
-  GEAR_KEYS,
-  rotationAttacks,
-  sampledAttacks,
-} from '@genshin-optimizer/engine/sim'
+import { rotationAttacks, sampledAttacks } from '@genshin-optimizer/engine/sim'
 import type {
   TeamDataOverrides,
   TeamOptMember,
 } from '@genshin-optimizer/engine/team'
 import {
   kqmBurstEvery,
-  ownConditional,
-  simulateWrittenAsync,
   teamBurstEvery,
   type WrittenRotation,
+  writtenPace,
   writtenSeconds,
 } from '@genshin-optimizer/engine/team'
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
@@ -32,35 +28,50 @@ import {
   Box,
   ButtonBase,
   IconButton,
+  Skeleton,
   Tooltip,
   Typography,
 } from '@mui/material'
+import type { TFunction } from 'i18next'
 import type { ReactNode } from 'react'
-import { startTransition, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  startTransition,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { useTranslation } from 'react-i18next'
 import { AttackEditor } from './AttackEditor'
 import { AttackName } from './AttackName'
 import type { TeamBuff } from './buffs'
 import { buffsForAttacker } from './buffs'
+import { HitsExportButton } from './HitsExport'
 import type { TimelineMoment } from './RotationTimeline'
 import { RotationTimeline } from './RotationTimeline'
 import { STEADY_COUNTED, STEADY_REPEATS } from './RotationTiming'
 import { conditionsKey, publishConditions } from './rotationConditionsStore'
-import { useMemberNames, useSimTeam } from './rotationReplay'
+import { paceInfo, shownLength } from './rotationLength'
+import { enemyPrint, useMemberNames, useSimTeam } from './rotationReplay'
 import {
   rotationIdOf,
   useAppliedRotation,
   useRotationSettings,
 } from './rotationStore'
 import { TimelineDetailDialog } from './TimelineDetailDialog'
-import { useMomentFigures } from './TimelineFigures'
+import type { AttackFigures } from './TimelineFigures'
+import { useAttackFigures, useMomentFigures } from './TimelineFigures'
 import type { AuraKey } from './timelineModel'
 import {
+  attackDamages,
   attackKey,
   aurasAt,
   rotationConditions,
   timelineTracks,
+  unlistedAttacks,
 } from './timelineModel'
+import { timelinePlay } from './timelinePlay'
 import {
   focusSx,
   numSx,
@@ -95,7 +106,7 @@ function talentOf(text: string) {
  * builds' weapons and sets, never the members' own; Team optimize's: the members' own, with the
  * result's weapons and sets (`gear`). A bar opens its attack: its damage and the buffs during it.
  */
-export function KqmTimeline({
+export const KqmTimeline = section(function KqmTimeline({
   teamId,
   members,
   teamData,
@@ -147,7 +158,7 @@ export function KqmTimeline({
   const { opener, timing, frameData } = useRotationSettings(rotationId)
   const simTeam = useSimTeam(members, kqm, kqmBuilds)
   // (a Burst every 2nd rotation, as the run plays it: the KQM tab's, or Team optimize's)
-  const tabTeamOpt = useTeam(teamId)?.teamOpt
+  const tabTeamOpt = useTeam(teamId, (team) => team?.teamOpt)
   const burstEveryKey = JSON.stringify(
     (kqm ? kqmBurstEvery(kqm) : teamBurstEvery(tabTeamOpt)) ?? null
   )
@@ -186,7 +197,7 @@ export function KqmTimeline({
   membersRef.current = members
   // Only the team/member conditionals that `ownConditional` reads affect the played timeline
   // (not build swaps from Save/Equip, which leave the result's `gear` and conditionals untouched).
-  const teamConditional = database.teams.get(teamId)?.conditional
+  const teamConditional = useTeam(teamId, (team) => team?.conditional)
   const condsSig = useMemo(
     () =>
       JSON.stringify([
@@ -195,44 +206,10 @@ export function KqmTimeline({
       ]),
     [teamConditional, members, database]
   )
-  // Match `writtenKqmReplay`'s baseline conditionals when KQM overrides are given, so hits with a
-  // timed buff off (e.g. TTDS on cooldown) carry the same `limits` as `kqmAttacks`.
-  const current = useMemo(() => {
-    if (!isKqm || !overrides) return undefined
-    return (owner: SimBuffOwner, path: string[]) => {
-      if (owner === 'team') {
-        const switches = overrides.teamConditional as
-          | Record<string, Record<string, string>>
-          | undefined
-        return switches
-          ? switches[path[0]]?.[path[1]] || undefined
-          : ownConditional(database, teamId, membersRef.current, owner, path)
-      }
-      const kqmSwitch =
-        overrides.conditionalOverrides?.[owner]?.[path[0]]?.[path[1]]
-      if (kqmSwitch !== undefined) return kqmSwitch || undefined
-      if (
-        overrides.ownKit !== false &&
-        !(overrides.ownBuild === false && GEAR_KEYS.has(path[0]))
-      ) {
-        const own = ownConditional(
-          database,
-          teamId,
-          membersRef.current,
-          owner,
-          path
-        )
-        if (own !== undefined) return own
-      }
-      return (
-        overrides.extraConditionals?.[owner] as
-          | Record<string, Record<string, string>>
-          | undefined
-      )?.[path[0]]?.[path[1]]
-    }
-  }, [isKqm, overrides, database, teamId, rosterKey, condsSig])
   const simInputsRef = useRef({ team, names, timing, frameData, burstEvery })
   simInputsRef.current = { team, names, timing, frameData, burstEvery }
+  // (the tab's enemy as the replay plays on it: freezing, innate aura, members' HP at the start)
+  const enemy = useTeam(teamId, (team) => enemyPrint(team, isKqm))
   const simKey = useMemo(
     () =>
       applied.trim()
@@ -249,6 +226,7 @@ export function KqmTimeline({
             condsSig,
             teamId,
             gender,
+            enemy,
           ])
         : '',
     [
@@ -264,76 +242,14 @@ export function KqmTimeline({
       condsSig,
       teamId,
       gender,
+      enemy,
     ]
   )
-  // (a heavy team's sampled play can take seconds: yield between samples so clicks and saves paint
-  // first, and never re-run when only unrelated loadout state changes)
-  const [played, setPlayed] = useState<{
-    result: WrittenRotation | undefined
-    gear: typeof team.gear
-  }>()
-  useEffect(() => {
-    if (!simKey) {
-      setPlayed(undefined)
-      return undefined
-    }
-    let cancelled = false
-    const timer = setTimeout(() => {
-      if (cancelled) return
-      const {
-        team: activeTeam,
-        names: activeNames,
-        timing: activeTiming,
-        frameData: activeFrameData,
-        burstEvery: activeBurstEvery,
-      } = simInputsRef.current
-      void simulateWrittenAsync(
-        {
-          kqm: isKqm,
-          text: applied,
-          opener,
-          timing: activeTiming,
-          frameData: activeFrameData,
-          team: activeTeam,
-          names: activeNames,
-          members: membersRef.current,
-          database,
-          teamId,
-          gender,
-          current,
-          // (the enemy's auras: an attack's window says which were on when it hit)
-          auraTimeline: true,
-          openerWarning: (warning) => warning,
-          // (a Burst every 2nd rotation, as the run plays it)
-          ...(activeBurstEvery && { burstEvery: activeBurstEvery }),
-        },
-        () => cancelled
-      )
-        .then((next) => {
-          if (!cancelled)
-            startTransition(() =>
-              setPlayed({ result: next, gear: activeTeam.gear })
-            )
-        })
-        .catch(() => {
-          if (!cancelled) setPlayed(undefined)
-        })
-    }, 0)
-    return () => {
-      cancelled = true
-      clearTimeout(timer)
-    }
-  }, [simKey, isKqm, applied, opener, database, teamId, gender, current])
-  const result = played?.result
-  const heldGear = played?.gear ?? team.gear
-  // with the ER calculator's timed method, Energy shown: the same play from the start at each of
-  // these builds' ER, its Bursts waiting for their Energy (all of it shown, as the writer does)
   const [energyOn, setEnergyOn] = useEnergyShown()
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `simKey` stands for the play's inputs
   const energyArgs = useMemo(() => {
     if (!simKey) return undefined
     const { team, names, timing, frameData, burstEvery } = simInputsRef.current
-    return {
+    return timelinePlay({
       kqm: isKqm,
       text: applied,
       opener,
@@ -345,42 +261,44 @@ export function KqmTimeline({
       database,
       teamId,
       gender,
-      current,
-      auraTimeline: true,
-      openerWarning: (warning: string) => warning,
+      overrides,
       ...(burstEvery && { burstEvery }),
-    }
-  }, [simKey, isKqm, applied, opener, database, teamId, gender, current])
-  // Steady DPS: every rotation played (the opener before them) and the counted ones marked, as the
-  // writer shows them; a single sample, never counted
-  const repeating = !!result?.counted && result.fromStart === undefined
-  const [whole, setWhole] = useState<WrittenRotation>()
+    })
+  }, [simKey, isKqm, applied, opener, database, teamId, gender, overrides])
+  const [preview, setPlayed] = useState<{
+    args: typeof energyArgs
+    result?: WrittenRotation
+    whole?: WrittenRotation
+    gear: typeof team.gear
+  }>()
   useEffect(() => {
-    if (!repeating || !energyArgs) {
-      setWhole(undefined)
-      return undefined
+    if (!energyArgs) {
+      setPlayed(undefined)
+      return
     }
     let cancelled = false
-    void simulateWrittenAsync(
-      {
-        ...energyArgs,
-        repeats: STEADY_REPEATS,
-        keep: 'play',
-        samples: 1,
-        timelineOnly: true,
-      },
-      () => cancelled
-    )
+    void previewRotation(energyArgs, () => cancelled, true)
       .then((next) => {
-        if (!cancelled) startTransition(() => setWhole(next))
+        if (!cancelled)
+          startTransition(() =>
+            setPlayed({ ...next, args: energyArgs, gear: energyArgs.team.gear })
+          )
       })
       .catch(() => {
-        if (!cancelled) setWhole(undefined)
+        if (!cancelled)
+          startTransition(() =>
+            setPlayed({ args: energyArgs, gear: energyArgs.team.gear })
+          )
       })
     return () => {
       cancelled = true
     }
-  }, [repeating, energyArgs])
+  }, [energyArgs])
+  const played = preview?.args === energyArgs ? preview : undefined
+  const result = played?.result
+  const heldGear = played?.gear ?? team.gear
+  const whole = played?.whole
+  const repeating = !!result?.counted && result.fromStart === undefined
   const wholeSim = repeating ? whole?.sim : undefined
   const {
     energy,
@@ -527,52 +445,22 @@ export function KqmTimeline({
       },
     }
   }
-  // Match each distinct timeline attack once, with the same first-match rule
-  // as the attack list. Every hit of that attack uses its per-hit damage.
   const hitDamageOf = useMemo(() => {
     if (!kqmDamage) return undefined
-    return (of: NonNullable<typeof mapping>) => {
-      const damage = new Map<CharacterKey, (number | undefined)[]>()
-      for (const [ck, attacks] of Object.entries(of.attacks) as [
-        CharacterKey,
-        TeamOptAttack[],
-      ][]) {
-        const exact = new Map<string, number>()
-        const withoutGear = new Map<string, number>()
-        const byPath = new Map<string, { sum: number; hits: number }>()
-        const listed = kqmAttacks?.[ck] ?? []
-        for (const [i, attack] of listed.entries()) {
-          const full = attackKey(attack, heldGear)
-          const loose = attackKey(attack, heldGear, true)
-          if (!exact.has(full)) exact.set(full, i)
-          if (!withoutGear.has(loose)) withoutGear.set(loose, i)
-          const total = kqmDamage[ck]?.[i]
-          if (total === undefined) continue
-          const path = JSON.stringify(attack.path)
-          const sums = byPath.get(path) ?? { sum: 0, hits: 0 }
-          sums.sum += total
-          sums.hits += attack.hits || 1
-          byPath.set(path, sums)
-        }
-        damage.set(
-          ck,
-          attacks.map((attack) => {
-            const i =
-              exact.get(attackKey(attack, heldGear)) ??
-              withoutGear.get(attackKey(attack, heldGear, true))
-            if (i === undefined) {
-              // (a state the run sampled apart from this play, e.g. Furina's Fanfare: the run's
-              // average hit of that attack)
-              const sums = byPath.get(JSON.stringify(attack.path))
-              return sums?.hits ? sums.sum / sums.hits : undefined
-            }
-            const total = kqmDamage[ck]?.[i]
-            return total === undefined
-              ? undefined
-              : total / (listed[i].hits || 1)
-          })
+    return (of: NonNullable<typeof mapping>, worked?: AttackFigures) => {
+      const damage = new Map(
+        (Object.entries(of.attacks) as [CharacterKey, TeamOptAttack[]][]).map(
+          ([ck, attacks]) => [
+            ck,
+            attackDamages(attacks, {
+              listed: kqmAttacks?.[ck] ?? [],
+              damage: kqmDamage[ck],
+              held: heldGear,
+              worked: worked?.[ck],
+            }),
+          ]
         )
-      }
+      )
       // (an attack counts its hits by weight: a hit's damage is its weight's)
       return (hit: SimHit) => {
         const at = of.hitAttacks.get(hit)
@@ -585,10 +473,25 @@ export function KqmTimeline({
     () => mapping && hitDamageOf?.(mapping),
     [mapping, hitDamageOf]
   )
-  // (the shown play's: the timeline's marks as tall as their damage)
+  // (the shown play's: the timeline's marks as tall as their damage. The run counts its last
+  // rotations only: the hits of the ones before, under other buffs, are worked out here)
+  const unlisted = useMemo(() => {
+    if (!kqmDamage || !overrides || !shownMapping) return undefined
+    const found: Partial<Record<CharacterKey, Map<string, TeamOptAttack>>> = {}
+    for (const [ck, attacks] of Object.entries(shownMapping.attacks) as [
+      CharacterKey,
+      TeamOptAttack[],
+    ][])
+      found[ck] = unlistedAttacks(attacks, {
+        listed: kqmAttacks?.[ck] ?? [],
+        held: heldGear,
+      })
+    return found
+  }, [kqmAttacks, kqmDamage, overrides, shownMapping, heldGear])
+  const worked = useAttackFigures(teamId, unlisted, overrides, onField)
   const shownHitDamage = useMemo(
-    () => shownMapping && hitDamageOf?.(shownMapping),
-    [shownMapping, hitDamageOf]
+    () => shownMapping && hitDamageOf?.(shownMapping, worked),
+    [shownMapping, hitDamageOf, worked]
   )
   // the play the result counts, every sample's hits with their damage: what the readout's DPS
   // figures measure
@@ -650,11 +553,85 @@ export function KqmTimeline({
     overrides,
     mainStatAssumptionLevel,
   })
+  // every hit of the play shown, to download: its attack and damage as the timeline has them
+  const exportSim = shownSim
+  const exportCounted =
+    repeating && (energySim || wholeSim)
+      ? STEADY_REPEATS - STEADY_COUNTED
+      : undefined
+  const exportRotation = useCallback(
+    () => ({ text: applied, opener }),
+    [applied, opener]
+  )
+  const hitsExport = useMemo(() => {
+    if (!exportSim || !shownMapping) return undefined
+    const { attacks, hitAttacks } = shownMapping
+    const attackOf = (hit: SimHit) => {
+      const at = hitAttacks.get(hit)
+      const attack = at && attacks[at.characterKey]?.[at.index]
+      return at && attack ? { ...at, attack } : undefined
+    }
+    return (
+      <HitsExportButton
+        teamId={teamId}
+        sim={exportSim}
+        countedFrom={exportCounted}
+        figures={{ attackOf, damage: shownHitDamage }}
+        teamData={teamData}
+        buffs={kqmBuffs}
+        overrides={overrides}
+        builds={isKqm ? 'kqm' : 'result'}
+        onField={onField}
+        mainStatAssumptionLevel={mainStatAssumptionLevel}
+        rotation={exportRotation}
+        measure={measure}
+        note={
+          energySim
+            ? t(
+                'teamOpt.hitsExport.energyNote',
+                'Energy is shown: each Burst waits for its Energy (the timed ER calculator), so a rotation can take longer than written.'
+              )
+            : undefined
+        }
+      />
+    )
+  }, [
+    exportSim,
+    shownMapping,
+    exportCounted,
+    shownHitDamage,
+    teamId,
+    teamData,
+    kqmBuffs,
+    overrides,
+    isKqm,
+    onField,
+    mainStatAssumptionLevel,
+    exportRotation,
+    measure,
+    energySim,
+    t,
+  ])
+  if (energyArgs && !played)
+    return (
+      <Box component="section" aria-busy sx={{ ...subsectionSx, minWidth: 0 }}>
+        <SubsectionTitle dense>
+          {t('teamOpt.kqm.timeline', 'Rotation timeline')}
+        </SubsectionTitle>
+        <Skeleton
+          variant="rounded"
+          height={48 * members.length}
+          animation={false}
+        />
+      </Box>
+    )
   if (!result?.sim) return null
   // (one written rotation's length, as the writer shows it)
-  const length =
-    writtenSeconds(result as NonNullable<typeof result>) ??
-    result.sim.frames / 60
+  const pace = writtenPace(result)
+  const length = shownLength(
+    writtenSeconds(result) ?? result.sim.frames / 60,
+    pace
+  )
   const shownRotation = wholeSim && whole ? whole.rotation : result.rotation
   const countedFrom =
     repeating && (energySim || wholeSim)
@@ -666,18 +643,29 @@ export function KqmTimeline({
         dense
         actions={
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-            <Typography
-              component="span"
-              sx={{ ...type.label, ...numSx, display: 'inline-flex', gap: 0.5 }}
+            <Tooltip
+              arrow
+              title={paceInfo(t as unknown as TFunction, pace) ?? ''}
+              placement="top"
             >
-              {t('teamOpt.kqm.rotationLength', 'Rotation')}
-              <Box
+              <Typography
                 component="span"
-                sx={{ color: 'text.primary', fontWeight: 650 }}
+                sx={{
+                  ...type.label,
+                  ...numSx,
+                  display: 'inline-flex',
+                  gap: 0.5,
+                }}
               >
-                {length.toFixed(1)} s
-              </Box>
-            </Typography>
+                {t('teamOpt.kqm.rotationLength', 'Rotation')}
+                <Box
+                  component="span"
+                  sx={{ color: 'text.primary', fontWeight: 650 }}
+                >
+                  {length.toFixed(1)} s
+                </Box>
+              </Typography>
+            </Tooltip>
             <Tooltip
               arrow
               title={t(
@@ -714,7 +702,7 @@ export function KqmTimeline({
         {t('teamOpt.kqm.timeline', 'Rotation timeline')}
       </SubsectionTitle>
       <RotationTimeline
-        members={members.map((m) => m.characterKey)}
+        members={memberKeys}
         rotation={shownRotation}
         sim={shownSim ?? result.sim}
         countedFrom={countedFrom}
@@ -728,6 +716,7 @@ export function KqmTimeline({
         buffs={kqmBuffs}
         damage={shownHitDamage}
         measure={measure}
+        actions={hitsExport}
       />
       <TimelineDetailDialog
         open={detailOpen}
@@ -736,7 +725,7 @@ export function KqmTimeline({
         text={applied}
       >
         <RotationTimeline
-          members={members.map((m) => m.characterKey)}
+          members={memberKeys}
           rotation={shownRotation}
           sim={shownSim ?? result.sim}
           countedFrom={countedFrom}
@@ -750,6 +739,7 @@ export function KqmTimeline({
           buffs={kqmBuffs}
           damage={shownHitDamage}
           measure={measure}
+          actions={hitsExport}
           detail
           stats={stats}
           effects={effects}
@@ -812,7 +802,7 @@ export function KqmTimeline({
       )}
     </Box>
   )
-}
+})
 
 /** Each hit of a play (its first sample), its attack among the play's own */
 function hitAttacksOf(
