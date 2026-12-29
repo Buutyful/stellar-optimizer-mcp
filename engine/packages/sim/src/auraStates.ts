@@ -19,16 +19,17 @@ interface AuraStates {
  * The states of the team's resonance and the members' sets that go by the enemy's auras. Every hit
  * asks for them twice, before and after its reaction: each is made once.
  */
-export function createAuraStates({
-  aura,
-}: Pick<ReturnType<typeof createReactionCore>, 'aura'>) {
+export function createAuraStates(
+  { aura }: Pick<ReturnType<typeof createReactionCore>, 'aura'>,
+  noCryoResonance = false
+) {
   const known = new Map<CharacterKey, AuraStates[]>()
   const make = (
     ctx: SimContext,
     owner: CharacterKey,
     on: Record<'frozen' | 'cryo' | 'pyro' | 'electro', boolean>
   ): AuraStates => {
-    const cryo = on.cryo ? 'on' : ''
+    const cryo = on.cryo && !noCryoResonance ? 'on' : ''
     const strayer = ctx.opens(owner, 'BlizzardStrayer')
       ? on.frozen
         ? 'frozen'

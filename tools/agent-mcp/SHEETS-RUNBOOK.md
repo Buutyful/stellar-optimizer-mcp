@@ -97,6 +97,10 @@ What the Anastasya pass found (2026-12-06):
 - **Waits `check_rotation` found:** with Beidou or Qiqi the combo is too short for their Burst
   cooldown. `3[N3 D]` in place of the first `2[N3 D]` fixed it. One more `N2` at the end fixed
   Alyosha's Burst with Yae / Odette.
+- **Danica's opener:** write `Danica E Q` together at her place in the opener, not `Danica E` first and
+  `Danica Q` later (the published opener). Pressed early, her E has nothing to refresh when she comes
+  back for the Burst: a round of her particles is missing and her Energy Recharge target jumps (184%
+  → 120% with Alyosha / Mitya, 265% → 158% with Odette / Alyosha, 2026-12-29).
 - **Danica's energy:** her Burst costs 60 and its cooldown is 18 s. Her Entry Skill drops 15 energy
   of particles once per 16 s, so it plays every loop and she needs about 130–150% Energy Recharge.
   Pressing her Skill in the loop is never needed.

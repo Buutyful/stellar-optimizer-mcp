@@ -57,9 +57,10 @@ before it starts.
 | `remove_weapon` | Removes a weapon the agent added (or all of them); one of yours only with `confirm: true`, never an equipped one |
 | `find_rotations` | Built-in rotation templates for a team; without one for exactly that team, how each member plays in the templates |
 | `check_rotation` | Plays a written rotation in the simulator and says what does not work (unreadable steps, failed actions, waits), without creating a team |
+| `search_rotations` | Searches the best rotations for a team from nothing, as the site's Search rotations window does: with the team's settings and builds from the inventory, best first; nothing of the team changes |
 | `open_team` | Creates the team with a template or a written rotation and shows its Team optimize page |
 | `show_team` | Shows one of your teams |
-| `team_options` | Reads or changes what Optimize gear does: members optimized, weapons too and which ones each member may get (`memberWeapons`: its own, any, only some, all but some), artifacts of other characters, Energy Recharge minimums, a 4-piece set a member must wear. It also shows the written rotation and the ER calculator's working (`energyBreakdown`) |
+| `team_options` | Reads or changes what Optimize gear does: members optimized, weapons too and which ones each member may get (`memberWeapons`: its own, any, only some, all but some), artifacts of other characters, Energy Recharge minimums, a 4-piece set a member must wear, whether Cryo Resonance counts (`cryoResonance`). It also shows the written rotation and the ER calculator's working (`energyBreakdown`) |
 | `set_character` | Changes a character's constellation, level or talents, for what-ifs ("with Anastasya C2"); your own characters only with `confirm: true`, after the agent asked you |
 | `run_team_optimize` | Runs Optimize gear on the team's page, as its dialog's Start does, and returns the result (`label` names the scenario; `onUnreachable: "relax"` lowers an Energy Recharge minimum no build reaches and runs again; `cache`: `"use"`, `"refresh"` or `"off"`, see below) |
 | `team_results` | The team's latest result, or the progress of a run still going |
@@ -103,6 +104,17 @@ site's database):
 run from the members' own gear, reading nothing cached. The page shows "From cache · found …" or
 "Started from earlier builds: …" under a result, and the Run history page has **Clear optimizer
 cache** next to Export and Import, as `clear_cache` does.
+
+**Cryo Resonance** (+15% CRIT Rate against an enemy with a Cryo aura) is left out of a team
+`open_team` makes with two or more Electro members: they use up the aura, though the simulator
+still finds it up on about half the hits. It is a setting of the team's rotation
+(`RotationTimingSettings.noCryoResonance`), so Team optimize, the rotation search and the DPS on
+the page all follow it. `cryoResonance: true` (`open_team`, `team_options`) counts it; teams made
+before keep what they had until `team_options` changes it.
+
+**Importing** follows the site's Upload card: a kind the file has none of (a scan of artifacts
+only) is left as it is, a file that lacks more than half of the gear here removes nothing, and
+`keepEquipped` leaves gear on whoever wears it. The answer counts what was new, changed and removed.
 
 `energyBreakdown` (in `team_options`) is the ER calculator's working with the weapons the members
 hold now, member by member: the target, which Burst sets it (the first one of a fight that starts

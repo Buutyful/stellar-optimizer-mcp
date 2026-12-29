@@ -190,6 +190,8 @@ export interface SimulationRequest {
   freezeImmune?: boolean
   /** The enemy's own element (see `ReactionOptions.innateAura`) */
   innateAura?: InnateAura
+  /** Cryo Resonance is on for no hit (see `RotationTimingSettings.noCryoResonance`) */
+  noCryoResonance?: boolean
   /** Each Normal Attack string a kit plays: its member and how many hits the whole string has */
   normalStrings?: (characterKey: CharacterKey, length: number) => void
   /**
@@ -279,6 +281,7 @@ function simulateWith(
     skipOptionalBursts = false,
     freezeImmune = false,
     innateAura,
+    noCryoResonance,
     normalStrings,
     energyWaits,
     energySkills,
@@ -307,6 +310,7 @@ function simulateWith(
     elements,
     freezeImmune,
     innateAura,
+    noCryoResonance,
     kits,
     members,
     gear: worn,

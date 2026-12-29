@@ -27,6 +27,7 @@ import {
   resolveCharacter,
   resolveMembers,
 } from './common'
+import { cryoResonanceOf } from './cryoResonance'
 import { energyBreakdown, rotationSummary } from './energyBreakdown'
 import { agentWeaponIds, resolveWeaponKey, weaponLabel } from './weapons'
 
@@ -143,6 +144,7 @@ export function optionsSummary(database: ArtCharDatabase, teamId: string) {
   const optMembers = teamOptMembers(database, teamId)
   const manual = teamOpt.energySource === 'manual'
   const hypothetical = agentWeaponIds(database)
+  const cryoResonance = cryoResonanceOf(database, teamId)
   return {
     teamId,
     members: members.map((m) => m.key),
@@ -170,11 +172,12 @@ export function optionsSummary(database: ArtCharDatabase, teamId: string) {
       ])
     ),
     rotation: rotationSummary(database, teamId, teamOpt),
+    ...(cryoResonance ? { cryoResonance } : {}),
     energyBreakdown: energyBreakdown(database, teamId, teamOpt),
   }
 }
 
-function readBoolean(args: Args, name: string): boolean | undefined {
+export function readBoolean(args: Args, name: string): boolean | undefined {
   const value = args[name]
   if (value === undefined) return undefined
   if (typeof value !== 'boolean')

@@ -88,6 +88,7 @@ export function createSimTimeline({
   elements,
   freezeImmune,
   innateAura,
+  noCryoResonance,
   kits,
   members,
   gear,
@@ -101,6 +102,7 @@ export function createSimTimeline({
   elements: SimulationRequest['elements']
   freezeImmune: NonNullable<SimulationRequest['freezeImmune']>
   innateAura: SimulationRequest['innateAura']
+  noCryoResonance: SimulationRequest['noCryoResonance']
   kits: NonNullable<SimulationRequest['kits']>
   members: SimulationRequest['members']
   gear: WornGear
@@ -383,6 +385,7 @@ export function createSimTimeline({
         : undefined,
       freezeImmune,
       innateAura,
+      noCryoResonance,
     })
   // The player's own auras (gcsim's ApplySelfInfusion): durability decaying over its frames; a
   // refill tops it up at the same rate

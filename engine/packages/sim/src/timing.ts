@@ -30,6 +30,8 @@ export interface RotationTimingSettings {
   countOpener?: boolean
   /** How the rotation is played (undefined: Pro, every input on its earliest frame) */
   playerSkill?: PlayerSkill
+  /** Cryo Resonance is on for no hit, whatever aura the enemy has (undefined: with a Cryo one) */
+  noCryoResonance?: true
 }
 /** The choices for `RotationTimingSettings.rotations` counted from the start */
 export const FIRST_ROTATIONS = [1, 2, 3, 4, 5, 6] as const

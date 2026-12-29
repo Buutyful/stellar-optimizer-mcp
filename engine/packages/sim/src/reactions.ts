@@ -36,6 +36,7 @@ export function elementalReactions({
   watch,
   freezeImmune = false,
   innateAura,
+  noCryoResonance = false,
 }: ReactionOptions): RotationReactions & {
   moondriftsAt: (t: number) => number
   verdantDewAt: (t: number) => number
@@ -92,7 +93,7 @@ export function elementalReactions({
     { bountiful }
   )
   const { stellarSwirl, stellarSwirlEnd } = createStellarSwirl(core)
-  const auraStates = createAuraStates(core)
+  const auraStates = createAuraStates(core, noCryoResonance)
   const { alive, forcedHarmony, tryLunarCrystallize } =
     createMoondriftReactions(core, { elements, members })
 

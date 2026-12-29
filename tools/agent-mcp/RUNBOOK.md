@@ -33,6 +33,16 @@ The house standard for numbers reported to the user:
      A rotation too short for a cooldown waits where it loops: with `2[N5 D] N3 D`, Mitya's E
      at the loop was not ready yet, and `3[N5 D]` played cleanly.
    - Only then call `open_team` with the rotation.
+   - **Then `search_rotations` on that team** (since v2 the site has no templates of its own: this
+     is how it finds rotations). Set the team's options first, as the search plays with them. Read
+     what it finds as a player would (aura order, who catches whose particles) before opening a
+     second team with it, and compare both with `run_team_optimize`. A search finds its opener as a
+     short "X E" set-up: write the whole first rotation out before reporting. A second search from the
+     winner, with the best sets, shows whether it has settled (2026-12-29: +0 to 1%). Runs take about
+     5 s since v2, so test every set placement; a search takes its `seconds`, one at a time.
+   - **Cryo Resonance** is not counted for a team with two Electro members (the user's rule:
+     "it's just never active"). `open_team` does it; for an older team pass
+     `cryoResonance: false` to `team_options`. Don't compare a run with it to one without.
 2. **Set every member's talents to 10/10/10** with `set_character`. A character the user owns
    needs `confirm: true`, and you must ask the user first.
 3. **Set constellations to what the user has.**

@@ -156,6 +156,8 @@ export interface ReactionOptions {
    * that no reaction uses up, so each hit that applies an element reacts with it
    */
   innateAura?: InnateAura
+  /** Cryo Resonance is on for no hit (`RotationTimingSettings.noCryoResonance`) */
+  noCryoResonance?: boolean
 }
 
 /**

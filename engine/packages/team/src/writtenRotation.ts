@@ -415,6 +415,7 @@ export function prepareWritten({
       : edits,
     swapFrames: timing.swapFrames,
     playerSkill: timing.playerSkill,
+    noCryoResonance: timing.noCryoResonance,
     frameData,
     repeats:
       first === undefined
