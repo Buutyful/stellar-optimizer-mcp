@@ -26,7 +26,7 @@ import type {
   StatFilters,
   TeamOpt,
 } from '@genshin-optimizer/gi/db'
-import { withForcedSet } from '@genshin-optimizer/gi/db'
+import { packRefLists, withForcedSet } from '@genshin-optimizer/gi/db'
 import { evaluateNodes, evaluateTeamRotation } from './evaluate'
 import { createPlayFormulas } from './playFormulas'
 import { fourPieceSet, meetsSetRules, SET_KEYS, WEAPON_KEYS } from './setRules'
@@ -583,7 +583,7 @@ export function createTeamSetup({
       energyCalculator: teamOpt.energyCalculator,
       rotationTime: teamOpt.rotationTime,
       weaponEnergy: teamOpt.weaponEnergy,
-      attacks,
+      attacks: packRefLists(attacks),
       rotationBuffs: teamEntry?.teamOpt?.rotationBuffs,
       rotationKey,
       // (what a play of other weapons is ranked over: the members' own weapons' play)
