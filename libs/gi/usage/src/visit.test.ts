@@ -36,12 +36,16 @@ const show = () => setVisibility('visible')
 /** The page as the browser opens it: how, and whether the browser has data */
 function load(
   how = 'navigate',
-  { hasData = true, onDied }: { hasData?: boolean; onDied?: () => void } = {}
+  {
+    hasData = true,
+    onDied,
+    version = '1.0.0',
+  }: { hasData?: boolean; onDied?: () => void; version?: string } = {}
 ) {
   navigation = how
   startVisits({
     url: 'https://counts.test',
-    version: '1.0.0',
+    version,
     build: 'b1',
     shown: () => 'en',
     page: () => address,
@@ -389,6 +393,24 @@ describe('an error', () => {
       },
     ])
     expect(last().visit.runs).toEqual({ kqm: { started: 1 } })
+  })
+
+  it('is told of the version that died, what comes after of the one there is now', async () => {
+    load()
+    countPage('team-kqm')
+    await pass(7000)
+    die()
+    load('reload', { version: '1.0.1' })
+    await pass(2000)
+    countProblem({ kind: 'error', message: 'later' })
+    await pass(2000)
+    const told = posts.flatMap(({ visit, problems = [] }) =>
+      problems.map(({ kind }) => [visit.version, kind])
+    )
+    expect(told).toEqual([
+      ['1.0.0', 'died'],
+      ['1.0.1', 'error'],
+    ])
   })
 
   it('says so where a tab died in a run, not where nothing ran or the page was left', async () => {
