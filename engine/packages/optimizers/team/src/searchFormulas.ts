@@ -1,13 +1,14 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
-import { allArtifactSetKeys } from '@genshin-optimizer/gi/consts'
 import type { KqmFormulaIR } from '@genshin-optimizer/gi/solver'
 import {
+  compiledValues,
   graphValues,
   kqmFormulaIR,
   kqmOperations,
-  kqmProblem,
 } from '@genshin-optimizer/gi/solver'
+import type { OptNode } from '@genshin-optimizer/gi/wr'
 import type { SearchProblem } from './searchProblem'
+import { SET_KEYS } from './setRules'
 import type { WholeFormula } from './teamFormulas'
 
 /** A member's damage and requirements, as the fast search reads them */
@@ -24,7 +25,7 @@ export interface SearchFormulas {
    * Whether each of them is a sum of stats and set bonuses, so that its slope anywhere says all about
    * it (absent: not looked at)
    */
-  areSums?: boolean
+  areSums?: () => boolean
   /** The part of the damage no piece changes */
   fixed: number
 }
@@ -32,19 +33,21 @@ export interface SearchFormulas {
 const [READ, ADD, MUL] = kqmOperations.keys()
 
 function compile(graph: KqmFormulaIR) {
-  const { columnOf, valuesAt } = kqmProblem({
-    graph,
-    nTerms: graph.outputs.length,
-    mins: [],
-    scales: [],
-  })
-  return { columnOf, valuesAt }
+  const columns = new Map(graph.columns.map((stat, column) => [stat, column]))
+  return {
+    columnOf: (stat: string) => columns.get(stat) ?? -1,
+    valuesAt: compiledValues(graph),
+  }
 }
 
-/** The part of a graph's first output that stays when only the steps of `moves` change, by the stats */
-function fixedPart(graph: KqmFormulaIR, moves: (step: number) => boolean) {
-  const { ops, starts, args, outputs } = graph
-  /** That part as products of steps, which add up to it */
+/**
+ * The part of a graph's first output that stays when only the steps of `moves` change: products of
+ * steps, which add up to it
+ */
+function fixedProducts(
+  { ops, starts, args, outputs }: KqmFormulaIR,
+  moves: (step: number) => boolean
+) {
   const products: number[][] = []
   /** Adds what stays of `step`, times the steps of `still` */
   const find = (step: number, still: readonly number[]) => {
@@ -67,18 +70,21 @@ function fixedPart(graph: KqmFormulaIR, moves: (step: number) => boolean) {
     find(moving, [...still, ...others.filter((step) => !moves(step))])
   }
   find(outputs[0], [])
-  const valuesAt = graphValues(graph, Int32Array.from(products.flat()))
-  return (stats: Float64Array) => {
-    const values = valuesAt(stats)
-    let at = 0
-    let sum = 0
-    for (const { length } of products) {
-      let product = 1
-      for (let i = 0; i < length; i++) product *= values[at++]
-      sum += product
-    }
-    return sum
+  return products
+}
+/** What products of steps add up to (`amountOf` a step, the `i`-th of them all) */
+function sumOf(
+  products: readonly (readonly number[])[],
+  amountOf: (step: number, i: number) => number
+) {
+  let sum = 0
+  let i = 0
+  for (const steps of products) {
+    let product = 1
+    for (const step of steps) product *= amountOf(step, i++)
+    sum += product
   }
+  return sum
 }
 
 /** What a step hangs on: nothing, sets, a sum of stats (each at a fixed amount) and sets, or more */
@@ -88,13 +94,12 @@ const SUM = 2
 const MORE = 3
 /** Whether a graph's outputs after the first are sums of stats and of what the sets give */
 function areSums({ ops, starts, args, columns, outputs }: KqmFormulaIR) {
-  const sets = new Set<string>(allArtifactSetKeys)
   const kinds = new Uint8Array(ops.length)
   const kindOf = (step: number) => (step < 0 ? FIXED : kinds[step])
   for (let step = 0; step < ops.length; step++) {
     const from = starts[step]
     if (ops[step] === READ) {
-      kinds[step] = sets.has(columns[args[from]]) ? OF_SETS : SUM
+      kinds[step] = SET_KEYS.has(columns[args[from]]) ? OF_SETS : SUM
       continue
     }
     let most = FIXED
@@ -110,20 +115,46 @@ function areSums({ ops, starts, args, columns, outputs }: KqmFormulaIR) {
   return outputs.every((step, o) => !o || kindOf(step) <= SUM)
 }
 
-export function formulasOf({
-  objective,
-  constraints,
-}: Pick<SearchProblem, 'objective' | 'constraints'>): SearchFormulas {
+type Formulas = Pick<SearchProblem, 'objective' | 'constraints'>
+
+/** Problems' graphs, by their damage */
+const graphs = new WeakMap<
+  OptNode,
+  { values: readonly OptNode[]; graph: KqmFormulaIR }
+>()
+/** Keeps the graph of a problem's damage and requirements: from its nodes it takes far longer to read */
+export function keepGraph(
+  { objective, constraints }: Formulas,
+  graph: KqmFormulaIR
+) {
+  graphs.set(objective, { values: constraints.map((c) => c.value), graph })
+}
+function graphOf(problem: Formulas): KqmFormulaIR {
+  const { objective, constraints } = problem
+  const kept = graphs.get(objective)
+  if (
+    kept?.values.length === constraints.length &&
+    kept.values.every((value, i) => value === constraints[i].value)
+  )
+    return kept.graph
   const graph = kqmFormulaIR([objective, ...constraints.map((c) => c.value)])
-  const { columnOf, valuesAt } = compile(graph)
-  const bare = new Float64Array(graph.columns.length)
+  keepGraph(problem, graph)
+  return graph
+}
+
+export function formulasOf(problem: Formulas): SearchFormulas {
+  const graph = graphOf(problem)
+  const { constants, columns } = graph
   return {
-    columnOf,
-    bare,
-    valuesAt,
-    mins: constraints.map((c) => c.min),
-    areSums: areSums(graph),
-    fixed: fixedPart(graph, (step) => step >= 0)(bare),
+    ...compile(graph),
+    bare: new Float64Array(columns.length),
+    mins: problem.constraints.map((c) => c.min),
+    areSums: () => areSums(graph),
+    // (every step that is no constant hangs on the pieces)
+    fixed: sumOf(
+      fixedProducts(graph, (step) => step >= 0),
+      (step) => constants[~step]
+    ),
   }
 }
 
@@ -141,10 +172,16 @@ function partOf(graph: KqmFormulaIR, characterKey: CharacterKey) {
       if (args[i] >= 0) changes[step] = changes[args[i]]
   }
   const moves = (step: number) => step >= 0 && !!changes[step]
+  const fixed = fixedProducts(graph, moves)
+  const fixedAt = graphValues(graph, Int32Array.from(fixed.flat()))
   return {
     /** The requirements its pieces change, by their place among the outputs */
     needs: [...outputs.keys()].filter((o) => o > 0 && moves(outputs[o])),
-    fixedAt: fixedPart(graph, moves),
+    /** The part of the damage they do not, by the stats */
+    fixedAt: (stats: Float64Array) => {
+      const values = fixedAt(stats)
+      return sumOf(fixed, (_, i) => values[i])
+    },
   }
 }
 
