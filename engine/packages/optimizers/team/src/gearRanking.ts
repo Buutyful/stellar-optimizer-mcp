@@ -700,12 +700,14 @@ export function createGearRanking(
           given.set || given.setPair ? takesSet(ck, given.ck) : undefined,
         ].filter(notEmpty),
       makesUpFor: (a, b) => {
-        const raised = (by: GearChange, ck: CharacterKey) =>
-          (needsWith(by)[ck] ?? 0) - (needs[ck] ?? 0)
+        const withA = needsWith(a)
+        const withB = needsWith(b)
+        const raised = (now: typeof needs, ck: CharacterKey) =>
+          (now[ck] ?? 0) - (needs[ck] ?? 0)
         return (
-          keys.some((ck) => raised(a, ck) * raised(b, ck) < 0) ||
-          (raised(a, b.ck) > 0 && givesEnergy(b)) ||
-          (raised(b, a.ck) > 0 && givesEnergy(a))
+          keys.some((ck) => raised(withA, ck) * raised(withB, ck) < 0) ||
+          (raised(withA, b.ck) > 0 && givesEnergy(b)) ||
+          (raised(withB, a.ck) > 0 && givesEnergy(a))
         )
       },
       isOpen: hasOwnWeapons,
