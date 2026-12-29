@@ -1,5 +1,8 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { optimizeTeam } from '../solve'
+import { allArtifactSlotKeys } from '@genshin-optimizer/gi/consts'
+import type { ICachedArtifact } from '@genshin-optimizer/gi/db'
+import { dynRead } from '@genshin-optimizer/gi/wr'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import * as fast from '../fastSearch'
 import {
   clearTeamOptSolveMemo,
   exportSolveMemo,
@@ -7,27 +10,40 @@ import {
   rememberSolve,
   solveMemo,
 } from '../solveMemo'
-import type { TeamOptResult, TeamOptSolver } from '../solveTypes'
-import { baseTeamOpt, bruteForce, team } from './fixtures/ayakaShenhe'
+import type { TeamOptSolveInput } from '../solveTypes'
+import { createTeamSolver } from '../teamSolver'
 
 afterEach(clearTeamOptSolveMemo)
 
+const input: TeamOptSolveInput = {
+  characterKey: 'Amber',
+  arts: allArtifactSlotKeys.flatMap((slotKey) =>
+    [4.7, 5.8, 9.9].map(
+      (value, i) =>
+        ({
+          id: `${slotKey}${i}`,
+          slotKey,
+          setKey: 'GladiatorsFinale',
+          rarity: 5,
+          level: 20,
+          mainStatKey: 'hp',
+          substats: [{ key: 'atk_', value, accurateValue: value }],
+        }) as unknown as ICachedArtifact
+    )
+  ),
+  objective: dynRead('atk_'),
+  constraints: [],
+  exclusion: {},
+  mainStatAssumptionLevel: 0,
+}
+
+/** A new worker's solve, and how often it had to look for builds */
 async function run() {
-  let solves = 0
-  const counting: TeamOptSolver = (input) => {
-    solves++
-    return bruteForce(input)
-  }
-  const { database, teamId } = team()
-  const result = (await optimizeTeam({
-    database,
-    teamId,
-    gender: 'F',
-    teamOpt: baseTeamOpt,
-    solve: counting,
-    skipRankings: true,
-  })) as TeamOptResult
-  return { result, solves }
+  const searches = vi.spyOn(fast, 'fastSearch')
+  const best = await createTeamSolver(async () => undefined)(input)
+  const count = searches.mock.calls.length
+  searches.mockRestore()
+  return { best, count }
 }
 
 describe('solves kept across workers', () => {
@@ -61,16 +77,18 @@ describe('solves kept across workers', () => {
     // (what an import brings is no new solve)
     expect(exportSolveMemo()).toEqual([])
   })
-  it("answers a new worker's run with an earlier worker's solves", async () => {
+  it("answers a new worker's solve with an earlier worker's", async () => {
     const first = await run()
-    expect(first.solves).toBeGreaterThan(0)
+    expect(first.count).toBeGreaterThan(0)
+    expect(first.best?.artifactIds).toEqual(
+      allArtifactSlotKeys.map((slotKey) => `${slotKey}2`)
+    )
     const kept = exportSolveMemo()
-    expect(kept.length).toBeGreaterThan(0)
+    expect(kept).toHaveLength(1)
     clearTeamOptSolveMemo()
     importSolveMemo(kept)
     const again = await run()
-    expect(again.solves).toBe(0)
-    expect(again.result.after.total).toBeCloseTo(first.result.after.total, 6)
-    expect(again.result.builds).toEqual(first.result.builds)
-  }, 120_000)
+    expect(again.count).toBe(0)
+    expect(again.best).toEqual(first.best)
+  })
 })

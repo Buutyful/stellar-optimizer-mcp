@@ -85,7 +85,9 @@ import Ningguang from './Character_Ningguang_Card.jpg'
 import Noelle from './Character_Noelle_Card.jpg'
 import Odette from './Character_Odette_Card.webp'
 import Ororon from './Character_Ororon_Card.jpg'
+import Pingmo from './Character_Pingmo_Card.webp'
 import Prune from './Character_Prune_Card.png'
+import Qingping from './Character_Qingping_Card.webp'
 import Qiqi from './Character_Qiqi_Card.jpg'
 import RaidenShogun from './Character_Raiden_Shogun_Card.png'
 import Razor from './Character_Razor_Card.jpg'
@@ -214,7 +216,9 @@ const charCards = {
   Noelle,
   Odette,
   Ororon,
+  Pingmo,
   Prune,
+  Qingping,
   Qiqi,
   RaidenShogun,
   Razor,
@@ -299,6 +303,15 @@ const splashSmall = import.meta.glob<string>('./splash-1024/*.webp', {
   import: 'default',
   eager: true,
 })
+
+/** The splash art's 1024 px copy, for a picture that draws it small */
+export function charSplashSmall(
+  charKey: CharacterKey,
+  gender: GenderKey
+): string | undefined {
+  const key = charKey.startsWith('Traveler') ? `Traveler${gender}` : charKey
+  return splashSmall[`./splash-1024/${key}.webp`]
+}
 
 /**
  * The splash art as an image's `srcSet`: the 1024 px copy and the full one, for the browser to pick

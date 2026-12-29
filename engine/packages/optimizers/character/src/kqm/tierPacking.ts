@@ -17,12 +17,37 @@ export {
   withRandomRolls,
 } from './tierPieces.js'
 
+/** More than five pieces hold of one stat; its tenth power (every substat's count) is still exact */
+const COUNT_BASE = 32
+const COUNTS_KEPT = 2048
+
 const POPCOUNT = new Uint8Array(32)
 for (let m = 0; m < 32; m++) {
   let c = 0
   for (let x = m; x; x &= x - 1) c++
   POPCOUNT[m] = c
 }
+
+// The mask order depends only on the piece count, even across different standards.
+const PIECE_MASKS = Array.from({ length: 6 }, (_, P) => {
+  const fullMask = (1 << P) - 1
+  const subMasksByMask: Uint8Array[] = new Array(1 << P)
+  for (let mask = 0; mask <= fullMask; mask++) {
+    const list: number[] = []
+    for (let sub = mask; sub > 0; sub = (sub - 1) & mask) list.push(sub)
+    list.sort((a, b) => POPCOUNT[b] - POPCOUNT[a] || a - b)
+    subMasksByMask[mask] = new Uint8Array(list)
+  }
+
+  const supersetsOf: Uint8Array[] = new Array(1 << P)
+  for (let mask = 0; mask <= fullMask; mask++) {
+    const list: number[] = []
+    for (let s = mask; s <= fullMask; s++) if ((s & mask) === mask) list.push(s)
+    supersetsOf[mask] = new Uint8Array(list)
+  }
+
+  return { subMasksByMask, supersetsOf }
+})
 
 /** Exact integer max-flow on a small bipartite graph: left supplies -> right capacities. */
 function solveBipartiteFlow(
@@ -196,21 +221,7 @@ export function createTierPacker(
     minLinesTable[k] = tbl
   }
 
-  // Precompute non-empty submasks sorted by largest popcount first (relaxes Hall's bound first)
-  const subMasksByMask: Uint8Array[] = new Array(1 << P)
-  for (let mask = 0; mask <= fullMask; mask++) {
-    const list: number[] = []
-    for (let sub = mask; sub > 0; sub = (sub - 1) & mask) list.push(sub)
-    list.sort((a, b) => POPCOUNT[b] - POPCOUNT[a] || a - b)
-    subMasksByMask[mask] = new Uint8Array(list)
-  }
-
-  const supersetsOf: Uint8Array[] = new Array(1 << P)
-  for (let mask = 0; mask <= fullMask; mask++) {
-    const list: number[] = []
-    for (let s = mask; s <= fullMask; s++) if ((s & mask) === mask) list.push(s)
-    supersetsOf[mask] = new Uint8Array(list)
-  }
+  const { subMasksByMask, supersetsOf } = PIECE_MASKS[P]
 
   const restrictedSubsets: { subset: number; statMask: number; cap: number }[] =
     []
@@ -451,7 +462,22 @@ export function createTierPacker(
     return dfs(0, totalLines - bLen)
   }
 
-  const isPackable = (counts: Int32Array) => findMasks(counts, false)
+  /** Counts told so far, by their number in base `COUNT_BASE` (the exchanges ask for few others) */
+  const known = new Map<number, boolean>()
+  const isPackable = (counts: Int32Array) => {
+    let id = 0
+    for (let k = 0; k < m; k++) {
+      if (counts[k] < 0 || counts[k] > maxRolls[k]) return false
+      id = id * COUNT_BASE + counts[k]
+    }
+    let packable = known.get(id)
+    if (packable === undefined) {
+      packable = findMasks(counts, false)
+      if (known.size >= COUNTS_KEPT) known.clear()
+      known.set(id, packable)
+    }
+    return packable
+  }
 
   const buildLayout = (counts: Int32Array): KqmPiece[] => {
     if (!findMasks(counts, true))

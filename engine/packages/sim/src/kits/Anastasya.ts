@@ -13,7 +13,8 @@ import {
  * Spear, The Evernight Yields to Dawn, Palestar Edict: Doom), the Palestar Crown freeze, C2's
  * own timers and the C6 triggers are implemented from the game text and the ability dump
  * (YuanShenResources 7.2.51 ConfigAbility_Avatar_Anastasya); the Blessing of Honor's frames are
- * kqmsim's later count (47a6bc7). */
+ * kqmsim's later count (47a6bc7), corrected where the live 7.3 game (60 fps recordings) differs:
+ * Blessed Spear N3 and N4, the Honor dash, the hold Skill's hit, both Bursts, Doom and Triumph. */
 // Hitmarks include the 10-frame arrow travel. gcsim's InitNormalCancelSlice lets aim (and every
 // ability) cancel at the last release frame, so toCharged equals toAbil.
 const normals: NormalHit[] = [
@@ -34,7 +35,9 @@ const normals: NormalHit[] = [
  * skill.go skillHold, burst.go burstHonor and skillDoom, dash.go).
  *
  * The Blessed Spear string (1 / 2 / 1 / 3 / 3 instances): 0.02 s / 0.03 s hitlag on each hit
- * (no defense halt; the fifth attack is deployable, none).
+ * (no defense halt; the fifth attack is deployable, none). Live 7.3 hit logs: N4's hits land at
+ * 96 / 111 / 119 from the string's start (kqmsim 88 / 98 / 110): N3 into N4 at 34; N5's three at
+ * 163 / 172 / 181 (kqmsim all at 154), a dash before the last losing its Stellar-Conduct hit.
  */
 const spear: NormalHit[] = [
   {
@@ -54,15 +57,15 @@ const spear: NormalHit[] = [
     frames: 28,
   },
   {
-    hitmarks: [14],
+    hitmarks: [15],
     hitlag: [2],
-    toNormal: 26,
+    toNormal: 34,
     toCharged: 26,
-    toAbil: 14,
+    toAbil: 15,
     frames: 26,
   },
   {
-    hitmarks: [12, 20, 30],
+    hitmarks: [12, 25, 30],
     hitlag: [2, 2, 2],
     toNormal: 40,
     toCharged: 40,
@@ -70,23 +73,23 @@ const spear: NormalHit[] = [
     frames: 40,
   },
   {
-    hitmarks: [32, 32, 32],
+    hitmarks: [33, 42, 51],
     toNormal: 72,
     toCharged: 72,
-    toAbil: 32,
+    toAbil: 51,
     frames: 72,
   },
 ]
-const HOLD_HITMARK = 10
+const HOLD_HITMARK = 45
 const HOLD_FRAMES = 55
 /** The hold Skill's Blessing and cooldown start 15 frames in */
 const HOLD_START = 15
-/** The Evernight Yields to Dawn: its freeze and Sealing at 100, its hit at 116, 108 frames */
+/** The Evernight Yields to Dawn: its freeze and Sealing at 100, its hit at 109, 113 frames */
 const EVERNIGHT_SEAL = 100
-const BURST_HITMARK = 116
-const BURST_FRAMES = 108
-/** A dash with the Blessing of Honor (kqmsim skillDashLength) */
-const HONOR_DASH = 14
+const BURST_HITMARK = 109
+const BURST_FRAMES = 113
+/** A dash with the Blessing of Honor (16 standing still in game; kqmsim's skillDashLength 14) */
+const HONOR_DASH = 16
 /** Blessing of Honor 15 s; The Evernight Yields to Dawn (and its Sealing) 14 s; Love burst 20 s. */
 const HONOR_DURATION = 900
 const EVERNIGHT_DURATION = 840
@@ -308,11 +311,11 @@ function crown(c: SimContext, s: State, id: number) {
 }
 function triumph(c: SimContext, s: State): ActionResult {
   s.triumphUntil = -1
-  c.at(28, (c2) => {
+  c.at(0, (c2) => {
     sync(c2, s)
     stellar(c2, 'burst', 'triumph', 'Triumph')
   })
-  return { frames: 26 }
+  return { frames: 15 }
 }
 /**
  * C6 arms on a Skill use (30 s; once every 15 s) according to the Blessing it grants. Out of its
@@ -329,18 +332,18 @@ function c6OnSkill(c: SimContext, s: State, blessing: 'love' | 'honor') {
 }
 /**
  * Palestar Edict: Doom, stage by stage (selecting a just-unsealed member or pressing the Skill;
- * only the Skill press is modelled). Frames from kqmsim (burst.go skillDoomFrames/Hitmarks, 179
- * for the three): stage 1's slashes from 5 to 30 and its Stellar finisher at 35 (34 frames);
- * stage 2's leap slash at 19 (45 frames); stage 3's thrown spear lands at 74 (100 frames). Stage 3
- * ends the Evernight freeze.
+ * only the Skill press is modelled). Live 7.3 hit log (kqmsim burst.go skillDoomFrames/Hitmarks
+ * for the rest): stage 1's slashes from the press to 29 and its Stellar finisher at 34, the next
+ * action at 40 (kqmsim 5–30, 35, 34); stage 2's leap slash at 24 (kqmsim 19; 45 frames); stage 3's
+ * thrown spear lands at 77 (kqmsim 74; 100 frames). Stage 3 ends the Evernight freeze.
  */
-const DOOM_FRAMES = [34, 45, 100]
-const DOOM_STELLAR_AT = [35, 19, 74]
+const DOOM_FRAMES = [40, 45, 100]
+const DOOM_STELLAR_AT = [34, 24, 77]
 function doom(c: SimContext, s: State): ActionResult {
   const stage = s.doomStage
   s.doomStage = stage < 3 ? stage + 1 : 0
   if (stage === 1) {
-    for (const d of [5, 10, 15, 25, 30])
+    for (const d of [0, 11, 16, 23, 29])
       c.hit(d, {
         path: ['burst', 'doom1Dmg'],
         label: 'Palestar Edict: Doom 1-Hit (Cryo)',
@@ -455,6 +458,11 @@ export const kit = defineKit({
   // Sealing, or C6 Honor's strike before it ends; with the Blessing of Honor her normal attacks are
   // the Blessed Spear and her Q is The Evernight Yields to Dawn (each with frames of its own,
   // estimates)
+  timingVariant(ctx, s: State, action) {
+    if (action.kind === 'dash' && honorActive(ctx, s))
+      return { key: 'honor', label: 'Dash', mode: 'Blessing of Honor' }
+    return undefined
+  },
   variant(ctx, s: State, action) {
     if (action.kind === 'skill') {
       if (ctx.now < s.triumphUntil) return { key: 'triumph', label: 'Triumph' }
@@ -475,6 +483,8 @@ export const kit = defineKit({
       return { key: 'honor', label: 'The Evernight Yields to Dawn', mode }
     return undefined
   },
+  staminaCost: (ctx, s: State, action) =>
+    action.kind === 'dash' && honorActive(ctx, s) ? 20 : undefined,
   act(ctx, s: State, action, previous) {
     sync(ctx, s)
     switch (action.kind) {
@@ -536,14 +546,14 @@ export const kit = defineKit({
             failed:
               'Anastasya: she cannot use Charged Attacks with the Blessing of Honor.',
           }
-        hit(
-          ctx,
-          96,
-          ['charged', 'fullyCharged'],
-          'Fully-Charged Aimed Shot',
-          'charged',
-          true
-        )
+        ctx.hit(96, {
+          path: ['charged', 'fullyCharged'],
+          tag: 'charged',
+          element: 'cryo',
+          applies: true,
+          icd: 'charged',
+          label: 'Fully-Charged Aimed Shot',
+        })
         return { frames: 96, framesInto: { dash: 86, jump: 86 } }
       case 'skill': {
         if (ctx.now < s.triumphUntil) {
@@ -648,11 +658,11 @@ export const kit = defineKit({
           })
           return {
             frames: BURST_FRAMES,
-            framesInto: { swap: 106 },
+            framesInto: { swap: 111 },
             cooldown: { key: 'burst', frames: 1080 },
           }
         }
-        ctx.at(105, (c) => {
+        ctx.at(98, (c) => {
           hit(c, 0, ['burst', 'loveDmg'], 'To the New World', 'burst', true)
           s.burstEnd = c.now + LOVE_DURATION
           // It freezes the Palestar Crown's duration while it lasts.
@@ -666,7 +676,7 @@ export const kit = defineKit({
           sync(c, s)
           c.at(LOVE_DURATION, (c2) => sync(c2, s))
         })
-        return { frames: 109, cooldown: { key: 'burst', frames: 1080 } }
+        return { frames: 110, cooldown: { key: 'burst', frames: 1080 } }
       case 'dash':
         return {
           frames: honorActive(ctx, s) ? HONOR_DASH : 21,

@@ -34,7 +34,7 @@ function team() {
   const job: TeamOptRunJob = {
     teamId,
     gender: 'F',
-    teamOpt: { ...initTeamOpt(), fullSearch: true },
+    teamOpt: initTeamOpt(),
     maxWorkers: 4,
     lowImpact: false,
   }
@@ -57,29 +57,6 @@ describe('Team optimize run cache', () => {
     expect(await findCachedRun(database, job, 'v2')).toBeUndefined()
     database.chars.set('Bennett', { constellation: 1 })
     expect(await findCachedRun(database, job, 'v1')).toBeUndefined()
-  })
-  it("answers a Quick search with a Full one's result", async () => {
-    setRunCacheStore(memoryRunCacheStore())
-    const { database, teamId, job } = team()
-    await saveCachedRun(
-      teamOptRunFingerprint(database, job, 'v1')!,
-      'v1',
-      teamId,
-      done(100)
-    )
-    const quick = { ...job, teamOpt: { ...job.teamOpt, fullSearch: false } }
-    expect(
-      (await findCachedRun(database, quick, 'v1'))?.result.after.total
-    ).toBe(100)
-    // (not the other way round)
-    const full = team()
-    await saveCachedRun(
-      teamOptRunFingerprint(full.database, quick, 'v1')!,
-      'v1',
-      full.teamId,
-      done(100)
-    )
-    expect(await findCachedRun(full.database, full.job, 'v1')).toBeUndefined()
   })
   it('keeps the best result found for a fingerprint', async () => {
     setRunCacheStore(memoryRunCacheStore())

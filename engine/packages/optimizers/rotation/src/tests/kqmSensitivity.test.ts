@@ -13,7 +13,11 @@ import {
   teamOptMembers,
   teamRotationNodes,
 } from '@genshin-optimizer/engine/team'
-import type { CharacterKey, SubstatKey } from '@genshin-optimizer/gi/consts'
+import type {
+  ArtifactSetKey,
+  CharacterKey,
+  SubstatKey,
+} from '@genshin-optimizer/gi/consts'
 import type { LoadoutDatum, TeamOpt } from '@genshin-optimizer/gi/db'
 import { ArtCharDatabase, initTeamOpt } from '@genshin-optimizer/gi/db'
 import { describe, expect, it } from 'vitest'
@@ -94,10 +98,75 @@ describe('what raises team damage, for KQM builds (kqmTeamSensitivity)', () => {
     expect(rolls.critDMG_).toBeGreaterThan(sensitivity.base!)
     // KQM's talents (10 here) and level (90), never the members' own (6, level 80)
     expect(sensitivity.character(first, { talent: 'burst' })).toBeUndefined()
+    // at KQM's highest, its last level: the team one Burst level lower (9)
+    const burst9 = sensitivity.character(first, { talentBelow: 'burst' })!
+    expect(burst9).toBeGreaterThan(0)
+    expect(burst9).toBeLessThan(sensitivity.base!)
+    expect(sensitivity.talentLevel(first, 'burst')).toBe(10)
     expect(sensitivity.character(first, { level: 80 })).toBeUndefined()
     expect(sensitivity.character(first, { level: 95 })).toBeGreaterThan(
       sensitivity.base!
     )
+  }, 300_000)
+
+  it('reads a member’s, or everyone’s, artifacts at another standard: the same weapon and sets, its rolls placed again', async () => {
+    const { database, teamId, teamOpt } = setup()
+    const run = async (kqm: Partial<NonNullable<TeamOpt['kqm']>> = {}) => {
+      const settings = { ...teamOpt, kqm: { ...teamOpt.kqm!, ...kqm } }
+      const result = (await optimizeTeamKqm({
+        database,
+        teamId,
+        gender: 'F',
+        teamOpt: settings,
+        maxRounds: 2,
+      }))!
+      return {
+        result,
+        sensitivity: kqmTeamSensitivity(
+          database,
+          teamId,
+          'F',
+          settings,
+          result
+        ),
+      }
+    }
+    const { result, sensitivity } = await run()
+    const base = sensitivity.base!
+    // its own standard again: the run's build
+    expect((await sensitivity.standard([ayaka], 'kqms'))! / base).toBeCloseTo(
+      1,
+      3
+    )
+    const good = (await sensitivity.standard([ayaka], 'good'))!
+    const top = (await sensitivity.standard([ayaka], 'top'))!
+    expect(good).toBeGreaterThan(base * 1.02)
+    expect(top).toBeGreaterThan(good * 1.05)
+    expect(await sensitivity.standard([ayaka], 'casual')).toBeLessThan(base)
+    const both = (await sensitivity.standard([ayaka, shenhe], 'good'))!
+    expect(both).toBeGreaterThan(good)
+
+    // as a run at that standard finds them with these weapons and sets locked
+    for (const [keys, total] of [
+      [[ayaka], good],
+      [[ayaka, shenhe], both],
+    ] as const) {
+      const again = await run({
+        memberStandards: Object.fromEntries(keys.map((k) => [k, 'good'])),
+        lockedWeapons: Object.fromEntries(
+          Object.entries(result.builds).map(([k, b]) => [k, [b!.weapon]])
+        ),
+        lockedSets: Object.fromEntries(
+          Object.entries(result.builds).map(([k, b]) => [
+            k,
+            Object.keys(b!.sets) as ArtifactSetKey[],
+          ])
+        ),
+      })
+      for (const key of [ayaka, shenhe])
+        expect(again.result.builds[key]!.sets).toEqual(result.builds[key]!.sets)
+      expect(total / again.sensitivity.base!).toBeCloseTo(1, 3)
+    }
   }, 300_000)
 
   it('values each roll as the team computed again with it (one problem a member, read at each build)', async () => {
@@ -142,7 +211,7 @@ describe('what raises team damage, for KQM builds (kqmTeamSensitivity)', () => {
     }
   }, 300_000)
 
-  it('prices each member’s Energy Recharge in its best damage roll, the same from the table’s gains', async () => {
+  it('prices each member’s Energy Recharge in its best damage roll, as the table has it', async () => {
     const { database, teamId, teamOpt } = setup()
     const result = (await optimizeTeamKqm({
       database,
@@ -151,7 +220,7 @@ describe('what raises team damage, for KQM builds (kqmTeamSensitivity)', () => {
       teamOpt,
       maxRounds: 2,
     }))!
-    const worked = await kqmErPrices(database, teamId, 'F', teamOpt, result)
+    const prices = await kqmErPrices(database, teamId, 'F', teamOpt, result)
     const sensitivity = kqmTeamSensitivity(
       database,
       teamId,
@@ -159,31 +228,21 @@ describe('what raises team damage, for KQM builds (kqmTeamSensitivity)', () => {
       teamOpt,
       result
     )
-    const gains = Object.fromEntries(
-      sensitivity.members.map((m) => [
-        m.characterKey,
-        Object.fromEntries(
-          Object.entries(sensitivity.substats(m)).map(([k, total]) => [
-            k,
-            total! / sensitivity.base! - 1,
-          ])
-        ),
-      ])
-    )
-    const fromTable = await kqmErPrices(
-      database,
-      teamId,
-      'F',
-      teamOpt,
-      result,
-      undefined,
-      gains
-    )
+    const time =
+      result.played?.exactTime ??
+      result.played?.rotationTime ??
+      teamOpt.rotationTime ??
+      20
     for (const key of [ayaka, shenhe]) {
-      expect(worked[key]!.roll).toBeGreaterThan(0)
-      expect(fromTable[key]!.roll).toBeCloseTo(worked[key]!.roll, 3)
-      expect(fromTable[key]!.er).toBeCloseTo(5.51, 2)
-      expect(fromTable[key]!.floor).toBeCloseTo(
+      const member = sensitivity.members.find((m) => m.characterKey === key)!
+      const { enerRech_, ...others } = sensitivity.substats(member)
+      expect(prices[key]!.roll).toBeGreaterThan(0)
+      expect(prices[key]!.roll).toBeCloseTo(
+        (Math.max(...Object.values(others)) - enerRech_!) / time,
+        6
+      )
+      expect(prices[key]!.er).toBeCloseTo(5.51, 2)
+      expect(prices[key]!.floor).toBeCloseTo(
         result.energyRecharge[key]!.value -
           (result.builds[key]!.rolls.enerRech_ ?? 0) * 5.51,
         3

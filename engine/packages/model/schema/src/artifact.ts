@@ -13,6 +13,7 @@ import {
   allLocationCharacterKeys,
   allMainStatKeys,
   allSubstatKeys,
+  artifactSetKeyOf,
 } from '@genshin-optimizer/gi/consts'
 import { z } from 'zod'
 
@@ -43,7 +44,13 @@ export const artifactSchema = z.object({
 export type IArtifact = z.infer<typeof artifactSchema>
 export type ISubstat = IArtifact['substats'][number]
 
+/** An artifact; undefined for a set this version doesn't know (never filed under another set) */
 export function parseArtifact(obj: unknown): IArtifact | undefined {
-  const result = artifactSchema.safeParse(obj)
+  if (!obj || typeof obj !== 'object') return undefined
+  const written = (obj as { setKey?: unknown }).setKey
+  const setKey =
+    typeof written === 'string' ? artifactSetKeyOf(written) : undefined
+  if (!setKey) return undefined
+  const result = artifactSchema.safeParse({ ...obj, setKey })
   return result.success ? result.data : undefined
 }

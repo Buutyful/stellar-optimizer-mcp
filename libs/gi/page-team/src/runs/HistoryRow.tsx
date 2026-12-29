@@ -1,9 +1,10 @@
+import { Fold } from '@genshin-optimizer/common/ui'
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import { useDatabase } from '@genshin-optimizer/gi/db-ui'
 import { giTokens } from '@genshin-optimizer/gi/theme'
 import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded'
 import OpenInNewRoundedIcon from '@mui/icons-material/OpenInNewRounded'
-import { Box, Button, ButtonBase, Collapse, Typography } from '@mui/material'
+import { Box, Button, ButtonBase, Typography } from '@mui/material'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link as RouterLink } from 'react-router-dom'
@@ -123,7 +124,7 @@ export function HistoryRow({
           }}
         />
       </ButtonBase>
-      <Collapse in={open} unmountOnExit>
+      <Fold in={open} unmountOnExit>
         <Box
           sx={{
             px: tokens.pad,
@@ -135,7 +136,7 @@ export function HistoryRow({
         >
           {children}
         </Box>
-      </Collapse>
+      </Fold>
     </>
   )
 }

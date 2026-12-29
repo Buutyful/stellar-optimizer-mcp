@@ -1,9 +1,6 @@
-import { valueString } from '@genshin-optimizer/common/util'
+import { figureText } from '@genshin-optimizer/common/util'
 import type { TeamOptEvaluation } from '@genshin-optimizer/engine/optimizers/team'
-import {
-  evaluateTeamNodes,
-  evaluateTeamRotation,
-} from '@genshin-optimizer/engine/optimizers/team'
+import { previewEvaluation } from '@genshin-optimizer/engine/optimizers/team'
 import type {
   SimBuffOwner,
   SimHit,
@@ -14,20 +11,27 @@ import type { TeamDataOverrides } from '@genshin-optimizer/engine/team'
 import {
   getTeamDataWith,
   momentTargets,
-  teamOptBonusStats,
+  teamOptExtraBuffs,
   teamOptMembers,
-  teamRotationNodes,
+  writtenAttackReader,
 } from '@genshin-optimizer/engine/team'
-import type { CharacterKey, GenderKey } from '@genshin-optimizer/gi/consts'
+import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import type { TeamOptAttack } from '@genshin-optimizer/gi/db'
 import { useDatabase, useDBMeta } from '@genshin-optimizer/gi/db-ui'
 import type { TeamData } from '@genshin-optimizer/gi/ui'
-import { resolveInfo } from '@genshin-optimizer/gi/ui'
+import {
+  basicStats,
+  mainStatCaption,
+  resolveInfo,
+  stateAt,
+  statNameNoBonus,
+} from '@genshin-optimizer/gi/ui'
 import { uiDataForTeam } from '@genshin-optimizer/gi/uidata'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import type { TFunction } from 'i18next'
+import { startTransition, useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import type { BuffEffect } from './buffs'
 import { buffEffects, describeTimed } from './buffs'
-import { basicStats } from './ResultDetails'
 import type { MomentStat, TimelineMoment } from './RotationTimeline'
 import type { MomentEffects } from './timelineModel'
 import { momentBuffKey } from './timelineModel'
@@ -49,7 +53,7 @@ interface Mapped {
 export function useTimelineFigures(
   teamId: string,
   sim: SimulationResult | undefined,
-  own:
+  playedStates:
     | ((owner: SimBuffOwner, path: string[]) => string | undefined)
     | undefined,
   enabled: boolean,
@@ -61,6 +65,22 @@ export function useTimelineFigures(
   const { gender } = useDBMeta()
   const [teamOpt] = useTeamOpt(teamId)
   const explicitGear = !overrides
+  // (with `overrides`, what those builds count unless told otherwise: weapon and set effects by
+  // rule, which a hit has to turn off when the play has them off)
+  const own = useMemo(
+    () =>
+      overrides
+        ? writtenAttackReader({
+            buildConditionals: overrides,
+            current: undefined,
+            kqm: true,
+            database,
+            teamId,
+            members: teamOptMembers(database, teamId),
+          }).current
+        : playedStates,
+    [overrides, playedStates, database, teamId]
+  )
   // (each play shown before keeps its figures while the builds are the same: a timeline going back
   // to one, Energy hidden and shown again, has them at once)
   const known = useRef<{
@@ -75,7 +95,7 @@ export function useTimelineFigures(
     evaluations: new WeakMap(),
   })
   const assumeMaxMain = !!teamOpt.assumeMaxMain
-  const { onField, bonusStats } = teamOpt
+  const { onField, bonusStats, extraBuffsOff } = teamOpt
   const kqmOnField = teamOpt.kqm?.onField
   const basis = [
     own,
@@ -87,9 +107,10 @@ export function useTimelineFigures(
     onField,
     kqmOnField,
     bonusStats,
+    extraBuffsOff,
     overrides,
   ]
-  if (known.current.basis.some((x, i) => x !== basis[i]))
+  if (basis.some((x, i) => x !== known.current.basis[i]))
     known.current = {
       basis,
       mapped: new WeakMap(),
@@ -127,25 +148,34 @@ export function useTimelineFigures(
   const seenEvaluation = mapped && cache.evaluations.get(mapped)
   useEffect(() => {
     if (!mapped || cache.evaluations.has(mapped)) return undefined
+    let cancelled = false
     const timer = setTimeout(() => {
       const keys = teamOptMembers(database, teamId).map((m) => m.characterKey)
-      const evaluation = overrides
-        ? kqmEvaluation(database, teamId, gender, overrides, {
-            attacks: mapped.attacks,
-            onField: kqmOnField ?? onField,
-          })
-        : evaluateTeamRotation(database, teamId, gender, {
-            arts: {},
-            attacks: mapped.attacks,
-            mainStatAssumptionLevel: assumeMaxMain ? 20 : 0,
-            onField,
-            bonusStats: teamOptBonusStats({ bonusStats } as never, keys),
-          })
-      if (!evaluation) return
-      cache.evaluations.set(mapped, evaluation)
-      setEvaluated({ mapped, evaluation })
+      void previewEvaluation(
+        database,
+        teamId,
+        gender,
+        {
+          arts: {},
+          attacks: mapped.attacks,
+          mainStatAssumptionLevel: assumeMaxMain ? 20 : 0,
+          onField: overrides ? (kqmOnField ?? onField) : onField,
+          ...teamOptExtraBuffs({ bonusStats, extraBuffsOff }, keys),
+        },
+        () => cancelled,
+        overrides
+      )
+        .catch(() => undefined)
+        .then((evaluation) => {
+          if (cancelled || !evaluation) return
+          cache.evaluations.set(mapped, evaluation)
+          startTransition(() => setEvaluated({ mapped, evaluation }))
+        })
     }, 150)
-    return () => clearTimeout(timer)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
   }, [
     mapped,
     cache,
@@ -156,6 +186,7 @@ export function useTimelineFigures(
     onField,
     kqmOnField,
     bonusStats,
+    extraBuffsOff,
     overrides,
   ])
   return useMemo(() => {
@@ -182,24 +213,89 @@ export function useTimelineFigures(
   }, [mapped, evaluated, seenEvaluation])
 }
 
+/** Attacks' damage per hit, by member and `attackKey` (undefined: it has none) */
+export type AttackFigures = Partial<
+  Record<CharacterKey, ReadonlyMap<string, number | undefined>>
+>
+
 /**
- * Attacks evaluated with KQM theorycrafting's builds and settings, as its run does (its own
- * switches, enemy and rules included, which `evaluateTeamRotation` leaves out)
+ * What `attacks` (by member and key) deal per hit with a result's builds (`overrides`), worked out
+ * in the background. One worked out before keeps its figure while the builds are the same: Energy
+ * hidden and shown again, or another play of the rotation, has it at once.
  */
-function kqmEvaluation(
-  database: ReturnType<typeof useDatabase>,
+export function useAttackFigures(
   teamId: string,
-  gender: GenderKey,
-  overrides: TeamDataOverrides,
-  { attacks, onField }: { attacks: Mapped['attacks']; onField?: CharacterKey }
-) {
-  const nodes = teamRotationNodes(database, teamId, gender, {
-    ...overrides,
-    arts: overrides.arts ?? {},
-    attacks,
-    onField,
-  })
-  return nodes && evaluateTeamNodes(database, teamId, attacks, nodes)
+  attacks:
+    | Partial<Record<CharacterKey, ReadonlyMap<string, TeamOptAttack>>>
+    | undefined,
+  overrides: TeamDataOverrides | undefined,
+  onField: CharacterKey | undefined
+): AttackFigures | undefined {
+  const database = useDatabase()
+  const { gender } = useDBMeta()
+  const basis = [database, teamId, gender, overrides, onField]
+  const [known, setKnown] = useState<{
+    basis: unknown[]
+    figures: AttackFigures
+  }>()
+  const figures =
+    known && basis.every((x, i) => x === known.basis[i])
+      ? known.figures
+      : undefined
+  useEffect(() => {
+    if (!attacks || !overrides) return undefined
+    const missing = (
+      Object.entries(attacks) as [
+        CharacterKey,
+        ReadonlyMap<string, TeamOptAttack>,
+      ][]
+    ).flatMap(([ck, list]) => {
+      const left = [...list].filter(([key]) => !figures?.[ck]?.has(key))
+      return left.length ? [[ck, left] as const] : []
+    })
+    if (!missing.length) return undefined
+    let cancelled = false
+    void previewEvaluation(
+      database,
+      teamId,
+      gender,
+      {
+        arts: {},
+        attacks: Object.fromEntries(
+          missing.map(([ck, list]) => [ck, list.map(([, attack]) => attack)])
+        ),
+        onField,
+      },
+      () => cancelled,
+      overrides
+    )
+      .catch(() => undefined)
+      .then((evaluation) => {
+        if (cancelled || !evaluation) return
+        const next: AttackFigures = { ...figures }
+        for (const [ck, list] of missing) {
+          const map = new Map(next[ck])
+          for (const [i, [key, { hits }]] of list.entries()) {
+            const total = evaluation.attacks[ck]?.[i]
+            map.set(
+              key,
+              total !== undefined && hits > 0 ? total / hits : undefined
+            )
+          }
+          next[ck] = map
+        }
+        startTransition(() =>
+          setKnown({
+            basis: [database, teamId, gender, overrides, onField],
+            figures: next,
+          })
+        )
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [attacks, database, teamId, gender, overrides, onField, figures])
+  return figures
 }
 
 /** The stats a member's card lists at a moment, in this order */
@@ -213,20 +309,10 @@ const MOMENT_STATS = [
   'critDMG_',
 ]
 /** Their short names (a card has two narrow columns) */
-const SHORT_NAMES: Record<string, string> = {
-  hp: 'HP',
-  atk: 'ATK',
-  def: 'DEF',
-  eleMas: 'EM',
-  enerRech_: 'ER',
-  critRate_: 'CRIT Rate',
-  critDMG_: 'CRIT DMG',
-}
-const shortName = (stat: string) =>
-  SHORT_NAMES[stat] ??
-  (stat.endsWith('_dmg_')
-    ? `${stat[0].toUpperCase()}${stat.slice(1, -5)} DMG`
-    : undefined)
+const shortName = (stat: string, t: TFunction) =>
+  stat === 'eleMas' || stat === 'enerRech_'
+    ? mainStatCaption(stat, t)
+    : statNameNoBonus(stat)
 
 /**
  * The team at a moment of the timeline: the buffs the simulation times in the state they are in
@@ -257,12 +343,13 @@ export function useMomentFigures(
 ) {
   const database = useDatabase()
   const { gender } = useDBMeta()
+  const { t } = useTranslation('page_team')
   const [teamOpt] = useTeamOpt(teamId)
   const [stats, setStats] =
     useState<Partial<Record<CharacterKey, MomentStat[]>>>()
   const [effects, setEffects] = useState<MomentEffects>()
   const assumeMaxMain = !!teamOpt.assumeMaxMain
-  const { bonusStats } = teamOpt
+  const { bonusStats, extraBuffsOff } = teamOpt
   const level = mainStatAssumptionLevel ?? (assumeMaxMain ? 20 : 0)
   // (what the buffs gave at earlier moments: kept while the team is the same)
   const known = useRef<{ basis: unknown[]; map: Map<string, BuffEffect[]> }>({
@@ -278,11 +365,12 @@ export function useMomentFigures(
     }
     const timer = setTimeout(() => {
       const keys = teamOptMembers(database, teamId).map((m) => m.characterKey)
+      const extra = teamOptExtraBuffs({ bonusStats, extraBuffsOff }, keys)
       const builds = {
         ...overrides,
         mainStatAssumptionLevel: level,
-        bonusStats:
-          overrides?.bonusStats ?? teamOptBonusStats({ bonusStats }, keys),
+        bonusStats: overrides?.bonusStats ?? extra.bonusStats,
+        ownBonusStats: overrides?.ownBonusStats ?? extra.ownBonusStats,
       }
       // (the ones on all rotation too: what they give is read in this data)
       const states = [...moment.states, ...(moment.always ?? [])]
@@ -325,12 +413,12 @@ export function useMomentFigures(
                 const calc = found.get(stat)
                 if (!calc || typeof calc.value !== 'number') return []
                 if (stat.endsWith('_dmg_') && !calc.value) return []
-                const { name, unit, fixed, variant } = resolveInfo(calc.info)
+                const { unit, fixed, variant } = resolveInfo(calc.info)
                 return [
                   {
                     key: stat,
-                    name: shortName(stat) ?? name,
-                    value: valueString(calc.value, unit, fixed),
+                    name: shortName(stat, t),
+                    value: figureText(calc.value, unit, fixed),
                     variant:
                       variant && variant !== 'invalid' ? variant : undefined,
                   },
@@ -350,7 +438,14 @@ export function useMomentFigures(
           return bundle && target ? [[ck, { ...bundle, target }]] : []
         })
       )
-      const basis = [teamData, overrides, level, bonusStats, gender]
+      const basis = [
+        teamData,
+        overrides,
+        level,
+        bonusStats,
+        extraBuffsOff,
+        gender,
+      ]
       if (known.current.basis.some((x, i) => x !== basis[i]))
         known.current = { basis, map: new Map() }
       const map = new Map(known.current.map)
@@ -396,7 +491,10 @@ export function useMomentFigures(
           buff.value,
           sheets
         )
-        map.set(momentBuffKey(buff), buffEffects(fields?.[buff.value], target))
+        map.set(
+          momentBuffKey(buff),
+          buffEffects(fields && stateAt(fields, buff.value), target)
+        )
       }
       known.current.map = map
       setEffects(map)
@@ -409,6 +507,7 @@ export function useMomentFigures(
     key,
     level,
     bonusStats,
+    extraBuffsOff,
     overrides,
     teamData,
     withStats,

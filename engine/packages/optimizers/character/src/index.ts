@@ -18,9 +18,11 @@ export {
   pruneAll,
   pruneArtRange,
   pruneExclusion,
+  unreachableConstraints,
 } from './common.js'
 export type { ExclusionMasks, GPUSetRulesOverride } from './GOSolver/index.js'
 export {
+  buildAllowed,
   exclusionMasks,
   GOSolver,
   GPUSolver,
@@ -36,6 +38,7 @@ export {
   yieldTask,
 } from './GOSolver/index.js'
 export type {
+  KqmFormulaIR,
   KqmMains,
   KqmMainValues,
   KqmPiece,
@@ -59,6 +62,8 @@ export {
   compareScores,
   DEFICIT_TOL,
   distinctMains,
+  graphReading,
+  graphValues,
   KQM_CUSTOM_ROLLS,
   KQM_FIXED_ROLLS,
   KQM_FOUR_STAR_ROLLS_LESS,
@@ -73,7 +78,9 @@ export {
   KqmSearchCancelled,
   kqmCustomOf,
   kqmCustomTier,
+  kqmFormulaIR,
   kqmFourStarPieces,
+  kqmOperations,
   kqmOwnOf,
   kqmParallelism,
   kqmProblem,
@@ -94,12 +101,17 @@ export {
   ownStatMax,
   packOwnRolls,
   placeRolls,
+  prepareKqmWorkers,
   queueKqmSetTasks,
   releaseKqmWorkers,
   sameKqmStandard,
   scoreAt,
   scoreOf,
+  screenSets,
   searchSet,
+  tapeFormulaIR,
+  withSlopes,
+  withStatOutput,
 } from './kqm/index.js'
 export {
   computeFullArtRange,

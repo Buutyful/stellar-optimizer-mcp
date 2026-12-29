@@ -4,7 +4,6 @@ import type { KitModel } from '@genshin-optimizer/engine/sim'
 import {
   parseRotation,
   rotationAttacks,
-  rotationWeaponKey,
   simulateRotation,
   simulateRotationSamples,
 } from '@genshin-optimizer/engine/sim'
@@ -17,7 +16,8 @@ import {
 } from '@genshin-optimizer/gi/db'
 import { describe, expect, it, vi } from 'vitest'
 import { evaluateTeamRotation } from '../evaluate'
-import { recalculateTeamOpt, teamOptRotationForRun } from '../runTeam'
+import { teamOptRotationForRun } from '../runRotation'
+import { recalculateTeamOpt } from '../runTeam'
 
 function baizhu() {
   const db = new ArtCharDatabase(1, new SandboxStorage({}))
@@ -399,27 +399,6 @@ describe('rotation gear activation', () => {
   })
 
   describe('Sacrificial weapons', () => {
-    it('shares candidate-only weapon effects at the same refinement', () => {
-      const candidates = {
-        weapons: [
-          'FavoniusCodex',
-          'TheWidsith',
-          'SacrificialFragments',
-          'PrototypeAmber',
-          'CashflowSupervision',
-        ],
-      }
-      const key = (weapon: string, refinement = 1) =>
-        rotationWeaponKey({ weapon, refinement, candidates })
-      const fallback = key('FavoniusCodex')
-      expect(key('TheWidsith')).toEqual(fallback)
-      expect(key('TheWidsith', 5)).not.toEqual(fallback)
-      expect(key('SacrificialFragments')).not.toEqual(fallback)
-      expect(key('PrototypeAmber')).not.toEqual(fallback)
-      expect(key('CashflowSupervision')).not.toEqual(fallback)
-      expect(rotationWeaponKey({ weapon: 'TheWidsith' })).not.toEqual(fallback)
-    })
-
     it('replays a weapon comparison without carrying over Sacrificial hits', () => {
       const database = new ArtCharDatabase(1, new SandboxStorage({}))
       const teamCharId = database.teamChars.new('Xingqiu')
@@ -496,7 +475,7 @@ describe('rotation gear activation', () => {
       )
     })
 
-    it("plays a damage proc weapon tried in a full search's weapon comparison, not only the worn one; a quick one shares the worn play", () => {
+    it('plays each damage proc weapon the search tries, not only the worn one', () => {
       const database = new ArtCharDatabase(1, new SandboxStorage({}))
       database.chars.set('Fischl', {
         key: 'Fischl',
@@ -525,29 +504,25 @@ describe('rotation gear activation', () => {
         key: 'SkywardHarp',
         location: '',
       })
-      const replayIn = (fullSearch: boolean) =>
-        teamOptRotationForRun(database, {
-          teamId,
-          gender: 'F' as const,
-          teamOpt: { ...initTeamOpt(), optimizeWeapons: true, fullSearch },
-          rotation: {
-            names: [{ characterKey: 'Fischl' as const, name: 'Fischl' }],
-            text: 'Fischl N5 N5 N5 N5',
-            opener: '',
-            timing: { rotations: 1, edits: {} },
-            frameData: {},
-          },
-        })
-      const full = replayIn(true)
+      const played = teamOptRotationForRun(database, {
+        teamId,
+        gender: 'F' as const,
+        teamOpt: { ...initTeamOpt(), optimizeWeapons: true },
+        rotation: {
+          names: [{ characterKey: 'Fischl' as const, name: 'Fischl' }],
+          text: 'Fischl N5 N5 N5 N5',
+          opener: '',
+          timing: { rotations: 1, edits: {} },
+          frameData: {},
+        },
+      })
       const procs = (weapon: string) =>
         (
-          full?.forWeapons?.({ Fischl: database.weapons.get(weapon) })?.attacks
-            ?.Fischl ?? []
+          played?.forWeapons?.({ Fischl: database.weapons.get(weapon) })
+            ?.attacks?.Fischl ?? []
         ).filter((a) => a.path[0] === 'weapon:SkywardHarp').length
       expect(procs(harp)).toBe(1)
       expect(procs(stringless)).toBe(0)
-      const quick = replayIn(false)
-      expect(quick?.forWeapons).toBeUndefined()
     })
 
     it('skips a missed extra Skill immediately and omits its hits and particles', () => {

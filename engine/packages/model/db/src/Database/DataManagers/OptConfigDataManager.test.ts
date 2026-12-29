@@ -5,7 +5,10 @@ import type { ArtSetExclusion } from './OptConfigDataManager'
 import {
   allArtifactSetExclusionKeys,
   forcedSet,
+  handleArtSetExclusion,
   isSetRule,
+  teamRotationScope,
+  teamRotationTargets,
   withForcedSet,
 } from './OptConfigDataManager'
 
@@ -113,17 +116,46 @@ describe('OptConfigDataManager', () => {
     )
   })
 
-  it('should exclude self from excludedLocations', () => {
+  it('keeps only characters who are here in excludedLocations', () => {
     database.chars.set('Amber', { key: 'Amber' })
     database.chars.set('Bennett', { key: 'Bennett' })
     const id = optConfigs.new()
 
     const invalid = {
       ...optConfigs.get(id),
-      excludedLocations: ['Amber', id, 'Bennett'],
+      excludedLocations: ['Amber', id, 'Xiangling', 'Bennett'],
     }
     const result = optConfigs['validate'](invalid, id)
-    expect(result?.excludedLocations).not.toContain(id)
+    expect(result?.excludedLocations).toEqual(['Amber', 'Bennett'])
+  })
+
+  it('drops a stat filter whose key names no stat, and keeps the others', () => {
+    const id = optConfigs.new()
+    const filter = [{ value: 200, disabled: false }]
+    optConfigs.set(id, {
+      statFilters: {
+        '["basic","enerRech_"]': filter,
+        enerRech_: filter,
+        '["cut"': filter,
+        '{"basic":1}': filter,
+        '[1]': filter,
+      },
+    })
+    expect(optConfigs.get(id)?.statFilters).toEqual({
+      '["basic","enerRech_"]': filter,
+    })
+  })
+
+  it('a set whose last exclusion is taken off leaves the list', () => {
+    const both = handleArtSetExclusion(
+      { GladiatorsFinale: [2] },
+      'GladiatorsFinale',
+      4
+    )
+    expect(both).toEqual({ GladiatorsFinale: [2, 4] })
+    const one = handleArtSetExclusion(both, 'GladiatorsFinale', 2)
+    expect(one).toEqual({ GladiatorsFinale: [4] })
+    expect(handleArtSetExclusion(one, 'GladiatorsFinale', 4)).toEqual({})
   })
 
   // (the sets dialog has no mixed pieces: they are limited only when one set is left)
@@ -260,5 +292,27 @@ describe('OptConfigDataManager', () => {
       rainbow: [2, 4],
     } as ArtSetExclusion
     expect(withForcedSet(mixedOff, owned)).toBe(mixedOff)
+  })
+
+  it('tells the rotation targets from the others, and keeps them as saved', () => {
+    expect(teamRotationScope([...teamRotationTargets.team])).toBe('team')
+    expect(teamRotationScope([...teamRotationTargets.member])).toBe('member')
+    for (const other of [
+      undefined,
+      [],
+      ['teamRotation'],
+      ['teamRotation', 'other'],
+      ['custom', '0'],
+      ['basic', 'atk'],
+      ['teamRotation', 'team', 'x'],
+    ])
+      expect(teamRotationScope(other)).toBeUndefined()
+    const id = optConfigs.new({
+      optimizationTarget: ['teamRotation', 'member'],
+    })
+    expect(optConfigs.get(id)?.optimizationTarget).toEqual([
+      'teamRotation',
+      'member',
+    ])
   })
 })

@@ -46,7 +46,7 @@ export interface SolveMemoValue {
   below?: number
 }
 
-/** A solve kept: its problem's key (`solveKey`, `|quick` for a Quick one) and what was found */
+/** A solve kept: its problem's key (`solveKey`) and what was found */
 export type SolveMemoEntry = [key: string, value: SolveMemoValue]
 
 /**
@@ -54,7 +54,8 @@ export type SolveMemoEntry = [key: string, value: SolveMemoValue]
  * with), or a value its best is proven to be below (a search that found nothing above a floor).
  * Kept across runs: re-running after a small change, most members' problems are the same.
  */
-export const solveMemo = new Map<string, SolveMemoValue>()
+export type SolveMemo = Map<string, SolveMemoValue>
+export const solveMemo: SolveMemo = new Map()
 
 export const SOLVE_MEMO_SIZE = 2000
 
@@ -63,14 +64,22 @@ const fresh = new Set<string>()
 
 /** Keeps a solve, the least recently kept one dropped past `SOLVE_MEMO_SIZE` */
 export function rememberSolve(key: string, value: SolveMemoValue) {
-  solveMemo.delete(key)
-  solveMemo.set(key, value)
+  const oldest = solveMemo.keys().next().value
+  remember(solveMemo, key, value, SOLVE_MEMO_SIZE)
   fresh.add(key)
-  if (solveMemo.size > SOLVE_MEMO_SIZE) {
-    const oldest = solveMemo.keys().next().value as string
-    solveMemo.delete(oldest)
-    fresh.delete(oldest)
-  }
+  if (oldest !== undefined && !solveMemo.has(oldest)) fresh.delete(oldest)
+}
+
+/** Keeps an answer as the memo's newest, the oldest forgotten beyond `size` */
+export function remember<T>(
+  memo: Map<string, T>,
+  key: string,
+  entry: T,
+  size: number
+) {
+  memo.delete(key)
+  memo.set(key, entry)
+  if (memo.size > size) memo.delete(memo.keys().next().value as string)
 }
 
 /** The solves kept since the last export, for a later run's worker (`importSolveMemo`) */
@@ -105,7 +114,12 @@ export const problemMemo = new Map<
   string,
   | {
       objective: OptNode
-      constraints: { value: OptNode; min: number; path: string[] }[]
+      constraints: {
+        characterKey: CharacterKey
+        value: OptNode
+        min: number
+        path: string[]
+      }[]
       unmetOthers: Set<CharacterKey>
     }
   | undefined
@@ -118,19 +132,22 @@ export function clearTeamOptSolveMemo() {
   fresh.clear()
 }
 
-/**
- * `input` without its floors (constraints on the objective itself, `objective ≥ x`): what a
- * problem is, whatever it must beat. And the highest of those floors.
- */
-export function solveKey(input: TeamOptSolveInput): {
-  key: string
-  floor: number
-} {
-  let floor = Number.NEGATIVE_INFINITY
-  const constraints: string[] = []
-  for (const { value, min } of input.constraints)
-    if (value === input.objective) floor = Math.max(floor, min)
-    else constraints.push(`${nodePrint(value)}>=${min}`)
+/** The highest of an input's floors (constraints on the objective itself, `objective ≥ x`) */
+export const floorOf = ({
+  objective,
+  constraints,
+}: Pick<TeamOptSolveInput, 'objective' | 'constraints'>): number =>
+  constraints.reduce(
+    (floor, { value, min }) =>
+      value === objective ? Math.max(floor, min) : floor,
+    Number.NEGATIVE_INFINITY
+  )
+
+/** What a problem is, whatever it must beat: `input` without its floors */
+export function solveKey(input: TeamOptSolveInput): string {
+  const constraints = input.constraints
+    .filter(({ value }) => value !== input.objective)
+    .map(({ value, min }) => `${nodePrint(value)}>=${min}`)
   const arts = input.arts
     .map((a) =>
       [
@@ -140,12 +157,12 @@ export function solveKey(input: TeamOptSolveInput): {
         a.rarity,
         a.level,
         a.mainStatKey,
-        ...a.substats.map((sub) => `${sub.key}:${sub.value}`),
+        ...a.substats.map((sub) => `${sub.key}:${sub.accurateValue}`),
       ].join('|')
     )
     .sort()
     .join(';')
-  const key = [
+  return [
     input.characterKey,
     nodePrint(input.objective),
     constraints.sort().join(','),
@@ -153,5 +170,4 @@ export function solveKey(input: TeamOptSolveInput): {
     hash53(JSON.stringify(input.exclusion)),
     input.mainStatAssumptionLevel,
   ].join('#')
-  return { key, floor }
 }

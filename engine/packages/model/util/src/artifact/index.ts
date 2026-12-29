@@ -1,6 +1,7 @@
 export type { RollSize } from './artifact'
 export {
   artDisplayValue,
+  artFigureText,
   getMainStatDisplayStr,
   getMainStatDisplayValue,
   getMainStatDisplayValues,
@@ -8,6 +9,7 @@ export {
   getRollsRemaining,
   getSubstatRange,
   getSubstatRolls,
+  getSubstatRollsByInitial,
   getSubstatSummedRolls,
   getSubstatValue,
   getSubstatValuesPercent,
@@ -23,3 +25,5 @@ export {
 } from './artifactSortUtil'
 export { randomizeArtifact } from './randomizeArtifact'
 export { probability } from './rollProbabilityUtil'
+export type { SubstatRolls } from './substatRolls'
+export { substatRolls } from './substatRolls'

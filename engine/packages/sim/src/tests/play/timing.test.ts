@@ -6,6 +6,7 @@ import { parseRotation } from '../../parse'
 import { rotationAttacks } from '../../rotationAttacks'
 import { simulateRotation } from '../../simulate'
 import type { KitModel, SimBuffWindow, SimContext, SimHit } from '../../types'
+import { WornGear } from '../../wornGear'
 
 const members: CharacterKey[] = ['Xilonen', 'Neuvillette']
 const parse = (text: string) =>
@@ -115,6 +116,35 @@ describe('rotation frame ordering', () => {
     // (its +35% is DMG Bonus: the enemy's Electro at the hit, not at the cast)
     expect(captured('all_dmg_')).toBe('on')
     expect(captured('atk')).toBe('')
+  })
+
+  it("keeps Yelan's A4 and Mona's Omen (kqmsim attack modifiers) at impact in a snapshot", () => {
+    const kit: KitModel = {
+      ...idle,
+      characterKey: 'Xilonen',
+      element: 'geo',
+      act(c) {
+        c.state('Yelan', ['Yelan', 'a4Stacks'], '')
+        c.state('Mona', ['Mona', 'Omen'], '')
+        c.hit(10, { ...hit, snapshotDelay: 0 })
+        c.at(5, (at) => {
+          at.state('Yelan', ['Yelan', 'a4Stacks'], '2')
+          at.state('Mona', ['Mona', 'Omen'], 'on')
+        })
+        return { frames: 20 }
+      },
+    }
+    const attack = rotationAttacks(run('Xilonen E', { Xilonen: kit }))
+      .Xilonen![0]
+    const captured = (stat: string, path: string) =>
+      attack.statSnapshots
+        ?.find((s) => s.stat === stat)
+        ?.states.find((s) => s.path.join('.') === path)?.value
+    expect(captured('all_dmg_', 'Yelan.a4Stacks')).toBe('2')
+    expect(captured('all_dmg_', 'Mona.Omen')).toBe('on')
+    expect(captured('critRate_', 'Mona.Omen')).toBe('on')
+    expect(captured('critDMG_', 'Mona.Omen')).toBe('on')
+    expect(captured('atk', 'Yelan.a4Stacks')).toBe('')
   })
 
   it('combines a cast-time snapshot with a separately captured teammate buff while keeping target debuffs at impact', () => {
@@ -477,12 +507,12 @@ function gear(weapon = false) {
   const fx = gearEffects({
     members,
     onField: 'Xilonen',
-    gear: {
+    gear: WornGear.of({
       Xilonen: { sets: { ScrollOfTheHeroOfCinderCity: 4 } },
       ...(weapon ? { Neuvillette: { weapon: 'SacrificialJade' } } : {}),
-    },
+    }),
     inNightsoul: () => true,
-    reduceCooldown: () => {},
+    cutSkill: () => {},
     window: (owner, path, value, start, end) =>
       windows.push({ owner, path, value, start, end }),
   })
@@ -529,7 +559,10 @@ describe('timed gear effects', () => {
     fx.end(1400)
     expect(
       windows.filter(
-        (w) => w.owner === 'Neuvillette' && w.path[0] === 'SacrificialJade'
+        (w) =>
+          w.owner === 'Neuvillette' &&
+          w.path[0] === 'SacrificialJade' &&
+          w.end > w.start
       )
     ).toEqual([
       {
@@ -553,12 +586,24 @@ describe('timed gear effects', () => {
     expect(
       windows
         .filter(
-          (w) => w.owner === 'Neuvillette' && w.path[0] === 'SacrificialJade'
+          (w) =>
+            w.owner === 'Neuvillette' &&
+            w.path[0] === 'SacrificialJade' &&
+            w.end > w.start
         )
         .map((w) => [w.start, w.end])
     ).toEqual([
       [300, 900],
       [1300, 2000],
     ])
+  })
+
+  it('declares Sacrificial Jade off for who is never five seconds off field', () => {
+    const { fx, windows } = gear(true)
+    fx.onSwap(100, 'Xilonen', 'Neuvillette')
+    fx.end(2000)
+    const jade = windows.filter((w) => w.path[0] === 'SacrificialJade')
+    expect(jade.length).toBeGreaterThan(0)
+    expect(jade.every((w) => w.end === w.start)).toBe(true)
   })
 })

@@ -1,4 +1,4 @@
-import { useBoolState } from '@genshin-optimizer/common/react-util'
+import { section, useBoolState } from '@genshin-optimizer/common/react-util'
 import { InfoTooltipInline } from '@genshin-optimizer/common/ui'
 import type {
   FightEstimate,
@@ -19,8 +19,10 @@ import { allElementWithPhyKeys } from '@genshin-optimizer/gi/consts'
 import type { Team } from '@genshin-optimizer/gi/db'
 import { giTokens } from '@genshin-optimizer/gi/theme'
 import {
+  betaFightText,
   FightBreakdown,
   formatDuration,
+  openerSplit,
   StygianResSummary,
   stygianPhaseName,
 } from '@genshin-optimizer/gi/ui'
@@ -28,13 +30,14 @@ import { alpha, Box, Button, Tooltip, Typography } from '@mui/material'
 import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
 import {
-  capsLabelSx,
   hairline,
   insetSx,
   numSx,
   Segmented,
+  smallLabelSx,
   type,
 } from '../TeamOptimize/ui'
+import { bossPlaySettings } from './bossPlaySettings'
 import { EnemyDialog } from './EnemyDialog'
 import { EnemyHeadline, levelOf, ResGrid } from './EnemyPanel'
 import { useEnemyTeam, useSetEnemy } from './enemyScope'
@@ -45,6 +48,7 @@ import {
   InnateAuraSetting,
   MoongeckoSettings,
   StartEnergySetting,
+  StartHpSetting,
 } from './MoongeckoSettings'
 
 /** An enemy's RES as the summary shows it (an immune element: 'immune') */
@@ -67,7 +71,7 @@ const compact = (digits: number) =>
  * Stygian boss, or an enemy set by hand: its HP and RES), how long they take to defeat it, and its
  * editor
  */
-export function EnemySetup({
+export const EnemySetup = section(function EnemySetup({
   teamId,
   fight,
   disabled,
@@ -83,6 +87,7 @@ export function EnemySetup({
   const [open, onOpen, onClose] = useBoolState()
   if (!team) return null
   const stygian = appliedStygianPreset(team)
+  const PlaySettings = stygian && bossPlaySettings[stygian.boss.id]
   const { enemyOverride } = team
   const level = enemyOverride.enemyLevel ?? 100
   const allTen = allElementWithPhyKeys.every(
@@ -265,7 +270,7 @@ export function EnemySetup({
                 alignContent: 'start',
               }}
             >
-              <Typography component="span" sx={capsLabelSx}>
+              <Typography component="span" sx={smallLabelSx}>
                 {t('enemy.resLabel', 'RES')}
               </Typography>
               {allTen ? (
@@ -305,6 +310,12 @@ export function EnemySetup({
               disabled={disabled}
               inline
             />
+            <StartHpSetting
+              teamId={teamId}
+              team={team}
+              disabled={disabled}
+              inline
+            />
             <FreezeSetting
               teamId={teamId}
               team={team}
@@ -332,16 +343,26 @@ export function EnemySetup({
               disabled={disabled}
             />
           )}
+          {PlaySettings && (
+            <PlaySettings
+              teamId={teamId}
+              team={team}
+              fight={fight}
+              disabled={disabled}
+            />
+          )}
         </Box>
       </Box>
       <EnemyDialog teamId={teamId} open={open} onClose={onClose} />
     </Box>
   )
-}
+})
 
 /** What a boss's mechanics come to in its fight, in a few words (its breakdown: the tooltip's) */
 function mechanicsLine(t: TFunction, estimate: FightEstimate) {
   for (const part of estimate.parts) {
+    const beta = betaFightText?.line(t, part)
+    if (beta) return beta
     if (part.key === 'valiant')
       return t('enemy.valiantLine', {
         defaultValue: '{{count}} Valiant Assaults, ≈ {{time}} each',
@@ -400,6 +421,14 @@ function mechanicsLine(t: TFunction, estimate: FightEstimate) {
             time: formatDuration(t, part.seconds),
           })
         : t('enemy.countermeasuresKeptLine', 'Its shield never breaks')
+    if (part.key === 'spins')
+      return part.count
+        ? t('enemy.spinsLine', {
+            defaultValue: '{{interrupted}} of {{count}} spins interrupted',
+            count: part.count,
+            interrupted: part.interrupted,
+          })
+        : t('enemy.spinsNoneLine', 'Never enraged: its Rage doesn’t fill')
   }
   const phase = estimate.parts.find((p) => p.key === 'phase')
   return phase?.key === 'phase'
@@ -414,7 +443,13 @@ function mechanicsLine(t: TFunction, estimate: FightEstimate) {
  * The setup's two figures: the enemy's HP, and about how long the builds take to defeat it (its
  * breakdown in the tooltip)
  */
-function EnemyFigures({ team, fight }: { team: Team; fight?: FightTeam }) {
+export function EnemyFigures({
+  team,
+  fight,
+}: {
+  team: Team
+  fight?: FightTeam
+}) {
   const { t } = useTranslation('page_team')
   const preset = appliedStygianPreset(team)
   const hp = enemyHpOf(team)
@@ -423,20 +458,26 @@ function EnemyFigures({ team, fight }: { team: Team; fight?: FightTeam }) {
   const figure = figureSx
   const none = { ...figure, color: 'text.disabled', fontWeight: 500 }
   const meta = { ...type.label, fontWeight: 400, ...numSx }
+  const opener = estimate && openerSplit(estimate)
   // what the time is worked out from
   const from =
     hp === undefined
       ? t('enemy.needsHp', 'Needs its HP')
       : !fight || !estimate
         ? t('enemy.afterRun', 'Once there are builds for it')
-        : !preset
-          ? t('enemy.atDps', {
-              defaultValue: 'At {{dps}} team DPS',
-              dps: compact(3).format(teamDps(fight)),
-            })
-          : stygianFightModelled(preset.boss.id)
-            ? mechanicsLine(t, estimate)
-            : t('enemy.hpOverDps', 'Its HP ÷ the team’s DPS')
+        : preset && stygianFightModelled(preset.boss.id)
+          ? mechanicsLine(t, estimate)
+          : opener
+            ? t(
+                'enemy.openerThenDps',
+                'Opening rotation + remaining HP at steady DPS'
+              )
+            : !preset
+              ? t('enemy.atDps', {
+                  defaultValue: 'At {{dps}} team DPS',
+                  dps: compact(3).format(teamDps(fight)),
+                })
+              : t('enemy.hpOverDps', 'Its HP ÷ the team’s DPS')
   return (
     <Box
       sx={{
@@ -446,7 +487,7 @@ function EnemyFigures({ team, fight }: { team: Team; fight?: FightTeam }) {
       }}
     >
       <Box sx={{ ...enemyTileSx, display: 'grid', gap: 0.5 }}>
-        <Typography component="span" sx={capsLabelSx}>
+        <Typography component="span" sx={smallLabelSx}>
           {t('enemy.hpLabel', 'HP')}
         </Typography>
         <Typography sx={hp === undefined ? none : figure}>
@@ -457,11 +498,13 @@ function EnemyFigures({ team, fight }: { team: Team; fight?: FightTeam }) {
         </Typography>
       </Box>
       <Box sx={{ ...enemyTileSx, display: 'grid', gap: 0.5 }}>
-        <Typography component="span" sx={capsLabelSx}>
+        <Typography component="span" sx={smallLabelSx}>
           {t('enemy.timeToDefeat', 'Time to defeat')}
         </Typography>
         <Tooltip
           arrow
+          enterTouchDelay={0}
+          leaveTouchDelay={10000}
           title={
             estimate && hp !== undefined ? (
               <FightBreakdown estimate={estimate} hp={hp} custom={!preset} />
@@ -493,9 +536,7 @@ function EnemyFigures({ team, fight }: { team: Team; fight?: FightTeam }) {
             )}
           </Typography>
         </Tooltip>
-        <Typography noWrap sx={meta}>
-          {from}
-        </Typography>
+        <Typography sx={meta}>{from}</Typography>
       </Box>
     </Box>
   )
@@ -514,13 +555,14 @@ const figureSx = {
 const enemyTileSx = {
   minWidth: 0,
   p: 1.5,
-  borderRadius: '14px',
+  borderRadius: '8px',
   bgcolor: alpha(giTokens.parchment, 0.028),
   border: `1px solid ${alpha(giTokens.parchment, 0.05)}`,
 } as const
 
 /** A custom enemy's badge beside its name: its level (a Stygian boss shows its icon instead) */
 function LevelEmblem({ level }: { level: number }) {
+  const { t } = useTranslation('page_team')
   return (
     <Box
       aria-hidden
@@ -531,7 +573,7 @@ function LevelEmblem({ level }: { level: number }) {
         display: 'grid',
         placeItems: 'center',
         alignContent: 'center',
-        borderRadius: 2.5,
+        borderRadius: 1,
         bgcolor: alpha(giTokens.parchment, 0.05),
         boxShadow: `inset 0 0 0 1px ${giTokens.hairlineStrong}`,
         lineHeight: 1,
@@ -548,7 +590,7 @@ function LevelEmblem({ level }: { level: number }) {
           color: 'text.secondary',
         }}
       >
-        LV
+        {t('enemy.levelBadge', 'LV')}
       </Typography>
       <Typography
         component="span"

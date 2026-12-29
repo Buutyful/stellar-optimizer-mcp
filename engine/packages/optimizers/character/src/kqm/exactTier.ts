@@ -1,6 +1,6 @@
 import { allSubstatKeys } from '@genshin-optimizer/gi/consts'
-import type { KqmFormulaAnalysis } from './analyze.js'
-import { analyzeKqmFormula } from './analyze.js'
+import { analyzeFormula } from './analyze.js'
+import type { KqmFormulaAnalysis } from './analyzeQuick.js'
 import type { CritOptim } from './exactShared.js'
 import {
   buildGroupSubsetCaps,
@@ -15,10 +15,10 @@ import {
   minErRollsForConstraint,
   minErRollsForTarget,
   NEG_INF,
-  solveSpillTierExact,
   tightenCoupledBox,
   tightenMixedErFrontier,
 } from './exactShared.js'
+import { solveSpillTierExact } from './exactSpill.js'
 import type { MixedLeafCtx, UniformLeafCtx } from './exactTierLeaf.js'
 import { expandMixedLeaf, expandUniformLeaf } from './exactTierLeaf.js'
 import type { KqmMains, KqmMainValues, KqmPiece, KqmSets } from './pieces.js'
@@ -27,15 +27,9 @@ import type { KqmProblem, KqmScore } from './problem.js'
 import { betterScore, DEFICIT_TOL, scoreAt } from './problem.js'
 import type { KqmTier } from './standards.js'
 import { kqmRollValue } from './standards.js'
-import type { PieceSpec } from './tierPacking.js'
-import {
-  createTierPacker,
-  isUniformPieces,
-  pieceSpecs,
-  placedLimits,
-  SUBSTAT_INDEX,
-  tierStats,
-} from './tierPacking.js'
+import { SUBSTAT_INDEX, tierStats } from './tierPacking.js'
+import type { TierParts } from './tierParts.js'
+import { tierParts } from './tierParts.js'
 
 const CR_IDX = SUBSTAT_INDEX.critRate_
 const CD_IDX = SUBSTAT_INDEX.critDMG_
@@ -43,6 +37,8 @@ const ER_IDX = SUBSTAT_INDEX.enerRech_
 const CR_BIT = 1 << CR_IDX
 const CD_BIT = 1 << CD_IDX
 const ER_BIT = 1 << ER_IDX
+/** The unproven stats split up at most */
+const UNPROVEN_SPLIT = 2
 
 type WarmGetter = (
   pairwise?: boolean
@@ -55,9 +51,7 @@ type WarmGetter = (
  */
 function solveNonSpillTierExact(
   problem: KqmProblem,
-  specs: readonly PieceSpec[],
-  idx5: readonly number[],
-  idx4: readonly number[],
+  pieces: TierParts,
   wantedIndices: readonly number[],
   baseStats: Float64Array,
   rollVals: readonly number[],
@@ -71,8 +65,7 @@ function solveNonSpillTierExact(
 ): KqmPiece[] | undefined {
   const m = wantedIndices.length
   const { limitedMask } = limits
-  const placed = placedLimits(limits, wantedIndices)
-  const allPacker = createTierPacker(specs, wantedIndices, placed.bounds)
+  const { specs, mixed, idx5, idx4, placed, allPacker } = pieces
   const W = allPacker.totalRolls
   if (W === 0) {
     const s = scoreAt(problem, baseStats)
@@ -80,17 +73,9 @@ function solveNonSpillTierExact(
     return allPacker.buildLayout(new Int32Array(m))
   }
 
-  const mixed = idx4.length > 0 && idx5.length > 0
   const scaleHi = mixed ? specs[idx5[0]].scale : specs[0].scale
   const scaleLo = mixed ? specs[idx4[0]].scale : scaleHi
-  const specs5 = mixed ? idx5.map((i) => specs[i]) : specs
-  const specs4 = mixed ? idx4.map((i) => specs[i]) : []
-  const packer5 = mixed
-    ? createTierPacker(specs5, wantedIndices, placed.rarityBounds)
-    : allPacker
-  const packer4 = mixed
-    ? createTierPacker(specs4, wantedIndices, placed.rarityBounds)
-    : undefined
+  const { specs5, packer5, specs4, packer4 } = pieces
   const W5 = packer5.totalRolls
   const W4 = packer4 ? packer4.totalRolls : 0
   const max5 = packer5.maxRolls
@@ -119,7 +104,7 @@ function solveNonSpillTierExact(
   }
 
   // (with set wanted rolls a stat can fill up: the lines may need any wanted stat)
-  let dmgFillsAllLines = outerMono && !limitedMask
+  let dmgFillsAllLines = !limitedMask
   if (dmgFillsAllLines) {
     for (let i = 0; i < specs.length; i++) {
       let avail = 0
@@ -187,7 +172,7 @@ function solveNonSpillTierExact(
     ? wantedIndices.indexOf(CD_IDX)
     : -1
   const useInnerCrit =
-    outerMono &&
+    !(nonMonoMask & CD_BIT) &&
     crPos >= 0 &&
     cdPos >= 0 &&
     !(constraintMask & (CR_BIT | CD_BIT)) &&
@@ -275,6 +260,7 @@ function solveNonSpillTierExact(
     mixed &&
     erGrpIdx >= 0 &&
     crMono &&
+    outerMono &&
     dmgFillsAllLines &&
     !allPacker.hasSingleLinePiece &&
     !(limitedMask & ER_BIT) &&
@@ -415,7 +401,18 @@ function solveNonSpillTierExact(
           targetDeficit
         )
 
-  const canBranch = outerMono && (crMono || useInnerCrit)
+  // A stat that may also lower the damage is split up first: no box with several of its rolls has
+  // a bound (past two of them all is tried, within the budget)
+  const unproven = groups.flatMap(({ pctPos, flatPos }, i) =>
+    [pctPos, flatPos].some(
+      (pos) => pos >= 0 && nonMonoMask & (1 << wantedIndices[pos])
+    )
+      ? [i]
+      : []
+  )
+  const canBranch =
+    unproven.length <= UNPROVEN_SPLIT &&
+    unproven.every((i) => groups[i].flatPos < 0)
   const initRootBox = () => {
     const loR = new Int32Array(g)
     const hiR = new Int32Array(g)
@@ -430,7 +427,7 @@ function solveNonSpillTierExact(
   }
 
   // Fast root cutoff check BEFORE paying for warm-start refinement on non-competitive main stats
-  if (cutoff && canBranch) {
+  if (cutoff && canBranch && !unproven.length) {
     const { loR: loR0, hiR: hiR0, lo5: lo50, hi5: hi50 } = initRootBox()
     if (erGrpIdx >= 0 && !mixedErFrontier) {
       const minEr = minErFor(cutoff.deficit)
@@ -445,7 +442,6 @@ function solveNonSpillTierExact(
   let bestLayout: KqmPiece[] | undefined
   const needWarm =
     !cutoff ||
-    cutoff.deficit > DEFICIT_TOL ||
     !quickScore ||
     (quickScore.deficit <= cutoff.deficit + DEFICIT_TOL &&
       quickScore.total >= cutoff.total - Math.abs(cutoff.total) * 0.015)
@@ -568,10 +564,13 @@ function solveNonSpillTierExact(
       let splitIdx = -1
       let splitIs5 = false
       let bestWeight = 0
+      const open = unproven.find(
+        (i) => hiR[i] > loR[i] || !!(lo5 && hi5 && hi5[i] > lo5[i])
+      )
       for (let i = 0; i < g; i++) {
         sumLoR += loR[i]
         const spanR = hiR[i] - loR[i]
-        if (spanR > 0) {
+        if (spanR > 0 && (open ?? i) === i) {
           const w = mixed ? spanR * 4 : spanR
           if (w > bestWeight) {
             bestWeight = w
@@ -582,7 +581,7 @@ function solveNonSpillTierExact(
         if (mixed && lo5 && hi5) {
           sumLo5 += lo5[i]
           const span5 = hi5[i] - lo5[i]
-          if (span5 > bestWeight) {
+          if (span5 > bestWeight && (open ?? i) === i) {
             bestWeight = span5
             splitIdx = i
             splitIs5 = true
@@ -606,7 +605,8 @@ function solveNonSpillTierExact(
         return
       }
 
-      if (!boxCanBeat(loR, hiR, incumbent, lo5, hi5)) return
+      if (open === undefined && !boxCanBeat(loR, hiR, incumbent, lo5, hi5))
+        return
 
       if (splitIs5 && lo5 && hi5) {
         const mid = (lo5[splitIdx] + hi5[splitIdx]) >> 1
@@ -728,57 +728,54 @@ export function solveTierExact(
   const col = allSubstatKeys.map((k) => problem.columnOf(k))
   const limits = tierStats(problem, tier)
   const { wantedIndices, wantedMask } = limits
-  const readSet = new Set(wantedIndices.map((j) => allSubstatKeys[j]))
-  const specs = pieceSpecs(sets, mains, mainValues, tier, readSet)
+  const pieces = tierParts(tier, limits, sets, mains, mainValues)
+  const { specs, uniform } = pieces
   const baseStats = problem.statsOf(
     kqmStatValues(
       { sets, mains, rolls: {}, standard: problem.standard },
       mainValues
     )
   )
-  const dag = problem.dag?.()
-  const analysis = dag ? analyzeKqmFormula(dag, baseStats, rollVals) : undefined
-
-  const idx5: number[] = []
-  const idx4: number[] = []
-  specs.forEach((s, i) => (s.scale === 1 ? idx5 : idx4).push(i))
-  const specs5 = idx5.map((i) => specs[i])
-  const specs4 = idx4.map((i) => specs[i])
+  const analysis = analyzeFormula(problem, baseStats, rollVals)
 
   let inexact = false
   const markInexact = () => {
     inexact = true
     onInexact?.()
   }
-  const layout =
-    isUniformPieces(specs5, wantedMask) && isUniformPieces(specs4, wantedMask)
-      ? solveNonSpillTierExact(
-          problem,
-          specs,
-          idx5,
-          idx4,
-          wantedIndices,
-          baseStats,
-          rollVals,
-          analysis,
-          getWarm,
-          limits,
-          cutoff,
-          quickScore,
-          markInexact,
-          nonMonoBudget
-        )
-      : solveSpillTierExact(
-          problem,
-          specs,
-          baseStats,
-          rollVals,
-          wantedMask,
-          analysis,
-          getWarm(),
-          limits,
-          cutoff
-        )
+  const solve = (
+    stats: Float64Array,
+    values: readonly number[],
+    warm: WarmGetter
+  ) =>
+    solveNonSpillTierExact(
+      problem,
+      pieces,
+      wantedIndices,
+      stats,
+      values,
+      analysis,
+      warm,
+      limits,
+      cutoff,
+      quickScore,
+      markInexact,
+      nonMonoBudget
+    )
+  const layout = uniform
+    ? solve(baseStats, rollVals, getWarm)
+    : solveSpillTierExact(
+        problem,
+        specs,
+        baseStats,
+        rollVals,
+        wantedMask,
+        analysis,
+        getWarm,
+        limits,
+        (stats, values) => !!solve(stats, values, () => undefined),
+        cutoff
+      )
   return layout
     ? finishTierLayout(
         problem,

@@ -1,12 +1,141 @@
 {
   "title": "Impostazioni",
+  "letsnow": "Che nevichi",
   "languageCard": {
     "languageFormat": "Lingua: {{language}}"
   },
+  "count": {
+    "chars": "Personaggi:",
+    "arts": "Manufatti:",
+    "weapons": "Armi:",
+    "teams": "Squadre:",
+    "teamVersions_one": "+ {{count}} variante",
+    "teamVersions_other": "+ {{count}} varianti",
+    "teamVersions_many": "+ {{count}} varianti",
+    "loadouts": "Loadout:",
+    "builds": "Build:",
+    "buildTcs": "Build TC:",
+    "total": "Totale:",
+    "new": "Nuovi:",
+    "updated": "Aggiornati:",
+    "removed": "Rimossi:",
+    "unchanged": "Invariati:",
+    "upgraded": "Migliorati:",
+    "invalid": "Non validi:",
+    "dbTotal": "Totale unito:",
+    "notInImport": "Non nell'importazione:",
+    "inFile": "Nel file",
+    "kind": "Tipo"
+  },
+  "DatabaseCard": {
+    "title": "Database",
+    "button": {
+      "download": "Scarica",
+      "copy": "Appunti",
+      "delete": "Elimina",
+      "upload": "Carica",
+      "swap": "Scambia",
+      "copied": "Copiato"
+    },
+    "currentDB": "Database attuale",
+    "deleteAsk": {
+      "action": "Elimina database",
+      "detail": "Contiene {{characters}} personaggi, {{artifacts}} manufatti, {{weapons}} armi e {{teams}} squadre. Non si possono recuperare: prima scarica il database per tenerne una copia.",
+      "title": "Eliminare {{name}}?"
+    },
+    "edited": "Modificato {{when}}",
+    "name": "Nome del database",
+    "swapTip": "Usa questo database: quello in uso ora viene conservato.",
+    "failed": {
+      "copy": "Impossibile copiare il database. Prova con Scarica.",
+      "download": "Impossibile scaricare il database. Prova con Appunti.",
+      "save": "Impossibile salvare. Forse il tuo browser non ha più spazio per questo sito."
+    }
+  },
   "uploadCard": {
-    "title": "Carica Database",
-    "replaceDatabase": "Aggiorna Database",
+    "title": "Carica database",
+    "replaceDatabase": "Aggiorna database",
+    "replaceAndRemove": "Aggiorna e rimuovi {{items}}",
+    "removeCount": {
+      "weapons_one": "{{count, number}} arma",
+      "weapons_other": "{{count, number}} armi",
+      "weapons_many": "{{count, number}} armi",
+      "artifacts_one": "{{count, number}} manufatto",
+      "artifacts_other": "{{count, number}} manufatti",
+      "artifacts_many": "{{count, number}} manufatti",
+      "characters_one": "{{count, number}} personaggio",
+      "characters_other": "{{count, number}} personaggi",
+      "characters_many": "{{count, number}} personaggi"
+    },
+    "partial": {
+      "title": "Questo file sembra contenere solo una parte del tuo inventario",
+      "weapons": "Armi non presenti nel file: {{missing, number}} delle tue {{total, number}} (il file ne ha {{inFile, number}}).",
+      "artifacts": "Manufatti non presenti nel file: {{missing, number}} dei tuoi {{total, number}} (il file ne ha {{inFile, number}}).",
+      "kept": "Vengono conservati. Attiva «{{option}}» solo se questo file è tutto il tuo inventario.",
+      "removed": "L'aggiornamento li rimuoverà."
+    },
+    "emptyKept": {
+      "weapons": "Questo file non contiene armi, quindi le tue ({{count, number}}) vengono conservate.",
+      "artifacts": "Questo file non contiene manufatti, quindi i tuoi ({{count, number}}) vengono conservati.",
+      "characters": "Questo file non contiene personaggi, quindi i tuoi ({{count, number}}) vengono conservati."
+    },
     "hint": "Carica qui il tuo file JSON...",
-    "hintPaste": "...o incolla qui i dati."
+    "hintPaste": "...o incolla qui i dati.",
+    "dbSource": "Origine dei dati:",
+    "goodUpload": {
+      "title": "Formato <strong>Genshin Open Object Description</strong> (GOOD)"
+    },
+    "error": {
+      "jsonParse": "Impossibile leggere il file JSON.",
+      "unknown": "Formato di file sconosciuto.",
+      "teamFile": "Questo è il file di una squadra, non un backup del database. Importalo in Squadre → Importa squadra.",
+      "monaInvalid": "Formato di file Mona-Uranai non valido",
+      "goInvalid": "Formato del file di backup non valido.",
+      "fileRead": "Impossibile leggere il file scelto."
+    },
+    "status": {
+      "reading": "Lettura del file…",
+      "parsing": "Analisi del JSON…",
+      "importing": "Elaborazione del database…",
+      "stage": {
+        "characters": "Importazione dei personaggi…",
+        "weapons": "Importazione delle armi…",
+        "artifacts": "Importazione dei manufatti…",
+        "builds": "Importazione di build e loadout…",
+        "teams": "Importazione delle squadre…",
+        "settings": "Ultime impostazioni…"
+      },
+      "updating": "Aggiornamento del database…",
+      "savingBackup": "Salvataggio del backup…"
+    },
+    "pastedData": "JSON incollato",
+    "openTeamImport": "Apri in Importa squadra",
+    "buttons": {
+      "open": "Apri",
+      "clear": "Svuota",
+      "detectDups": "Rileva aggiornamenti/duplicati",
+      "delWepArtiNotInImport": "Elimina armi/manufatti non presenti nell'importazione",
+      "delCharNotInImport": "Elimina personaggi non presenti nell'importazione",
+      "close": "Chiudi",
+      "keepEquipped": "Mantieni ciò che è equipaggiato qui"
+    },
+    "tooltip": {
+      "detectdup": "Trova potenziamenti/duplicati nel tuo inventario e unisce l'importazione.",
+      "ignoreDup": "Non rileva potenziamenti/duplicati. L'importazione si aggiunge al tuo inventario attuale.",
+      "delWepArtiNotInImport": "Considera l'importazione come tutto il tuo inventario di armi e manufatti. Armi e manufatti dell'inventario assenti dall'importazione verranno eliminati. Un tipo del tutto assente dall'importazione (nessuna arma o nessun manufatto) viene conservato.",
+      "keepWepArtiNotInImport": "Considera l'importazione come una parte del tuo inventario di armi e manufatti. Non verrà eliminato nulla.",
+      "delCharNotInImport": "Considera l'importazione come tutto il tuo inventario di personaggi. I personaggi dell'inventario assenti dall'importazione verranno eliminati.",
+      "keepCharNotInImport": "Considera l'importazione come una parte del tuo inventario di personaggi. Non verrà eliminato nulla.",
+      "equipAsInFile": "L'equipaggiamento viene assegnato come in questo file.",
+      "keepEquipped": "I tuoi personaggi mantengono ciò che indossano qui. Il nuovo equipaggiamento arriva non equipaggiato, tranne sui personaggi aggiunti da questo file."
+    }
+  },
+  "snowHeavy": "Forte",
+  "snowIntensity": "Intensità della neve",
+  "snowLight": "Leggera",
+  "snowMedium": "Media",
+  "usage": {
+    "label": "Conta le mie visite",
+    "detail": "Indica allo sviluppatore quali pagine e funzioni vengono usate e quali errori si verificano, così possono essere corretti. Nessun cookie, nessun identificativo tuo e niente dei tuoi dati o di ciò che scrivi."
   }
 }

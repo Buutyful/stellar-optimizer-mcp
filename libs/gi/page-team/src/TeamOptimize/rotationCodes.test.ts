@@ -18,6 +18,42 @@ describe("the writer's codes (parser audit RP-62)", () => {
     const [code] = codes('Mizuki Q?/[OUT0.8 E]')
     expect(parseRotation(`Mizuki ${code}`, members).warnings).toEqual([])
   })
+  it('keeps Ganyu’s shot at the ground, read back the same', () => {
+    const ganyu: RotationMember[] = [{ characterKey: 'Ganyu', name: 'Ganyu' }]
+    const read = (text: string) =>
+      parseRotation(text, ganyu).steps.flatMap((s) => s.actions.map(actionCode))
+    expect(read('Ganyu CA[ground] CA')).toEqual(['CA[ground]', 'CA'])
+    expect(parseRotation('Ganyu CA[ground]', ganyu).warnings).toEqual([])
+  })
+  it('keeps Qingping’s Subtle Foresight order, read back the same', () => {
+    const qingping: RotationMember[] = [
+      { characterKey: 'Qingping', name: 'Qingping' },
+    ]
+    const read = (text: string) =>
+      parseRotation(text, qingping).steps.flatMap((s) =>
+        s.actions.map(actionCode)
+      )
+    const codes = read('Qingping E[foresight=crit]? E[foresight=avg] E')
+    expect(codes).toEqual([
+      'E[foresight=crit,dmg,er]?',
+      'E[foresight=average]',
+      'E',
+    ])
+    expect(read(`Qingping ${codes.join(' ')}`)).toEqual(codes)
+  })
+  it('keeps Gaming’s Man Chai walk back on his Burst and plunges', () => {
+    const gaming: RotationMember[] = [
+      { characterKey: 'Gaming', name: 'Gaming' },
+    ]
+    const written = 'Gaming Q[man_chai_delay=40] E P[man_chai_delay=36]'
+    const back = parseRotation(written, gaming).steps.flatMap((s) =>
+      s.actions.map(actionCode)
+    )
+    expect(back).toEqual(['Q[man_chai_delay=40]', 'E', 'P[man_chai_delay=36]'])
+    expect(parseRotation(`Gaming ${back.join(' ')}`, gaming).warnings).toEqual(
+      []
+    )
+  })
   it('splits a written step into its words, spaced or not', () => {
     expect(writtenWords('E Q / N2 [Q N1] ? / [N2] 2 [N1 CA]')).toEqual([
       'E',

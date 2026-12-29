@@ -1,5 +1,12 @@
 import type { SimHit, SimulationResult } from '@genshin-optimizer/engine/sim'
-import { energyCalcData } from '@genshin-optimizer/engine/sim'
+import {
+  ELECTRO_RESONANCE_REACTIONS,
+  energyCalcData,
+  PARTICLE_MARKED,
+  particleDelay,
+  particlesMarked,
+  resonanceDelay,
+} from '@genshin-optimizer/engine/sim'
 import type { CharacterKey, ElementKey } from '@genshin-optimizer/gi/consts'
 import type {
   TeamEnergyEvent,
@@ -11,22 +18,24 @@ import type {
 } from '@genshin-optimizer/gi/db'
 import { getCharEle, getCharStat } from '@genshin-optimizer/gi/stats'
 import { attackEnergyFromRotation } from './attackEnergy'
+import {
+  averageBurstEvery,
+  copyBurstCadence,
+  hasCountedOpener,
+} from './burstCadence'
 import { burstEnergyFrames } from './burstEnergyFrames'
 import {
   defaultSkillMode,
   SKILL_FLAT_ENERGY,
   syncEnergyCalculator,
 } from './calculatorSettings'
-import { energySkillConstellation } from './energyCalc'
-import { particleDelay } from './energyParticles'
+import { energySkillConstellation, setDrains } from './energyCalc'
 import type { KitEnergy } from './kitEnergy'
 import {
   FLAT_ENERGY_KIT_MARKED,
   flatEnergyRecipients,
   KIT_ENERGY,
   MARKER_OPTIONS,
-  PARTICLE_MARKED,
-  particlesMarked,
   REACTION_ENERGY,
   SHORT_BURSTS,
   USE_OPTIONS,
@@ -39,18 +48,6 @@ import {
   weaponTriggersFromRotation,
 } from './weaponTriggers'
 
-/** The reactions that make Electro resonance's particle (gcsim's, every 5 s at most) */
-const ELECTRO_RESONANCE_REACTIONS = [
-  'overloaded',
-  'superconduct',
-  'stellarConduct',
-  'electroCharged',
-  'lunarCharged',
-  'quicken',
-  'aggravate',
-  'hyperbloom',
-]
-
 /** What a written rotation says about each member's energy inputs (see `energyFromRotation`) */
 export interface RotationEnergy {
   /** Seconds between Electro resonance particles (its Electro reactions, 5 s apart at least) */
@@ -59,6 +56,8 @@ export interface RotationEnergy {
   nightsoulBursts?: number
   opening?: TeamOptOpeningEnergy[]
   timeline?: TeamEnergyTimeline
+  /** Each member's Burst cadence in the written rotation's repeats (1: every, 2: every 2nd…) */
+  cadence?: Partial<Record<CharacterKey, number>>
   members: Partial<
     Record<
       CharacterKey,
@@ -136,16 +135,20 @@ export function energyFromRotation(
     | 'skillUses'
     | 'skippedOptionalBursts'
     | 'actions'
+    | 'waits'
     | 'rotationStarts'
+    | 'particleTravel'
   >,
   keys: readonly CharacterKey[],
   rotations = 1,
   constellations?: Partial<Record<CharacterKey, number>>,
   trace?: EnergyEventCollector,
-  bounded = false
+  bounded = false,
+  playedCadence?: Partial<Record<CharacterKey, number>>
 ): RotationEnergy {
   const start = sim.start
   const end = sim.start + sim.frames
+  const travel = sim.particleTravel
   const per = Math.max(1, rotations)
   const swaps = [...(sim.swaps ?? [])].sort((a, b) => a.start - b.start)
   const first =
@@ -220,12 +223,10 @@ export function energyFromRotation(
       ) {
         last = h.t
         if (!bounded && h.t < start) continue
-        if (!bounded || inWindow(h.t + 100)) procs++
-        trace?.add({
-          kind: 'resonance',
-          frame: h.t + 100,
-          catcher: timelineCatcher(h.t + 100),
-        })
+        const frame = h.t + resonanceDelay(h.characterKey, travel)
+        if (!bounded || inWindow(frame)) procs++
+        const catcher = timelineCatcher(frame)
+        trace?.add({ kind: 'resonance', frame, catcher })
       }
     electroInterval = procs
       ? bounded
@@ -282,21 +283,19 @@ export function energyFromRotation(
       h.t < sim.start + sim.frames
     )
       for (const k of flatEnergyRecipients(h, keys)) {
-        const amount = (Number(h.path[2]) || 0) / per
-        if (trace)
-          flatAt(
-            h.t,
-            k,
-            amount * per,
-            h.path[4] === 'scaled' ? h.characterKey : undefined
-          )
-        if (h.path[4] === 'scaled') {
+        const given = Number(h.path[2]) || 0
+        const amount = given / per
+        const isScaled = h.path[4] === 'scaled'
+        if (trace) flatAt(h.t, k, given, isScaled ? h.characterKey : undefined)
+        if (isScaled) {
           const by = (scaledEnergy[k] ??= {})
           by[h.characterKey] =
             Math.round(((by[h.characterKey] ?? 0) + amount) * 100) / 100
         } else kitEnergy[k] = (kitEnergy[k] ?? 0) + amount
       }
   const members: RotationEnergy['members'] = {}
+  const cadence: Partial<Record<CharacterKey, number>> = {}
+  const copyCount = hasCountedOpener(sim) ? Math.max(0, per - 1) : per
   for (const key of keys) {
     const data = energyCalcData[key]
     if (!data) continue
@@ -362,7 +361,7 @@ export function energyFromRotation(
     const useIndices = skillUses.flatMap((use, i) => {
       if (!bounded) return [i]
       const made = use.particlesAt ?? skillHits[i]?.t ?? use.t
-      return inWindow(made + particleDelay(key)) ? [i] : []
+      return inWindow(made + particleDelay(key, travel)) ? [i] : []
     })
     const uses = useIndices.map((i) => skillUses[i])
     const firstHits = useIndices.map((i) => skillHits[i])
@@ -408,7 +407,7 @@ export function energyFromRotation(
         a.start < end &&
         (a.frameKey ?? '').startsWith('burst')
     )
-    // a special Burst that spends only part of the Energy (Varesa's Volcanic Kablam, Flins'
+    // a special Burst that spends only part of the Energy (Varesa's Volcano Kablam, Flins'
     // Thunderous Symphony): its sheet option, -30 a use, not the full Burst
     const short = SHORT_BURSTS[key]
     const shortOption = short
@@ -426,9 +425,10 @@ export function energyFromRotation(
       (a) => a.optional || /\?$/.test(a.text)
     ).length
     const mandatoryBursts = fullBurstActions.length - optionalBursts
-    const skippedOptional = (sim.skippedOptionalBursts ?? []).filter(
+    const skippedInWindow = (sim.skippedOptionalBursts ?? []).filter(
       (s) => s.characterKey === key && s.t >= start && s.t < end
-    ).length
+    )
+    const skippedOptional = skippedInWindow.length
     if (trace) {
       if (optionalBursts > 0 && skippedOptional === 0)
         trace.pendingOptional.push(key)
@@ -462,6 +462,14 @@ export function energyFromRotation(
       (optionalBursts > 0 && skippedOptional === 0
         ? optionalBursts / 2
         : optionalBursts)
+    cadence[key] = copyBurstCadence(
+      key,
+      fullBurstActions,
+      skippedInWindow,
+      bursts,
+      copyCount,
+      playedCadence
+    )
     const member: Partial<TeamOptEnergyMember> = {
       fieldTime:
         total > 0 ? Math.round(((field.get(key) ?? 0) / total) * 1000) / 10 : 0,
@@ -469,7 +477,7 @@ export function energyFromRotation(
       skillUses: (modes[0]?.[1] ?? 0) / per,
       secondaryMode: modes[1]?.[0] ?? modes[0]?.[0] ?? base,
       secondaryUses: (modes[1]?.[1] ?? 0) / per,
-      burstEvery: bursts ? per / bursts : 0,
+      burstEvery: averageBurstEvery(bursts, per, copyCount, cadence[key]!),
     }
     // (Emilie: her Burst replaces her Lumidouce Case, the sheet's "Burst" option)
     const burstOption = data.skills.findIndex((s) => s.label === 'Burst')
@@ -492,17 +500,19 @@ export function energyFromRotation(
       for (const h of sim.hits)
         if (
           h.characterKey === key &&
-          (bounded ? inWindow(h.t + particleDelay(key)) : inWindow(h.t)) &&
+          (bounded
+            ? inWindow(h.t + particleDelay(key, travel))
+            : inWindow(h.t)) &&
           h.path[0] === '_marker' &&
           h.path[1] === 'turretParticles'
         ) {
           const count = Number(h.path[2]) || 0
           made += count
-          const who = arrivalAt(h.t + particleDelay(key))
+          const who = arrivalAt(h.t + particleDelay(key, travel))
           caught.set(who, (caught.get(who) ?? 0) + count)
           if (trace)
             particlesAt(
-              h.t + particleDelay(key),
+              h.t + particleDelay(key, travel),
               getCharEle(key),
               count,
               data.skills[member.skillMode!]?.variance ?? 0,
@@ -550,6 +560,7 @@ export function energyFromRotation(
     member.weaponTriggers = weaponTriggers[key] ?? {}
     member.weaponEnergyTriggers = filledWeaponTriggers(key, weaponTriggers[key])
     member.favoniusProcs = favonius[key]?.procs ?? 0
+    Object.assign(member, setDrains(sim.hits, key, inWindow, per, trace))
     member.favoniusCatchBy = favonius[key]?.catchBy ?? key
     member.favoniusCatchShares = favonius[key]?.shares
     if (attackEnergy[key])
@@ -575,7 +586,7 @@ export function energyFromRotation(
           )
           for (let second = 0; second < duration; second++)
             particlesAt(
-              hit + (second + 1) * 60 + particleDelay(key),
+              hit + (second + 1) * 60 + particleDelay(key, travel),
               element,
               skill.perSecond * Math.min(1, duration - second),
               skill.variance,
@@ -584,7 +595,7 @@ export function energyFromRotation(
             )
         } else if (skill.particles)
           particlesAt(
-            hit + particleDelay(key),
+            hit + particleDelay(key, travel),
             element,
             skill.particles,
             skill.variance,
@@ -601,7 +612,7 @@ export function energyFromRotation(
       uses.forEach((u, i) => {
         const made = u.particlesAt ?? firstHits[i]?.t
         if (made === undefined) return
-        const who = arrivalAt(made + particleDelay(key))
+        const who = arrivalAt(made + particleDelay(key, travel))
         caught.set(who, (caught.get(who) ?? 0) + 1)
       })
       member.catchShares = catchSharesOf(caught)
@@ -625,6 +636,7 @@ export function energyFromRotation(
         trace.add({ kind: 'nightsoul', frame: hit.t })
   return {
     members,
+    cadence,
     ...(electroInterval !== undefined && { electroInterval }),
     ...(nightsoulBursts > 0 && { nightsoulBursts }),
   }
@@ -725,11 +737,19 @@ export function withRotationEnergy(
   return next
 }
 
+/** The member inputs Automatic ER keeps when set by hand */
+const AUTOMATIC_HAND_SET: ReadonlySet<TeamOptEnergyRotationField> = new Set([
+  'burstEvery',
+  'favoniusProcs',
+  'favoniusCatchBy',
+])
+
 /**
  * Automatic ER's calculator: every member's inputs as the rotation plays them (`energy`; none: the
  * starting assumptions), nothing set in the calculator kept but the fight's own settings (method,
- * clear time, enemy particles, RNG) and a Burst cadence set by hand. A pure function of the rotation
- * and those, so it is never out of step.
+ * clear time, enemy particles, RNG) and what is set by hand on the team's page: a Burst cadence (its
+ * chip) and a Favonius count or catcher (its weapon's card). A pure function of the rotation and
+ * those, so it is never out of step.
  */
 export function automaticEnergyCalculator(
   keys: readonly CharacterKey[],
@@ -755,15 +775,23 @@ export function automaticEnergyCalculator(
     onField,
     constellations
   )
-  // (a Burst cadence set by hand, on its chip or the calculator's panel, stays through every sync)
+  // (set by hand on a Burst chip, a weapon's card or the calculator: kept through every sync)
   for (const key of keys) {
     const own = saved?.members[key]
     const member = settings.members[key]
-    if (!member || !own?.edited?.includes('burstEvery')) continue
+    const kept = own?.edited?.filter((field) => AUTOMATIC_HAND_SET.has(field))
+    if (!member || !own || !kept?.length) continue
+    const catcher = own.favoniusCatchBy
     settings.members[key] = {
       ...member,
-      burstEvery: own.burstEvery,
-      edited: [...new Set([...(member.edited ?? []), 'burstEvery' as const])],
+      ...(kept.includes('burstEvery') && { burstEvery: own.burstEvery }),
+      ...(kept.includes('favoniusProcs') && {
+        favoniusProcs: own.favoniusProcs,
+      }),
+      ...(kept.includes('favoniusCatchBy') && {
+        favoniusCatchBy: catcher && keys.includes(catcher) ? catcher : key,
+      }),
+      edited: [...new Set([...(member.edited ?? []), ...kept])],
     }
   }
   return { ...withRotationEnergy(settings, keys, energy), rotationTime }

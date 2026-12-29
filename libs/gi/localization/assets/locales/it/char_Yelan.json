@@ -1,0 +1,19 @@
+{
+  "c2": {
+    "dmg": "DAN da Aperto a tutti"
+  },
+  "c4": {
+    "condName": "Avversari marchiati da Linea salvavita"
+  },
+  "c6": {
+    "dmg": "DAN da Freccia squarciante di Mente superiore"
+  },
+  "enlightened": {
+    "a4OffField": "Bonus DAN dei membri fuori campo",
+    "exquisiteBarb": "DAN da Freccia squarciante raffinata",
+    "barbDmg": "Bonus DAN Freccia squarciante / raffinata",
+    "c2A4Stacks": "Colpi di Freccia squarciante / raffinata",
+    "c2A4Dmg": "Aumento del bonus e del limite di Facilità di adattamento",
+    "c6CritDMG": "DAN da CRIT Freccia squarciante / raffinata"
+  }
+}

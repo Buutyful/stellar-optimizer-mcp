@@ -4,6 +4,7 @@ import {
   timedEnergyStatus,
 } from '@genshin-optimizer/engine/energy'
 import { startsWithoutEnergy } from '@genshin-optimizer/engine/fight'
+import { previewEnergy } from '@genshin-optimizer/engine/optimizers/team'
 import { keptRotations, lastRotation } from '@genshin-optimizer/engine/sim'
 import type {
   EnergyReplay,
@@ -12,8 +13,7 @@ import type {
 } from '@genshin-optimizer/engine/team'
 import {
   getTeamDataWith,
-  replayWithEnergy,
-  teamOptBonusStats,
+  teamOptExtraBuffs,
   teamOptMembers,
 } from '@genshin-optimizer/engine/team'
 import type { CharacterKey, WeaponKey } from '@genshin-optimizer/gi/consts'
@@ -22,6 +22,7 @@ import type {
   TeamOptKqm,
 } from '@genshin-optimizer/gi/db'
 import { useDatabase, useDBMeta, useTeam } from '@genshin-optimizer/gi/db-ui'
+import { basicStats } from '@genshin-optimizer/gi/ui'
 import { uiDataForTeam } from '@genshin-optimizer/gi/uidata'
 import {
   startTransition,
@@ -31,7 +32,6 @@ import {
   useState,
 } from 'react'
 import type { DraftEnergy } from './draftEnergy'
-import { basicStats } from './ResultDetails'
 
 const shownKey = 'timeline_energy'
 const shownListeners = new Set<() => void>()
@@ -80,6 +80,29 @@ export function useEnergyShown() {
 export type TimelineEnergy = EnergyReplay & {
   er: Partial<Record<CharacterKey, number>>
   need: Partial<Record<CharacterKey, number>>
+  /** Team optimize's writer: the members it gears play at the ER they need (`erAtNeed`) */
+  atNeed?: boolean
+}
+
+/**
+ * Team optimize's writer: each member the run gears plays at the ER the calculator needs, at least
+ * (what the run gives it), not short of it on today's build; kept and TC members on their own
+ */
+export function erAtNeed(
+  er: Partial<Record<CharacterKey, number>>,
+  need: Partial<Record<CharacterKey, number>>,
+  fixed: ReadonlySet<CharacterKey>
+): Partial<Record<CharacterKey, number>> {
+  return Object.fromEntries(
+    Object.entries(er).map(([k, value]) => {
+      const key = k as CharacterKey
+      const floor = fixed.has(key) ? undefined : need[key]
+      return [
+        key,
+        floor === undefined ? value : Math.max(value ?? 1, floor / 100),
+      ]
+    })
+  )
 }
 
 /**
@@ -120,6 +143,7 @@ function neededEr({
 function useBuildEr(
   teamId: string,
   enabled: boolean,
+  members: readonly CharacterKey[] | undefined,
   kqm: TeamOptKqm | undefined,
   overrides: TeamDataOverrides | undefined,
   /** The KQM tab's Min ER for a draft (its own Automatic ER) */
@@ -127,26 +151,25 @@ function useBuildEr(
 ) {
   const database = useDatabase()
   const { gender } = useDBMeta()
-  const teamOpt = useTeam(teamId)?.teamOpt
+  const teamOpt = useTeam(teamId, (team) => team?.teamOpt)
   const level = teamOpt?.assumeMaxMain ? 20 : 0
   const bonusStats = teamOpt?.bonusStats
+  const extraBuffsOff = teamOpt?.extraBuffsOff
   const [er, setEr] = useState<Partial<Record<CharacterKey, number>>>()
+  // Without a build, the current calculator already has the targets. Reading them in a
+  // delayed effect would replay a new cadence once at the previous cadence's ER.
+  const targetsOnly = !!kqm && !overrides
+  const targets = minEr ?? kqm?.energyRecharge
   useEffect(() => {
-    if (!enabled) return undefined
+    if (!enabled || targetsOnly) return undefined
     const timer = setTimeout(() => {
       const keys = teamOptMembers(database, teamId).map((m) => m.characterKey)
-      if (kqm && !overrides) {
-        const targets = minEr ?? kqm.energyRecharge
-        setEr(
-          Object.fromEntries(keys.map((k) => [k, (targets?.[k] ?? 100) / 100]))
-        )
-        return
-      }
+      const extra = teamOptExtraBuffs({ bonusStats, extraBuffsOff }, keys)
       const data = getTeamDataWith(database, teamId, {
         ...overrides,
         mainStatAssumptionLevel: level,
-        bonusStats:
-          overrides?.bonusStats ?? teamOptBonusStats({ bonusStats }, keys),
+        bonusStats: overrides?.bonusStats ?? extra.bonusStats,
+        ownBonusStats: overrides?.ownBonusStats ?? extra.ownBonusStats,
       })
       const active = keys.find((k) => data?.[k])
       if (!data || !active) return
@@ -155,16 +178,18 @@ function useBuildEr(
         gender,
         active
       )
-      setEr(
-        Object.fromEntries(
-          keys.flatMap((k) => {
-            const target = ui[k]?.target
-            const value = target
-              ? basicStats(target).find(([key]) => key === 'enerRech_')?.[1]
-                  .value
-              : undefined
-            return typeof value === 'number' ? [[k, value]] : []
-          })
+      startTransition(() =>
+        setEr(
+          Object.fromEntries(
+            keys.flatMap((k) => {
+              const target = ui[k]?.target
+              const value = target
+                ? basicStats(target).find(([key]) => key === 'enerRech_')?.[1]
+                    .value
+                : undefined
+              return typeof value === 'number' ? [[k, value]] : []
+            })
+          )
         )
       )
     }, 60)
@@ -174,12 +199,16 @@ function useBuildEr(
     database,
     teamId,
     gender,
-    kqm,
+    targetsOnly,
     overrides,
     level,
     bonusStats,
-    minEr,
+    extraBuffsOff,
   ])
+  if (enabled && targetsOnly && members)
+    return Object.fromEntries(
+      members.map((k) => [k, (targets?.[k] ?? 100) / 100])
+    )
   return enabled ? er : undefined
 }
 
@@ -229,12 +258,31 @@ export function useEnergyTimeline(
   // (once shown, its ER and replay kept while hidden: shown again, it is there at once)
   const [wanted, setWanted] = useState(shown)
   if (shown && !wanted) setWanted(true)
-  const er = useBuildEr(
+  const buildEr = useBuildEr(
     teamId,
     primed && replays && wanted && !!args,
+    args?.team.members,
     kqm,
     overrides,
     draft === 'stale' ? undefined : draft?.minEr
+  )
+  const database = useDatabase()
+  const atNeed = !kqm && !overrides
+  const fixed = useMemo(() => {
+    if (!atNeed || !team) return undefined
+    const keep = team.teamOpt?.keep ?? []
+    return new Set(
+      teamOptMembers(database, teamId)
+        .filter((m) => m.isTc || keep.includes(m.characterKey))
+        .map((m) => m.characterKey)
+    )
+  }, [atNeed, database, teamId, team])
+  const er = useMemo(
+    () =>
+      buildEr && fixed && replays && settings && args
+        ? erAtNeed(buildEr, neededEr({ args, settings }), fixed)
+        : buildEr,
+    [buildEr, fixed, replays, settings, args]
   )
   const empty = startsWithoutEnergy(kqm?.enemy ?? team)
   const erKey = JSON.stringify(er ?? null)
@@ -243,32 +291,39 @@ export function useEnergyTimeline(
   const inputs = useMemo(
     () =>
       replays && wanted && settings && er && args
-        ? { args, settings, er, empty }
+        ? { args, settings, er, empty, atNeed: !!fixed }
         : undefined,
-    [replays, wanted, settings, erKey, args, empty]
+    [replays, wanted, settings, erKey, args, empty, fixed]
   )
   const [replay, setReplay] = useState<{
     inputs: typeof inputs
-    energy: TimelineEnergy
+    energy?: TimelineEnergy
   }>()
   const played = !!inputs && replay?.inputs === inputs
   useEffect(() => {
     if (!inputs || !shown || played) return undefined
     let cancelled = false
     const id = setTimeout(() => {
-      void replayWithEnergy(
+      void previewEnergy(
         inputs.args,
         { settings: inputs.settings, er: inputs.er, empty: inputs.empty },
         () => cancelled
-      ).then((played) => {
-        if (cancelled || !played) return
-        startTransition(() =>
-          setReplay({
-            inputs,
-            energy: { ...played, er: inputs.er, need: neededEr(inputs) },
-          })
-        )
-      })
+      )
+        .catch(() => undefined)
+        .then((played) => {
+          if (cancelled) return
+          startTransition(() =>
+            setReplay({
+              inputs,
+              energy: played && {
+                ...played,
+                er: inputs.er,
+                need: neededEr(inputs),
+                ...(inputs.atNeed && { atNeed: true }),
+              },
+            })
+          )
+        })
     }, 0)
     return () => {
       cancelled = true
@@ -280,7 +335,12 @@ export function useEnergyTimeline(
     () => (energy && need ? { ...energy, need } : energy),
     [energy, need]
   )
-  return { available: timed, untimed, energy: judged }
+  return {
+    available: timed,
+    untimed,
+    energy: judged,
+    pending: !!inputs && shown && !played,
+  }
 }
 
 /**

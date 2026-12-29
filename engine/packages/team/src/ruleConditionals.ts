@@ -6,7 +6,11 @@ import { getCharEle, getCharStat } from '@genshin-optimizer/gi/stats'
 import type { ItemConditionalCtx } from './itemConditionals'
 import { isStellarAttackPath, itemConditionals } from './itemConditionals'
 import { teamOptMembers } from './members'
-import { tabEnemyFreezeImmune, tabEnemyInnateAura } from './teamEnemy'
+import {
+  tabEnemyFreezeImmune,
+  tabEnemyInnateAura,
+  tabStartHp,
+} from './teamEnemy'
 
 /** The rule-based conditionals for a member (what it does in the rotation, its team's elements) */
 export function memberCtx(
@@ -43,6 +47,7 @@ export function memberCtx(
   const innateAura = tabEnemyInnateAura(database, teamId, kqm)
   if (innateAura) auras.add(innateAura)
   const own = getCharEle(characterKey)
+  const startHp = tabStartHp(database, teamId, kqm)?.[characterKey]
   return {
     attacks: [...attacks],
     auras: [...auras],
@@ -55,6 +60,7 @@ export function memberCtx(
     burstCost: energyCalcData[characterKey]?.burstCost,
     elements: [...new Set(elements)],
     ownLunar,
+    ...(startHp !== undefined && startHp < 1 ? { startHp } : {}),
     lowHp: characterKey === 'HuTao',
     chainBreaker: members.filter(
       (m) =>
@@ -97,6 +103,16 @@ function hasTimedTtds(attacks: TeamOpt['attacks']) {
   }
   return timed
 }
+export function teamRuleInputs(database: ArtCharDatabase, teamId: string) {
+  return {
+    enabled: teamRuleOptions.enabled,
+    freezeImmune: tabEnemyFreezeImmune(database, teamId, false),
+    innateAura: tabEnemyInnateAura(database, teamId, false),
+    startHp: tabStartHp(database, teamId, false),
+    rotationTime: database.teams.get(teamId)?.teamOpt?.rotationTime,
+  }
+}
+
 const CONTEXTS_KEPT = 256
 const byContext = new Map<string, IConditionalValues>()
 type TeamRules = Partial<Record<CharacterKey, IConditionalValues>>
@@ -113,16 +129,10 @@ export function teamRuleConditionals(
 ): TeamRules {
   if (!teamRuleOptions.enabled) return {}
   const members = teamOptMembers(database, teamId).map((m) => m.characterKey)
-  const rotationTime = hasTimedTtds(attacks)
-    ? undefined
-    : database.teams.get(teamId)?.teamOpt?.rotationTime
-  const key = JSON.stringify([
-    teamId,
-    members,
-    tabEnemyFreezeImmune(database, teamId, false),
-    tabEnemyInnateAura(database, teamId, false) ?? null,
-    rotationTime ?? null,
-  ])
+  const inputs = teamRuleInputs(database, teamId)
+  if (hasTimedTtds(attacks)) inputs.rotationTime = undefined
+  const { rotationTime } = inputs
+  const key = JSON.stringify([teamId, members, inputs])
   let byTeam = ruleCache.get(attacks)
   if (!byTeam) ruleCache.set(attacks, (byTeam = new Map()))
   const cached = byTeam.get(key)

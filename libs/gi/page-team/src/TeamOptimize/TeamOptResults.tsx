@@ -2,8 +2,7 @@ import {
   useDataManagerEntries,
   useDataManagerValues,
 } from '@genshin-optimizer/common/database-ui'
-import { aboveBottomBar, BootstrapTooltip } from '@genshin-optimizer/common/ui'
-import { objPathValue } from '@genshin-optimizer/common/util'
+import { BootstrapTooltip } from '@genshin-optimizer/common/ui'
 import {
   calculateEnergyRecharge,
   isCalcEnergyWeapon,
@@ -13,11 +12,15 @@ import type {
   TeamOptResult,
   TeamOptShortfall,
 } from '@genshin-optimizer/engine/optimizers/team'
+import { bareGear } from '@genshin-optimizer/engine/optimizers/team'
 import type {
   FightApplications,
   TeamOptMember,
 } from '@genshin-optimizer/engine/team'
-import { teamEnergyNeeds } from '@genshin-optimizer/engine/team'
+import {
+  memberCharacter,
+  teamEnergyNeeds,
+} from '@genshin-optimizer/engine/team'
 import { artifactAsset } from '@genshin-optimizer/gi/assets'
 import type { ArtifactSetKey, CharacterKey } from '@genshin-optimizer/gi/consts'
 import { allArtifactSlotKeys, maxLevel } from '@genshin-optimizer/gi/consts'
@@ -27,6 +30,7 @@ import type {
   TeamOpt,
 } from '@genshin-optimizer/gi/db'
 import { useDatabase, useDBMeta, useTeam } from '@genshin-optimizer/gi/db-ui'
+import { KeyMap } from '@genshin-optimizer/gi/keymap'
 import { getCharEle } from '@genshin-optimizer/gi/stats'
 import { StatIcon } from '@genshin-optimizer/gi/svgicons'
 import { giCtaSx, giTokens } from '@genshin-optimizer/gi/theme'
@@ -42,13 +46,14 @@ import {
   EnemyDefeatTime,
   EnemySummary,
   ExcludeIcon,
+  GearRatingLine,
   resolveInfo,
   sameRunEnemy,
   Toast,
   WeaponDetails,
   WeaponName,
 } from '@genshin-optimizer/gi/ui'
-import type { CalcResult, UIData } from '@genshin-optimizer/gi/uidata'
+import type { UIData } from '@genshin-optimizer/gi/uidata'
 import { input } from '@genshin-optimizer/gi/wr'
 import BoltIcon from '@mui/icons-material/Bolt'
 import CheckIcon from '@mui/icons-material/Check'
@@ -95,10 +100,11 @@ import { visuallyHidden } from '@mui/utils'
 import type { ReactNode } from 'react'
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { GearRatingProvider } from '../Benchmark/GearRatingProvider'
 import { FightTimeline } from '../Enemy/FightTimeline'
 import {
   changedMembers,
-  DEFAULT_BUILD_NAME_FORMAT,
+  defaultBuildNameFormat,
   equipChanges,
   formatSavedBuildName,
   inferBuildNameFormat,
@@ -120,17 +126,23 @@ import {
 } from './bento'
 import type { TeamBuff } from './buffs'
 import { EquipDiffDialog } from './EquipDiffDialog'
+import {
+  comparisonTooltipProps,
+  EquipmentComparison,
+} from './EquipmentComparison'
+import { excludeArts, restoreExcludedArts } from './excludedArts'
 import { expandStore } from './expandStore'
 import type { CocoonEvaluations } from './fightTeam'
 import { fightTeamOf } from './fightTeam'
 import {
   formatGain,
   formatRate,
-  formatRateFull,
   formatRateShort,
   formatShare,
   mainStatCaption,
 } from './format'
+import { LiveTotal } from './LiveTotal'
+import { type Live, useNewLive } from './livePick'
 import { MemberAvatar } from './MemberAvatar'
 import { MemberStatsDialog } from './MemberStatsDialog'
 import {
@@ -142,7 +154,7 @@ import {
   TagText,
   TalentBadge,
 } from './memberBadges'
-import { AnimatedNumber, DrawnCheck, sheenOnceSx } from './motion'
+import { DrawnCheck, sheenOnceSx } from './motion'
 import type { ResultDetailsData } from './ResultDetails'
 import { useResultDetails } from './ResultDetails'
 import { ResultLayoutSwitch } from './ResultLayoutSwitch'
@@ -154,13 +166,13 @@ import { TcBuildGear } from './TcBuildGear'
 import { TeamCardDialog } from './TeamCardButton'
 import { memberAccents, TeamShareRows } from './TeamShare'
 import {
-  capsLabelSx,
   focusSx,
   hairline,
   numSx,
   Panel,
   pieceCaptionSx,
   quickSx,
+  smallLabelSx,
   tokens,
   type,
 } from './ui'
@@ -221,7 +233,8 @@ export function TeamOptResults({
   onCompareInvestments,
   onDiscard,
   teamData,
-  stale,
+  stale: staleReason,
+  notWorn,
   onRunAgain,
   timeline,
   enemy,
@@ -232,6 +245,8 @@ export function TeamOptResults({
   onSelect,
   inspector,
   picked,
+  total,
+  totalTime,
   onResetPicks,
   fresh,
   supplement,
@@ -263,6 +278,10 @@ export function TeamOptResults({
   inspector?: ReactNode
   /** `result` is the team with equipment picked in the inspector, and back to the run's */
   picked?: boolean
+  /** A row just picked in the inspector: its damage, until `result` has it */
+  total?: Live<number | undefined>
+  /** The rotation time it is over */
+  totalTime?: number
   onResetPicks?: () => void
   /** The run just finished: its result is revealed (the figure counts up, the cards come in) */
   fresh?: boolean
@@ -281,8 +300,9 @@ export function TeamOptResults({
   enemyNow?: RunEnemy
   /** The team's data now: what names the members' requirements */
   teamData: TeamData | undefined
-  /** The rotation or the settings changed since the run: the result does not include it */
-  stale?: boolean
+  stale?: boolean | 'gear'
+  /** The team's own DPS is another one: these are not its builds yet */
+  notWorn?: boolean
   onRunAgain?: () => void
   /** The written rotation as these builds play it (its timeline), under the members */
   timeline?: ReactNode
@@ -295,8 +315,10 @@ export function TeamOptResults({
   onDiscard: () => void
 }) {
   const { t, i18n } = useTranslation('page_team')
+  const ownTotal = useNewLive<number | undefined>(() => undefined)
   const database = useDatabase()
   const team = useTeam(teamId)
+  const stale = !!staleReason
   const [savedFormat, setSavedFormat] = useSavedBuildNameFormat()
   const [saveAnchor, setSaveAnchor] = useState<HTMLElement | null>(null)
   const [saveName, setSaveName] = useState('')
@@ -504,20 +526,44 @@ export function TeamOptResults({
     liveTeamOpt,
   ])
   const excludedArts = useMemo(
-    () => new Set(liveTeamOpt.excludedArts),
-    [liveTeamOpt.excludedArts]
+    () => new Set(liveTeamOpt.excludedArtsOff ? [] : liveTeamOpt.excludedArts),
+    [liveTeamOpt.excludedArts, liveTeamOpt.excludedArtsOff]
   )
-  const [lastExcluded, setLastExcluded] = useState<string>()
+  const [lastExcluded, setLastExcluded] = useState<{
+    id: string
+    before: Pick<TeamOpt, 'excludedArts' | 'excludedArtsOff'>
+  }>()
   const toggleExcluded = (id: string) => {
     const exclude = !excludedArts.has(id)
     setTeamOpt((o) => {
-      o.excludedArts = exclude
-        ? [...o.excludedArts, id]
-        : o.excludedArts.filter((x) => x !== id)
+      if (exclude) excludeArts(o, [id])
+      else o.excludedArts = o.excludedArts.filter((x) => x !== id)
     })
-    setLastExcluded(exclude ? id : undefined)
+    setLastExcluded(exclude ? { id, before: liveTeamOpt } : undefined)
   }
   const noChange = !changed.length
+  // (a greyed-out Equip says why: players took it for a broken button)
+  const equipBlocked = stale
+    ? staleReason === 'gear'
+      ? t(
+          'teamOpt.result.equipGearChanged',
+          'Gear changed since this run. Run it again to equip the result.'
+        )
+      : t(
+          'teamOpt.result.equipStale',
+          'Settings changed since this run. Run it again to equip the result.'
+        )
+    : toEquip.length
+      ? ''
+      : noChange
+        ? t(
+            'teamOpt.result.equipNothing',
+            'Nothing to equip: the characters already wear these builds.'
+          )
+        : t(
+            'teamOpt.result.equipSharedWeapon',
+            'Nothing to equip: the only change is a weapon another member keeps.'
+          )
   // whose stats the modal shows; open, the details are computed at once if not yet
   const [statsOf, setStatsOf] = useState<CharacterKey>()
   const [detailsOpen] = useState(() => expandStore(false))
@@ -543,9 +589,29 @@ export function TeamOptResults({
     detailsOpen,
     applied
   )
-  // a result below the current builds: says so (even when not comparing), and why
-  const belowNow = afterRate < beforeRate * (1 - 1e-4)
+  // a result below the current builds (until it is them): says so (even when not comparing), and why
+  const belowNow = !applied && afterRate < beforeRate * (1 - 1e-4)
   const startUnmet = result.optimized.filter((ck) => !!before.unmet[ck]?.length)
+  // (of the builds and settings the run started with: not once those changed)
+  const currentMisses =
+    belowNow && !stale
+      ? startUnmet.flatMap((characterKey) =>
+          (before.shortfalls?.[characterKey] ?? []).map((shortfall) => ({
+            characterKey,
+            shortfall,
+          }))
+        )
+      : []
+  const currentMiss = ({
+    characterKey,
+    shortfall,
+  }: (typeof currentMisses)[number]) => (
+    <ShortfallText
+      shortEr
+      shortfall={shortfall}
+      data={teamData?.[characterKey]?.target}
+    />
+  )
   const discardLabel = t('teamOpt.result.discard', 'Discard')
   // the layout: in the headline's corner, under the actions when the tile is narrow
   const layoutSwitch = <ResultLayoutSwitch />
@@ -596,9 +662,13 @@ export function TeamOptResults({
               }}
             >
               <Box sx={{ gridArea: 'head', minWidth: 0 }}>
-                <Typography component="p" sx={capsLabelSx}>
+                <Typography component="p" sx={smallLabelSx}>
                   {rotationTime
-                    ? t('teamOpt.result.dps', 'Team DPS')
+                    ? picked
+                      ? t('teamOpt.header.pickedDps', 'DPS with your picks')
+                      : notWorn || stale
+                        ? t('teamOpt.header.foundDps', 'DPS found')
+                        : t('teamOpt.result.dps', 'Team DPS')
                     : t('teamOpt.result.total', 'Rotation damage')}
                 </Typography>
                 {/* the figure, then what to know about it as pills on its row (no extra lines: the
@@ -624,12 +694,14 @@ export function TeamOptResults({
                       fontFeatureSettings: '"tnum", "ss01"',
                     }}
                   >
-                    <AnimatedNumber
+                    <LiveTotal
+                      live={total ?? ownTotal}
+                      liveTime={totalTime}
                       value={after.total}
+                      rotationTime={rotationTime}
                       from={reveal ? 0 : undefined}
-                      duration={reveal ? 900 : 600}
+                      duration={reveal ? 900 : 420}
                       reserve="start"
-                      format={(v) => formatRateFull(v, rotationTime)}
                     />
                   </Typography>
                   {compare && (
@@ -648,15 +720,20 @@ export function TeamOptResults({
                       tone="neutral"
                       icon={<HistoryRoundedIcon />}
                       tip={
-                        refreshDps?.applied
+                        staleReason === 'gear'
                           ? t(
-                              'teamOpt.result.earlierSearchTip',
-                              'The gear search used earlier settings.'
+                              'teamOpt.result.gearChangedTip',
+                              'Gear changed since this run. Run it again to use what you have now.'
                             )
-                          : t(
-                              'teamOpt.result.stale',
-                              'Found with an earlier rotation or settings: what changed since is not in it.'
-                            )
+                          : refreshDps?.applied
+                            ? t(
+                                'teamOpt.result.earlierSearchTip',
+                                'The gear search used earlier settings.'
+                              )
+                            : t(
+                                'teamOpt.result.stale',
+                                'Found with an earlier rotation or settings: what changed since is not in it.'
+                              )
                       }
                       action={
                         onRunAgain && {
@@ -665,12 +742,25 @@ export function TeamOptResults({
                         }
                       }
                     >
-                      {refreshDps?.applied
-                        ? t(
-                            'teamOpt.result.earlierSearch',
-                            'Earlier optimization'
-                          )
-                        : t('teamOpt.result.staleShort', 'Earlier settings')}
+                      {staleReason === 'gear'
+                        ? t('teamOpt.result.gearChanged', 'Gear changed')
+                        : refreshDps?.applied
+                          ? t(
+                              'teamOpt.result.earlierSearch',
+                              'Earlier optimization'
+                            )
+                          : t('teamOpt.result.staleShort', 'Earlier settings')}
+                    </HeadPill>
+                  )}
+                  {result.finalCheckLimited && (
+                    <HeadPill
+                      tone="warning"
+                      tip={t(
+                        'teamOpt.result.moveLimitTip',
+                        'The final check reached its move limit with another artifact upgrade available.'
+                      )}
+                    >
+                      {t('teamOpt.result.moveLimit', 'Upgrade limit reached')}
                     </HeadPill>
                   )}
                   {refreshDps?.applied && (
@@ -744,13 +834,56 @@ export function TeamOptResults({
                               })}
                             </>
                           )}
+                          {currentMisses.length > 1 && (
+                            <Box sx={{ mt: 0.75 }}>
+                              {currentMisses.map((miss) => (
+                                <Box
+                                  key={`${miss.characterKey} ${miss.shortfall.path}`}
+                                >
+                                  <Names
+                                    keys={[miss.characterKey]}
+                                    gender={gender}
+                                  />{' '}
+                                  {currentMiss(miss)}
+                                </Box>
+                              ))}
+                            </Box>
+                          )}
+                          {runTeamOpt.energySource === 'calculator' &&
+                            currentMisses.some(({ shortfall }) =>
+                              isErShortfall(shortfall)
+                            ) && (
+                              <Box sx={{ mt: 0.75 }}>
+                                {t(
+                                  'teamOpt.result.currentMissesErTip',
+                                  'With less ER than it needs, a Burst is not ready when the rotation uses it, and the DPS of the current builds does not count that wait. To allow less ER, set ER to Manual in Optimize gear.'
+                                )}
+                              </Box>
+                            )}
                         </>
                       }
                     >
-                      {t('teamOpt.result.belowNowShort', {
-                        defaultValue: 'Below current · {{value}}',
-                        value: formatRate(before.total, beforeTime, true),
-                      })}
+                      {currentMisses.length ? (
+                        <span>
+                          {t('teamOpt.result.currentMisses', {
+                            defaultValue: 'Current builds {{value}}',
+                            value: formatRate(before.total, beforeTime, true),
+                          })}
+                          {' · '}
+                          <CharacterName
+                            characterKey={currentMisses[0].characterKey}
+                            gender={gender}
+                          />{' '}
+                          {currentMiss(currentMisses[0])}
+                          {currentMisses.length > 1 &&
+                            ` +${currentMisses.length - 1}`}
+                        </span>
+                      ) : (
+                        t('teamOpt.result.belowNowShort', {
+                          defaultValue: 'Below current · {{value}}',
+                          value: formatRate(before.total, beforeTime, true),
+                        })
+                      )}
                     </HeadPill>
                   )}
                   {picked && onResetPicks && (
@@ -807,10 +940,9 @@ export function TeamOptResults({
                 >
                   <span>
                     {t('teamOpt.result.meta', {
-                      defaultValue: 'Found in {{seconds}} s, {{count}} rounds',
+                      defaultValue: 'Found in {{seconds}} s',
                       seconds:
                         seconds < 10 ? seconds.toFixed(1) : Math.round(seconds),
-                      count: result.rounds,
                     })}
                   </span>
                   {cachedFrom !== undefined && (
@@ -1007,10 +1139,11 @@ export function TeamOptResults({
                     </Typography>
                   }
                 />
-                {/* on phones: one row, the buttons sharing it (their icons dropped to fit) */}
+                {/* on phones: one row while they fit, the buttons sharing it (their icons dropped) */}
                 <Box
                   sx={{
                     display: 'flex',
+                    flexWrap: { xs: 'wrap', sm: 'nowrap' },
                     alignItems: 'center',
                     gap: 0.875,
                     order: 1,
@@ -1044,16 +1177,20 @@ export function TeamOptResults({
                     </AppliedStatus>
                   ) : (
                     <>
-                      <Button
-                        variant="outlined"
-                        color="inherit"
-                        startIcon={<CheckroomIcon />}
-                        disabled={!toEquip.length || stale}
-                        aria-haspopup="dialog"
-                        onClick={() => setConfirm(true)}
-                      >
-                        {t('teamOpt.result.equip', 'Equip')}
-                      </Button>
+                      <Tooltip arrow title={equipBlocked}>
+                        <span>
+                          <Button
+                            variant="outlined"
+                            color="inherit"
+                            startIcon={<CheckroomIcon />}
+                            disabled={!!equipBlocked}
+                            aria-haspopup="dialog"
+                            onClick={() => setConfirm(true)}
+                          >
+                            {t('teamOpt.result.equip', 'Equip')}
+                          </Button>
+                        </span>
+                      </Tooltip>
                       {applied === 'save' ? (
                         <>
                           <AppliedStatus>
@@ -1289,7 +1426,7 @@ export function TeamOptResults({
                           }
                           const commitFormat = () => {
                             const clean =
-                              formatDraft.trim() || DEFAULT_BUILD_NAME_FORMAT
+                              formatDraft.trim() || defaultBuildNameFormat()
                             setSavedFormat(clean)
                             setFormatDraft(clean)
                             setSaveName(formatSavedBuildName(clean, teamName))
@@ -1305,7 +1442,7 @@ export function TeamOptResults({
                                 if (editingFormat) {
                                   const clean =
                                     formatDraft.trim() ||
-                                    DEFAULT_BUILD_NAME_FORMAT
+                                    defaultBuildNameFormat()
                                   setSavedFormat(clean)
                                 } else if (rememberFormat && nameChanged) {
                                   setSavedFormat(inferredFormat)
@@ -1500,7 +1637,7 @@ export function TeamOptResults({
                                       'teamOpt.result.defaultFormatLabel',
                                       'Default name format'
                                     )}
-                                    placeholder={DEFAULT_BUILD_NAME_FORMAT}
+                                    placeholder={defaultBuildNameFormat()}
                                     value={formatDraft}
                                     onChange={(e) =>
                                       applyFormatDraft(e.target.value)
@@ -1576,13 +1713,13 @@ export function TeamOptResults({
                                       + {'{team}'}
                                     </ButtonBase>
                                     {formatDraft.trim() !==
-                                      DEFAULT_BUILD_NAME_FORMAT && (
+                                      defaultBuildNameFormat() && (
                                       <Button
                                         size="small"
                                         color="inherit"
                                         onClick={() =>
                                           applyFormatDraft(
-                                            DEFAULT_BUILD_NAME_FORMAT
+                                            defaultBuildNameFormat()
                                           )
                                         }
                                         sx={{
@@ -1918,6 +2055,7 @@ export function TeamOptResults({
             (compact ? members : ordered).map((member, i) => (
               <MemberResult
                 key={member.characterKey}
+                teamId={teamId}
                 variant={compact ? 'compact' : i === 0 ? 'carry' : 'support'}
                 revealDelay={reveal ? 140 + i * 80 : undefined}
                 member={member}
@@ -1925,10 +2063,6 @@ export function TeamOptResults({
                 result={result}
                 teamData={teamData}
                 rotationTime={rotationTime}
-                runTeamOpt={runTeamOpt}
-                buffs={buffs}
-                onField={onField ?? member.characterKey}
-                gear={gear}
                 details={details}
                 onViewStats={() => viewStats(member.characterKey)}
                 erMeta={erMeta[member.characterKey]}
@@ -2004,19 +2138,29 @@ export function TeamOptResults({
         open={!!lastExcluded}
         onClose={() => setLastExcluded(undefined)}
         duration={8000}
-        id={lastExcluded}
-        sx={{ bottom: { xs: aboveBottomBar(8), sm: aboveBottomBar(24) } }}
+        id={lastExcluded?.id}
         icon={<ExcludeIcon />}
-        message={t(
-          'teamOpt.result.excludedToast',
-          'Excluded from this team. Run again to find builds without it.'
-        )}
+        message={
+          lastExcluded?.before.excludedArtsOff
+            ? t(
+                'teamOpt.result.excludedOnToast',
+                'Excluded from this team, and Excluded artifacts is on again. Run again to find builds without them.'
+              )
+            : t(
+                'teamOpt.result.excludedToast',
+                'Excluded from this team. Run again to find builds without it.'
+              )
+        }
         actions={
           <>
             <Button
               size="small"
               color="inherit"
-              onClick={() => lastExcluded && toggleExcluded(lastExcluded)}
+              onClick={() => {
+                if (!lastExcluded) return
+                setTeamOpt((o) => restoreExcludedArts(o, lastExcluded.before))
+                setLastExcluded(undefined)
+              }}
             >
               {t('teamOpt.result.undo', 'Undo')}
             </Button>
@@ -2073,18 +2217,21 @@ function HeadPill({
           display: 'inline-flex',
           alignItems: 'center',
           gap: 0.5,
-          height: 24,
+          // (one line, unless it is wider than the row: a phone)
+          minHeight: 24,
+          py: 0.25,
+          maxWidth: '100%',
           pl: icon ? 0.75 : 1,
           pr: action ? 0.25 : 1,
-          borderRadius: tokens.radius.pill,
+          borderRadius: '12px',
           fontSize: 12.5,
           fontWeight: 600,
-          whiteSpace: 'nowrap',
+          lineHeight: '20px',
           color,
           bgcolor: alpha(color, 0.1),
           boxShadow: `inset 0 0 0 1px ${alpha(color, 0.3)}`,
           cursor: tip ? 'help' : undefined,
-          '& > svg': { fontSize: 14 },
+          '& > svg': { fontSize: 14, flexShrink: 0 },
           ...numSx,
         }
       }}
@@ -2125,7 +2272,7 @@ function HeadPill({
 /** What Undo equip can put back now: everything, part of it (pieces moved since), or nothing */
 function useEquipUndo(teamId: string) {
   const database = useDatabase()
-  const undo = useTeam(teamId)?.equipmentUndo
+  const undo = useTeam(teamId, (team) => team?.equipmentUndo)
   const arts = useDataManagerValues(database.arts)
   const weapons = useDataManagerValues(database.weapons)
   const builds = useDataManagerValues(database.builds)
@@ -2223,7 +2370,7 @@ export function TeamEquipUndo({ teamId }: { teamId: string }) {
 export function RestoreTeamBuildsButton({ teamId }: { teamId: string }) {
   const { t } = useTranslation('page_team')
   const database = useDatabase()
-  const saved = useTeam(teamId)?.savedOptimization
+  const saved = useTeam(teamId, (team) => team?.savedOptimization)
   const [failed, setFailed] = useState(false)
   if (!saved) return null
   return (
@@ -2350,6 +2497,57 @@ function Notice({
   )
 }
 
+const isErShortfall = ({ path }: TeamOptShortfall) =>
+  path[0] === 'basic' && path[1] === 'enerRech_'
+
+/** What a build that misses `min` reaches, rounded, but never up to the minimum it misses */
+const roundMissed = (value: number, min: number, digits: number) => {
+  const rounded = +value.toFixed(digits)
+  return rounded < +min.toFixed(digits)
+    ? rounded
+    : Math.floor(value * 10 ** digits) / 10 ** digits
+}
+
+/** A missed minimum with its stat: "Energy Recharge 191.8%, needs 194%" (`shortEr`: "ER …") */
+function ShortfallText({
+  shortfall,
+  data,
+  shortEr,
+}: {
+  shortfall: TeamOptShortfall
+  data: UIData | undefined
+  shortEr?: boolean
+}) {
+  const { t } = useTranslation('page_team')
+  const { path, value, min } = shortfall
+  const node = data?.getDisplayAt(path)
+  const info = node?.info && resolveInfo(node.info)
+  const key = path.at(-1) ?? ''
+  const percent = info ? info.unit === '%' : key.endsWith('_')
+  const [scale, unit] = percent ? [100, '%'] : [1, '']
+  const digits = percent || Math.abs(min) < 100 ? 1 : 0
+  const needs = t('teamOpt.result.reachesNeeds', {
+    defaultValue: '{{value}}, needs {{min}}',
+    value: `${roundMissed(value * scale, min * scale, digits)}${unit}`,
+    // (the user's own figures: 130%, not 130.0000001%)
+    min: `${+(min * scale).toFixed(digits)}${unit}`,
+  })
+  return (
+    <>
+      {shortEr && isErShortfall(shortfall) ? (
+        t('teamOpt.result.erPill', {
+          defaultValue: 'ER {{value}}',
+          value: needs,
+        })
+      ) : (
+        <>
+          {info?.name ?? KeyMap.getStr(key) ?? key} {needs}
+        </>
+      )}
+    </>
+  )
+}
+
 /**
  * The requirements a member's build does not meet, each with its stat, what the build reaches and
  * what it needs. Why, on hover: no build of the member gets there with its settings (this is the
@@ -2401,31 +2599,14 @@ export function Shortfalls({
           sx={{ fontSize: 16, mt: '1px', flexShrink: 0 }}
         />
         <Box sx={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
-          {shortfalls.map(({ path, value, min }) => {
-            const node =
-              data &&
-              (objPathValue(data.getDisplay(), path) as CalcResult | undefined)
-            const info = node?.info && resolveInfo(node.info)
-            const percent = info?.unit === '%'
-            // (the user's own figures: 130%, not 130.0000001%)
-            const format = (x: number) =>
-              percent
-                ? `${+(x * 100).toFixed(1)}%`
-                : `${+x.toFixed(Math.abs(x) >= 100 ? 0 : 1)}`
-            return (
-              <Typography
-                key={path.join('.')}
-                sx={{ ...numSx, fontSize: 12.5, lineHeight: 1.5 }}
-              >
-                {info?.name ?? path.at(-1)}{' '}
-                {t('teamOpt.result.reachesNeeds', {
-                  defaultValue: '{{value}}, needs {{min}}',
-                  value: format(value),
-                  min: format(min),
-                })}
-              </Typography>
-            )
-          })}
+          {shortfalls.map((shortfall) => (
+            <Typography
+              key={shortfall.path.join('.')}
+              sx={{ ...numSx, fontSize: 12.5, lineHeight: 1.5 }}
+            >
+              <ShortfallText shortfall={shortfall} data={data} />
+            </Typography>
+          ))}
         </Box>
       </Box>
     </Tooltip>
@@ -2487,7 +2668,9 @@ function MemberErPill({
         {isShort
           ? t('teamOpt.result.erShortTip', {
               defaultValue: 'ER {{value}} / {{min}} required (not met)',
-              value: formatErPct(shortfall.value * 100),
+              value: formatErPct(
+                roundMissed(shortfall.value * 100, shortfall.min * 100, 1)
+              ),
               min: formatErPct(shortfall.min * 100),
             })
           : need !== undefined
@@ -2548,7 +2731,7 @@ function MemberErPill({
   // (the ER the build reaches once its stats are in, as its stats window says; before that the
   // requirement, marked as one)
   const label = isShort
-    ? `${formatErPct(shortfall.value * 100)} / ${formatErPct(shortfall.min * 100)}`
+    ? `${formatErPct(roundMissed(shortfall.value * 100, shortfall.min * 100, 1))} / ${formatErPct(shortfall.min * 100)}`
     : actualEr !== undefined
       ? t('teamOpt.result.erPill', {
           defaultValue: 'ER {{value}}',
@@ -2632,6 +2815,7 @@ const cardInSx = {
 } as const
 
 function MemberResult({
+  teamId,
   member,
   variant,
   accent,
@@ -2639,10 +2823,6 @@ function MemberResult({
   result,
   teamData,
   rotationTime,
-  runTeamOpt,
-  buffs,
-  onField,
-  gear,
   details,
   onViewStats,
   erMeta,
@@ -2653,6 +2833,7 @@ function MemberResult({
   selected,
   onSelect,
 }: {
+  teamId: string
   member: TeamOptMember
   /** The large tile (the most damage), one of the others, or a card of the compact layout (no art) */
   variant: 'carry' | 'support' | 'compact'
@@ -2663,10 +2844,6 @@ function MemberResult({
   result: TeamOptResult
   teamData: TeamData | undefined
   rotationTime?: number
-  runTeamOpt: TeamOpt
-  buffs: readonly TeamBuff[]
-  onField: CharacterKey
-  gear?: MemberGear
   details: ResultDetailsData | undefined
   /** Opens the modal with its stats and damage */
   onViewStats: () => void
@@ -2693,9 +2870,7 @@ function MemberResult({
   const { t } = useTranslation('page_team')
   const database = useDatabase()
   const { gender } = useDBMeta()
-  const constellation = isTc
-    ? database.buildTcs.get(loadoutDatum.buildTcId)?.character?.constellation
-    : database.chars.get(characterKey)?.constellation
+  const constellation = memberCharacter(database, member)?.constellation
   const level = memberLevel(database, member)
   const memberData = teamData?.[characterKey]?.target
   const talents =
@@ -2735,6 +2910,8 @@ function MemberResult({
     actualErNode !== undefined ? actualErNode.value * 100 : undefined
   const weaponId = result.weapons?.[characterKey]
   const weapon = weaponId ? database.weapons.get(weaponId) : undefined
+  const pieces =
+    build && Object.values(build).map((id) => database.arts.get(id))
   const newWeapon =
     compare && optimized && !!weaponId && weaponId !== currentWeaponId
   const equippedWeapon = newWeapon
@@ -2771,6 +2948,10 @@ function MemberResult({
     ? t('teamOpt.result.shareDps', 'Its share of the team’s DPS')
     : t('teamOpt.result.share', 'Its share of the team’s damage')
   const overArt = { textShadow: '0 2px 18px rgba(0, 0, 0, .55)' } as const
+  // (of a team where nobody was optimized, the result says so once)
+  const kept = !optimized && !!result.optimized.length && (
+    <TagText>{t('teamOpt.result.kept', 'Kept')}</TagText>
+  )
   const tags = (
     <Box
       sx={{
@@ -2857,11 +3038,7 @@ function MemberResult({
           </span>
         </Tooltip>
       )}
-      {!optimized && (
-        <span>
-          <TagText>{t('teamOpt.result.kept', 'Kept')}</TagText>
-        </span>
-      )}
+      {!compactCard && kept}
     </Box>
   )
   const strip = tileStrip(variant)
@@ -2938,10 +3115,8 @@ function MemberResult({
                 <Box
                   component="span"
                   sx={{
-                    fontSize: 10.5,
-                    fontWeight: 750,
-                    letterSpacing: '0.09em',
-                    textTransform: 'uppercase',
+                    fontSize: 11.5,
+                    fontWeight: 700,
                     lineHeight: 1,
                     px: 0.875,
                     py: 0.5,
@@ -2956,7 +3131,7 @@ function MemberResult({
                 <Tooltip arrow title={shareTip}>
                   <Box
                     component="span"
-                    sx={{ ...capsLabelSx, ...numSx, color: 'text.secondary' }}
+                    sx={{ ...smallLabelSx, ...numSx, color: 'text.secondary' }}
                   >
                     {t('teamOpt.result.shareOfTeam', {
                       defaultValue: '{{share}} of team',
@@ -3041,7 +3216,7 @@ function MemberResult({
                       gender={gender}
                     />
                   </Typography>
-                  {!compactCard && tags}
+                  {compactCard ? kept : tags}
                 </Box>
               </Box>
               <Tooltip arrow title={shareTip}>
@@ -3185,6 +3360,14 @@ function MemberResult({
                           slotProps={comparisonTooltipProps}
                           title={
                             <EquipmentComparison
+                              savedBuild={loadoutDatum.buildType === 'real'}
+                              outgoing={
+                                equippedArtifact && {
+                                  id: equippedArtifact.id,
+                                  slotKey,
+                                  builds: result.builds,
+                                }
+                              }
                               equipped={
                                 equippedArtifact && (
                                   <ArtifactDetails art={equippedArtifact} />
@@ -3285,7 +3468,7 @@ function MemberResult({
         )}
 
         {/* the weapon (details on hover), the sets, the energy weapons' help */}
-        {(weapon || !!sets.length || energy) && (
+        {(weapon || pieces?.some(Boolean) || energy) && (
           <Box
             sx={{
               display: 'flex',
@@ -3304,6 +3487,7 @@ function MemberResult({
                 title={
                   newWeapon ? (
                     <EquipmentComparison
+                      savedBuild={loadoutDatum.buildType === 'real'}
                       equipped={
                         equippedWeapon && (
                           <WeaponDetails weapon={equippedWeapon} />
@@ -3431,6 +3615,25 @@ function MemberResult({
                   </ArtifactSetTooltip>
                 ))}
               </Box>
+            )}
+            {pieces?.some(Boolean) && (
+              <GearRatingProvider
+                teamId={teamId}
+                characterKey={characterKey}
+                gear={bareGear(pieces, weapon)}
+              >
+                <GearRatingLine
+                  arts={pieces}
+                  before={
+                    compare && optimized && !isTc
+                      ? Object.values(artifactIds).map((id) =>
+                          database.arts.get(id)
+                        )
+                      : undefined
+                  }
+                  lossColor="warning.main"
+                />
+              </GearRatingProvider>
             )}
             {energy && (
               <Typography
@@ -3588,61 +3791,6 @@ export function ViewStatsButton({
       />
     </ButtonBase>
   )
-}
-
-/** Reuse the usual item details for both sides of an equipment change. */
-function EquipmentComparison({
-  equipped,
-  optimized,
-}: {
-  equipped: ReactNode
-  optimized: ReactNode
-}) {
-  const { t } = useTranslation('page_team')
-  const columns = [
-    [t('teamOpt.result.equippedShort', 'Equipped'), equipped],
-    [t('teamOpt.result.optimized', 'Optimized'), optimized],
-  ] as const
-  return (
-    <Box
-      sx={{
-        display: 'grid',
-        gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-        gap: { xs: 1, sm: 2 },
-        p: 0.5,
-      }}
-    >
-      {columns.map(([name, item]) => (
-        <Box key={name} sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
-          <Typography
-            variant="caption"
-            sx={{ fontWeight: 650, color: 'text.secondary' }}
-          >
-            {name}
-          </Typography>
-          {item ?? (
-            <Typography variant="body2" color="text.secondary">
-              {t('teamOpt.result.emptySlot', 'Empty slot')}
-            </Typography>
-          )}
-        </Box>
-      ))}
-    </Box>
-  )
-}
-
-const comparisonTooltipProps = {
-  // (gone at once on leaving a piece: moving fast between pieces left the last one's wide box
-  // fading out over the next)
-  transition: { timeout: { enter: 150, exit: 0 } },
-  tooltip: {
-    // BootstrapTooltip caps its surface at 500px. Set the comparison width on that surface.
-    style: {
-      boxSizing: 'border-box',
-      width: 'min(688px, calc(100vw - 40px))',
-      maxWidth: 'none',
-    } as const,
-  },
 }
 
 // (moved to gi/ui so the Teams page can show the same tooltip)

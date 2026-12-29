@@ -76,6 +76,105 @@ export function wolfsGravestoneUptime(
   return { uptime, state: uptimeState(uptime), below, seconds }
 }
 
+/**
+ * Bonuses while the enemy's HP is above or below a share of its Max HP (the game's text): their
+ * conditional, its state when on all fight, and whose it is (a character's own; a set's: every
+ * member's)
+ */
+export const ENEMY_HP_CONDITIONS: readonly {
+  path: readonly [string, string]
+  on: string
+  threshold: number
+  below: boolean
+  character?: true
+}[] = [
+  { path: ['BraveHeart', 'hp'], on: '50', threshold: 0.5, below: false },
+  {
+    path: ['Albedo', 'p1EnemyHp'],
+    on: 'belowHp',
+    threshold: 0.5,
+    below: true,
+    character: true,
+  },
+  {
+    path: ['Diluc', 'DilucC1'],
+    on: 'on',
+    threshold: 0.5,
+    below: false,
+    character: true,
+  },
+  {
+    path: ['Eula', 'LightfallSwordC4'],
+    on: 'on',
+    threshold: 0.5,
+    below: true,
+    character: true,
+  },
+  {
+    path: ['KamisatoAyato', 'c1OppHp'],
+    on: 'on',
+    threshold: 0.5,
+    below: true,
+    character: true,
+  },
+  {
+    path: ['Razor', 'C2'],
+    on: 'on',
+    threshold: 0.3,
+    below: true,
+    character: true,
+  },
+  {
+    path: ['Yanfei', 'c2EnemyHp'],
+    on: 'on',
+    threshold: 0.5,
+    below: true,
+    character: true,
+  },
+]
+
+/**
+ * The share of a fight the enemy's HP is below `threshold` of its Max HP (`below`), or above it.
+ * Undefined without a fight (no HP, or not defeated within the limit).
+ */
+export function enemyHpShare(
+  estimate: FightEstimate | undefined,
+  threshold: number,
+  below: boolean
+): number | undefined {
+  const seconds = estimate?.seconds
+  if (!estimate || !seconds || seconds < 0 || !Number.isFinite(seconds))
+    return undefined
+  const at = Math.min(
+    seconds,
+    Math.max(0, hpCrossing(estimate, threshold) ?? seconds)
+  )
+  return (below ? seconds - at : at) / seconds
+}
+
+/**
+ * Every attack's states for the enemy's HP over a fight: Wolf's Gravestone's uptime and the
+ * bonuses above or below a share of its HP (as their share of the fight: '5%' … '95%', or their
+ * own 'on' state). Undefined without a fight.
+ */
+export function enemyHpStates(
+  members: readonly CharacterKey[],
+  estimate: FightEstimate | undefined
+): RunAttackState[] | undefined {
+  const wolf = wolfsGravestoneUptime(estimate)
+  if (!wolf) return undefined
+  const states = wolfsGravestoneStates(members, wolf.state)
+  for (const { path, on, threshold, below, character } of ENEMY_HP_CONDITIONS) {
+    const share = enemyHpShare(estimate, threshold, below) ?? 0
+    const percent = Math.round(share * 20) * 5
+    const value = percent >= 100 ? on : percent <= 0 ? '' : `${percent}%`
+    for (const owner of members)
+      if (!character || owner === path[0])
+        states.push({ owner, path: [...path], value })
+  }
+  return states
+}
+
 /** Each member's Wolf's Gravestone passive at this state, for every attack of a run */
 export const wolfsGravestoneStates = (
   members: readonly CharacterKey[],
@@ -87,30 +186,26 @@ export const wolfsGravestoneStates = (
     value: state,
   }))
 
-/** The attacks with these states added to each (replacing its own at the same paths) */
-export function withAttackStates(
+/** The attacks with every list of states they have as `change` makes it: a new list each */
+export function changeAttackStates(
   attacks: TeamOpt['attacks'],
-  states: readonly RunAttackState[] | undefined
+  change: (
+    own: readonly RunAttackState[],
+    attacker: CharacterKey
+  ) => RunAttackState[]
 ): TeamOpt['attacks'] {
-  if (!states?.length) return attacks
-  const same = (a: RunAttackState, b: RunAttackState) =>
-    a.owner === b.owner && a.path.join('.') === b.path.join('.')
-  const withStates = (own: readonly RunAttackState[] = []) => [
-    ...own.filter((s) => !states.some((x) => same(s, x))),
-    ...states,
-  ]
   return Object.fromEntries(
-    Object.entries(attacks).map(([ck, list]) => [
+    (Object.keys(attacks) as CharacterKey[]).map((ck) => [
       ck,
-      list?.map((attack) => ({
+      attacks[ck]?.map((attack) => ({
         ...attack,
-        states: withStates(attack.states),
+        states: change(attack.states ?? [], ck),
         // (a snapshot's and a reaction contributor's stats are taken in them too: the fight's
         // uptime holds at the cast as at the hit, and a snapshot without them takes them away)
         ...(attack.statSnapshots && {
           statSnapshots: attack.statSnapshots.map((snapshot) => ({
             ...snapshot,
-            states: withStates(snapshot.states),
+            states: change(snapshot.states ?? [], ck),
           })),
         }),
         ...(attack.reactionContributorStates && {
@@ -118,7 +213,7 @@ export function withAttackStates(
             Object.entries(attack.reactionContributorStates).map(
               ([contributor, captured]) => [
                 contributor,
-                captured && withStates(captured),
+                captured && change(captured, ck),
               ]
             )
           ),
@@ -128,18 +223,43 @@ export function withAttackStates(
   ) as TeamOpt['attacks']
 }
 
+/** The attacks with these states added to each (replacing its own at the same paths) */
+export function withAttackStates(
+  attacks: TeamOpt['attacks'],
+  states: readonly RunAttackState[] | undefined
+): TeamOpt['attacks'] {
+  if (!states?.length) return attacks
+  const same = (a: RunAttackState, b: RunAttackState) =>
+    a.owner === b.owner && a.path.join('.') === b.path.join('.')
+  return changeAttackStates(attacks, (own) => [
+    ...own.filter((s) => !states.some((x) => same(s, x))),
+    ...states,
+  ])
+}
+
+/** The conditionals a fight's enemy HP sets on every attack of a run */
+const FIGHT_PATHS = new Set([
+  WOLFS_GRAVESTONE.path.join('.'),
+  ...ENEMY_HP_CONDITIONS.map((c) => c.path.join('.')),
+])
+
+/** Whether a buff is on by the enemy's HP: for its part of the fight once the enemy has HP */
+export const isEnemyHpCondition = (path: readonly string[]) =>
+  FIGHT_PATHS.has(path.join('.'))
+
 /**
- * The run states a result's played attacks carry (Wolf's Gravestone's uptime): what a run built on
- * that result (a gear pick, other constellations) plays with too
+ * The run states a result's played attacks carry (the enemy's HP over the fight: `enemyHpStates`):
+ * what a run built on that result (a gear pick, other constellations) plays with too
  */
 export function playedAttackStates(
   played: { attacks: TeamOpt['attacks'] } | undefined
 ): RunAttackState[] | undefined {
   const found = new Map<string, RunAttackState>()
-  const path = WOLFS_GRAVESTONE.path.join('.')
   for (const list of Object.values(played?.attacks ?? {}))
     for (const attack of list ?? [])
-      for (const state of attack.states ?? [])
-        if (state.path.join('.') === path) found.set(`${state.owner}`, state)
+      for (const state of attack.states ?? []) {
+        const path = state.path.join('.')
+        if (FIGHT_PATHS.has(path)) found.set(`${state.owner}.${path}`, state)
+      }
   return found.size ? [...found.values()] : undefined
 }

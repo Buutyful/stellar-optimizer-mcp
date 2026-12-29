@@ -29,11 +29,19 @@ if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
 fi
 gh repo view $OWNER/$REPO >/dev/null 2>&1 || gh repo create $OWNER/$REPO --public --description "Genshin Optimizer (unofficial build)"
 
+# what players see, checked in ~20 s before anything is built: every sheet label reads as English
+# text, no sheet renames a stat for the others, the released build's sheets have every talent
+if ! (cd libs/gi/sheets && npx vitest run --maxWorkers=4 --reporter=dot); then
+  echo "ABORT: the sheet tests failed (labels, released sheets): fix them before deploying"; exit 1
+fi
+
 # images are converted to WebP at build time (apps/frontend/vite-plugin-webp.mts); without cwebp
 # the site still works but ships ~4x larger PNGs
 command -v cwebp >/dev/null || echo "WARNING: cwebp not found (brew install webp): images will ship as large PNGs"
 rm -rf dist/apps/frontend   # vite does not empty an outDir outside the app root (stale bundles)
-NX_DAEMON=false yarn nx run frontend:build --parallel=1 --skip-nx-cache
+GO_SOURCEMAPS=1 NX_DAEMON=false yarn nx run frontend:build --parallel=1 --skip-nx-cache
+# the source maps stay on this machine: the Errors page of the feedback viewer reads crashes with them
+node tools/site/keep-source-maps.mjs dist/apps/frontend
 # safety scan: abort if tracker/ad code or build-machine environment leaked into the bundle
 if grep -rqlE "googletagmanager|gtag\(|googlesyndication|adsbygoogle|lootbar|CLAUDE_CODE|SSH_AUTH_SOCK|$USER" dist/apps/frontend; then
   echo "ABORT: tracker/ad/env leak found in bundle"; exit 1
@@ -48,6 +56,12 @@ fi
 rsync -a dist/apps/frontend/ $SITE/
 cd $SITE
 git add -A
+# the assets of the new build and of the last 12 deploys stay (open tabs, and pages the browser
+# kept, still load their chunks: there can be 8 deploys in a day);
+# older ones go: GitHub Pages timed out publishing ~15.7K files. A failed prune doesn't stop the
+# deploy.
+python3 -I $REPO_ROOT/tools/site/prune_site.py $SITE $REPO_ROOT/dist/apps/frontend 12 --apply ||
+  echo "WARNING: old builds not pruned (the deploy goes on)"
 git -c user.name="$OWNER" -c user.email="$OWNER@users.noreply.github.com" commit -q -m "Deploy v$VERSION $(date '+%F %T')" || echo "nothing changed"
 git push -q origin $BRANCH
 gh api -X POST repos/$OWNER/$REPO/pages -f "source[branch]=$BRANCH" -f "source[path]=/" >/dev/null 2>&1 || true
@@ -61,10 +75,16 @@ echo "Pushed $(git rev-parse --short HEAD). The Pages workflow deploys it (~30 s
 CF_PROJECT=${CF_PAGES_PROJECT:-stellar-optimizer}
 COM_SITE=$HOME/.cache/stellaroptimizer-site
 COM_LIVE=
+upload_com() {
+  npx --yes wrangler@4 pages deploy $COM_SITE --project-name $CF_PROJECT \
+    --branch main --commit-hash $(git rev-parse HEAD) --commit-message "$1" --commit-dirty=true
+}
 cd $REPO_ROOT
 rm -rf dist/apps/frontend-released
-if ! GO_RELEASED=1 NX_DAEMON=false yarn nx run frontend:build --parallel=1 --skip-nx-cache; then
+if ! GO_RELEASED=1 GO_SOURCEMAPS=1 NX_DAEMON=false yarn nx run frontend:build --parallel=1 --skip-nx-cache; then
   echo "WARNING: the released build failed: stellaroptimizer.com not updated"
+elif ! node tools/site/keep-source-maps.mjs dist/apps/frontend-released; then
+  echo "WARNING: the released build's source maps are still in it: stellaroptimizer.com not updated"
 elif grep -rqlE "googletagmanager|gtag\(|googlesyndication|adsbygoogle|lootbar|CLAUDE_CODE|SSH_AUTH_SOCK|$USER" dist/apps/frontend-released; then
   echo "WARNING: tracker/ad/env leak in the released build: stellaroptimizer.com not updated"
 elif ! node tools/site/beta-leak-scan.mjs dist/apps/frontend-released; then
@@ -73,10 +93,19 @@ else
   # sitemap <lastmod>: the deployed date for unchanged pages, today for changed ones; the changed
   # URLs are submitted to IndexNow once the upload is live
   node tools/site/seo-publish.mjs lastmod dist/apps/frontend-released $COM_SITE > /tmp/indexnow-urls.txt
-  if ! node tools/site/keep-builds.mjs dist/apps/frontend-released $COM_SITE 4; then
+  # the new scripts go up first, beside the pages that are live: for a minute or two after an upload
+  # some of Cloudflare's locations have its pages but not its new files, and the app didn't load there
+  if [ -f $COM_SITE/index.html ]; then
+    cp -R dist/apps/frontend-released/assets/. $COM_SITE/assets/
+    if upload_com "v$VERSION, its files"; then
+      sleep 120
+    else
+      echo "WARNING: the new files did not go up ahead of the pages (the deploy goes on)"
+    fi
+  fi
+  if ! node tools/site/keep-builds.mjs dist/apps/frontend-released $COM_SITE 12; then
     echo "WARNING: too many files to upload: stellaroptimizer.com not updated"
-  elif npx --yes wrangler@4 pages deploy $COM_SITE --project-name $CF_PROJECT \
-    --branch main --commit-hash $(git rev-parse HEAD) --commit-message "v$VERSION" --commit-dirty=true; then
+  elif upload_com "v$VERSION"; then
     COM_LIVE=1
   else
     echo "WARNING: the Cloudflare Pages upload failed: stellaroptimizer.com still serves the previous version"

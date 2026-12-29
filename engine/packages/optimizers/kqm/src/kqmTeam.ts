@@ -1,7 +1,15 @@
 import type { SimGear } from '@genshin-optimizer/engine/sim'
-import { HEXEREI_CHARACTERS } from '@genshin-optimizer/engine/sim'
-import type { TeamDataOverrides } from '@genshin-optimizer/engine/team'
 import {
+  ENLIGHTENED_CHARACTERS,
+  HEXEREI_CHARACTERS,
+} from '@genshin-optimizer/engine/sim'
+import type {
+  BuffRef,
+  KqmPlayed,
+  TeamDataOverrides,
+} from '@genshin-optimizer/engine/team'
+import {
+  attackGear,
   itemConditionals,
   memberCtx,
   teamOptBonusStats,
@@ -15,13 +23,14 @@ import type {
 import { allArtifactSetKeys, allWeaponKeys } from '@genshin-optimizer/gi/consts'
 import type {
   ArtCharDatabase,
+  ICachedWeapon,
   TeamOpt,
   TeamOptAttack,
-  TeamOptBuffState,
   TeamOptKqm,
 } from '@genshin-optimizer/gi/db'
 import { defaultTeamOptKqm } from '@genshin-optimizer/gi/db'
 import type { KqmStandard } from '@genshin-optimizer/gi/solver'
+import type { Data } from '@genshin-optimizer/gi/wr'
 import { kqmArtData, kqmSetsId } from './kqmArtifacts'
 import { kqmMemberConstellation, kqmTalentLevel } from './kqmSettings'
 import type { MemberSpace } from './kqmSpace'
@@ -86,6 +95,12 @@ export function kqmRuleConditionals(
         rules.conditional[m.characterKey] = {
           ...rules.conditional[m.characterKey],
           lockHomework: 'on',
+        }
+      // an Enlightened member has done its Enlightenment quest (7.4 beta kits)
+      if (ENLIGHTENED_CHARACTERS.includes(m.characterKey))
+        rules.conditional[m.characterKey] = {
+          ...rules.conditional[m.characterKey],
+          lockEnlightened: 'on',
         }
       return [m.characterKey, rules]
     })
@@ -165,32 +180,41 @@ const SET_KEYS: ReadonlySet<string> = new Set(allArtifactSetKeys)
 
 const WEAPON_KEYS: ReadonlySet<string> = new Set(allWeaponKeys)
 
-function attackBuffKeep(
-  state: Partial<Record<CharacterKey, KqmBuild>>,
-  dyn?: CharacterKey,
-  dynSets?: ReadonlySet<string>
-) {
-  return (s: Pick<TeamOptBuffState, 'owner' | 'path'>) => {
-    if (s.owner === 'team') return true
-    const build = state[s.owner as CharacterKey]
-    const key = s.path[0]
-    if (!build || !key) return true
-    if (WEAPON_KEYS.has(key)) return build.weapon.key === key
+/**
+ * Whether a buff counts in a problem where only `dyn`'s artifacts vary: a state or limit of a set
+ * or weapon that no build in it can have (another member's set or weapon not on it, a weapon `dyn`
+ * does not hold) counts nothing there, as its sheet needs the pieces or the weapon.
+ */
+export function kqmBuffKeep({
+  dyn,
+  arts,
+  weapons,
+  sets,
+}: {
+  dyn: CharacterKey
+  arts: Partial<Record<CharacterKey, Data>>
+  weapons: Partial<Record<CharacterKey, Pick<ICachedWeapon, 'key'>>>
+  /** The sets `dyn` may have (absent: any) */
+  sets?: ReadonlySet<string>
+}) {
+  return ({ owner, path }: BuffRef) => {
+    const [key] = path
+    const weapon = weapons[owner as CharacterKey]
+    if (owner === 'team' || !weapon || !key) return true
+    if (WEAPON_KEYS.has(key)) return weapon.key === key
     if (SET_KEYS.has(key))
-      return dyn !== undefined && s.owner === dyn
-        ? !dynSets || dynSets.has(key)
-        : !!build.sets[key as ArtifactSetKey]
+      return owner === dyn
+        ? !sets || sets.has(key)
+        : !!arts[owner as CharacterKey]?.['artSet']?.[key as ArtifactSetKey]
     return true
   }
 }
 
 function pruneAttack(
   a: TeamOptAttack,
-  keep: (s: Pick<TeamOptBuffState, 'owner' | 'path'>) => boolean
+  keep: (buff: BuffRef) => boolean
 ): TeamOptAttack {
-  const prune = <T extends Pick<TeamOptBuffState, 'owner' | 'path'>>(
-    list: T[]
-  ) => list.filter(keep)
+  const prune = <T extends BuffRef>(list: T[]) => list.filter(keep)
   const { states, limits, ...rest } = a
   const next: TeamOptAttack = { ...rest }
   if (states) {
@@ -217,20 +241,15 @@ function pruneAttack(
 }
 
 /**
- * A problem's attacks, where only `dyn`'s artifacts vary: a buff state or limit of a set or weapon
- * that no build in it can have (another member's set or weapon not on it, a weapon `dyn` does not
- * hold) counts nothing there (its sheet needs the pieces or the weapon), so it is dropped, and the
- * attacks it split are merged again. (A replay's candidate windows split them for every option.)
- * `dynSets`: the sets `dyn` may have in it (absent: any). An attack with a limit on some of its
- * hits is not merged: the limit would cover fewer of them.
+ * A problem's attacks: the extra hits, buff states and limits that count nothing in it
+ * (`kqmBuffKeep`) are dropped, and the attacks they split are merged again. (A replay's candidate windows split them
+ * for every option.) An attack with a limit on some of its hits is not merged: the limit would
+ * cover fewer of them.
  */
 export function kqmProblemAttacks(
   attacks: TeamOpt['attacks'],
-  dyn: CharacterKey,
-  state: Partial<Record<CharacterKey, KqmBuild>>,
-  dynSets?: ReadonlySet<string>
+  keep: (buff: BuffRef) => boolean
 ): TeamOpt['attacks'] {
-  const keep = attackBuffKeep(state, dyn, dynSets)
   const out: TeamOpt['attacks'] = {}
   for (const [ck, list] of Object.entries(attacks) as [
     CharacterKey,
@@ -239,6 +258,8 @@ export function kqmProblemAttacks(
     if (!list) continue
     const merged = new Map<string, TeamOptAttack>()
     for (const a of list) {
+      const item = attackGear(a)
+      if (item && !keep({ owner: ck, path: [item] })) continue
       const next = pruneAttack(a, keep)
       const partial = next.limits?.some((l) => l.hits > 0 && l.hits < a.hits)
       const id = partial
@@ -310,6 +331,34 @@ export function kqmTopTeams(result: KqmResult, count = 10): KqmTeamOption[] {
       .slice(0, Math.max(0, count - 1)),
   ]
 }
+
+/** A play with only the extra hits of the gear these builds have, as a result keeps it */
+export const withoutTriedHits = (
+  played: KqmPlayed | undefined,
+  builds: Partial<Record<CharacterKey, KqmBuild>>
+): KqmPlayed | undefined =>
+  played && {
+    ...played,
+    statsRead: undefined,
+    attacks: Object.fromEntries(
+      Object.entries(played.attacks).map(([ck, list]) => {
+        const build = builds[ck as CharacterKey]
+        return [
+          ck,
+          build
+            ? list?.filter((attack) => {
+                const item = attackGear(attack)
+                return (
+                  !item ||
+                  item === build.weapon.key ||
+                  build.sets[item as ArtifactSetKey] === 4
+                )
+              })
+            : list,
+        ]
+      })
+    ),
+  }
 
 /** A build's weapon and sets as the rotation simulation plays them (set and weapon effects) */
 export const kqmSimGear = (build: KqmBuild): SimGear => ({

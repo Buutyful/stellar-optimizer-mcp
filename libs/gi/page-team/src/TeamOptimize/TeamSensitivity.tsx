@@ -1,3 +1,4 @@
+import { section } from '@genshin-optimizer/common/react-util'
 import { InfoTooltipInline } from '@genshin-optimizer/common/ui'
 import type {
   KqmResult,
@@ -21,32 +22,47 @@ import {
   sensitivityTalents,
 } from '@genshin-optimizer/engine/optimizers/team'
 import type { TeamOptMember } from '@genshin-optimizer/engine/team'
-import { teamOptMembers } from '@genshin-optimizer/engine/team'
-import type { CharacterKey, SubstatKey } from '@genshin-optimizer/gi/consts'
+import { memberCharacter, teamOptMembers } from '@genshin-optimizer/engine/team'
+import type {
+  CharacterKey,
+  KqmStandardKey,
+  SubstatKey,
+} from '@genshin-optimizer/gi/consts'
+import { allKqmStandardKeys } from '@genshin-optimizer/gi/consts'
 import type { TeamOpt, TeamOptSavedSensitivity } from '@genshin-optimizer/gi/db'
 import { useDatabase, useDBMeta } from '@genshin-optimizer/gi/db-ui'
+import type { KqmStandard } from '@genshin-optimizer/gi/solver'
 import { giTokens } from '@genshin-optimizer/gi/theme'
+import type { TeamData } from '@genshin-optimizer/gi/ui'
 import { bentoTileSx, CharacterName, TILE } from '@genshin-optimizer/gi/ui'
+import type { Theme } from '@mui/material'
 import { alpha, Box, ButtonBase, Skeleton, Typography } from '@mui/material'
+import type { SystemStyleObject } from '@mui/system'
 import type { ReactNode } from 'react'
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
+import { whenIdle } from '../whenIdle'
+import { kqmStandardShort } from './KqmStandard'
 import { MemberAvatar } from './MemberAvatar'
+import { KQM_LEVEL } from './memberBadges'
 import { bloomInSx, finePointer } from './motion'
 import {
-  capsLabelSx,
   focusSx,
   hairline,
   numSx,
   quickSx,
+  smallLabelSx,
   tokens,
   type,
 } from './ui'
 
 type RowId = SensitivityRow
-/** Per member and row: the team's damage change (0.0105 for +1.05%); null when it cannot be */
+/**
+ * Per member (and `team`: everyone together) and row: the team's damage change (0.0105 for
+ * +1.05%); null when it cannot be
+ */
 type Cells = Partial<
-  Record<CharacterKey, Partial<Record<RowId, number | null>>>
+  Record<CharacterKey | 'team', Partial<Record<RowId, number | null>>>
 >
 interface Sensitivity {
   cells: Cells
@@ -62,40 +78,45 @@ interface Sensitivity {
 const cache = new WeakMap<object, { key: string; value: Sensitivity }>()
 
 /**
- * What one more KQM roll of each substat on each member adds to a KQM result's team damage
- * (0.0105 for +1.05%), as far as the table has worked it out for that result
+ * The levels offered: 90 while a member is below it (KQM's builds are at level 90: only the
+ * levels above it)
  */
-export function kqmRollGains(
-  result: KqmResult
-): Partial<Record<CharacterKey, Partial<Record<SubstatKey, number | null>>>> {
-  const hit = cache.get(result)
-  if (hit?.key !== 'kqm') return {}
-  return Object.fromEntries(
-    Object.entries(hit.value.cells).flatMap(([member, rows]) => {
-      const gains = Object.fromEntries(
-        Object.entries(rows ?? {}).flatMap(([row, gain]) =>
-          row.startsWith('sub:') ? [[row.slice(4), gain]] : []
-        )
-      )
-      return Object.keys(gains).length ? [[member, gains]] : []
-    })
+export const levelsFor = (kqm: boolean, levels: readonly number[]) =>
+  sensitivityLevels.filter((level) =>
+    kqm
+      ? level > KQM_LEVEL
+      : level !== KQM_LEVEL || levels.some((l) => l < KQM_LEVEL)
   )
+
+/** How far up the standards a member's artifacts are (Custom: none of them, any changes it) */
+const standardRank = (standard: KqmStandard | undefined) =>
+  typeof standard === 'object' || typeof standard === 'number'
+    ? -1
+    : allKqmStandardKeys.indexOf(standard ?? 'kqms')
+
+/**
+ * The artifact standards offered for KQM's builds: those above the lowest one of a member's
+ * (Custom's: from Good up). Each with the members it changes, one at a time (`each`), and those
+ * who go up to it at once (`all`: not Custom, which can be worth more)
+ */
+export function standardsFor(standards: readonly (KqmStandard | undefined)[]) {
+  const ranks = standards.map(standardRank)
+  const lowest = Math.min(
+    ...ranks.map((rank) => (rank < 0 ? standardRank('kqms') : rank))
+  )
+  return allKqmStandardKeys.slice(lowest + 1).map((standard) => {
+    const each = ranks.flatMap((rank, i) =>
+      rank < standardRank(standard) ? [i] : []
+    )
+    return { standard, each, all: each.filter((i) => ranks[i] >= 0) }
+  })
 }
 
-/** KQM's builds are at level 90: only the levels above it are offered */
-const KQM_LEVEL = 90
-const levelsFor = (kqm: boolean) =>
-  sensitivityLevels.filter((level) => !kqm || level > KQM_LEVEL)
-
-/** Runs `fn` when the page is idle (a timeout where idle callbacks are missing) */
-function whenIdle(fn: () => void): () => void {
-  if (typeof requestIdleCallback === 'function') {
-    const id = requestIdleCallback(fn, { timeout: 400 })
-    return () => cancelIdleCallback(id)
-  }
-  const id = setTimeout(fn, 16)
-  return () => clearTimeout(id)
-}
+/** A member's level, as its build has it */
+const levelOfMember = (
+  database: ReturnType<typeof useDatabase>,
+  member: TeamOptMember
+) => memberCharacter(database, member)?.level ?? KQM_LEVEL
 
 /**
  * What each change to each member is worth to the team (see `teamSensitivity`, and
@@ -161,10 +182,6 @@ function useTeamSensitivity(
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` stands for the parts of `teamOpt` read
   useEffect(() => {
     const start = known()
-    if (start?.done) {
-      setValue(start)
-      return undefined
-    }
     let cancelled = false
     let cancel = () => undefined as void
     // (on from what is known: the cells computed before stay)
@@ -181,24 +198,48 @@ function useTeamSensitivity(
       else database.teamOptResults.setSensitivity(teamId, savedAt, index, value)
     }
     let base: number | undefined
-    const has = (member: CharacterKey, row: RowId) =>
+    const has = (member: CharacterKey | 'team', row: RowId) =>
       cells[member]?.[row] !== undefined
     const apply = (job: SensitivityJob, totals: SensitivityTotals) => {
       const rows: RowId[] =
         'substats' in job
           ? job.substats.map((key) => `sub:${key}` as const)
           : 'talent' in job
-            ? [`talent:${job.talent}`]
-            : [`level:${job.level}`]
-      const row = { ...cells[job.member] }
+            ? [
+                `talent:${job.talent}`,
+                `talentLast:${job.talent}`,
+                `talentLevel:${job.talent}`,
+              ]
+            : 'standard' in job
+              ? [`standard:${job.standard}`]
+              : [`level:${job.level}`]
+      const of =
+        'member' in job
+          ? job.member
+          : job.members.length > 1
+            ? 'team'
+            : job.members[0]
+      const row = { ...cells[of] }
       for (const id of rows) {
         const total = totals[id]
-        row[id] = total === undefined || !base ? null : total / base - 1
+        // (a talent's last level: what it adds over the level below; its level: as it is)
+        row[id] =
+          total === undefined || !base
+            ? null
+            : id.startsWith('talentLevel:')
+              ? total
+              : !id.startsWith('talentLast:')
+                ? total / base - 1
+                : total
+                  ? base / total - 1
+                  : null
       }
-      cells[job.member] = row
+      cells[of] = row
       computed = true
     }
-    const members = teamOptMembers(database, teamId).map((m) => m.characterKey)
+    const teamMembers = teamOptMembers(database, teamId)
+    const members = teamMembers.map((m) => m.characterKey)
+    const levels = teamMembers.map((m) => levelOfMember(database, m))
     // the cells still to compute: KQM's rolls one at a time (each evaluates the team's formula),
     // the inventory's together (one compiled problem for them)
     const jobs: SensitivityJob[] = [
@@ -215,14 +256,31 @@ function useTeamSensitivity(
       }),
       ...members.flatMap((member) =>
         sensitivityTalents
-          .filter((talent) => !has(member, `talent:${talent}`))
+          .filter(
+            (talent) =>
+              !has(member, `talent:${talent}`) ||
+              (cells[member]?.[`talent:${talent}`] === null &&
+                (!has(member, `talentLast:${talent}`) ||
+                  !has(member, `talentLevel:${talent}`)))
+          )
           .map((talent) => ({ member, talent }))
       ),
       ...members.flatMap((member) =>
-        levelsFor(!!kqm)
+        levelsFor(!!kqm, levels)
           .filter((level) => !has(member, `level:${level}`))
           .map((level) => ({ member, level }))
       ),
+      ...(kqm
+        ? standardsFor(members.map((m) => kqm.builds[m]?.standard)).flatMap(
+            ({ standard, each, all }) =>
+              [...each.map((i) => [i]), ...(all.length > 1 ? [all] : [])]
+                .map((of) => ({ members: of.map((i) => members[i]), standard }))
+                .filter(
+                  ({ members: of }) =>
+                    !has(of.length > 1 ? 'team' : of[0], `standard:${standard}`)
+                )
+          )
+        : []),
     ]
     const args: SensitivityArgs = {
       teamId,
@@ -240,23 +298,27 @@ function useTeamSensitivity(
     /** The jobs left, on the page: one at a time while it is idle */
     const onPage = () => {
       let table: ReturnType<typeof sensitivityJobs> | undefined
-      const step = () => {
+      const step = async () => {
         if (cancelled) return
         if (!table) {
           table = sensitivityJobs(database, args)
           base = table.base
         } else {
-          const job = jobs[next++]
-          apply(job, table.run(job))
+          const job = jobs[next]
+          const totals = await table.run(job)
+          if (cancelled) return
+          next++
+          apply(job, totals)
         }
         const done = next >= jobs.length
         publish(done)
-        if (!done) cancel = whenIdle(step)
+        if (!done) cancel = whenIdle(step, 400)
       }
-      cancel = whenIdle(step)
+      cancel = whenIdle(step, 400)
     }
     if (!jobs.length) {
-      publish(true)
+      if (start?.done) setValue(start)
+      else publish(true)
       return undefined
     }
     setValue({ cells: { ...cells }, done: false })
@@ -297,7 +359,7 @@ const formatChange = (value: number) =>
  * the team's damage, against the result (same rotation, buffs, builds and weapons). For KQM's
  * builds (`result.kqm`): a roll is a KQM Standard roll on them, at KQM's talents and level.
  */
-export function TeamSensitivity({
+export const TeamSensitivity = section(function TeamSensitivity({
   teamId,
   members,
   teamOpt,
@@ -307,6 +369,8 @@ export function TeamSensitivity({
 }: {
   teamId: string
   members: TeamOptMember[]
+  /** (the members' levels are read with it) */
+  teamData: TeamData | undefined
   /** The settings the result was found with */
   teamOpt: TeamOpt
   result: TeamOptResult | { kqm: KqmResult }
@@ -317,7 +381,9 @@ export function TeamSensitivity({
 }) {
   const { t } = useTranslation(['page_team', 'statKey_gen'])
   const { gender } = useDBMeta()
+  const database = useDatabase()
   const kqm = 'kqm' in result
+  const levels = members.map((m) => levelOfMember(database, m))
   const { cells, done } = useTeamSensitivity(
     teamId,
     teamOpt,
@@ -326,9 +392,28 @@ export function TeamSensitivity({
     index
   )
 
+  const standardOf = (characterKey: CharacterKey) =>
+    'kqm' in result ? result.kqm.builds[characterKey]?.standard : undefined
+  const standards = kqm
+    ? standardsFor(members.map((m) => standardOf(m.characterKey)))
+    : []
+  /**
+   * A cell's value (0: a standard the member's artifacts are at already, or above, or one no
+   * artifacts were found for)
+   */
+  const cellOf = (characterKey: CharacterKey, id: RowId) => {
+    const value = cells[characterKey]?.[id]
+    if (!id.startsWith('standard:')) return value
+    const reached =
+      standardRank(standardOf(characterKey)) >=
+      standardRank(id.slice(9) as KqmStandardKey)
+    return reached || value === null ? 0 : value
+  }
+
   const groups: {
     label: ReactNode
-    rows: { id: RowId; label: ReactNode }[]
+    /** `all`: what the change is worth on everyone it raises, together */
+    rows: { id: RowId; label: ReactNode; all?: number | null }[]
   }[] = [
     {
       // (an average 5★ roll, as the Improve tab's, or KQM's: said in the label, not only in the ⓘ)
@@ -349,7 +434,7 @@ export function TeamSensitivity({
     },
     {
       label: t('teamOpt.sens.levels', 'Level'),
-      rows: levelsFor(kqm).map((level) => ({
+      rows: levelsFor(kqm, levels).map((level) => ({
         id: `level:${level}` as const,
         label: t('teamOpt.sens.level', {
           defaultValue: 'Level {{level}}',
@@ -357,20 +442,58 @@ export function TeamSensitivity({
         }),
       })),
     },
+    ...(standards.length
+      ? [
+          {
+            label: t('teamOpt.sens.artifactTier', 'Artifact tier'),
+            rows: standards.map(({ standard }) => ({
+              id: `standard:${standard}` as const,
+              label: kqmStandardShort(t, standard),
+              all: cells.team?.[`standard:${standard}`],
+            })),
+          },
+        ]
+      : []),
   ]
+
+  // (the artifact tiers take the longest: what the other rows say does not wait for them)
+  const settled =
+    done ||
+    groups.every(({ rows }) =>
+      rows.every(
+        ({ id }) =>
+          id.startsWith('standard:') ||
+          members.every(
+            ({ characterKey }) => cells[characterKey]?.[id] !== undefined
+          )
+      )
+    )
 
   // The heatmap's scale, each member's best cells within a group (the 2 substats worth farming,
   // the talent worth raising: a level is always best at 100, the shading shows by how much) and
   // the best substat roll of the table, for the caption.
-  const { max, top, best } = useMemo(() => {
+  // (an artifact tier is worth many times a roll: a scale of their own)
+  const { max, maxStandard, top, best } = useMemo(() => {
     let max = 0
+    const maxStandard = Math.max(
+      0,
+      ...members.flatMap(({ characterKey }) =>
+        Object.entries(cells[characterKey] ?? {}).map(([id, value]) =>
+          id.startsWith('standard:') ? (value ?? 0) : 0
+        )
+      )
+    )
     let best:
       | { characterKey: CharacterKey; id: RowId; value: number }
       | undefined
     const top = new Set<string>()
     for (const { characterKey } of members) {
       const own = Object.entries(cells[characterKey] ?? {}).filter(
-        (entry): entry is [RowId, number] => typeof entry[1] === 'number'
+        (entry): entry is [RowId, number] =>
+          typeof entry[1] === 'number' &&
+          (entry[0].startsWith('sub:') ||
+            entry[0].startsWith('talent:') ||
+            entry[0].startsWith('level:'))
       )
       for (const [id, value] of own) {
         if (value > max) max = value
@@ -392,30 +515,34 @@ export function TeamSensitivity({
           .forEach(([id]) => top.add(`${characterKey}|${id}`))
       }
     }
-    return { max, top, best }
+    return { max, maxStandard, top, best }
   }, [cells, members])
 
-  // Rows worth nothing to every member (no gain, or a talent already at its highest) fold into one
-  // line under the table, once everything is computed, so the rows that matter stand together.
+  // Rows worth nothing to every member (no gain, or a talent already at its highest whose last
+  // level adds nothing either) fold into one line under the table, once everything is computed, so
+  // the rows that matter stand together.
   const [showAll, setShowAll] = useState(false)
   // biome-ignore lint/correctness/useExhaustiveDependencies: `groups` is rebuilt per render from fixed row lists
   const noGain = useMemo(() => {
     const ids = new Set<RowId>()
-    if (!done) return ids
+    if (!settled) return ids
     for (const group of groups)
       for (const { id } of group.rows)
         if (
           members.every(({ characterKey }) => {
-            const value = cells[characterKey]?.[id]
+            const value = cellOf(characterKey, id)
             return (
-              value === null ||
-              (value !== undefined && Math.abs(value) < 0.00005)
+              (value === null &&
+                !(Math.abs(lastOf(cells, characterKey, id) ?? 0) >= 0.00005)) ||
+              (value !== undefined &&
+                value !== null &&
+                Math.abs(value) < 0.00005)
             )
           })
         )
           ids.add(id)
     return ids
-  }, [done, cells, members])
+  }, [settled, cells, members])
   const visibleGroups = groups
     .map((group) => ({
       ...group,
@@ -438,14 +565,14 @@ export function TeamSensitivity({
     <>
       {kqm
         ? t(
-            'teamOpt.sens.infoKqmStandard',
-            'Each cell: the team’s rotation damage with that one change on that member’s KQM build, against the builds above (same rotation, buffs and weapons). A roll is one of the member’s artifact standard’s rolls (an average one, a highest one for Perfect; 0.8 of it on a 4★ piece); talents and levels go up from KQM’s.'
+            'teamOpt.sens.infoKqmStandards',
+            'Each cell: the team’s rotation damage with that one change on that member’s KQM build, against the builds above (same rotation, buffs and weapons). A roll is one of the member’s artifact standard’s rolls (an average one, a highest one for Perfect; 0.8 of it on a 4★ piece); talents and levels go up from KQM’s. An artifact tier keeps the weapon and sets, with main stats and rolls found again at that tier (rolls go to missing Energy Recharge first); “all” is everyone on a lower tier raised to it at once.'
           )
         : t(
             'teamOpt.sens.info',
             'Each cell: the team’s rotation damage with that one change on that member, against the result above (same rotation, buffs, artifacts and weapons). A roll is an average 5★ roll, as in the Improve tab’s Substat value.'
           )}
-      {done && best && best.value > 0.00005 && (
+      {settled && best && best.value > 0.00005 && (
         <Box component="span" sx={{ display: 'block', mt: 1 }}>
           <HowToRead best={best} gender={gender} />
         </Box>
@@ -488,7 +615,7 @@ export function TeamSensitivity({
         </Typography>
       </Box>
       {/* the table's best change, in a line: what to work on first */}
-      <BestLine best={done ? best : undefined} />
+      <BestLine best={settled ? best : undefined} />
       <Box sx={{ overflowX: 'auto', overflowY: 'hidden', mx: -0.5 }}>
         <Box
           component="table"
@@ -513,8 +640,8 @@ export function TeamSensitivity({
               backgroundImage: `linear-gradient(${alpha(theme.palette.text.primary, 0.04)}, ${alpha(theme.palette.text.primary, 0.04)})`,
             },
             // the hovered cell's column too (a crosshair): its tiles ringed, its member's name lit
-            [finePointer]: Object.fromEntries(
-              members.flatMap((_, i) => [
+            [finePointer]: Object.fromEntries<SystemStyleObject<Theme>>(
+              members.flatMap((_, i): [string, SystemStyleObject<Theme>][] => [
                 [
                   `&:has(tbody tr.row > td:nth-child(${i + 2}):hover) tbody tr.row > td:nth-child(${i + 2}) > div`,
                   {
@@ -604,9 +731,8 @@ export function TeamSensitivity({
                     scope="rowgroup"
                     sx={{
                       ...stickySx,
-                      ...capsLabelSx,
+                      ...smallLabelSx,
                       textAlign: 'left',
-                      whiteSpace: 'nowrap',
                     }}
                   >
                     {group.label}
@@ -632,12 +758,32 @@ export function TeamSensitivity({
                       }}
                     >
                       {row.label}
+                      {typeof row.all === 'number' && ' '}
+                      {typeof row.all === 'number' && (
+                        <Box
+                          component="span"
+                          sx={{ ml: 0.25, fontSize: 11.5, ...numSx }}
+                        >
+                          {t('teamOpt.sens.standardAll', {
+                            defaultValue: 'all {{gain}}',
+                            gain: `${row.all > 0 ? '+' : ''}${(row.all * 100).toFixed(1)}%`,
+                          })}
+                        </Box>
+                      )}
                     </Box>
-                    {members.map(({ characterKey }) => (
+                    {members.map(({ characterKey }, i) => (
                       <SensitivityCell
                         key={characterKey}
-                        value={cells[characterKey]?.[row.id]}
-                        max={max}
+                        value={cellOf(characterKey, row.id)}
+                        last={lastOf(cells, characterKey, row.id)}
+                        level={levelOf(cells, characterKey, row.id)}
+                        current={
+                          kqm
+                            ? row.id ===
+                              `standard:${standardOf(characterKey) ?? 'kqms'}`
+                            : row.id === `level:${levels[i]}`
+                        }
+                        max={row.id.startsWith('standard:') ? maxStandard : max}
                         highlight={top.has(`${characterKey}|${row.id}`)}
                       />
                     ))}
@@ -691,6 +837,31 @@ export function TeamSensitivity({
       )}
     </Box>
   )
+})
+
+/**
+ * A talent row's cell at its highest: what its last level adds (undefined: not a talent row, the
+ * talent can still go up, or not known or valued)
+ */
+function lastOf(
+  cells: Cells,
+  characterKey: CharacterKey,
+  id: RowId
+): number | undefined {
+  if (!id.startsWith('talent:')) return undefined
+  const last = cells[characterKey]?.[`talentLast:${id.slice(7)}` as RowId]
+  return typeof last === 'number' ? last : undefined
+}
+
+/** A talent row's level at its highest (undefined: not a talent row, or not known) */
+function levelOf(
+  cells: Cells,
+  characterKey: CharacterKey,
+  id: RowId
+): number | undefined {
+  if (!id.startsWith('talent:')) return undefined
+  const level = cells[characterKey]?.[`talentLevel:${id.slice(7)}` as RowId]
+  return typeof level === 'number' && level > 1 ? level : undefined
 }
 
 const talentNames: Record<SensitivityTalent, string> = {
@@ -705,11 +876,19 @@ const LOSS = '#fb7185'
 
 function SensitivityCell({
   value,
+  last,
+  level,
+  current = false,
   max,
   highlight,
 }: {
   /** undefined: still computing; null: not possible (a talent at its highest) */
   value: number | null | undefined
+  /** A talent at its highest: what its last level adds, and that level */
+  last?: number
+  level?: number
+  /** A level row at the member's own level */
+  current?: boolean
   max: number
   highlight: boolean
 }) {
@@ -727,6 +906,9 @@ function SensitivityCell({
     )
   const zero = value === null || Math.abs(value) < 0.00005
   const share = !zero && value > 0 && max > 0 ? value / max : 0
+  // (no step to take: a quiet tile, the figure there to compare talents by)
+  const lastShown =
+    value === null && typeof last === 'number' && Math.abs(last) >= 0.00005
   return (
     <Box component="td" sx={cellSx}>
       {/* a heatmap tile: a gain deeper and brighter as it grows (the table's largest, the
@@ -746,33 +928,68 @@ function SensitivityCell({
           ...(highlight && {
             boxShadow: `inset 0 0 0 1px ${alpha(GAIN, 0.55)}`,
           }),
-          ...(zero
+          ...(lastShown
             ? {
-                bgcolor: alpha(giTokens.parchment, 0.025),
-                color: 'text.disabled',
+                bgcolor: alpha(giTokens.parchment, 0.045),
+                color: alpha(giTokens.parchment, 0.7),
               }
-            : value < 0
+            : zero
               ? {
-                  bgcolor: alpha(LOSS, 0.14),
-                  color: '#fecdd3',
-                  fontWeight: 600,
+                  bgcolor: alpha(giTokens.parchment, 0.025),
+                  color: 'text.disabled',
                 }
-              : {
-                  bgcolor: alpha(GAIN, 0.07 + 0.4 * share),
-                  color:
-                    share > 0.55 || highlight
-                      ? '#ecfdf5'
-                      : alpha(giTokens.parchment, 0.82),
-                  fontWeight: highlight ? 700 : share > 0.55 ? 600 : 500,
-                }),
+              : value < 0
+                ? {
+                    bgcolor: alpha(LOSS, 0.14),
+                    color: '#fecdd3',
+                    fontWeight: 600,
+                  }
+                : {
+                    bgcolor: alpha(GAIN, 0.07 + 0.4 * share),
+                    color:
+                      share > 0.55 || highlight
+                        ? '#ecfdf5'
+                        : alpha(giTokens.parchment, 0.82),
+                    fontWeight: highlight ? 700 : share > 0.55 ? 600 : 500,
+                  }),
         }}
       >
-        {/* "max": a talent already at its highest; a faint dash: no gain (quieter than "0.00%") */}
-        {value === null
-          ? t('teamOpt.sens.max', 'max')
-          : zero
-            ? '–'
-            : formatChange(value)}
+        {/* a talent already at its highest: its last step and what it adds ("max" alone when it
+            adds nothing); a faint dash: no gain (quieter than "0.00%") */}
+        {lastShown ? (
+          <Box
+            component="span"
+            title={
+              level
+                ? t('teamOpt.sens.lastTip', {
+                    defaultValue:
+                      'At its highest: what level {{to}} adds over level {{from}}',
+                    from: level - 1,
+                    to: level,
+                  })
+                : undefined
+            }
+            sx={{ display: 'inline-flex', alignItems: 'baseline', gap: 0.75 }}
+          >
+            <Box
+              component="span"
+              sx={{ fontSize: 11, color: 'text.disabled', ...numSx }}
+            >
+              {level ? `${level - 1}→${level}` : t('teamOpt.sens.max', 'max')}
+            </Box>
+            {formatChange(last!)}
+          </Box>
+        ) : value === null ? (
+          t('teamOpt.sens.max', 'max')
+        ) : zero ? (
+          current ? (
+            t('teamOpt.sens.now', 'now')
+          ) : (
+            '–'
+          )
+        ) : (
+          formatChange(value)
+        )}
       </Box>
     </Box>
   )
@@ -800,7 +1017,7 @@ function BestLine({
         mb: 1.25,
         px: 1.5,
         py: 1,
-        borderRadius: '14px',
+        borderRadius: '12px',
         bgcolor: alpha(giTokens.parchment, 0.03),
         border: `1px solid ${alpha(giTokens.parchment, 0.05)}`,
         ...(shown && {
@@ -814,7 +1031,7 @@ function BestLine({
           <Box sx={{ flex: 1, minWidth: 0 }}>
             <Typography
               component="span"
-              sx={{ ...capsLabelSx, display: 'block' }}
+              sx={{ ...smallLabelSx, display: 'block' }}
             >
               {t('teamOpt.sens.bestLabel', 'Best next step')}
             </Typography>

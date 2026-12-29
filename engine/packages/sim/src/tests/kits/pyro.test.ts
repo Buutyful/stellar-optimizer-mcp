@@ -7,14 +7,15 @@ import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import { getCharEle } from '@genshin-optimizer/gi/stats'
 import { describe, expect, it } from 'vitest'
 import { kitModels } from '../../kits'
+import { airbornePlunge } from '../../kits/common'
 import { emilieCollateralChance } from '../../kits/Emilie'
 import { parseRotation } from '../../parse'
 import { rotationAttacks } from '../../rotationAttacks'
 import { rotationSpans } from '../../rotationSpans'
 import { simulateRotation } from '../../simulate'
 import type { RotationReactions } from '../../simulationTypes'
-import type { KitModel, SimGear } from '../../types'
-import { type Cons, hitFrames, play } from '../kit'
+import type { KitModel, RotationCalculation, SimGear } from '../../types'
+import { type Cons, hitFrames, hitsOf, play } from '../kit'
 
 describe("Arlecchino's Charged Attack cancelled before it hits (a player request)", () => {
   const names = (keys: CharacterKey[]) =>
@@ -96,6 +97,16 @@ describe("Arlecchino's Charged Attack cancelled before it hits (a player request
     expect(bloodfire[0].t).toBeLessThan(
       sim.hits.find((h) => h.label === 'N1')!.t
     )
+  })
+
+  it('left to hit, its Bloodfire lands 50 frames of her clock after the pickup, behind that hit', () => {
+    const sim = run('Arlecchino E W6 CA W2', 2)
+    const ca = sim.actions.find((a) => a.text === 'CA')!
+    const at = (label: string) =>
+      sim.hits.filter((h) => h.label === label).map((h) => h.t - ca.start)
+    expect(at('Charged Attack')).toEqual([37])
+    // (12 to the pickup, 50 more, 5 of the hit's own pause)
+    expect(at('Balemoon Bloodfire (C2)')).toEqual([67])
   })
 })
 
@@ -287,6 +298,65 @@ describe('Durin', () => {
   })
 })
 
+describe('Gaming: Suanni Man Chai (gcsim man_chai_delay)', () => {
+  const plunges = (text: string, calculate?: RotationCalculation) =>
+    hitFrames(
+      play(text, ['Gaming', 'Bennett'], calculate ? { calculate } : {}),
+      'Plunging Attack: Charmed Cloudstrider'
+    )
+  /** Wushou Stance: from 36 frames into the Burst, 12 s */
+  const inStance = (frames: number[]) => frames.filter((t) => t <= 36 + 720)
+  /** 20000 Max HP and no other stats: his HP is tracked */
+  const calculate: RotationCalculation = (_k, path) =>
+    path.join('.') === 'total.hp' ? 20000 : 0
+
+  it('comes back 92 frames after an E-plunge hits by default: 5 plunges in Wushou Stance', () => {
+    const at = plunges('Gaming Q 10[E P]')
+    expect(inStance(at)).toHaveLength(5)
+    // (the second plunge waits for Man Chai, sent 1 frame after the first hit)
+    expect(at[2] - at[1]).toBe(148)
+  })
+
+  it('comes back sooner with [man_chai_delay=N], fitting more plunges', () => {
+    const at = plunges('Gaming Q[man_chai_delay=40] 10[E P[man_chai_delay=40]]')
+    expect(inStance(at)).toHaveLength(9)
+    expect(at[1] - at[0]).toBe(75)
+  })
+
+  it('only while his HP is above 50%: each plunge costs 15%', () => {
+    const at = plunges(
+      'Gaming Q[man_chai_delay=40] 10[E P[man_chai_delay=40]]',
+      calculate
+    )
+    expect(inStance(at)).toHaveLength(8)
+  })
+
+  it('reads the setting only on Gaming’s Burst and plunges', () => {
+    const names = (keys: CharacterKey[]) =>
+      keys.map((characterKey) => ({ characterKey, name: characterKey }))
+    const read = (text: string, keys: CharacterKey[]) =>
+      parseRotation(text, names(keys))
+    const ok = read('Gaming Q[man_chai_delay=40] E P[man_chai_delay=36]', [
+      'Gaming',
+    ])
+    expect(ok.warnings).toEqual([])
+    expect(ok.steps[0].actions.map((a) => a.manChaiDelay)).toEqual([
+      40,
+      undefined,
+      36,
+    ])
+    expect(read('Bennett Q[man_chai_delay=40]', ['Bennett']).warnings).toEqual([
+      'Bennett: "Q[man_chai_delay=40]": only Gaming\'s Burst and E-plunge send Suanni Man Chai (played without it)',
+    ])
+    expect(
+      read('Gaming E[man_chai_delay=40]', ['Gaming']).warnings
+    ).toHaveLength(1)
+    expect(
+      read('Gaming Q[man_chai_delay=0]', ['Gaming']).warnings
+    ).toHaveLength(1)
+  })
+})
+
 describe('Hu Tao', () => {
   const play = (text: string) => {
     const members: CharacterKey[] = ['HuTao', 'Xingqiu']
@@ -333,6 +403,108 @@ describe('Hu Tao', () => {
         )
     ).toBe(true)
     expect(burst.t - sim.actions[0].start).toBeLessThan(end + 66)
+  })
+})
+
+describe('Hu Tao Enlightened (7.4 beta)', () => {
+  /** 20000 Max HP: her HP tracked */
+  const calculate: RotationCalculation = (_k, path) =>
+    path.join('.') === 'total.hp' ? 20000 : path[0] === 'total' ? 0 : 3000
+  const run = (
+    text: string,
+    members: CharacterKey[],
+    cons = 0,
+    startHp?: number
+  ) =>
+    play(text, members, {
+      cons: { HuTao: cons },
+      calculate,
+      ...(startHp !== undefined && { startHp: { HuTao: startHp } }),
+    })
+  const windows = (sim: ReturnType<typeof play>, cond: string) =>
+    sim.buffWindows
+      .filter(
+        (w) =>
+          w.path.join('.') === `HuTao.${cond}` && w.value && w.end > w.start
+      )
+      .map((w) => [w.start, w.end])
+  const state = (
+    hit: { states?: { path: string[]; value: string }[] },
+    cond: string
+  ) => hit.states?.find((s) => s.path.join('.') === `HuTao.${cond}`)?.value
+
+  it('A1: the Enlightened members get CRIT Rate while Paramita Papilio is up', () => {
+    const sim = run('HuTao E W12', ['HuTao', 'Yelan'])
+    expect(windows(sim, 'a1Papilio')).toEqual([[0, 554]])
+    expect(windows(sim, 'FlutterBy')).toEqual([[554, 554 + 480]])
+  })
+
+  it('A4: 33% at 75% HP or less, 44% at 50% or less', () => {
+    // each Skill drains 30% of her current HP: 90% → 63% → 44.1%
+    const sim = run('HuTao E W17 E W1', ['HuTao', 'Yelan'], 0, 0.9)
+    const second = sim.actions.filter((a) => a.text === 'E')[1].start
+    expect(windows(sim, 'a4Below75')).toEqual([[0, second]])
+    expect(windows(sim, 'SanguineRouge')).toEqual([
+      [second, Number.MAX_SAFE_INTEGER],
+    ])
+    expect(
+      windows(run('HuTao W1', ['HuTao', 'Yelan'], 0, 0.5), 'SanguineRouge')
+    ).toEqual([[0, Number.MAX_SAFE_INTEGER]])
+  })
+
+  it('C1 Accord: Normal Attacks in the stance stack Umbra Papilionis (3 at most) for the next charged attack, up to its 3rd charged attack', () => {
+    const charged = (text: string) =>
+      run(text, ['HuTao', 'Yelan'], 1)
+        .hits.filter((h) => h.path.join('.') === 'charged.dmg')
+        .map((h) => state(h, 'c1Umbra') ?? '')
+    expect(charged('HuTao E N2 CA N1 CA W1')).toEqual(['2', '1'])
+    expect(charged('HuTao E N3 N3 CA W1')).toEqual(['3'])
+    expect(charged('HuTao E N1 CA N1 CA N1 CA N1 CA W1')).toEqual([
+      '1',
+      '1',
+      '1',
+      '',
+    ])
+    // no Accord without a Profound Yin character
+    expect(
+      run('HuTao E N2 CA W1', ['HuTao', 'Xingqiu'], 1)
+        .hits.filter((h) => h.path.join('.') === 'charged.dmg')
+        .map((h) => state(h, 'c1Umbra') ?? '')
+    ).toEqual([''])
+  })
+
+  it('C2 Accord: her Normal Attacks in the stance apply Blood Blossom, and hit harder on it', () => {
+    const sim = run('HuTao E N1 N1 W5', ['HuTao', 'Yelan'], 2)
+    expect(hitFrames(sim, 'Blood Blossom').length).toBeGreaterThan(0)
+    const normals = sim.hits.filter(
+      (h) => h.characterKey === 'HuTao' && h.path[0] === 'normal'
+    )
+    expect(normals.map((h) => state(h, 'c2BloodBlossom'))).toEqual(['', 'on'])
+    expect(
+      hitFrames(
+        run('HuTao E N1 N1 W5', ['HuTao', 'Xingqiu'], 2),
+        'Blood Blossom'
+      )
+    ).toEqual([])
+  })
+
+  it('C6 Accord: triggers as her HP drops to 50% (not 25%)', () => {
+    const c6 = (members: CharacterKey[]) =>
+      windows(run('HuTao E W1', members, 6, 0.6), 'ButterflysEmbrace')
+    expect(c6(['HuTao', 'Yelan'])).toHaveLength(1)
+    expect(c6(['HuTao', 'Xingqiu'])).toEqual([])
+  })
+
+  it('Accord: the burst heals 200% on a single opponent, half of it 0.5 s after its hit', () => {
+    const heals = (members: CharacterKey[]) =>
+      run('HuTao Q W1', members)
+        .hits.filter((h) => h.path[0] === '_heal')
+        .map((h) => [h.t, h.path.join('.')])
+    expect(heals(['HuTao', 'Yelan'])).toEqual([
+      [66, '_heal.burst.regen'],
+      [96, '_heal.burst.regen'],
+    ])
+    expect(heals(['HuTao', 'Xingqiu'])).toEqual([[66, '_heal.burst.regen']])
   })
 })
 
@@ -472,7 +644,8 @@ describe('Lyney kit', () => {
   function playOnce(
     text: string,
     members: CharacterKey[],
-    gear: Partial<Record<CharacterKey, SimGear>>
+    gear: Partial<Record<CharacterKey, SimGear>>,
+    calculate?: RotationCalculation
   ) {
     return simulateRotation({
       rotation: parseRotation(
@@ -487,6 +660,7 @@ describe('Lyney kit', () => {
       gear,
       repeats: 1,
       keep: 'all',
+      calculate,
     })
   }
 
@@ -512,10 +686,14 @@ describe('Lyney kit', () => {
     expect(windows.length).toBeGreaterThan(0)
     expect(Math.min(...windows.map((w) => w.start))).toBeGreaterThanOrEqual(224)
   })
-  it("stacks Marechaussee Hunter from his Prop Arrows' HP drain without HP tracking", () => {
-    const sim = playOnce('Lyney 3[CA]', ['Lyney'], {
-      Lyney: { sets: { MarechausseeHunter: 4 } },
-    })
+  it("stacks Marechaussee Hunter from his Prop Arrows' tracked HP drain", () => {
+    const sim = playOnce(
+      'Lyney 3[CA]',
+      ['Lyney'],
+      { Lyney: { sets: { MarechausseeHunter: 4 } } },
+      (_k, path) =>
+        path.join('.') === 'total.hp' ? 20000 : path[0] === 'total' ? 0 : 3000
+    )
     const stacks = sim.buffWindows
       .filter((w) => w.path[0] === 'MarechausseeHunter')
       .map((w) => w.value)
@@ -525,7 +703,7 @@ describe('Lyney kit', () => {
 })
 
 describe('Nicole (gcsim frames and constellations)', () => {
-  const members: CharacterKey[] = ['Nicole', 'Bennett']
+  const members: CharacterKey[] = ['Nicole', 'Bennett', 'Mona']
   const run = (text: string, constellation = 0) =>
     simulateRotation({
       rotation: parseRotation(
@@ -533,7 +711,7 @@ describe('Nicole (gcsim frames and constellations)', () => {
         members.map((characterKey) => ({ characterKey, name: characterKey }))
       ),
       members,
-      elements: { Nicole: 'pyro', Bennett: 'pyro' },
+      elements: { Nicole: 'pyro', Bennett: 'pyro', Mona: 'hydro' },
       constellations: { Nicole: constellation },
       repeats: 1,
       keep: 'all',
@@ -557,6 +735,24 @@ describe('Nicole (gcsim frames and constellations)', () => {
     expect(covered).toHaveLength(8)
     expect(covered[0].label).toBe('Revelation: Uncreated Light')
     expect(covered.every((h) => h.characterKey === 'Nicole')).toBe(true)
+  })
+
+  it('A1: a Hexerei member’s Guidance ends as they leave the field, the next member waits 3 s on it', () => {
+    const sim = run('Nicole E -> Mona N1 -> Bennett N1 W4')
+    const guidance = sim.buffWindows.filter(
+      (w) => w.path.join('.') === 'Nicole.a1GuidanceActive' && w.value
+    )
+    const mona = sim.hits.find((h) => h.characterKey === 'Mona')!
+    const bennett = sim.hits.find((h) => h.characterKey === 'Bennett')!
+    const at = (t: number) => guidance.some((w) => w.start <= t && t < w.end)
+    expect(at(mona.t)).toBe(true)
+    expect(at(bennett.t)).toBe(false)
+    expect(at(bennett.t + 200)).toBe(true)
+    expect(
+      rotationAttacks(sim)
+        .Bennett!.flatMap((a) => a.states ?? [])
+        .some((s) => s.path[1] === 'a1GuidanceActive' && s.value)
+    ).toBe(false)
   })
 
   it('C6: her upgrade gives every member A1’s Guidance at once, for the rest of the skill’s buff', () => {
@@ -779,10 +975,10 @@ describe('Amber (kqmsim internal/characters/amber)', () => {
   const frames = (sim: ReturnType<typeof play>, path: string) =>
     sim.hits.filter((h) => h.path.join('.') === path).map((h) => h.t)
 
-  it('Q: Fiery Rain’s 18 waves from 72 f, every 0.2, 0.4 and 0.6 s for 2 s (burst.go)', () => {
+  it('Q: Fiery Rain’s 18 waves, the first at 72 f, every 0.2, 0.4 and 0.6 s for 2 s (gcsim’s count sheet)', () => {
     expect(frames(play('Amber Q W3', ['Amber']), 'burst.dmgPerWave')).toEqual([
-      84, 96, 96, 108, 108, 120, 120, 132, 144, 144, 144, 156, 168, 168, 180,
-      180, 192, 192,
+      72, 84, 84, 96, 96, 108, 108, 120, 132, 132, 132, 144, 156, 156, 168, 168,
+      180, 180,
     ])
   })
 
@@ -791,5 +987,181 @@ describe('Amber (kqmsim internal/characters/amber)', () => {
     expect(frames(sim, 'skill.dmg')).toEqual([530])
     expect(frames(sim, '_marker.particles')).toEqual([530])
     expect(frames(play('Amber E W4', ['Amber']), 'skill.dmg')).toEqual([])
+  })
+})
+
+describe('Hu Tao (kqmsim internal/characters/hutao)', () => {
+  const huTao = (text: string) => play(text, ['HuTao', 'Xingqiu'])
+  const normal = (sim: ReturnType<typeof play>) =>
+    sim.hits.filter((h) => h.characterKey === 'HuTao' && h.path[0] === 'normal')
+  const stance = (h: ReturnType<typeof normal>[number]) =>
+    h.states?.find((s) => s.path[1] === 'GuideToAfterlifeVoyage')?.value
+
+  it('Paramita N5 and N6 pause her as the plain string does (attack.go ppAttackHitlagHaltFrame)', () => {
+    const sim = huTao('HuTao E N6 N1 W2')
+    const [n5] = hitFrames(sim, 'N5')
+    // kqmsim: N5 starts at 347 and hits at 362 and 375, N6 hits at 417, the next N1 starts at 468
+    expect(hitFrames(sim, 'N5 (hit 2)')[0] - n5).toBe(13)
+    expect(hitFrames(sim, 'N6')[0] - n5).toBe(55)
+    expect(sim.actions.at(-1)!.start - n5).toBe(106)
+  })
+
+  it('decides each Normal Attack hit’s element as it lands: Physical once Paramita is over (hutao.go Snapshot)', () => {
+    const sim = huTao('HuTao E W8.5 N6 W2')
+    const hits = normal(sim)
+    expect(hits.map((h) => h.element)).toEqual([
+      'pyro',
+      ...Array(6).fill('physical'),
+    ])
+    expect(hits.map(stance)).toEqual(['on', ...Array(6).fill('')])
+    expect(hits[0].statSnapshots?.length).toBe(1)
+    expect(hits[1].statSnapshots).toBeUndefined()
+  })
+
+  it('a Paramita CA after a written "N1 N1" takes the N2’s dash cancel (charge.go: the normal counter)', () => {
+    const dash = (text: string) => {
+      const acts = huTao(text).actions
+      const ca = acts.findIndex((a) => a.text === 'CA')
+      return acts[ca + 1].start - acts[ca].start
+    }
+    expect(dash('HuTao E N1 N1 CA D N1 W2')).toBe(4)
+    expect(dash('HuTao E N2 CA D N1 W2')).toBe(4)
+    expect(dash('HuTao E N1 CA D N1 W2')).toBe(1)
+  })
+})
+
+describe('Yanfei (game files: Avatar_FeiyanGadgetSkill_ExtraAttack_Damage)', () => {
+  it('counts a seal gained up to 6 frames before the Charged Attack’s hit, and A1 starts then', () => {
+    const sim = play('Yanfei N1 CA N1 CA N1 CA W2', ['Yanfei', 'Xingqiu'])
+    const charged = sim.hits.filter((h) => h.path[0] === 'charged')
+    // the N1's seal lands a frame after the CA starts (kqmsim: 0, 1, 1)
+    expect(charged.map((h) => h.path[1])).toEqual(['1', '1', '1'])
+    const a1 = sim.buffWindows.find(
+      (w) => w.path.join('.') === 'Yanfei.p1Seals' && w.value === '1'
+    )!
+    expect(a1.start).toBe(charged[0].t - 6)
+  })
+})
+
+describe('Yanfei Enlightened (7.4 beta text)', () => {
+  const verdicts = (sim: ReturnType<typeof play>) =>
+    sim.hits
+      .filter((h) => h.path[0] === 'charged')
+      .map(
+        (h) =>
+          `${h.path[1]}:${h.states?.find((s) => s.path[1] === 'sealedVerdict')?.value ?? '-'}`
+      )
+
+  it('Accord: reaching the most seals gives Sealed Verdict to the next Charged Attack only', () => {
+    const sim = play('Yanfei E CA N1 CA W2', ['Yanfei', 'Xianyun'])
+    expect(verdicts(sim)).toEqual(['3:on', '1:'])
+    // (A4's Blazing Eye with its Charged Attack: game files)
+    expect(
+      sim.hits
+        .filter((h) => h.path[0] === 'passive2')
+        .map((h) => h.states?.find((s) => s.path[1] === 'sealedVerdict')?.value)
+    ).toEqual(['on', ''])
+    // no Profound Yin character: no Accord, no state
+    expect(verdicts(play('Yanfei E CA W2', ['Yanfei', 'Xingqiu']))).toEqual([
+      '3:-',
+    ])
+  })
+
+  it('C6: holding no seal, a normal attack hit gives two', () => {
+    const sim = play('Yanfei N1 CA N1 N1 CA W2', ['Yanfei', 'Xingqiu'], {
+      cons: { Yanfei: 6 },
+    })
+    expect(
+      sim.hits.filter((h) => h.path[0] === 'charged').map((h) => h.path[1])
+    ).toEqual(['2', '3'])
+  })
+})
+
+describe('Hu Tao: Xianyun-assisted plunges', () => {
+  it('plays the height written (J HP a High Plunge), Pyro in Paramita Papilio, with kqmsim hitmarks', () => {
+    const sim = play(
+      'Xianyun E P Q -> HuTao J HP D J LP E J HP[collision=0.5] D J LP',
+      ['Xianyun', 'HuTao'],
+      { cons: 0 }
+    )
+    const jumps = sim.actions
+      .filter((a) => a.characterKey === 'HuTao' && a.text === 'J')
+      .map((a) => a.start)
+    const plunges = sim.hits.filter(
+      (h) => h.characterKey === 'HuTao' && h.tag === 'plunge'
+    )
+    expect(
+      plunges.map((h) => [h.label, h.path.join('.'), h.element, h.weight ?? 1])
+    ).toEqual([
+      ['High Plunge', 'plunging.high', 'physical', 1],
+      ['Low Plunge', 'plunging.low', 'physical', 1],
+      ['Plunge Collision (Paramita Papilio)', 'plunging.dmg', 'pyro', 0.5],
+      ['High Plunge (Paramita Papilio)', 'plunging.high', 'pyro', 1],
+      ['Low Plunge (Paramita Papilio)', 'plunging.low', 'pyro', 1],
+    ])
+    // (a high plunge leaves the airborne jump at its own, later frame)
+    const high = airbornePlunge('polearm', 'high')
+    const low = airbornePlunge('polearm', 'low')
+    expect(plunges.map((h) => h.t)).toEqual([
+      jumps[0] + high + 45,
+      jumps[1] + low + 44,
+      jumps[2] + high + 39,
+      jumps[2] + high + 46,
+      jumps[3] + low + 45,
+    ])
+    expect(sim.notes.join(' ')).not.toContain('not modelled')
+  })
+})
+
+describe('Lyney: the two element counters of his strikes', () => {
+  it('a hat blown up by his Skill and one by its timer both apply Pyro, though 7 frames apart', () => {
+    const sim = play('Lyney CA CA E W2', ['Lyney'], { innateAura: 'hydro' })
+    const strikes = hitsOf(sim, 'Lyney', 'charged.pyrotechnic').map((h) => h.t)
+    expect(strikes).toHaveLength(2)
+    expect(strikes[1] - strikes[0]).toBeLessThan(60)
+    const vaporized = sim.hits
+      .filter((h) => h.path.join('.') === '_reaction.vaporize')
+      .map((h) => h.t)
+    expect(vaporized).toEqual(expect.arrayContaining(strikes))
+  })
+})
+
+describe('Mavuika’s Flamestrider', () => {
+  const run = (text: string) => {
+    const sim = play(text, ['Mavuika'])
+    const starts = sim.actions.map((a) => a.start)
+    const at = (path: string) =>
+      hitsOf(sim, 'Mavuika', path).map((h) => h.t - starts[1])
+    return {
+      sim,
+      starts,
+      turns: at('skill.chargedCyclicDmg'),
+      finisher: at('skill.chargedFinalDmg'),
+    }
+  }
+
+  it.each([
+    ['CF', 1, 85],
+    ['C2F', 2, 107],
+    ['C3F', 3, 175],
+    ['C4F', 4, 191],
+  ])('%s: %i turns 42 frames apart, the finisher at %i', (text, turns, at) => {
+    const spin = run(`Mavuika hE ${text} W1`)
+    expect(spin.turns).toEqual(
+      Array.from({ length: turns }, (_, i) => 19 + 42 * i)
+    )
+    expect(spin.finisher).toEqual([at])
+  })
+
+  it('a third dash in a row waits, on the bike too', () => {
+    const dashes = (text: string) => {
+      const { actions } = play(text, ['Mavuika'])
+      return actions.filter((a) => a.text === 'D').map((a) => a.start)
+    }
+    const [, second, third] = dashes('Mavuika hE D D D W1')
+    expect(third - second).toBe(90)
+    const spins = dashes('Mavuika hE CF D CF D CF D CF W1')
+    expect(spins[2] - spins[1]).toBeGreaterThanOrEqual(90)
+    expect(spins[1] - spins[0]).toBe(spins[2] - spins[1])
   })
 })

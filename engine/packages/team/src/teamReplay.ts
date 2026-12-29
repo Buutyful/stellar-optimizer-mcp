@@ -5,19 +5,20 @@ import type {
   RotationMember,
   RotationTimingSettings,
 } from '@genshin-optimizer/engine/sim'
-import { isSacrificialWeapon } from '@genshin-optimizer/engine/sim'
+import {
+  isSacrificialWeapon,
+  rotationWaits,
+  WornGear,
+} from '@genshin-optimizer/engine/sim'
 import type { CharacterKey, GenderKey } from '@genshin-optimizer/gi/consts'
 import type { ArtCharDatabase, TeamOpt } from '@genshin-optimizer/gi/db'
+import type { KqmPlayed, KqmReplayInput } from './kqmPlayed'
 import type { TeamOptMember } from './members'
+import { rotationPace } from './rotationPace'
 import { tabStartsWithoutEnergy } from './teamEnemy'
 import { writtenEnergy } from './writtenEnergy'
-import type { KqmPlayed, KqmReplayInput } from './writtenRotation'
-import {
-  simTeamOf,
-  simulateWritten,
-  simulateWrittenWithPlay,
-  teamBurstEvery,
-} from './writtenRotation'
+import { simulateWrittenWithPlay } from './writtenPlay'
+import { simTeamOf, simulateWritten, teamBurstEvery } from './writtenRotation'
 
 /**
  * Team optimize's own play of a written rotation with given builds, as "Use this rotation" plays
@@ -56,7 +57,15 @@ export function writtenTeamReplay({
   | ((
       input: Pick<
         KqmReplayInput,
-        'gear' | 'overrides' | 'calculate' | 'onPlay' | 'burstEvery'
+        | 'gear'
+        | 'overrides'
+        | 'calculate'
+        | 'onPlay'
+        | 'recordMeters'
+        | 'burstEvery'
+        | 'samples'
+        | 'wantsEnergy'
+        | 'critContexts'
       > & {
         constellations?: Partial<Record<CharacterKey, number>>
       }
@@ -71,17 +80,23 @@ export function writtenTeamReplay({
     calculate,
     constellations,
     onPlay,
+    recordMeters = !!onPlay,
     burstEvery = savedBurstEvery,
+    samples,
+    wantsEnergy,
+    critContexts,
   }) => {
     const teamConstellations = constellations
       ? { ...own.constellations, ...constellations }
       : own.constellations
+    const worn = WornGear.of(gear)
     const playArgs = {
       text,
       opener,
       timing,
       frameData,
       team: { ...own, constellations: teamConstellations, gear },
+      worn,
       names,
       members,
       database,
@@ -91,10 +106,14 @@ export function writtenTeamReplay({
       calculation: overrides,
       calculate,
       burstEvery,
+      recordMeters,
+      samples,
+      critContexts,
     }
-    const { played, play } = includeEnergy
+    const whole: ReturnType<typeof simulateWrittenWithPlay> = includeEnergy
       ? simulateWrittenWithPlay(playArgs)
-      : { played: simulateWritten(playArgs), play: undefined }
+      : { played: simulateWritten(playArgs) }
+    const { played } = whole
     if (!played?.sim || !played.attacks)
       throw new Error(
         'The written rotation has no actions to play. Check the rotation text.'
@@ -109,44 +128,50 @@ export function writtenTeamReplay({
       attacks[k] = sim.unsupported.includes(k)
         ? (teamOpt.attacks[k] ?? [])
         : (played.attacks[k] ?? [])
-    const stalls = Object.entries(sim.stalls ?? {})
-      .map(([label, frames]) => ({ label, seconds: frames / 60 / rotations }))
-      .filter((s) => s.seconds >= 0.3)
-      .sort((a, b) => b.seconds - a.seconds)
-    const energyPlay =
-      includeEnergy &&
-      own.members.some((key) => isSacrificialWeapon(gear[key]?.weapon))
-        ? simulateWrittenWithPlay({
-            ...playArgs,
-            sacrificial: false,
-            timelineOnly: true,
-          })
-        : undefined
-    const energySim =
-      energyPlay?.played?.counted?.sim ?? energyPlay?.played?.sim
+    const stalls = rotationWaits(sim, rotations).filter((s) => s.seconds >= 0.3)
     const exactTime = sim.frames / 60 / rotations
     const field = fieldFrames(sim, own.members)
-    return {
+    const pace = rotationPace(sim, rotations, own.members)
+    const result = {
       attacks,
       rotationTime: Math.round(exactTime * 10) / 10,
       exactTime,
+      ...(pace && { pace }),
       stalls,
+      samples: sim.samples
+        ? 1 / sim.samples.reduce((sum, s) => sum + s.probability ** 2, 0)
+        : 1,
       fieldTime: Object.fromEntries(
         own.members.map((k) => [k, (field.get(k) ?? 0) / 60 / rotations])
       ),
-      ...(includeEnergy && {
-        energy: writtenEnergy(
-          energySim ?? sim,
-          rotations,
-          playArgs,
-          played.fromStart === undefined,
-          tabStartsWithoutEnergy(database, teamId),
-          energyPlay ? energyPlay.play : play
-        ),
-        ...(energySim && {
-          energyRotationTime:
-            Math.round((energySim.frames / 60 / rotations) * 10) / 10,
-        }),
+      gearAnswers: worn.answers,
+    }
+    if (!includeEnergy || (wantsEnergy && !wantsEnergy(result))) return result
+    const energyPlay = own.members.some((key) =>
+      isSacrificialWeapon(gear[key]?.weapon)
+    )
+      ? simulateWrittenWithPlay({
+          ...playArgs,
+          sacrificial: false,
+          timelineOnly: true,
+        })
+      : undefined
+    const energySim =
+      energyPlay?.played?.counted?.sim ?? energyPlay?.played?.sim
+    return {
+      ...result,
+      energy: writtenEnergy(
+        energySim ?? sim,
+        rotations,
+        playArgs,
+        played.fromStart === undefined,
+        tabStartsWithoutEnergy(database, teamId),
+        (energyPlay ?? whole).play,
+        (energyPlay ?? whole).opening
+      ),
+      ...(energySim && {
+        energyRotationTime:
+          Math.round((energySim.frames / 60 / rotations) * 10) / 10,
       }),
     }
   }

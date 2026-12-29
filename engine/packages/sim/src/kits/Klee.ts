@@ -3,40 +3,35 @@ import type { SimContext, SimHit } from '../types'
 import { defineKit } from '../types'
 import {
   critChance,
+  enemyHitlag,
   flatEnergy,
   KQMSIM,
+  layered,
   type NormalHit,
   normalString,
+  rotationBuffsOf,
   templateJump,
 } from './common'
 
 /* Adapted from KQM-git/kqmsim (AGPLv3), commit 7bdf45f, internal/characters/klee. */
 
-/**
- * A normal hit, with its swap cancel (normalString gives skill, burst, dash and jump the same
- * one as toAbil)
- */
-interface KleeNormal extends NormalHit {
-  swap: number
-}
-
 /** Hits include the 10-frame travel of the damage */
-const kleeNormals: KleeNormal[] = [
+const kleeNormals: NormalHit[] = [
   {
     hitmarks: [25],
     toNormal: 23,
     toCharged: 23,
     toAbil: 6,
+    into: { swap: 15 },
     frames: 34,
-    swap: 15,
   },
   {
     hitmarks: [31],
     toNormal: 27,
     toCharged: 25,
     toAbil: 2,
+    into: { swap: 21 },
     frames: 41,
-    swap: 21,
   },
   {
     hitmarks: [44],
@@ -44,20 +39,19 @@ const kleeNormals: KleeNormal[] = [
     toCharged: 47,
     toAbil: 34,
     frames: 72,
-    swap: 34,
   },
 ]
 
-/** Native applies hitmark lag to every normal, but cancel lag only to N1. */
-const kleeNormalsLag: KleeNormal[] = kleeNormals.map((hit, i) => ({
+/** The first normal after a skill, burst or dash: its hit 9 frames later, and N1's cancels */
+const kleeNormalsLag: NormalHit[] = kleeNormals.map((hit, i) => ({
   ...hit,
   hitmarks: hit.hitmarks.map((t) => t + 9),
   ...(i === 0
     ? {
         toNormal: hit.toNormal + 9,
         toCharged: hit.toCharged + 9,
+        into: { swap: 24 },
         frames: hit.frames + 9,
-        swap: hit.swap + 9,
       }
     : {}),
 }))
@@ -77,6 +71,8 @@ interface KleeState {
   c1Chance: number
   /** A4's Energy ICD (0.6 s, Klee's clock) */
   a4Ready: number
+  /** Throws the last Normal Attack's bomb, if it is still in her hand */
+  release?: (ctx: SimContext) => void
 }
 
 /** Hexerei: Secret Rite (2 Hexerei members) */
@@ -105,6 +101,7 @@ function c1(ctx: SimContext, s: KleeState, delay: number) {
     snapshotDelay: 0,
     label: "Sparks'n'Splash (C1)",
   })
+  enemyHitlag(ctx, delay)
   ctx.buff('Klee', ['Klee', 'lockC1'], 'on', 0, 720)
 }
 
@@ -119,6 +116,7 @@ function c4(ctx: SimContext) {
     durability: 50,
     label: 'Sparkly Explosion (C4)',
   })
+  enemyHitlag(ctx, 0)
 }
 
 function sparkCount(ctx: SimContext, s: KleeState) {
@@ -162,6 +160,7 @@ function wave(
     label: "Sparks'n'Splash",
     statSnapshots: capturedStats(t, onField),
   })
+  enemyHitlag(c, delay)
 }
 
 /** Snapshot the charge at the native capture frame, before its projectile travels. */
@@ -237,6 +236,7 @@ export const kit = defineKit({
   element: 'pyro',
   source: `${KQMSIM}/klee`,
   charges: () => ({ skill: 2 }),
+  simOnlyBuffs: rotationBuffsOf('Klee', { lockBadge: 0 }),
   init: (): KleeState => ({
     badges: {},
     normalCounter: 0,
@@ -267,14 +267,19 @@ export const kit = defineKit({
       return
     s.badges[hit.tag] = frame + 1200
   },
+  staminaCost: (ctx, s: KleeState, action) =>
+    action.kind === 'charged' && sparkCount(ctx, s) > 0 ? 0 : undefined,
   act(ctx, s: KleeState, action, previous) {
+    // (a skill, burst, dash or jump before a Normal Attack's release throws its bomb at once)
+    if (['skill', 'burst', 'dash', 'jump'].includes(action.kind))
+      s.release?.(ctx)
+    s.release = undefined
     switch (action.kind) {
       case 'normal': {
         const lag =
           previous?.kind === 'skill' ||
           previous?.kind === 'dash' ||
           previous?.kind === 'burst'
-        const hits = lag ? kleeNormalsLag : kleeNormals
         const n = Math.max(1, action.count ?? 1)
         const keepCombo =
           ctx.members.filter((k) => HEXEREI_CHARACTERS.includes(k)).length >=
@@ -282,47 +287,54 @@ export const kit = defineKit({
         if (previous?.kind !== 'normal' && !keepCombo) s.normalCounter = 0
         const first = s.normalCounter
         const r = normalString(
-          hits,
+          kleeNormals,
           n,
           (i, d) => {
-            ctx.hit(d, {
-              path: ['normal', `${i}`],
-              tag: 'normal',
-              element: 'pyro',
-              applies: true,
-              blunt: true,
-              poiseDamage: i === 2 ? 130 : 65,
-              icd: 'KleeFireDamage',
-              label: `N${i + 1}`,
-            })
-            // C1's roll when the attack is released (its hit lands with the normal's)
-            ctx.at(d - 10, (c) => c1(c, s, 10))
-            // The coordinated CA (Secret Rite) checks for a Spark at the normal's start and
-            // snapshots/consumes it 30 frames later. It does not occupy an action. N3 always;
-            // at C6 also N1 / N2 with a 40% chance.
-            if (secretRite(ctx))
-              ctx.at(d - hits[i].hitmarks[0], (c) => {
-                if (!sparkCount(c, s)) return
-                if (
-                  i !== 2 &&
-                  !(c.constellation('Klee') >= 6 && c.random() < 0.4)
-                )
-                  return
-                c.at(30, (c2) => chargeHit(c2, s, 10, true))
-                c1(c, s, 20)
+            let thrown = false
+            s.release = (c) => {
+              if (thrown) return
+              thrown = true
+              c.hit(10, {
+                path: ['normal', `${i}`],
+                tag: 'normal',
+                element: 'pyro',
+                applies: true,
+                blunt: true,
+                poiseDamage: i === 2 ? 130 : 65,
+                icd: 'KleeFireDamage',
+                label: `N${i + 1}`,
               })
+              // C1's roll when the attack is released (its hit lands with the normal's)
+              c1(c, s, 10)
+            }
+            ctx.at(d - 10, s.release)
           },
-          {
-            ...ctx,
+          layered(ctx, {
             normalSequence(length, count) {
+              // (she counts her string herself; its length is told all the same)
+              ctx.normalSequence(length, 0)
               s.normalCounter = (first + count) % length
               return first
             },
-          }
+          }),
+          // (only the first press has the lag)
+          (hit, i, step) => (lag && !step ? kleeNormalsLag[i] : hit)
         )
-        const last = hits[(first + n - 1) % hits.length]
-        const start = r.frames - last.frames
-        r.framesInto = { ...r.framesInto, swap: start + last.swap }
+        // The coordinated CA (Secret Rite) checks for a Spark at the normal's start and
+        // snapshots/consumes it 30 frames later. It does not occupy an action. N3 always; at C6
+        // also N1 / N2 with a 40% chance.
+        if (secretRite(ctx))
+          for (const { offset, index } of r.normalStarts!)
+            ctx.at(offset, (c) => {
+              if (!sparkCount(c, s)) return
+              if (
+                index !== 2 &&
+                !(c.constellation('Klee') >= 6 && c.random() < 0.4)
+              )
+                return
+              c.at(30, (c2) => chargeHit(c2, s, 10, true))
+              c1(c, s, 20)
+            })
         return r
       }
       case 'charged': {
@@ -332,6 +344,7 @@ export const kit = defineKit({
           (previous?.kind === 'normal' && [1, 2].includes(s.normalCounter))
             ? 14
             : 0
+        ctx.frameTrace?.windups.push({ at: 0, frames: -windup })
         ctx.at(61 - windup, (c) => chargeHit(c, s, 25, false))
         c1(ctx, s, 86 - windup)
         return {
@@ -353,6 +366,8 @@ export const kit = defineKit({
         // sheet's dmgFormulas, so they are only added with that param), and 2 mines at frame 240
         ctx.hit(71, {
           path: ['skill', 'jumptyDumptyDmg'],
+          blunt: true,
+          poiseDamage: 40,
           tag: 'skill',
           element: 'pyro',
           applies: true,
@@ -360,7 +375,7 @@ export const kit = defineKit({
           label: 'Jumpy Dumpty (Bounce)',
           statSnapshots: capturedStats(ctx.now, ctx.onField),
         })
-        for (let m = 0; m < 2; m++)
+        for (let m = 0; m < 2; m++) {
           ctx.hit(240, {
             path: ['skill', 'mineDmg'],
             tag: 'skill',
@@ -370,12 +385,18 @@ export const kit = defineKit({
             label: 'Explosive Mine',
             statSnapshots: capturedStats(ctx.now, ctx.onField),
           })
+          enemyHitlag(ctx, 240)
+        }
         ctx.at(33, (c) => c1(c, s, 71 - 33))
         // C2: a mine hit reduces the enemy's DEF by 23.3% for 10 s; Hexerei (assumed, gcsim's
         // default): the bounce's hit too
         if (ctx.constellation('Klee') >= 2) {
-          ctx.buff('Klee', ['Klee', 'ExplosiveFrags'], 'on', 71, 10 * 60)
-          ctx.buff('Klee', ['Klee', 'ExplosiveFrags'], 'on', 240, 10 * 60)
+          ctx.buff('Klee', ['Klee', 'ExplosiveFrags'], 'on', 71, 10 * 60, {
+            hitlag: 'enemy',
+          })
+          ctx.buff('Klee', ['Klee', 'ExplosiveFrags'], 'on', 240, 10 * 60, {
+            hitlag: 'enemy',
+          })
         }
         return {
           cooldown: { key: 'skill', frames: 1200, delay: 33 },
@@ -411,7 +432,9 @@ export const kit = defineKit({
         // C6: the team's Pyro DMG +10% for 25 s (Klee's own +50% with Secret Rite, by the sheet),
         // and 3 Energy to the others every 3 s while it lasts
         if (ctx.constellation('Klee') >= 6) {
-          ctx.buff('Klee', ['Klee', 'BlazingDelight'], 'on', 0, 25 * 60)
+          ctx.buff('Klee', ['Klee', 'BlazingDelight'], 'on', 0, 25 * 60, {
+            hitlag: 'recipient',
+          })
           const end = s.burstEnd
           for (const at of [326, 506, 686])
             ctx.at(at, (c2) => {
@@ -437,6 +460,7 @@ export const kit = defineKit({
             dash: 103,
             jump: 104,
             swap: 101,
+            walk: 102,
           },
         }
       }

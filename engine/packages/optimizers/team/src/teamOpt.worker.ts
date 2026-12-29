@@ -1,20 +1,38 @@
 import { SandboxStorage } from '@genshin-optimizer/common/database'
+import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import { ArtCharDatabase } from '@genshin-optimizer/gi/db'
 import { prewarmSolver, setGpuPageVisible } from '@genshin-optimizer/gi/solver'
-import type { TeamOptWorkerMessage, TeamOptWorkerReply } from './runClient'
+import { createPickHost } from './pickWorker'
+import { postedFailure } from './postedFailure'
+import {
+  optionsReply,
+  progressReports,
+  type TeamOptWorkerMessage,
+  type TeamOptWorkerReply,
+} from './runClient'
 import { initStatus } from './runSolver'
 import { runTeamOpt } from './runTeam'
 import type { SolveMemoEntry } from './solveMemo'
-import { TeamOptRequirementsUnmet, TeamOptSetRulesUnmet } from './solveTypes'
 
 const post = (reply: TeamOptWorkerReply) => self.postMessage(reply)
+const picks = createPickHost(post)
 
 self.onmessage = async ({ data }: MessageEvent<TeamOptWorkerMessage>) => {
-  if ('type' in data && data.type === 'visibility') {
-    setGpuPageVisible(data.visible)
-    return
+  if ('type' in data) {
+    if (data.type === 'visibility') return setGpuPageVisible(data.visible)
+    if (data.type === 'openSession') {
+      setGpuPageVisible(data.job.visible)
+      if (typeof Worker === 'undefined')
+        return post({
+          type: 'unavailable',
+          message: 'Nested workers unavailable',
+        })
+      post({ type: 'ready' })
+    }
+    return picks.handle(data)
   }
-  const req = data as Exclude<TeamOptWorkerMessage, { type: 'visibility' }>
+  const req = data
+  picks.close()
   if (req.visible !== undefined) setGpuPageVisible(req.visible)
   try {
     if (!req.refreshFrom) {
@@ -30,39 +48,43 @@ self.onmessage = async ({ data }: MessageEvent<TeamOptWorkerMessage>) => {
     return
   }
   const status = initStatus()
-  const timer = setInterval(() => post({ type: 'progress', status }), 300)
+  const progress = progressReports(status, post)
   try {
     post({ type: 'ready' })
-    const { dbIndex, entries, visible: _v, ...job } = req
+    const { dbIndex, entries, visible: _v, useSavedAttacks, ...job } = req
     const database = new ArtCharDatabase(dbIndex, new SandboxStorage(entries))
     let solveMemo: SolveMemoEntry[] | undefined
+    if (useSavedAttacks) {
+      const saved = database.teams.get(job.teamId)?.teamOpt
+      if (!saved) throw new Error('Missing saved rotation in the team snapshot')
+      job.teamOpt = { ...job.teamOpt, attacks: saved.attacks }
+    }
+    let sent = 0
+    const setsSent = new Set<CharacterKey>()
     await runTeamOpt(database, job, status, {
+      onStep: progress.atStep,
       onResult: (result) => {
-        clearInterval(timer)
+        progress.stop()
         post({ type: 'result', result })
       },
       onOptions: (characterKey, options) =>
-        post({ type: 'options', characterKey, options }),
-      onSetOptions: (characterKey, options) =>
-        post({ type: 'setOptions', characterKey, options }),
-      onGearComparisons: (comparisons) =>
-        post({ type: 'gearComparisons', comparisons }),
+        post(optionsReply(characterKey, options, setsSent)),
+      onSetOptions: (characterKey, options) => {
+        setsSent.add(characterKey)
+        post({ type: 'setOptions', characterKey, options })
+      },
+      onGearComparisons: (comparisons) => {
+        post({ type: 'gearComparisons', comparisons: comparisons.slice(sent) })
+        sent = comparisons.length
+      },
       onSolveMemo: (kept) => {
         solveMemo = kept
       },
     })
     post({ type: 'done', solveMemo })
   } catch (error) {
-    if (error instanceof TeamOptRequirementsUnmet)
-      post({ type: 'requirements', shortfalls: error.shortfalls })
-    else if (error instanceof TeamOptSetRulesUnmet)
-      post({ type: 'sets', characterKeys: error.characterKeys })
-    else
-      post({
-        type: 'error',
-        message: error instanceof Error ? error.message : String(error),
-      })
+    post(postedFailure(error))
   } finally {
-    clearInterval(timer)
+    progress.stop()
   }
 }

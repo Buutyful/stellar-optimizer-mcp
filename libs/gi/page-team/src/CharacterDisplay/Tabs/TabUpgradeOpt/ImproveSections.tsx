@@ -1,12 +1,11 @@
 import { iconInlineProps } from '@genshin-optimizer/common/svgicons'
 import {
-  CardThemed,
   ImgIcon,
   SolidToggleButtonGroup,
   SqBadge,
 } from '@genshin-optimizer/common/ui'
 import type { Unit } from '@genshin-optimizer/common/util'
-import { valueString } from '@genshin-optimizer/common/util'
+import { figureText } from '@genshin-optimizer/common/util'
 import { artifactDefIcon } from '@genshin-optimizer/gi/assets'
 import type {
   ArtifactSetKey,
@@ -17,6 +16,10 @@ import {
   allArtifactSlotKeys,
   allSubstatKeys,
 } from '@genshin-optimizer/gi/consts'
+import {
+  teamRotationScope,
+  teamRotationTargets,
+} from '@genshin-optimizer/gi/db'
 import { TeamCharacterContext, useDatabase } from '@genshin-optimizer/gi/db-ui'
 import { SlotIcon, StatIcon } from '@genshin-optimizer/gi/svgicons'
 import { giCtaSx } from '@genshin-optimizer/gi/theme'
@@ -29,7 +32,10 @@ import {
   RangeFilterRow,
   ReactionToggle,
   resolveInfo,
+  showUndoToast,
+  statLabel,
 } from '@genshin-optimizer/gi/ui'
+import { countUse } from '@genshin-optimizer/gi/usage'
 import type { Info } from '@genshin-optimizer/gi/wr'
 import ScienceIcon from '@mui/icons-material/Science'
 import TuneIcon from '@mui/icons-material/Tune'
@@ -39,7 +45,6 @@ import {
   Badge,
   Box,
   Button,
-  CardContent,
   ToggleButton,
   Typography,
 } from '@mui/material'
@@ -47,12 +52,19 @@ import type { ReactNode } from 'react'
 import { useCallback, useContext } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { Link as RouterLink, useNavigate } from 'react-router-dom'
+import { uniqueName } from '../../../buildNames'
+import { numSx, Panel, tokens } from '../../../TeamOptimize/ui'
+import { useRotationTarget } from '../../RotationTarget'
 import OptimizationTargetSelector from '../TabOptimize/Components/OptimizationTargetSelector'
 import {
   countOf,
   SettingsCard,
   SwitchRow,
 } from '../TabOptimize/Components/SettingsCard'
+import {
+  AdviceButton,
+  TeamOptimizeAdviceLine,
+} from '../TabOptimize/Components/TeamOptimizeAdvice'
 import { tcRollCapacity, tcRollsUsed } from '../TabTheorycraft/tcRolls'
 
 /**
@@ -67,15 +79,15 @@ export function ImproveToolbar({
   setTarget: (target: string[]) => void
 }) {
   return (
-    <CardThemed bgt="light">
-      <CardContent
+    <Panel sx={{ p: { xs: 0, sm: 0 }, overflow: 'hidden' }}>
+      <ForTheTeam optimizationTarget={optimizationTarget} />
+      <Box
         sx={{
           display: 'flex',
           flexWrap: 'wrap',
           alignItems: 'center',
           gap: 1,
-          py: 1,
-          '&:last-child': { pb: 1 },
+          p: tokens.pad,
         }}
       >
         <Box sx={{ flex: '1 1 320px', minWidth: 0, display: 'flex' }}>
@@ -88,14 +100,94 @@ export function ImproveToolbar({
             }}
             targetSelectorModalProps={{
               excludeSections: ['character', 'bonusStats', 'teamBuff'],
+              rotationTargets: true,
             }}
           />
         </Box>
         <HitModeToggle size="small" />
         <ReactionToggle size="small" />
         <TheorycraftButton />
-      </CardContent>
-    </CardThemed>
+      </Box>
+    </Panel>
+  )
+}
+
+/** Another target than the team's rotation, where it has one: the page can count all of it instead */
+function ForTheTeam({ optimizationTarget }: { optimizationTarget?: string[] }) {
+  const { t } = useTranslation('page_character_optimize')
+  const database = useDatabase()
+  const {
+    teamChar: { optConfigId },
+  } = useContext(TeamCharacterContext)
+  const rotation = useRotationTarget()
+  if (!rotation?.hasRotation || teamRotationScope(optimizationTarget))
+    return null
+  const setTarget = (optimizationTarget: string[] | undefined) =>
+    database.optConfigs.set(optConfigId, { optimizationTarget })
+  return (
+    <TeamOptimizeAdviceLine
+      more={t(
+        'improve.forTeamMore',
+        'Team DPS counts every hit of the rotation, with each buff on time.'
+      )}
+      action={
+        <AdviceButton
+          onClick={() => {
+            setTarget([...teamRotationTargets.team])
+            showUndoToast({
+              message: t(
+                'improve.forTeamDone',
+                'Team DPS is now the optimization target'
+              ),
+              undo: () => setTarget(optimizationTarget),
+            })
+          }}
+        >
+          {t('improve.forTeamUse', 'Use Team DPS')}
+        </AdviceButton>
+      }
+    >
+      {t('improve.forTeam', 'Improve for your team')}
+    </TeamOptimizeAdviceLine>
+  )
+}
+
+/** Gives a new theorycraft build a name of its own, switches to it and opens the Theorycraft tab */
+export function useOpenTheorycraft() {
+  const database = useDatabase()
+  const navigate = useNavigate()
+  const {
+    teamId,
+    teamCharId,
+    teamChar: { key: characterKey },
+  } = useContext(TeamCharacterContext)
+  return useCallback(
+    (buildTcId: string | undefined, name: string) => {
+      const buildTc = buildTcId && database.buildTcs.get(buildTcId)
+      if (!buildTcId || !buildTc) return
+      countUse('theorycraft')
+      const others = database.buildTcs
+        .entriesForCharacter(characterKey)
+        .flatMap(([id, build]) => (id === buildTcId ? [] : build.name))
+      database.buildTcs.set(buildTcId, {
+        name: uniqueName(others, name),
+        // the copy's substats already hold most rolls: only what is left can be distributed
+        optimization: {
+          ...buildTc.optimization,
+          distributedSubstats: Math.max(
+            0,
+            Math.round(tcRollCapacity(buildTc) - tcRollsUsed(buildTc))
+          ),
+        },
+      })
+      database.teams.setLoadoutDatum(teamId, teamCharId, {
+        buildType: 'tc',
+        buildTcId,
+      })
+      // the Theorycraft tab is the member's first tab
+      navigate(`/teams/${teamId}/${characterKey}`)
+    },
+    [database, navigate, teamId, teamCharId, characterKey]
   )
 }
 
@@ -107,49 +199,31 @@ export function ImproveToolbar({
 export function useTheorycraftThisBuild() {
   const { t } = useTranslation('build')
   const database = useDatabase()
-  const navigate = useNavigate()
+  const open = useOpenTheorycraft()
   const {
-    teamId,
     teamCharId,
     teamChar: { key: characterKey },
     loadoutDatum,
   } = useContext(TeamCharacterContext)
-  return useCallback(() => {
-    const buildTcId =
-      loadoutDatum.buildType === 'tc'
-        ? database.buildTcs.duplicate(loadoutDatum.buildTcId)
-        : database.buildTcs.newFromBuild(
-            characterKey,
-            database.teams.getLoadoutWeapon(loadoutDatum),
-            Object.values(database.teams.getLoadoutArtifacts(loadoutDatum)),
-            teamCharId
-          )
-    if (!buildTcId) return
-    const buildTc = database.buildTcs.get(buildTcId)
-    const name = database.teams.getActiveBuildName(loadoutDatum)
-    database.buildTcs.set(buildTcId, {
-      // the copy's substats already hold most rolls: only what is left can be distributed
-      ...(buildTc && {
-        optimization: {
-          ...buildTc.optimization,
-          distributedSubstats: Math.max(
-            0,
-            Math.round(tcRollCapacity(buildTc) - tcRollsUsed(buildTc))
-          ),
-        },
-      }),
-      name:
+  return useCallback(
+    () =>
+      open(
+        loadoutDatum.buildType === 'tc'
+          ? database.buildTcs.duplicate(loadoutDatum.buildTcId)
+          : database.buildTcs.newFromBuild(
+              characterKey,
+              database.teams.getLoadoutWeapon(loadoutDatum),
+              Object.values(database.teams.getLoadoutArtifacts(loadoutDatum)),
+              teamCharId
+            ),
         loadoutDatum.buildType === 'equipped'
           ? t('buildEqCard.copy.nameTc')
-          : t('buildRealCard.copy.nameTc', { name }),
-    })
-    database.teams.setLoadoutDatum(teamId, teamCharId, {
-      buildType: 'tc',
-      buildTcId,
-    })
-    // the Theorycraft tab is the member's first tab
-    navigate(`/teams/${teamId}/${characterKey}`)
-  }, [t, database, navigate, teamId, teamCharId, characterKey, loadoutDatum])
+          : t('buildRealCard.copy.nameTc', {
+              name: database.teams.getActiveBuildName(loadoutDatum),
+            })
+      ),
+    [t, database, open, teamCharId, characterKey, loadoutDatum]
+  )
 }
 
 export function TheorycraftButton() {
@@ -239,7 +313,7 @@ export function UpgradeSearchCard({
         setBoth={setLevel}
       />
       <ArtifactSlotToggle
-        quiet
+        fullWidth
         value={slotKeys}
         totals={slotTotal}
         onChange={setSlotKeys}
@@ -301,7 +375,6 @@ export function CraftingCard({
   defineFallbackSlots: ArtifactSlotKey[]
 }) {
   const { t } = useTranslation('page_character_optimize')
-  const { t: tk } = useTranslation('statKey_gen')
   const database = useDatabase()
   const set = (
     data: Partial<{
@@ -311,8 +384,6 @@ export function CraftingCard({
       upOptDefineSubstats: SubstatKey[]
     }>
   ) => database.optConfigs.set(optConfigId, data)
-  const substatLabel = (key: string) =>
-    `${tk(key)}${['atk_', 'def_', 'hp_'].includes(key) ? '%' : ''}`
   return (
     <SettingsCard
       title={t('improve.crafting', 'Reshape & Define')}
@@ -333,7 +404,7 @@ export function CraftingCard({
         )}
         checked={upOptReshape}
         onChange={() => set({ upOptReshape: !upOptReshape })}
-        extra={<SqBadge color="info">{reshapeCandidateCount}</SqBadge>}
+        extra={<Count>{reshapeCandidateCount}</Count>}
       />
       {upOptReshape && (
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, pl: 5.5 }}>
@@ -370,7 +441,7 @@ export function CraftingCard({
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, pl: 5.5 }}>
           <Typography variant="body2" color="text.secondary">
             {t('upOptDefine.substats')}{' '}
-            <SqBadge color="info">{upOptDefineSubstats.length}</SqBadge>
+            <Count>{upOptDefineSubstats.length}</Count>
           </Typography>
           <SolidToggleButtonGroup
             quiet
@@ -383,19 +454,18 @@ export function CraftingCard({
             {allSubstatKeys.map((key) => (
               <ToggleButton key={key} value={key}>
                 <StatIcon statKey={key} iconProps={iconInlineProps} />
-                {substatLabel(key)}
+                {statLabel(key)}
               </ToggleButton>
             ))}
           </SolidToggleButtonGroup>
           <Typography variant="body2" color="text.secondary">
-            {t('upOptDefine.sets')}{' '}
-            <SqBadge color="info">{defineSets.length}</SqBadge>
+            {t('upOptDefine.sets')} <Count>{defineSets.length}</Count>
           </Typography>
           {defineSets.length ? (
             <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5 }}>
               {defineSets.map(({ setKey, slotKeys, arbitrary }) => (
                 <ArtifactSetTooltip key={setKey} setKey={setKey}>
-                  <SqBadge color={arbitrary ? 'warning' : 'primary'}>
+                  <SqBadge color={arbitrary ? 'warning' : undefined}>
                     <Typography variant="body2" component="span">
                       <ImgIcon size={1.5} src={artifactDefIcon(setKey)} />{' '}
                       <ArtifactSetName setKey={setKey} />
@@ -584,10 +654,10 @@ export function NoUpgradesAlert({
         return (
           // biome-ignore lint/suspicious/noArrayIndexKey: a fixed list, rebuilt with the calculation
           <Typography key={i} variant="body2">
-            {name}: <strong>{valueString(current, u)}</strong>{' '}
+            {name}: <strong>{figureText(current, u)}</strong>{' '}
             {t('improve.unmetNeeds', {
               defaultValue: '(needs {{min}})',
-              min: valueString(minimum, u),
+              min: figureText(minimum, u),
             })}
           </Typography>
         )
@@ -599,5 +669,16 @@ export function NoUpgradesAlert({
         )}
       </Typography>
     </Alert>
+  )
+}
+
+function Count({ children }: { children: number }) {
+  return (
+    <Box
+      component="span"
+      sx={{ color: 'text.primary', fontWeight: 600, ...numSx }}
+    >
+      {children}
+    </Box>
   )
 }

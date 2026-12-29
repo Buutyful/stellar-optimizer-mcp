@@ -2,10 +2,19 @@ import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import { getCharEle } from '@genshin-optimizer/gi/stats'
 import { giTokens } from '@genshin-optimizer/gi/theme'
 import { alpha, Box, type Theme, useTheme } from '@mui/material'
+import { useState } from 'react'
 import { MemberAvatar } from './MemberAvatar'
 import { DrawnCheck, ease, reducedMotion } from './motion'
 
-export type RunMemberState = 'pending' | 'current' | 'done' | 'off'
+/** `found`: has a build, and may still get a better one */
+export type RunMemberState = 'pending' | 'current' | 'found' | 'done' | 'off'
+
+export interface RunMemberView {
+  characterKey: CharacterKey
+  state: RunMemberState
+  /** Its turn, whatever its state (a `current` one always is) */
+  turn?: boolean
+}
 
 /** A member's element's colour */
 export function elementColor(theme: Theme, characterKey: CharacterKey) {
@@ -20,26 +29,61 @@ export function useElementColor(characterKey: CharacterKey | undefined) {
   return characterKey ? elementColor(theme, characterKey) : giTokens.parchment
 }
 
+const GLOW_SHAPE =
+  'radial-gradient(90% 160% at 0% 50%, #000, rgba(0, 0, 0, 0) 60%)'
+
 /**
- * The members of a run in progress: the one being searched rides a turning ring of its element's
- * colour, the ones done get a check, the others wait dimmed
+ * The searched member's colour, glowing in from the bar's edge as the last one's goes out (their
+ * opacity alone: a colour that changes would be drawn on every frame of a run)
+ */
+export function RunGlow({ color }: { color: string }) {
+  const [glow, setGlow] = useState<{ color: string; last?: string }>({ color })
+  if (glow.color !== color) setGlow({ color, last: glow.color })
+  return (
+    <>
+      {[glow.last, color].map(
+        (tone, i) =>
+          tone && (
+            <Box
+              key={`${tone}${i}`}
+              aria-hidden
+              sx={{
+                position: 'absolute',
+                inset: 0,
+                zIndex: -1,
+                pointerEvents: 'none',
+                WebkitMask: GLOW_SHAPE,
+                mask: GLOW_SHAPE,
+                bgcolor: alpha(tone, 0.13),
+                '@keyframes runGlowIn': { from: { opacity: 0 } },
+                '@keyframes runGlowOut': { to: { opacity: 0 } },
+                animation: `${i ? 'runGlowIn' : 'runGlowOut'} .6s ease both`,
+                [reducedMotion]: i
+                  ? { animation: 'none' }
+                  : { display: 'none' },
+              }}
+            />
+          )
+      )}
+    </>
+  )
+}
+
+/**
+ * The members of a run: the one being searched rides a turning ring of its element's colour, the
+ * ones done get a check, those without a build yet wait dimmed
  */
 export function RunMembers({
   members,
   size = 26,
 }: {
-  members: { characterKey: CharacterKey; state: RunMemberState }[]
+  members: RunMemberView[]
   size?: number
 }) {
   return (
     <Box sx={{ display: 'flex', gap: 0.75, flexShrink: 0 }} aria-hidden>
-      {members.map(({ characterKey, state }) => (
-        <RunMember
-          key={characterKey}
-          characterKey={characterKey}
-          state={state}
-          size={size}
-        />
+      {members.map((member) => (
+        <RunMember key={member.characterKey} {...member} size={size} />
       ))}
     </Box>
   )
@@ -48,14 +92,11 @@ export function RunMembers({
 function RunMember({
   characterKey,
   state,
+  turn,
   size,
-}: {
-  characterKey: CharacterKey
-  state: RunMemberState
-  size: number
-}) {
+}: RunMemberView & { size: number }) {
   const color = useElementColor(characterKey)
-  const current = state === 'current'
+  const current = state === 'current' || !!turn
   return (
     <Box
       sx={{

@@ -1,0 +1,12 @@
+{
+  "name": "Gattalizzatore quantistico",
+  "description": "Questo Catalizzatore avanzato è intriso del misterioso potere della meccanica quantistica e ha l'aspetto di un gatto curioso, con occhi verdi luminosi, una coda che guizza di energia di Electro e, ogni tanto, una scintilla che scocca tra le orecchie.",
+  "passiveName": "Miaomento del miaone",
+  "passiveDescription": {
+    "0": "Aumenta la Ricarica di energia di un <cryo>18%</cryo>. Aumenta i DAN da attacco normale e caricato di un <cryo>6%</cryo> della maestria elementale. Innescando una <electro>reazione elementale legata a Electro</electro>, conferisce <cryo>10</cryo> di maestria elementale per 12 secondi. L'effetto è cumulabile fino a 5 volte, e la durata di ogni accumulo è indipendente.",
+    "1": "Aumenta la Ricarica di energia di un <cryo>22.5%</cryo>. Aumenta i DAN da attacco normale e caricato di un <cryo>7.5%</cryo> della maestria elementale. Innescando una <electro>reazione elementale legata a Electro</electro>, conferisce <cryo>12</cryo> di maestria elementale per 12 secondi. L'effetto è cumulabile fino a 5 volte, e la durata di ogni accumulo è indipendente.",
+    "2": "Aumenta la Ricarica di energia di un <cryo>27%</cryo>. Aumenta i DAN da attacco normale e caricato di un <cryo>9%</cryo> della maestria elementale. Innescando una <electro>reazione elementale legata a Electro</electro>, conferisce <cryo>14</cryo> di maestria elementale per 12 secondi. L'effetto è cumulabile fino a 5 volte, e la durata di ogni accumulo è indipendente.",
+    "3": "Aumenta la Ricarica di energia di un <cryo>31.5%</cryo>. Aumenta i DAN da attacco normale e caricato di un <cryo>10.5%</cryo> della maestria elementale. Innescando una <electro>reazione elementale legata a Electro</electro>, conferisce <cryo>16</cryo> di maestria elementale per 12 secondi. L'effetto è cumulabile fino a 5 volte, e la durata di ogni accumulo è indipendente.",
+    "4": "Aumenta la Ricarica di energia di un <cryo>36%</cryo>. Aumenta i DAN da attacco normale e caricato di un <cryo>12%</cryo> della maestria elementale. Innescando una <electro>reazione elementale legata a Electro</electro>, conferisce <cryo>18</cryo> di maestria elementale per 12 secondi. L'effetto è cumulabile fino a 5 volte, e la durata di ogni accumulo è indipendente."
+  }
+}

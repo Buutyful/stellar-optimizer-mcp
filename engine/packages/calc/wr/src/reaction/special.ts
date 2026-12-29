@@ -65,7 +65,10 @@ export function specialReactionDmgNode(
     sum(
       input.total.critDMG_,
       input.total[`${variant}_critDMG_`],
-      input.total[`${resist}_critDMG_`]
+      input.total[`${resist}_critDMG_`],
+      ...(variant === 'stellarswirl' && resist === 'anemo'
+        ? [input.total.stellarswirlAnemo_critDMG_]
+        : [])
     ),
     {
       ...input.total.critDMG_.info,
@@ -116,7 +119,8 @@ export function specialReactionDmgNode(
       ),
       sum(percent(1), input.total[`${variant}_specialDmg_`]),
       input.enemy.transDef,
-      input.enemy[`${resist}_resMulti_`]
+      input.enemy[`${resist}_resMulti_`],
+      input.enemy.dmgTakenMulti
     ),
     additional
   )

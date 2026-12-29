@@ -1,10 +1,58 @@
 {
+  "intro": "Il calcolatore <strong>definitivo</strong> per <3><i>Genshin Impact</i></3>: Stellar Optimizer tiene traccia del tuo inventario di manufatti, armi e personaggi, e ti aiuta a creare la build migliore per il tuo modo di giocare, con quello che hai.",
+  "quickLinksCard": {
+    "title": "Link rapidi",
+    "buttons": {
+      "tyGuide": {
+        "title": "Playlist di guide su YouTube",
+        "tooltip": "Impara a usare l'ottimizzatore"
+      },
+      "scanners": {
+        "title": "Scanner automatici",
+        "tooltip": "Programmi di terze parti che scansionano automaticamente i manufatti dal gioco"
+      },
+      "kqm": {
+        "title": "Keqing Mains",
+        "tooltip": "Community di theorycrafting e guide"
+      },
+      "devDiscord": {
+        "title": "Discord Genshin Dev",
+        "tooltip": "Community di sviluppatori di strumenti per Genshin"
+      },
+      "good": {
+        "title": "Documentazione GOOD",
+        "tooltip": "Documentazione di Genshin Open Object Descriptor"
+      },
+      "patchNotes": {
+        "title": "Note sulla versione",
+        "tooltip": "Tutte le note sulla versione"
+      }
+    }
+  },
   "inventoryCard": {
     "title": "Il tuo inventario",
-    "loadouts_one": "{{count}} loadout del personaggio",
+    "loadouts_one": "{{count}} loadout dei personaggi",
     "loadouts_other": "{{count}} loadout dei personaggi",
+    "loadouts_many": "{{count}} loadout dei personaggi",
+    "versions_one": "+ {{count}} variante",
+    "versions_other": "+ {{count}} varianti",
+    "versions_many": "+ {{count}} varianti",
     "recentTeams": "Squadre recenti",
     "allTeams": "Tutte le squadre"
+  },
+  "vidGuideCard": {
+    "title": "Videoguide"
+  },
+  "teamCard": {
+    "title": "Il team",
+    "jobTitle": {
+      "leadDev": "Sviluppatore capo",
+      "dev": "Sviluppatore",
+      "admin": "Admin",
+      "mod": "Moderatore",
+      "translator": "Responsabile delle traduzioni",
+      "TC": "Corrispondente TC"
+    }
   },
   "gettingStarted": {
     "title": "Prepara la tua prima build",
@@ -14,7 +62,7 @@
     "steps": {
       "characters": {
         "title": "Aggiungi i tuoi personaggi",
-        "description": "Importali dalla vetrina dei personaggi del tuo profilo di gioco con il tuo UID, insieme alle armi e ai manufatti che indossano. Oppure sceglili a mano.",
+        "description": "Importali dalla tua Galleria dei personaggi nel gioco con il tuo UID, insieme alle armi e ai manufatti che indossano. Oppure sceglili a mano.",
         "action": "Aggiungi a mano",
         "enka": "Importa da Enka"
       },
@@ -31,7 +79,7 @@
       },
       "optimize": {
         "title": "Ottimizza una build",
-        "description": "Scegli il danno da massimizzare e lascia che l'ottimizzatore cerchi tra i tuoi manufatti.",
+        "description": "Scegli i DAN da massimizzare e lascia che l'ottimizzatore cerchi tra i tuoi manufatti.",
         "action": "Apri l'ottimizzatore"
       }
     }
@@ -41,6 +89,10 @@
     "addCharacters": "Aggiungi personaggi",
     "createTeam": "Crea una squadra",
     "openTeams": "Apri le tue squadre",
-    "importData": "Importa dati"
+    "importData": "Importa dati",
+    "openTeam": "Apri squadra"
+  },
+  "recent": {
+    "edited": "Modificata {{ago}}"
   }
 }

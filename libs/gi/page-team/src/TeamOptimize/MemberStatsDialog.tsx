@@ -1,6 +1,7 @@
 import { clamp, getUnitStr } from '@genshin-optimizer/common/util'
 import type { TeamOptResult } from '@genshin-optimizer/engine/optimizers/team'
 import type { TeamOptMember } from '@genshin-optimizer/engine/team'
+import { memberCharacter } from '@genshin-optimizer/engine/team'
 import type {
   ArtifactSetKey,
   CharacterKey,
@@ -25,7 +26,7 @@ import {
   WeaponName,
 } from '@genshin-optimizer/gi/ui'
 import {
-  artDisplayValue,
+  artFigureText,
   getMainStatDisplayStr,
 } from '@genshin-optimizer/gi/util'
 import CloseIcon from '@mui/icons-material/Close'
@@ -58,17 +59,18 @@ import type { ResultDetailsData } from './ResultDetails'
 import { MemberDamagePanel, MemberDetails } from './ResultDetails'
 import { TcBuildGear } from './TcBuildGear'
 import {
-  capsLabelSx,
   focusSx,
   hairline,
   numSx,
   pieceCaptionSx,
   quickSx,
   Segmented,
+  smallLabelSx,
 } from './ui'
 import { WeaponThumb } from './WeaponThumb'
 
 type Tab = 'stats' | 'damage'
+type MemberAt = { level: number; constellation: number }
 
 /**
  * A member's stats and damage with the result, in a modal over the tiles: its art and figures at
@@ -90,6 +92,7 @@ export function MemberStatsDialog({
   onField,
   gear,
   buildOf,
+  characterOf,
   damage = true,
 }: {
   /** Whose stats are shown; none: closed */
@@ -109,6 +112,8 @@ export function MemberStatsDialog({
   gear?: MemberGear
   /** A member's build, as another tab has it (KQM's): instead of the result's pieces */
   buildOf?: (member: TeamOptMember) => ReactNode
+  /** The level and constellation its stats are at, where they aren't the member's own (KQM's) */
+  characterOf?: (member: TeamOptMember) => MemberAt
   /** Its Damage tab (off: the stats alone, where the attacks' damage is shown elsewhere) */
   damage?: boolean
 }) {
@@ -169,7 +174,7 @@ export function MemberStatsDialog({
           animation: `memberStatsIn .26s ${BENTO_EASE}`,
           bgcolor: TILE,
           backgroundImage: 'none',
-          borderRadius: '20px',
+          borderRadius: '16px',
           outline: `1px solid ${alpha(giTokens.parchment, 0.09)}`,
           boxShadow: '0 40px 80px -24px rgba(0, 0, 0, .85)',
           overflow: 'hidden',
@@ -189,6 +194,7 @@ export function MemberStatsDialog({
         result={result}
         details={details}
         rotationTime={rotationTime}
+        at={characterOf?.(member)}
         titleId={titleId}
         onClose={onClose}
       />
@@ -309,6 +315,7 @@ function Header({
   result,
   details,
   rotationTime,
+  at,
   titleId,
   onClose,
 }: {
@@ -316,17 +323,18 @@ function Header({
   result: TeamOptResult
   details: ResultDetailsData | undefined
   rotationTime?: number
+  at?: MemberAt
   titleId: string
   onClose: () => void
 }) {
   const { t } = useTranslation('page_team')
   const database = useDatabase()
   const { gender } = useDBMeta()
-  const { characterKey, isTc, loadoutDatum } = member
-  const constellation = isTc
-    ? database.buildTcs.get(loadoutDatum.buildTcId)?.character?.constellation
-    : database.chars.get(characterKey)?.constellation
-  const level = memberLevel(database, member)
+  const { characterKey, isTc } = member
+  const { level, constellation } = at ?? {
+    level: memberLevel(database, member)?.level,
+    constellation: memberCharacter(database, member)?.constellation,
+  }
   const er = details?.after[characterKey]?.find(([k]) => k === 'enerRech_')?.[1]
   const damage = result.after.members[characterKey] ?? 0
   const share = result.after.total > 0 ? damage / result.after.total : 0
@@ -385,7 +393,7 @@ function Header({
           '@container (max-width: 480px)': { maxWidth: '78%' },
         }}
       >
-        <Typography component="span" sx={capsLabelSx}>
+        <Typography component="span" sx={smallLabelSx}>
           {t('teamOpt.result.statsTitle', 'Stats')}
         </Typography>
         <Typography
@@ -411,9 +419,9 @@ function Header({
             gap: 0.625,
           }}
         >
-          {level && (
+          {level !== undefined && (
             <LevelBadge
-              level={level.level}
+              level={level}
               prefix={t('teamOpt.result.levelShort', 'Lv.')}
             />
           )}
@@ -668,7 +676,7 @@ const ArtifactStats = memo(function ArtifactStats({
             <StatLine
               key={key}
               statKey={key}
-              value={`${artDisplayValue(value, getUnitStr(key))}${getUnitStr(key)}`}
+              value={`${artFigureText(value, getUnitStr(key))}${getUnitStr(key)}`}
               color={`roll${clamp(rolls.length, 1, 6)}.main`}
             />
           )
@@ -679,7 +687,7 @@ const ArtifactStats = memo(function ArtifactStats({
             <StatLine
               key={key}
               statKey={key}
-              value={`${artDisplayValue(value, getUnitStr(key))}${getUnitStr(key)}`}
+              value={`${artFigureText(value, getUnitStr(key))}${getUnitStr(key)}`}
               color="text.disabled"
             />
           )

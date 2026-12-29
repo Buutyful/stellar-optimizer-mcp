@@ -40,6 +40,8 @@ export interface TeamKqmRunSummary {
   field?: Record<string, number>
   /** The rotation's length (seconds); absent: damage only */
   rotationTime?: number
+  /** Counted from the fight's start: seconds of its first rotation and of the ones after it */
+  pace?: { first: number; loop: number }
   /** Per member, its build's weapon and artifact sets (pieces) */
   gear: Record<
     string,
@@ -48,6 +50,11 @@ export interface TeamKqmRunSummary {
   /** What it ran with: the settings a version shares with its original, and its own rotation */
   settings: string
   rotation: string
+  /**
+   * All it depends on, as KQM mode keys it (its settings, rotation, enemy, members): what decides
+   * whether it is current; absent: a run from before this was kept
+   */
+  setupKey?: string
 }
 
 /** A team's saved run in the entry: when, and for which members (its run is under its own key) */
@@ -99,7 +106,8 @@ function validateSummary(v: unknown): TeamKqmRunSummary | undefined {
       : undefined
   const er = numbers(v['er'])
   const field = numbers(v['field'])
-  const { settings, rotation } = v
+  const pace = numbers(v['pace'])
+  const { settings, rotation, setupKey } = v
   if (
     !isFiniteNumber(savedAt) ||
     !isStringArray(members) ||
@@ -109,7 +117,8 @@ function validateSummary(v: unknown): TeamKqmRunSummary | undefined {
     (rotationTime !== undefined && !isFiniteNumber(rotationTime)) ||
     !isObject(gear) ||
     typeof settings !== 'string' ||
-    typeof rotation !== 'string'
+    typeof rotation !== 'string' ||
+    (setupKey !== undefined && typeof setupKey !== 'string')
   )
     return undefined
   const builds: TeamKqmRunSummary['gear'] = {}
@@ -129,9 +138,13 @@ function validateSummary(v: unknown): TeamKqmRunSummary | undefined {
     ...(er ? { er } : {}),
     ...(field ? { field } : {}),
     ...(rotationTime !== undefined ? { rotationTime } : {}),
+    ...(pace?.['first'] && pace['loop']
+      ? { pace: { first: pace['first'], loop: pace['loop'] } }
+      : {}),
     gear: builds,
     settings,
     rotation,
+    ...(setupKey !== undefined ? { setupKey } : {}),
   }
 }
 
@@ -255,6 +268,19 @@ export class TeamKqmResultsEntry extends DataEntry<
     for (const teamId of [...this.packedRuns.keys()]) this.dropRun(teamId)
     super.clear()
   }
+  override copyCacheFrom(other: this) {
+    super.copyCacheFrom(other)
+    this.packed = new Map(other.packedRuns)
+  }
+  collectPackedEntries(target: Map<string, string>) {
+    const runs = this.get().runs
+    for (const [teamId, packed] of this.packedRuns)
+      if (teamId in runs) target.set(runStorageKey(teamId), packed)
+  }
+  collectPackedKeys(target: Set<string>) {
+    for (const teamId of this.packedRuns.keys())
+      target.add(runStorageKey(teamId))
+  }
   /** A team's last run in brief */
   getSummary(teamId: string): TeamKqmRunSummary | undefined {
     return this.get().summaries?.[teamId]
@@ -298,6 +324,25 @@ export class TeamKqmResultsEntry extends DataEntry<
    * when the browser's storage is full, older runs make room, else this one is not saved.
    */
   setRun(teamId: string, run: TeamKqmSavedRun | undefined): void {
+    this.setPacked(
+      teamId,
+      run && {
+        index: { savedAt: run.savedAt, members: [...run.members] },
+        packed: JSON.stringify(packKqmRun(structuredClone(run.run))),
+      }
+    )
+  }
+  /** Gives back what puts a team's saved run back as it is now (kept packed: a tenth of the memory) */
+  keepRun(teamId: string): () => void {
+    const index = this.get().runs[teamId]
+    const packed = this.packedRuns.get(teamId)
+    return () =>
+      this.setPacked(teamId, index && packed ? { index, packed } : undefined)
+  }
+  private setPacked(
+    teamId: string,
+    run: { index: TeamKqmRunIndex; packed: string } | undefined
+  ) {
     const runs = { ...this.get().runs }
     if (!run) {
       if (!(teamId in runs)) return
@@ -306,7 +351,7 @@ export class TeamKqmResultsEntry extends DataEntry<
       this.writeIndex(runs)
       return
     }
-    const packed = JSON.stringify(packKqmRun(structuredClone(run.run)))
+    const { index, packed } = run
     // (the oldest make room while the storage is full)
     const others = Object.entries(runs)
       .filter(([id]) => id !== teamId)
@@ -319,7 +364,7 @@ export class TeamKqmResultsEntry extends DataEntry<
       this.dropRun(oldest)
     }
     this.packedRuns.set(teamId, packed)
-    runs[teamId] = { savedAt: run.savedAt, members: [...run.members] }
+    runs[teamId] = index
     for (const id of others.slice(TEAM_KQM_RUNS_KEPT - 1)) {
       delete runs[id]
       this.dropRun(id)

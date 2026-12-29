@@ -1,8 +1,7 @@
 import { notEmpty } from '@genshin-optimizer/common/util'
 import {
   calculateEnergyRecharge,
-  isCalcEnergyWeapon,
-  isFavonius,
+  energyMethod,
   type RotationEnergy,
   syncEnergyCalculator,
   upgradeConstellationModes,
@@ -14,25 +13,28 @@ import {
 } from '@genshin-optimizer/engine/optimizers/team'
 import {
   type FrameData,
-  isSacrificialWeapon,
   needsRotationCalculation,
   type RotationMember,
   type RotationTimingSettings,
   type SimGear,
-  WEAPON_MODULES,
+  TALENT_LEVEL_KITS,
 } from '@genshin-optimizer/engine/sim'
 import {
-  type CharacterOverride,
-  energyNeedsOf,
+  energyNeedsFromFilters,
+  favoniusHolders,
   type KqmPlayed,
+  type RotationPace,
   type RunAttackState,
   rotationCalculation,
   simTeamOf,
+  type TeamDataOverrides,
+  tabStartHp,
   teamOptBonusStats,
   teamOptMembers,
   teamRuleConditionals,
   teamStatFilters,
   withAttackStates,
+  withFavoniusCrit,
   writtenKqmReplay,
   writtenTeamReplay,
 } from '@genshin-optimizer/engine/team'
@@ -42,40 +44,29 @@ import type {
   RefinementKey,
   WeaponKey,
 } from '@genshin-optimizer/gi/consts'
-import { signatureWeapons } from '@genshin-optimizer/gi/consts'
 import type {
   ArtCharDatabase,
   ICachedArtifact,
   ICachedWeapon,
   StatFilters,
   TeamOpt,
+  TeamOptEnergyCalculator,
 } from '@genshin-optimizer/gi/db'
 import { defaultTeamOptKqm } from '@genshin-optimizer/gi/db'
-import { clearInventoryPlays, inventoryPlay } from './inventoryPlay'
+import type { InventoryPlays } from './inventoryPlay'
+import { charactersAt, inventoryPlay } from './inventoryPlay'
+import { beatsInvestResult, type InvestResult } from './investmentResult'
+import {
+  type InvestmentPull,
+  investmentKqm,
+  investmentWeapon,
+  weaponAffectsSimulation,
+} from './investmentWeapon'
 import { optimizeTeamKqm } from './kqm'
 import { kqmSetsId } from './kqmArtifacts'
 import { kqmEnergyRequirement, kqmMemberConstellation } from './kqmSettings'
-import { kqmEnergyRelief } from './kqmTeam'
+import { kqmEnergyRelief, kqmSimGear } from './kqmTeam'
 import type { KqmBuild } from './kqmTypes'
-
-const SIM_WEAPONS = new Set<string>(WEAPON_MODULES.map((m) => m.weapon))
-/**
- * Kits whose rotation simulation reads a talent's level (`ctx.calculate`'s skillIndex, burstIndex
- * or autoIndex), which C3 and C5 raise: Mika's Soulwind ATK SPD, Clorinde's Bond of Life, Raiden's
- * Resolve…
- */
-export const TALENT_SIM_KITS = new Set<CharacterKey>([
-  'Chongyun',
-  'Clorinde',
-  'Diona',
-  'Dori',
-  'Durin',
-  'Lohen',
-  'Mika',
-  'Noelle',
-  'RaidenShogun',
-  'TravelerElectro',
-])
 
 /**
  * Canonical constellation for simulation equivalence: C3 plays as C2 and C5 as C4 (talent levels
@@ -83,46 +74,12 @@ export const TALENT_SIM_KITS = new Set<CharacterKey>([
  * calculations (`calcSim`: heals and HP that the levels change)
  */
 function simEquivCons(ck: CharacterKey, cons: number, calcSim: boolean) {
-  if ((cons === 3 || cons === 5) && !calcSim && !TALENT_SIM_KITS.has(ck))
+  if ((cons === 3 || cons === 5) && !calcSim && !TALENT_LEVEL_KITS.has(ck))
     return cons - 1
   return cons
 }
 
 const REPLAY_CACHE_MAX = 8
-const kqmReplayCache = new Map<string, KqmPlayed>()
-
-/** Drop cached rotation replays inside a worker (e.g. when its database snapshot changes) */
-export function clearInvestmentReplayCache() {
-  kqmReplayCache.clear()
-  clearInventoryPlays()
-}
-
-/**
- * True if switching between `oldKey` and `newKey` could alter rotation simulation or team ER:
- * another refinement of the same weapon too (a Sacrificial weapon's cooldown, Song of Broken
- * Pines' ATK SPD, a Favonius weapon's chance)
- */
-function weaponAffectsSimulation(
-  oldKey: WeaponKey | undefined,
-  newKey: WeaponKey | undefined,
-  oldRefinement?: number,
-  newRefinement?: number
-) {
-  if (oldKey === newKey && oldRefinement === newRefinement) return false
-  for (const key of [oldKey, newKey]) {
-    if (!key) continue
-    if (
-      SIM_WEAPONS.has(key) ||
-      key === 'PrototypeAmber' ||
-      key === 'FinaleOfTheDeep' ||
-      isSacrificialWeapon(key) ||
-      isFavonius(key) ||
-      isCalcEnergyWeapon(key)
-    )
-      return true
-  }
-  return false
-}
 
 export interface InvestRotationMeta {
   names: RotationMember[]
@@ -132,7 +89,7 @@ export interface InvestRotationMeta {
   frameData: FrameData
 }
 
-export interface KqmInvestJob {
+export interface KqmInvestJob extends InvestmentPull {
   mode: 'kqm'
   teamId: string
   gender: GenderKey
@@ -152,7 +109,7 @@ export interface KqmInvestJob {
   summaryOnly?: boolean
 }
 
-export interface InventoryInvestJob {
+export interface InventoryInvestJob extends InvestmentPull {
   mode: 'inventory'
   teamId: string
   gender: GenderKey
@@ -164,6 +121,7 @@ export interface InventoryInvestJob {
     | 'attackStates'
     | 'attacks'
     | 'rotationTime'
+    | 'pace'
     | 'writtenRotation'
   >
   cons: Partial<Record<CharacterKey, number>>
@@ -181,36 +139,80 @@ export interface InventoryInvestJob {
 
 export type InvestJob = KqmInvestJob | InventoryInvestJob
 
-export interface InvestResult {
-  team: number
-  members: Partial<Record<CharacterKey, number>>
-  seconds?: number
-  builds: Partial<Record<CharacterKey, KqmBuild>>
-  unmet?: boolean
-  /** Inventory mode: each member's Energy Recharge target (%) with these copies */
-  energyNeeded?: Partial<Record<CharacterKey, number>>
-  /** Chosen auto-adapted rotation text when `autoCandidates` strictly beat the base rotation */
-  autoRotation?: string
+export type InvestChanges = Pick<
+  InvestJob,
+  'cons' | 'signatures' | 'text' | 'autoCandidates'
+> & {
+  start?: KqmInvestJob['from']
+  summaryOnly?: boolean
+  alwaysReplay?: boolean
 }
 
-/**
- * Runs one KQM or Inventory investment evaluation end-to-end inside a worker (or inline in tests).
- * All rotation simulation, formula compilation, and artifact refitting happen inside this call
- * with zero worker-to-main serialization overhead.
- */
-export async function runInvestmentJob(
+/** Keep at most one baseline's raw plays on a warm worker. The database copy is
+ * immutable and its replacement drops this closure. Compare the full input once
+ * per run so even changes in passive overrides or the initial gear invalidate it. */
+export function investmentWorker(database: ArtCharDatabase) {
+  let identity: string | undefined
+  let replays = new Map<string, KqmPlayed>()
+  const plays: InventoryPlays = new Map()
+  return (base: InvestJob) => {
+    const next = base.mode === 'kqm' ? JSON.stringify(base) : undefined
+    if (next !== identity) {
+      identity = next
+      replays = new Map()
+    }
+    return investmentEvaluator(database, base, undefined, replays, plays)
+  }
+}
+
+export function investmentEvaluator(
+  database: ArtCharDatabase,
+  base: InvestJob,
+  isCancelled: () => boolean = () => false,
+  replays = new Map<string, KqmPlayed>(),
+  plays: InventoryPlays = new Map()
+) {
+  return ({ start, summaryOnly, ...changes }: InvestChanges) => {
+    const job: InvestJob =
+      base.mode === 'kqm'
+        ? {
+            ...base,
+            ...changes,
+            summaryOnly: summaryOnly ?? base.summaryOnly,
+            from: start ? { ...base.from, ...start } : base.from,
+          }
+        : { ...base, ...changes }
+    return evaluateJob(database, job, isCancelled, replays, plays)
+  }
+}
+
+export function runInvestmentJob(
   database: ArtCharDatabase,
   job: InvestJob,
   isCancelled: () => boolean = () => false
+) {
+  return evaluateJob(database, job, isCancelled, new Map(), new Map())
+}
+
+async function evaluateJob(
+  database: ArtCharDatabase,
+  job: InvestJob,
+  isCancelled: () => boolean,
+  replays: Map<string, KqmPlayed>,
+  plays: InventoryPlays
 ): Promise<InvestResult | undefined> {
   if (isCancelled()) return undefined
+  const baseline =
+    job.mode === 'kqm' ? job.rotation : job.result.writtenRotation
   const autoCandidates =
     !job.text?.trim() && job.autoCandidates?.length && job.rotation
-      ? job.autoCandidates
+      ? [...new Set(job.autoCandidates.map((text) => text.trim()))].filter(
+          (text) => text && text !== baseline?.text.trim()
+        )
       : undefined
 
   if (job.mode === 'kqm') {
-    const baseRes = await runKqmInvestJob(database, job, isCancelled)
+    const baseRes = await runKqmInvestJob(database, job, isCancelled, replays)
     if (!baseRes || !autoCandidates || isCancelled()) return baseRes
     let best: InvestResult = baseRes
     for (const candText of autoCandidates) {
@@ -218,7 +220,8 @@ export async function runInvestmentJob(
       const candRes = await runKqmInvestJob(
         database,
         { ...job, text: candText, autoCandidates: undefined },
-        isCancelled
+        isCancelled,
+        replays
       )
       if (candRes && beatsInvestResult(candRes, best))
         best = { ...candRes, autoRotation: candText }
@@ -226,37 +229,27 @@ export async function runInvestmentJob(
     return best
   }
 
-  const baseRes = runInventoryInvestJob(database, job)
+  const baseRes = runInventoryInvestJob(database, job, plays)
   if (!baseRes || !autoCandidates) return baseRes
   let best: InvestResult = baseRes
   for (const candText of autoCandidates) {
     if (isCancelled()) return undefined
-    const candRes = runInventoryInvestJob(database, {
-      ...job,
-      text: candText,
-      autoCandidates: undefined,
-    })
+    const candRes = runInventoryInvestJob(
+      database,
+      { ...job, text: candText, autoCandidates: undefined },
+      plays
+    )
     if (candRes && beatsInvestResult(candRes, best))
       best = { ...candRes, autoRotation: candText }
   }
   return best
 }
 
-/**
- * Whether an auto-adapted rotation's result is adopted over the best so far: it meets the
- * requirements the best misses, or meets them as well and has 0.2% more DPS
- */
-export function beatsInvestResult(candidate: InvestResult, best: InvestResult) {
-  if (candidate.unmet && !best.unmet) return false
-  if (!candidate.unmet && best.unmet) return true
-  const dps = (r: InvestResult) => (r.seconds ? r.team / r.seconds : r.team)
-  return dps(candidate) > dps(best) * 1.002
-}
-
 async function runKqmInvestJob(
   database: ArtCharDatabase,
   job: KqmInvestJob,
-  isCancelled: () => boolean
+  isCancelled: () => boolean,
+  kqmReplayCache: Map<string, KqmPlayed>
 ): Promise<InvestResult | undefined> {
   const {
     teamId,
@@ -267,26 +260,24 @@ async function runKqmInvestJob(
     attackStates,
     cons,
     signatures,
+    pullWeapons,
     rotation,
     text,
     baseEr: jobBaseEr,
     summaryOnly = true,
   } = job
-  const kqm = setup.kqm ?? defaultTeamOptKqm
-  const nextSignature = signatures
-    ? { ...kqm.signature, ...signatures }
-    : kqm.signature
+  const kqm = investmentKqm(
+    setup.kqm ?? defaultTeamOptKqm,
+    signatures,
+    pullWeapons
+  )
   const teamOpt: TeamOpt = {
     ...setup,
     attacks:
       Object.keys(setup.attacks ?? {}).length > 0
         ? setup.attacks
         : (played?.attacks ?? {}),
-    kqm: {
-      ...kqm,
-      constellations: { ...kqm.constellations, ...cons },
-      ...(nextSignature ? { signature: nextSignature } : {}),
-    },
+    kqm: { ...kqm, constellations: { ...kqm.constellations, ...cons } },
   }
   const raisedSet = new Set<CharacterKey>([
     ...(Object.keys(cons) as CharacterKey[]),
@@ -298,7 +289,7 @@ async function runKqmInvestJob(
     CharacterKey,
     number,
   ][]) {
-    const sigKey = signatureWeapons[ck]
+    const sigKey = investmentWeapon(ck, pullWeapons)
     const prev = fromBuilds[ck]
     if (sigKey && ref && prev) {
       if (
@@ -318,7 +309,15 @@ async function runKqmInvestJob(
   // simulation-relevant constellation (C3->C2, C5->C4 for pure talent-level cons) is unchanged.
   const members = teamOptMembers(database, teamId)
   const memberKeys = members.map((m) => m.characterKey)
-  const hasCalcSim = needsRotationCalculation(memberKeys)
+  const hasCalcSim = needsRotationCalculation(
+    memberKeys,
+    Object.fromEntries(
+      memberKeys.flatMap((ck) =>
+        fromBuilds[ck] ? [[ck, kqmSimGear(fromBuilds[ck]!)]] : []
+      )
+    ),
+    tabStartHp(database, teamId, true)
+  )
   if (hasCalcSim && signatures && Object.keys(signatures).length > 0)
     weaponSimChanged = true
   const consSimChanged = (
@@ -335,15 +334,10 @@ async function runKqmInvestJob(
 
   const activeText = text?.trim() || rotation?.text?.trim() || ''
   const replayKey =
-    activeText && rotation
+    !canReusePlayed && activeText && rotation
       ? JSON.stringify([
-          teamId,
+          hasCalcSim ? fromBuilds : undefined,
           activeText,
-          rotation.opener,
-          rotation.timing,
-          // (what else plays the rotation: the frames, the Burst cadences, the sets' effects)
-          rotation.frameData,
-          teamOpt.kqm?.energyCalculator,
           members.map(({ characterKey: ck }) => {
             const c = kqmMemberConstellation(ck, teamOpt.kqm)
             const w = fromBuilds[ck]?.weapon
@@ -357,14 +351,10 @@ async function runKqmInvestJob(
         ])
       : undefined
 
-  const cachedPlayed = canReusePlayed
-    ? played
-    : replayKey
-      ? kqmReplayCache.get(replayKey)
-      : undefined
+  const cachedReplay = replayKey ? kqmReplayCache.get(replayKey) : undefined
 
   const baseReplay =
-    !cachedPlayed && activeText && rotation
+    !canReusePlayed && !cachedReplay && activeText && rotation
       ? writtenKqmReplay({
           database,
           teamId,
@@ -379,8 +369,11 @@ async function runKqmInvestJob(
         })
       : undefined
 
-  const replay =
-    baseReplay && replayKey
+  // Only the original play already contains fight states. Feed raw hits through the
+  // same replay callback as misses so the run applies its current states exactly once.
+  const replay = cachedReplay
+    ? () => cachedReplay
+    : baseReplay && replayKey
       ? (input: Parameters<typeof baseReplay>[0]) => {
           const out = baseReplay(input)
           if (out) {
@@ -457,7 +450,7 @@ async function runKqmInvestJob(
     gender,
     teamOpt,
     replay,
-    initialPlayed: cachedPlayed,
+    initialPlayed: canReusePlayed ? played : undefined,
     baseEr: resolvedBaseEr,
     attackStates,
     from: fromBuilds,
@@ -469,23 +462,83 @@ async function runKqmInvestJob(
     isCancelled,
   })
   if (!found || isCancelled()) return undefined
-  const unmet =
-    Object.values(found.energyRecharge).some(
-      (er) => !!er && er.value + 1e-6 < er.minimum
-    ) || Object.values(found.after.unmet).some((u) => !!u?.length)
+  const shortOfEr = (ck: CharacterKey) => {
+    const er = found.energyRecharge[ck]
+    return !!er && er.value + 1e-6 < er.minimum
+  }
+  const unmetMembers = memberKeys.filter(
+    (ck) => shortOfEr(ck) || !!found.after.unmet[ck]?.length
+  )
+  const unmet = unmetMembers.length > 0
   return {
     team: found.after.total,
     members: found.after.members,
     seconds:
       found.played?.rotationTime ?? teamOpt.rotationTime ?? setup.rotationTime,
+    pace: found.played?.pace,
     builds: found.builds,
     unmet,
+    ...(unmet && { unmetMembers }),
   }
+}
+
+/**
+ * The ER calculator an upgrade is judged with: synced to its constellations and rotation time,
+ * with the rotation's Energy when it was played again. A replay's hits have CRIT contexts of their
+ * own, so its Favonius hits' chances are worked out again for the builds evaluated: the saved
+ * ones are keyed by the earlier play's, and a hit without one counts as 50%.
+ */
+export function investmentCalculator(
+  database: ArtCharDatabase,
+  teamId: string,
+  gender: GenderKey,
+  calculator: TeamOptEnergyCalculator,
+  {
+    memberKeys,
+    onField,
+    constellations,
+    rotationTime,
+    playedEnergy,
+    overrides,
+  }: {
+    memberKeys: CharacterKey[]
+    onField: CharacterKey
+    constellations: Partial<Record<CharacterKey, number>>
+    rotationTime: number
+    playedEnergy?: RotationEnergy
+    overrides: TeamDataOverrides
+  }
+): TeamOptEnergyCalculator {
+  const synced = syncEnergyCalculator(
+    memberKeys,
+    calculator,
+    rotationTime,
+    onField,
+    constellations
+  )
+  const next = {
+    ...(playedEnergy
+      ? withRotationEnergy(synced, memberKeys, playedEnergy)
+      : upgradeConstellationModes(synced, memberKeys, constellations)),
+    rotationTime,
+  }
+  if (!playedEnergy || energyMethod(next) !== 'timed') return next
+  const holders = favoniusHolders(
+    Object.fromEntries(
+      memberKeys.map((ck) => [
+        ck,
+        overrides.weapons?.[ck]?.key ??
+          database.weapons.get(database.chars.get(ck)?.equippedWeapon)?.key,
+      ])
+    )
+  )
+  return withFavoniusCrit(database, teamId, gender, next, holders, overrides)
 }
 
 function runInventoryInvestJob(
   database: ArtCharDatabase,
-  job: InventoryInvestJob
+  job: InventoryInvestJob,
+  plays: InventoryPlays
 ): InvestResult | undefined {
   const { teamId, gender, teamOpt, result, cons, signatures, text } = job
   const customText = text?.trim()
@@ -520,7 +573,7 @@ function runInventoryInvestJob(
       : dbWeapon
     const baseWeaponKey = baseWeapon?.key as WeaponKey | undefined
     const sigRef = signatures?.[ck]
-    const sigKey = sigRef ? signatureWeapons[ck] : undefined
+    const sigKey = sigRef ? investmentWeapon(ck, job.pullWeapons) : undefined
     if (sigKey && sigRef) {
       if (
         weaponAffectsSimulation(
@@ -548,40 +601,39 @@ function runInventoryInvestJob(
     if (dbWeapon) weapons[ck] = dbWeapon
   }
 
-  const characters: Partial<Record<CharacterKey, CharacterOverride>> = {}
-  for (const [ck, constellation] of Object.entries(cons) as [
-    CharacterKey,
-    number,
-  ][]) {
-    characters[ck] = { constellation }
-  }
+  const characters = charactersAt(cons)
 
   const bonusStats = teamOptBonusStats(teamOpt, memberKeys)
+  const overrides = {
+    arts,
+    weapons,
+    characters,
+    mainStatAssumptionLevel,
+    bonusStats,
+  }
   // (as the result played them over its `rotationTime`: its weapons may play differently)
   let attacks = result.attacks ?? teamOpt.attacks
   let seconds = result.rotationTime ?? teamOpt.rotationTime
+  let pace: RotationPace | undefined = result.pace
   let playedEnergy: RotationEnergy | undefined
   let energyRotationTime: number | undefined
 
-  if (
-    needsRotationCalculation(memberKeys) &&
-    signatures &&
-    Object.keys(signatures).length > 0
-  )
-    weaponSimChanged = true
-
   const useCalc =
     teamOpt.energySource === 'calculator' && !!teamOpt.energyCalculator
-  const canSkipReplay =
-    !job.alwaysReplay &&
-    !customText &&
-    Object.keys(cons).length === 0 &&
-    !weaponSimChanged
   const activeText = customText || rotation?.text.trim() || ''
-  if (!canSkipReplay && activeText && rotation) {
-    // (one written for these constellations, or asked to play them all, plays them all)
-    const split = !job.alwaysReplay && !customText
-    const baseGear = simTeamOf(members, database).gear
+  // (asked to play them all, or a rotation written for these constellations: all are played)
+  const split = !job.alwaysReplay && !customText
+  const changed =
+    job.alwaysReplay ||
+    customText ||
+    Object.keys(cons).length > 0 ||
+    weaponSimChanged
+  const considerReplay =
+    activeText && rotation && (changed || Object.keys(signatures ?? {}).length)
+  const simTeam =
+    useCalc || considerReplay ? simTeamOf(members, database) : undefined
+  if (considerReplay && rotation && simTeam) {
+    const baseGear = simTeam.gear
     const gear: Partial<Record<CharacterKey, SimGear>> = { ...baseGear }
     for (const m of members) {
       const ck = m.characterKey
@@ -599,64 +651,74 @@ function runInventoryInvestJob(
         refinement: w?.refinement ?? baseGear[ck]?.refinement,
       }
     }
-    const replay = writtenTeamReplay({
-      database,
-      teamId,
-      members,
-      gender,
-      names: rotation.names,
-      teamOpt,
-      text: activeText,
-      opener: rotation.opener,
-      timing: rotation.timing,
-      frameData: rotation.frameData,
-      includeEnergy: useCalc,
-    })
-    if (replay) {
-      const playWith = (playing: Partial<Record<CharacterKey, number>>) => {
-        const overrides = {
-          arts,
-          weapons,
-          characters: Object.fromEntries(
-            Object.entries(playing).map(([ck, constellation]) => [
-              ck,
-              { constellation },
-            ])
-          ),
-          mainStatAssumptionLevel,
-          bonusStats,
-        }
-        // (heals, HP and the kits' other calculations with the gear and constellations evaluated)
-        const calculate = rotationCalculation(
-          database,
-          teamId,
-          gender,
-          overrides
-        )
-        return replay({ gear, overrides, calculate, constellations: playing })
-      }
-      const scope = JSON.stringify([
+    if (
+      changed ||
+      needsRotationCalculation(memberKeys, gear, tabStartHp(database, teamId))
+    ) {
+      const replay = writtenTeamReplay({
+        database,
         teamId,
-        activeText,
-        rotation.opener,
-        gear,
-        Object.entries(arts).map(([ck, list]) => [ck, list?.map((a) => a.id)]),
-        Object.entries(weapons).map(([ck, w]) => [ck, w?.id, w?.refinement]),
-        useCalc,
-        mainStatAssumptionLevel,
-      ])
-      const parts = split ? inventoryPlay(scope, cons, playWith) : undefined
-      // (no constellation changes the rotation: the formulas take them on the hits played without)
-      const played = parts ? (parts.played ?? parts.base) : playWith(cons)
-      if (played) {
-        attacks = played.attacks
-        if (played.rotationTime) seconds = played.rotationTime
-        playedEnergy = played.energy
-        energyRotationTime = played.energyRotationTime
+        members,
+        gender,
+        names: rotation.names,
+        teamOpt,
+        text: activeText,
+        opener: rotation.opener,
+        timing: rotation.timing,
+        frameData: rotation.frameData,
+        includeEnergy: useCalc,
+      })
+      if (replay) {
+        const playWith = (playing: Partial<Record<CharacterKey, number>>) => {
+          const playedOverrides = {
+            ...overrides,
+            characters: charactersAt(playing),
+          }
+          // (heals, HP and the kits' other calculations with the gear and constellations evaluated)
+          const calculate = rotationCalculation(
+            database,
+            teamId,
+            gender,
+            playedOverrides
+          )
+          return replay({
+            gear,
+            overrides: playedOverrides,
+            calculate,
+            constellations: playing,
+          })
+        }
+        const scope = JSON.stringify([
+          teamId,
+          activeText,
+          rotation.opener,
+          rotation.timing,
+          gear,
+          Object.entries(arts).map(([ck, list]) => [
+            ck,
+            list?.map((a) => a.id),
+          ]),
+          Object.entries(weapons).map(([ck, w]) => [ck, w?.id, w?.refinement]),
+          useCalc,
+          mainStatAssumptionLevel,
+        ])
+        const parts = split
+          ? inventoryPlay(scope, cons, playWith, plays)
+          : undefined
+        // (no constellation changes the rotation: the formulas take them on the hits played without)
+        const played = parts ? (parts.played ?? parts.base) : playWith(cons)
+        if (played) {
+          attacks = played.attacks
+          if (played.rotationTime) {
+            seconds = played.rotationTime
+            pace = played.pace
+          }
+          playedEnergy = played.energy
+          energyRotationTime = played.energyRotationTime
+        }
       }
     }
   }
-
   // Recompute per-member stat/ER constraints with the upgraded weapons, constellations & rotation
   // energy so `unmet` accurately reflects R1/constellation ER gains or shortfalls.
   const baseStatFilters = Object.fromEntries(
@@ -666,27 +728,31 @@ function runInventoryInvestJob(
     ])
   ) as Partial<Record<CharacterKey, StatFilters>>
   let effectiveTeamOpt = teamOpt
-  if (useCalc && teamOpt.energyCalculator) {
+  if (useCalc && teamOpt.energyCalculator && simTeam) {
     const teamConstellations: Partial<Record<CharacterKey, number>> = {
-      ...simTeamOf(members, database).constellations,
+      ...simTeam.constellations,
       ...cons,
     }
-    const calcTime =
-      energyRotationTime ?? seconds ?? teamOpt.energyCalculator.rotationTime
-    const synced = syncEnergyCalculator(
-      memberKeys,
-      teamOpt.energyCalculator,
-      calcTime,
-      teamOpt.onField ?? memberKeys[0],
-      teamConstellations
-    )
-    const nextCalc = {
-      ...(playedEnergy
-        ? withRotationEnergy(synced, memberKeys, playedEnergy)
-        : upgradeConstellationModes(synced, memberKeys, teamConstellations)),
-      rotationTime: calcTime,
+    effectiveTeamOpt = {
+      ...teamOpt,
+      energyCalculator: investmentCalculator(
+        database,
+        teamId,
+        gender,
+        teamOpt.energyCalculator,
+        {
+          memberKeys,
+          onField: teamOpt.onField ?? memberKeys[0],
+          constellations: teamConstellations,
+          rotationTime:
+            energyRotationTime ??
+            seconds ??
+            teamOpt.energyCalculator.rotationTime,
+          playedEnergy,
+          overrides,
+        }
+      ),
     }
-    effectiveTeamOpt = { ...teamOpt, energyCalculator: nextCalc }
   }
   const statFilters = teamStatFilters(
     baseStatFilters,
@@ -708,13 +774,16 @@ function runInventoryInvestJob(
     extraConditionals,
   })
   if (!evaluated) return undefined
-  const unmet = Object.values(evaluated.unmet).some((u) => !!u?.length)
+  const unmetMembers = memberKeys.filter((ck) => !!evaluated.unmet[ck]?.length)
+  const unmet = unmetMembers.length > 0
   return {
     team: evaluated.total,
     members: evaluated.members,
     seconds,
+    pace,
     builds: {},
     unmet,
-    energyNeeded: energyNeedsOf(statFilters),
+    ...(unmet && { unmetMembers }),
+    energyNeeded: energyNeedsFromFilters(statFilters),
   }
 }

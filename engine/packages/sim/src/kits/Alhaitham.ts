@@ -5,6 +5,7 @@ import {
   type NormalHit,
   normalString,
   particleMarker,
+  rotationBuffsOf,
   templateJump,
   withHitlag,
 } from './common'
@@ -102,19 +103,12 @@ function settle(s: AlhaithamState, t: number) {
 
 /** C6: an excess mirror adds 6 s to the Excess Mirror buff (or starts it) */
 function extendExcessMirror(c: SimContext, s: AlhaithamState) {
-  if (c.now < s.c6Until) {
-    c.buff(
-      'Alhaitham',
-      ['Alhaitham', 'excessMirror'],
-      'on',
-      s.c6Until - c.now,
-      360
-    )
-    s.c6Until += 360
-  } else {
-    c.buff('Alhaitham', ['Alhaitham', 'excessMirror'], 'on', 0, 360)
-    s.c6Until = c.now + 360
-  }
+  const clock = c.characterFrame('Alhaitham')
+  const left = Math.max(0, s.c6Until - clock)
+  s.c6Until = clock + left + 360
+  c.buff('Alhaitham', ['Alhaitham', 'excessMirror'], 'on', 0, left + 360, {
+    hitlag: 'recipient',
+  })
 }
 
 /** Chisel-Light Mirrors made at `c.now` (C2 stacks for each one, even past the cap; C6 for the excess) */
@@ -159,6 +153,7 @@ export const kit = defineKit({
       },
     ]
   },
+  simOnlyBuffs: rotationBuffsOf('Alhaitham', { excessMirror: 6 }),
   init: (): AlhaithamState => ({
     mirrors: 0,
     nextLoss: 0,
@@ -274,6 +269,7 @@ export const kit = defineKit({
             applies: true,
             icd: 'burst',
             label: `Particular Field: Fetters of Phenomena (${i + 1})`,
+            snapshotDelay: 67,
           })
         // C4: the consumed mirrors are the others' EM buff, 15 s from the cast; the Dendro DMG from
         // the new ones is on the same conditional but runs 15 s from when they are made (184
@@ -301,14 +297,16 @@ export const kit = defineKit({
         return {
           cooldown: { key: 'burst', frames: 1080 },
           frames: 91,
-          framesInto: { normal: 88, skill: 89, dash: 89, swap: 87 },
+          framesInto: { normal: 88, skill: 89, dash: 89, swap: 87, walk: 89 },
         }
       }
       case 'plunge': {
         // after a hold Skill it is Universality's low plunge (always Dendro); otherwise a low plunge
         // out of a jump, Dendro while infused
         const afterHold = previous?.kind === 'skill' && !!previous.hold
-        const d = afterHold ? 38 : 46
+        // (gcsim's low_plunge[short=1] after the hold: its hit and cancels 20 frames earlier)
+        const skip = afterHold && action.short ? 20 : 0
+        const d = (afterHold ? 38 : 46) - skip
         ctx.hit(d, {
           path: ['plunging', 'low'],
           tag: 'plunge',
@@ -329,8 +327,14 @@ export const kit = defineKit({
           label: afterHold ? 'Low Plunge (after hold Skill)' : 'Low Plunge',
         })
         return {
-          frames: 70,
-          framesInto: { normal: 49, skill: 50, burst: 50, dash: 40, swap: 58 },
+          frames: 70 - skip,
+          framesInto: {
+            normal: 49 - skip,
+            skill: 50 - skip,
+            burst: 50 - skip,
+            dash: 40 - skip,
+            swap: 58 - skip,
+          },
         }
       }
       case 'dash':

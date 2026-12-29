@@ -4,10 +4,14 @@ import {
   isFrostbreathReaction,
   isLunarHit,
   isReactionEvent,
+  particleDelay,
 } from '@genshin-optimizer/engine/sim'
-import type { CharacterKey, WeaponKey } from '@genshin-optimizer/gi/consts'
+import type {
+  CharacterKey,
+  WeaponKey,
+  WeaponTypeKey,
+} from '@genshin-optimizer/gi/consts'
 import { getCharStat, getWeaponStat } from '@genshin-optimizer/gi/stats'
-import { particleDelay } from './energyParticles'
 import { energyWeaponCooldown, isCalcEnergyWeapon } from './energyWeapons'
 
 /** What a rotation trigger rule sees besides the hit */
@@ -15,66 +19,70 @@ interface TriggerContext {
   keys: readonly CharacterKey[]
   /** Each member's Burst casts (frames) */
   bursts: Partial<Record<CharacterKey, number[]>>
-  hits: readonly SimHit[]
+  /** When the member's own Skill hits land, in order */
+  skillHits: readonly number[]
 }
 
+interface TriggerRule {
+  match: (h: SimHit, key: CharacterKey, ctx: TriggerContext) => boolean
+  /**
+   * Whose hits it goes by, or which of the member's own: a mark's (`path[0]`), its weapon's
+   * (`marked`), or its damage hits; default: all of the member's own
+   */
+  of?: 'everyone' | 'marks' | 'damage' | '_reaction' | '_heal' | '_marker'
+  cooldown?: number
+}
+
+const isWeaponMark = ({ path }: SimHit) =>
+  path[0] === '_marker' && path[1] === 'weaponEnergy'
+
 /** An energy weapon the simulation marks when it restores Energy (its module applies its rules) */
-const marked = (weapon: WeaponKey) => (h: SimHit, key: CharacterKey) =>
-  h.characterKey === key &&
-  h.path[0] === '_marker' &&
-  h.path[1] === 'weaponEnergy' &&
-  h.path[2] === weapon
+const marked = (weapon: WeaponKey) => ({
+  match: (h: SimHit) => isWeaponMark(h) && h.path[2] === weapon,
+  of: 'marks' as const,
+})
 
 /** A damage hit (not a marker or a reaction's own damage) */
 const isDamageHit = (h: SimHit) =>
   !h.path[0].startsWith('_') && h.path[0] !== 'reaction'
 
-/** The member's own Stellar Glimmer reactions or DMG */
-const ownStellarGlimmer = (h: SimHit, key: CharacterKey) =>
-  h.characterKey === key &&
-  ((h.path[0] === '_reaction' &&
+/** A shield that a wielder from Liyue creates (its kit's shield markers) */
+const liyueShield: TriggerRule = {
+  match: (h, key) =>
+    h.path[1] === 'shield' && getCharStat(key).region === 'liyue',
+  of: '_marker',
+}
+
+/** Stellar Glimmer reactions or DMG */
+const isStellarGlimmer = (h: SimHit) =>
+  (h.path[0] === '_reaction' &&
     (h.path[1] === 'stellarConduct' || h.path[1] === 'stellarSwirl')) ||
-    (isDamageHit(h) &&
-      (h.tag === 'directStellarConduct' || h.tag === 'directStellarSwirl')))
+  (isDamageHit(h) &&
+    (h.tag === 'directStellarConduct' || h.tag === 'directStellarSwirl'))
 
 /**
  * What triggers each energy weapon the calculator takes from a played rotation (as kqmsim), for
  * wielder `key`, one hit of the simulation at a time; at most once per the weapon's cooldown
  * (`ENERGY_WEAPONS`), or per `cooldown` frames when given (0: each one counts)
  */
-const ROTATION_TRIGGERS: Partial<
-  Record<
-    WeaponKey,
-    {
-      match: (h: SimHit, key: CharacterKey, ctx: TriggerContext) => boolean
-      cooldown?: number
-    }
-  >
-> = {
+const ROTATION_TRIGGERS: Partial<Record<WeaponKey, TriggerRule>> = {
   // its own Cryo- or Hydro-related reactions
-  Frostbreath: {
-    match: (h, key) => h.characterKey === key && isFrostbreathReaction(h),
-  },
+  Frostbreath: { match: isFrostbreathReaction, of: '_reaction' },
   // a heal that reaches the wielder, off the field too (rightfulreward.go)
   RightfulReward: {
     match: (h, key, { keys }) =>
       h.path[0] === '_heal' &&
       healedBy(h, keys, h.onField ?? key).includes(key),
+    of: 'everyone',
   },
   // a heal the wielder performs, off the field too (dialogues.go)
-  DialoguesOfTheDesertSages: {
-    match: (h, key) => h.path[0] === '_heal' && h.characterKey === key,
-  },
+  DialoguesOfTheDesertSages: { match: () => true, of: '_heal' },
   // any reaction the wielder triggers, off the field too (songofthevigil.go)
-  SongOfTheVigil: {
-    match: (h, key) => h.characterKey === key && isReactionEvent(h),
-  },
+  SongOfTheVigil: { match: isReactionEvent, of: '_reaction' },
   // its own Electro-Charged, Lunar-Charged, Bloom, Lunar-Bloom, Crystallize or Lunar-Crystallize
   // (flameforgedinsight.go)
   FlameForgedInsight: {
-    match: (h, key) =>
-      h.characterKey === key &&
-      h.path[0] === '_reaction' &&
+    match: (h) =>
       [
         'electroCharged',
         'lunarCharged',
@@ -83,96 +91,89 @@ const ROTATION_TRIGGERS: Partial<
         'crystallize',
         'lunarCrystallize',
       ].includes(h.path[1] ?? ''),
+    of: '_reaction',
   },
   // any of the Traveler's hits, off the field too (exaiphanesblade.go)
   ExaiphanesBlade: {
-    match: (h, key) =>
-      key.startsWith('Traveler') &&
-      h.characterKey === key &&
-      !h.path[0].startsWith('_'),
+    match: (h, key) => key.startsWith('Traveler') && !h.path[0].startsWith('_'),
   },
   // its own Skill hits (kitain.go, nagamasa.go: a 10 s cooldown)
-  KitainCrossSpear: {
-    match: (h, key) =>
-      h.characterKey === key && h.tag === 'skill' && isDamageHit(h),
-  },
-  KatsuragikiriNagamasa: {
-    match: (h, key) =>
-      h.characterKey === key && h.tag === 'skill' && isDamageHit(h),
-  },
+  KitainCrossSpear: { match: (h) => h.tag === 'skill', of: 'damage' },
+  KatsuragikiriNagamasa: { match: (h) => h.tag === 'skill', of: 'damage' },
   // each shield the wielder creates (its kit's shield markers, angelosheptades.go)
-  AngelosHeptades: {
-    match: (h, key) =>
-      h.characterKey === key &&
-      h.path[0] === '_marker' &&
-      h.path[1] === 'shield',
-  },
+  AngelosHeptades: { match: (h) => h.path[1] === 'shield', of: '_marker' },
   // any party member's Plunging hit, the wielder's too, once per 0.7 s (cranesechoingcall.go)
   CranesEchoingCall: {
     match: (h) => h.tag === 'plunge' && isDamageHit(h),
+    of: 'everyone',
   },
   // its own Lunar reactions or Lunar DMG (nocturnes.go)
-  NocturnesCurtainCall: {
-    match: (h, key) => h.characterKey === key && isLunarHit(h),
-  },
+  NocturnesCurtainCall: { match: isLunarHit },
   // its HP changing while it is on the field (eternalflow.go)
   TomeOfTheEternalFlow: {
-    match: (h, key) =>
-      h.characterKey === key &&
-      h.onField === key &&
-      h.path[0] === '_marker' &&
-      h.path[1] === 'hpChange',
+    match: (h, key) => h.onField === key && h.path[1] === 'hpChange',
+    of: '_marker',
   },
   // its own Stellar Glimmer reactions or DMG (the game's text)
-  Silverdawn: { match: ownStellarGlimmer },
+  Silverdawn: { match: isStellarGlimmer },
   // its Normal Attack hits within 12 s of its Burst, once per 0.1 s (moonglow.go)
   EverlastingMoonglow: {
     match: (h, key, { bursts }) =>
-      h.characterKey === key &&
       h.tag === 'normal' &&
-      isDamageHit(h) &&
       (bursts[key] ?? []).some((b) => b <= h.t && h.t < b + 720),
+    of: 'damage',
     cooldown: 6,
   },
   // marked by their modules (rotation/weapons), which apply their own rules
-  JadefallsSplendor: { match: marked('JadefallsSplendor'), cooldown: 0 },
-  BeyondTheChrysalis: { match: marked('BeyondTheChrysalis') },
+  JadefallsSplendor: { ...marked('JadefallsSplendor'), cooldown: 0 },
+  BeyondTheChrysalis: marked('BeyondTheChrysalis'),
   TheDockhandsAssistant: {
-    match: marked('TheDockhandsAssistant'),
+    ...marked('TheDockhandsAssistant'),
     cooldown: 0,
   },
-  PortablePowerSaw: { match: marked('PortablePowerSaw'), cooldown: 0 },
+  PortablePowerSaw: { ...marked('PortablePowerSaw'), cooldown: 0 },
   // its own Stellar Glimmer reactions or DMG with 3 Lake-Hued Laments (Skill hits 0.1 s apart in
   // the last 8 s)
   WhitelakeFrostfeather: {
-    match: (h, key, { hits }) => {
-      if (!ownStellarGlimmer(h, key)) return false
+    match: (h, _key, { skillHits }) => {
+      if (!isStellarGlimmer(h)) return false
       let laments = 0
       let last = Number.NEGATIVE_INFINITY
-      for (const k of hits)
-        if (
-          k.characterKey === key &&
-          k.tag === 'skill' &&
-          isDamageHit(k) &&
-          k.t > h.t - 480 &&
-          k.t <= h.t &&
-          k.t >= last + 6
-        ) {
-          laments++
-          last = k.t
-        }
+      for (const t of skillHits) {
+        if (t > h.t) break
+        if (t <= h.t - 480 || t < last + 6) continue
+        laments++
+        last = t
+      }
       return laments >= 3
     },
   },
-  BloodsoakedRuins: { match: marked('BloodsoakedRuins'), cooldown: 0 },
-  LumidouceElegy: { match: marked('LumidouceElegy'), cooldown: 0 },
-  AmenomaKageuchi: { match: marked('AmenomaKageuchi'), cooldown: 0 },
+  BloodsoakedRuins: { ...marked('BloodsoakedRuins'), cooldown: 0 },
+  LumidouceElegy: { ...marked('LumidouceElegy'), cooldown: 0 },
+  AmenomaKageuchi: { ...marked('AmenomaKageuchi'), cooldown: 0 },
+  AdeptalMelody: { ...marked('AdeptalMelody'), cooldown: 0 },
+  GeoContract: liyueShield,
+}
+
+const triggersOfType = new Map<WeaponTypeKey, [WeaponKey, TriggerRule][]>()
+
+/** The rules of the weapons a member can hold */
+function triggerRules(key: CharacterKey) {
+  const type = getCharStat(key).weaponType
+  let rules = triggersOfType.get(type)
+  if (!rules) {
+    rules = (
+      Object.entries(ROTATION_TRIGGERS) as [WeaponKey, TriggerRule][]
+    ).filter(([weapon]) => getWeaponStat(weapon)?.weaponType === type)
+    triggersOfType.set(type, rules)
+  }
+  return rules
 }
 
 /**
  * Each member's energy weapon triggers a rotation if it held the weapon, as the played rotation
- * has them (the weapons in `ROTATION_TRIGGERS`), at most once per the weapon's cooldown (which
- * runs from before the counted span: the earlier rotations' triggers)
+ * has them (the weapons in `ROTATION_TRIGGERS` of its weapon type), at most once per the weapon's
+ * cooldown (which runs from before the counted span: the earlier rotations' triggers)
  */
 export function weaponTriggersFromRotation(
   sim: Pick<SimulationResult, 'start' | 'frames' | 'hits'> &
@@ -202,21 +203,32 @@ export function weaponTriggersFromRotation(
       /burst/i.test(a.text)
     )
       (bursts[a.characterKey] ??= []).push(a.start)
-  const ctx: TriggerContext = { keys, bursts, hits: sim.hits }
   const out: Partial<Record<CharacterKey, Partial<Record<WeaponKey, number>>>> =
     {}
+  const everyone = sim.hits.filter((h) => h.t < end).sort((a, b) => a.t - b.t)
   for (const key of keys) {
+    const own = everyone.filter((h) => h.characterKey === key)
+    const of = (first: string) => own.filter((h) => h.path[0] === first)
+    const damage = own.filter(isDamageHit)
+    const _marker = of('_marker')
+    const hitsOf = {
+      everyone,
+      damage,
+      _marker,
+      marks: _marker.filter(isWeaponMark),
+      _reaction: of('_reaction'),
+      _heal: of('_heal'),
+    }
+    const ctx: TriggerContext = {
+      keys,
+      bursts,
+      skillHits: damage.filter((h) => h.tag === 'skill').map((h) => h.t),
+    }
     const triggers: Partial<Record<WeaponKey, number>> = {}
-    for (const [weapon, rule] of Object.entries(ROTATION_TRIGGERS) as [
-      WeaponKey,
-      NonNullable<(typeof ROTATION_TRIGGERS)[WeaponKey]>,
-    ][]) {
+    for (const [weapon, rule] of triggerRules(key)) {
       const cooldown = rule.cooldown ?? (energyWeaponCooldown(weapon) ?? 0) * 60
-      const matched = sim.hits
-        .filter((h) => h.t < end && rule.match(h, key, ctx))
-        .sort((a, b) => a.t - b.t)
-      const wields =
-        getWeaponStat(weapon)?.weaponType === getCharStat(key).weaponType
+      const hits = rule.of ? hitsOf[rule.of] : own
+      const matched = hits.filter((h) => rule.match(h, key, ctx))
       let ready = Number.NEGATIVE_INFINITY
       let skipped = Number.NEGATIVE_INFINITY
       let n = 0
@@ -226,7 +238,6 @@ export function weaponTriggersFromRotation(
           // (only a trigger the play marks as one: not each hit of a Skill its cooldown covers)
           if (
             onSkip &&
-            wields &&
             t >= start &&
             t !== skipped &&
             hit.path[0] === '_marker'
@@ -239,7 +250,7 @@ export function weaponTriggersFromRotation(
         ready = t + cooldown
         if (t >= start) {
           n++
-          if (onTrigger && wields) onTrigger(t, key, weapon)
+          onTrigger?.(t, key, weapon)
         }
       }
       if (n)
@@ -297,7 +308,7 @@ export function catchSharesOf(
  * of most of them arrive, and each member's share of them (`catchSharesOf`)
  */
 export function favoniusFromRotation(
-  sim: Pick<SimulationResult, 'start' | 'frames' | 'hits'>,
+  sim: Pick<SimulationResult, 'start' | 'frames' | 'hits' | 'particleTravel'>,
   keys: readonly CharacterKey[],
   rotations = 1,
   onFieldAt: (t: number) => CharacterKey = () => keys[0],
@@ -346,7 +357,7 @@ export function favoniusFromRotation(
       const proc = ready[i] * crit
       ready[i + 1] += ready[i] - proc
       ready[after] += proc
-      const arrival = t + particleDelay(key)
+      const arrival = t + particleDelay(key, sim.particleTravel)
       if (!proc || (bounded ? arrival < start || arrival >= end : t < start))
         return
       procs += proc

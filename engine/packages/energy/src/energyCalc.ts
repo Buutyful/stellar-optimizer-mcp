@@ -1,6 +1,8 @@
-import { energyCalcData } from '@genshin-optimizer/engine/sim'
+import type { SimHit } from '@genshin-optimizer/engine/sim'
+import { energyCalcData, HIT_MARKED } from '@genshin-optimizer/engine/sim'
 import type { CharacterKey, WeaponKey } from '@genshin-optimizer/gi/consts'
 import type {
+  TeamEnergyEvent,
   TeamEnergyTrace,
   TeamOptEnergyCalculator,
   TeamOptEnergyMember,
@@ -9,7 +11,7 @@ import type {
 import { getCharEle } from '@genshin-optimizer/gi/stats'
 import { enemyDropStart, SCALED_ENERGY } from './energyParticles'
 import type { TrackedEnergyRequirement } from './energyTimeline'
-import { trackEnergyRecharge } from './energyTimeline'
+import { MAX_BUILD_ER, trackEnergyRecharge } from './energyTimeline'
 import {
   energyWeaponFlat,
   energyWeaponPerBurst,
@@ -20,8 +22,40 @@ import {
   isCalcEnergyWeapon,
   isFavonius,
 } from './energyWeapons'
-import { HIT_MARKED } from './kitEnergy'
 import { filledWeaponTriggers } from './weaponTriggers'
+
+/** The Energy each trigger of Shimenawa's Reminiscence takes */
+const SHIMENAWA_ENERGY = 15
+
+/**
+ * Shimenawa's Reminiscence triggers a rotation that `key` played with it open, worn or a candidate
+ * (`_marker.setDrain`): its build's 15 Energy each when it wears the 4 pieces
+ */
+export function setDrains(
+  hits: readonly SimHit[],
+  key: CharacterKey,
+  inWindow: (t: number) => boolean,
+  rotations: number,
+  trace?: { add: (event: TeamEnergyEvent) => void }
+): { shimenawaProcs: number } {
+  const triggers = hits.filter(
+    (h) =>
+      h.characterKey === key &&
+      h.path[1] === 'setDrain' &&
+      h.path[2] === 'ShimenawasReminiscence' &&
+      inWindow(h.t)
+  )
+  for (const { t } of trace ? triggers : [])
+    trace!.add({
+      kind: 'setDrain',
+      frame: t,
+      amount: SHIMENAWA_ENERGY,
+      character: key,
+      set: 'ShimenawasReminiscence',
+    })
+  // (0 too: a rotation without them clears the count an earlier one filled in)
+  return { shimenawaProcs: triggers.length / rotations }
+}
 
 export interface EnergyCalcResult {
   targets: Partial<Record<CharacterKey, number>>
@@ -64,8 +98,9 @@ export interface EnergyCalcResult {
     Record<CharacterKey, { castTime: number; required: number }>
   >
   /**
-   * From an empty start, each member's first Burst that no ER charges by its cast (nothing reaches
-   * it before): it waits for its Energy, and the member's target is for the Bursts after it
+   * From an empty start, each member's first Burst that no build's ER charges by its cast (too
+   * little reaches it before): it waits for its Energy, and the member's target is for the Bursts
+   * after it
    */
   waiting?: Partial<Record<CharacterKey, { castTime: number }>>
 }
@@ -394,9 +429,15 @@ export function calculateEnergyRecharge(
           ? 6 * (settings.nightsoulBursts ?? 0)
           : 0
       sources.bonus = own.flatEnergy
+      // Shimenawa's Reminiscence (4 pieces): 15 Energy for each trigger the rotation played
+      const shimenawaEnergy =
+        (sets?.[recipient]?.['ShimenawasReminiscence'] ?? 0) >= 4
+          ? -SHIMENAWA_ENERGY * (own.shimenawaProcs ?? 0)
+          : 0
       sources.gear =
         exileEnergy +
         scrollEnergy +
+        shimenawaEnergy +
         energyWeaponFlat(weapons?.[recipient], refinements?.[recipient]) *
           weaponTriggers(recipient) +
         teamWeaponEnergy
@@ -504,8 +545,8 @@ export function calculateEnergyRecharge(
         window
       ).members[characterKey]?.required
       if (required === undefined) continue
-      // (a first Burst no ER charges by its cast waits for its Energy)
-      if (!Number.isFinite(required) && fromStart) {
+      // (a first Burst no build's ER charges by its cast waits for its Energy)
+      if (required > MAX_BUILD_ER && fromStart) {
         ;(result.waiting ??= {})[characterKey] ??= { castTime }
         continue
       }

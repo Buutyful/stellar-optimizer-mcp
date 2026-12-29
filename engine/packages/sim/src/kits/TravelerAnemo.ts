@@ -1,6 +1,12 @@
 import type { HitElement, SimContext, SimHit } from '../types'
 import { defineKit } from '../types'
-import { GCSIM, type NormalHit, normalString } from './common'
+import {
+  GCSIM,
+  type NormalHit,
+  normalString,
+  renewedBuff,
+  rotationBuffsOf,
+} from './common'
 
 /* Adapted from gcsim (https://github.com/genshinsim/gcsim, AGPLv3), internal/characters/traveler/anemo/lumine (Lumine's female frames), main as of 2026-11-10. */
 
@@ -105,6 +111,10 @@ export const kit = defineKit({
   characterKey: 'TravelerAnemo',
   element: 'anemo',
   source: `${GCSIM}/traveler/anemo`,
+  simOnlyBuffs: rotationBuffsOf('TravelerAnemo', {
+    skillAbsorption: 0,
+    anemoBurstAbsorption: 0,
+  }),
   init: (): AnemoState => ({
     eCast: 0,
     qCast: 0,
@@ -320,12 +330,14 @@ export const kit = defineKit({
             if (c >= 6) {
               if (absorbedFrom === undefined) {
                 absorbedFrom = c2.now
-                c2.buff(
+                renewedBuff(
+                  c2,
                   'TravelerAnemo',
                   BURST_ABSORB,
                   ele,
-                  1,
-                  last - c2.now + 600
+                  [1, last - c2.now],
+                  600,
+                  'enemy'
                 )
               }
             }
@@ -333,7 +345,16 @@ export const kit = defineKit({
         }
         // C6: each hit cuts the enemy's Anemo RES by 20% for 10 s (after the first hit, to the
         // last plus 10 s)
-        if (c >= 6) ctx.buff('TravelerAnemo', C6_RES, 'on', 95, last - 95 + 600)
+        if (c >= 6)
+          renewedBuff(
+            ctx,
+            'TravelerAnemo',
+            C6_RES,
+            'on',
+            [95, last],
+            600,
+            'enemy'
+          )
         return {
           cooldown: { key: 'burst', frames: 900 },
           frames: 105,

@@ -7,13 +7,15 @@ import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import { getCharEle } from '@genshin-optimizer/gi/stats'
 import { describe, expect, it } from 'vitest'
 import { Cooldowns } from '../../cooldowns'
+import { betaKits } from '../../enlightened'
 import { kitModels } from '../../kits'
+import { lastRotation } from '../../lastRotation'
 import { parseRotation } from '../../parse'
 import { rotationAttacks } from '../../rotationAttacks'
 import { simulateRotation } from '../../simulate'
-import type { RotationReactions } from '../../simulationTypes'
+import type { FrameData, RotationReactions } from '../../simulationTypes'
 import type { HitElement, KitModel } from '../../types'
-import { type Cons, play } from '../kit'
+import { type Cons, hitFrames, hitsOf, play } from '../kit'
 
 describe('Chasca', () => {
   const members: CharacterKey[] = ['Chasca', 'Bennett', 'Furina', 'Ororon']
@@ -366,6 +368,31 @@ describe('Jean Cons', () => {
       )!.frames
     expect(strings(2)).toBeLessThan(strings(0))
   })
+
+  it('Jean C2: a teammate’s particles count too, only when they land while she is on the field', () => {
+    const c2 = (text: string, frameData?: FrameData) => {
+      const sim = play(text, ['Bennett', 'Jean'], {
+        cons: { Jean: 2 },
+        frameData,
+      })
+      const press = sim.hits.find(
+        (h) => h.characterKey === 'Bennett' && h.path[0] === 'skill'
+      )!
+      return sim.buffWindows
+        .filter((w) => w.path.join('.') === 'Jean.c2')
+        .map((w) => w.start - press.t)
+    }
+    // (Bennett's particles arrive 80 frames after his Skill's hit, gcsim's ParticleDelay)
+    expect(c2('Bennett E -> Jean W3')).toEqual([80])
+    expect(c2('Bennett E W3 -> Jean W1')).toEqual([])
+    // (a time set by hand is only his own; 5 frames after the hit he is still on the field)
+    const set = (member: CharacterKey, travel: number) => ({
+      [member]: { particles: { travel } },
+    })
+    expect(c2('Bennett E -> Jean W3', set('Bennett', 130))).toEqual([130])
+    expect(c2('Bennett E -> Jean W3', set('Bennett', 5))).toEqual([])
+    expect(c2('Bennett E -> Jean W3', set('Jean', 130))).toEqual([80])
+  })
 })
 
 describe('Freeze application and Kazuha burst timing', () => {
@@ -671,11 +698,11 @@ describe('Anemo Traveler', () => {
     expect(absorbed.some((h) => h.path[1] === 'storm_ele_max')).toBe(true)
     const q = sim.hits.filter((h) => h.path.join('.') === 'burst.dmg')
     expect(q).toHaveLength(9)
-    const c6 = sim.buffWindows.find(
+    const c6 = sim.buffWindows.filter(
       (w) => w.path.join('.') === 'TravelerAnemo.anemoC6Hit'
-    )!
-    expect(c6.start).toBe(q[0].t + 1)
-    expect(c6.end).toBe(q[8].t + 600)
+    )
+    expect(c6[0].start).toBe(q[0].t + 1)
+    expect(c6.at(-1)!.end).toBe(q[8].t + 600)
   })
   it('Slitting Wind lands after the N5 hit and its hitlag', () => {
     const sim = run('TravelerAnemo N5 W1', ['TravelerAnemo'])
@@ -799,7 +826,7 @@ describe('Varka', () => {
     const sim = run('Varka E W12', {
       kits: {
         Varka: kitModels.Varka,
-        Venti: pulse('Venti', [10, 30, 70]),
+        Venti: pulse('Venti', [10, 30, 70, 71]),
         Bennett: pulse('Bennett', [30]),
       },
     })
@@ -811,10 +838,10 @@ describe('Varka', () => {
     ).toEqual([
       [10, '1'],
       [30, '2'],
-      [70, '3'],
+      [71, '3'],
     ])
-    expect(stacks.find((w) => w.value === '3')?.end).toBe(550)
-    // No pause after the last refresh, so the final 480f status ends exactly at 550.
+    // (a status is still active on its last frame: Venti's 60-frame ICD at 70, A4 at 71 + 480)
+    expect(stacks.find((w) => w.value === '3')?.end).toBe(552)
   })
 })
 
@@ -856,7 +883,7 @@ describe('Vesna Cons', () => {
       const sim = run('Vesna E E E Q E E N6 E N6 E W1', ['Vesna'], { Vesna: 1 })
       expect(
         sim.hits.filter(
-          (h) => h.label === 'Windborne Blade Lv. 3 Spirit Blade Final'
+          (h) => h.label === 'Windborne Sword Lv. 3 Spirit Blade Final'
         )
       ).toHaveLength(4)
       expect(sim.notes.some((n) => n.includes('Waited'))).toBe(false)
@@ -866,7 +893,7 @@ describe('Vesna Cons', () => {
       const sim = run('Vesna E E E E W1', ['Vesna'], { Vesna: 1 })
       expect(
         sim.hits.filter(
-          (h) => h.label === 'Windborne Blade Lv. 3 Spirit Blade Final'
+          (h) => h.label === 'Windborne Sword Lv. 3 Spirit Blade Final'
         )
       ).toHaveLength(1)
       expect(sim.notes.some((n) => n.includes('Waited'))).toBe(false)
@@ -875,7 +902,7 @@ describe('Vesna Cons', () => {
     it('C1: the last max-level use’s Spirit Blades still count as in Armed for Action', () => {
       const sim = run('Vesna E E E Q E E N6 E N6 E W1', ['Vesna'], { Vesna: 1 })
       const blades = sim.hits.filter((h) =>
-        h.label.startsWith('Windborne Blade Lv. 3 Spirit Blade')
+        h.label.startsWith('Windborne Sword Lv. 3 Spirit Blade')
       )
       expect(blades).toHaveLength(20)
       for (const blade of blades.slice(-5))
@@ -887,7 +914,7 @@ describe('Vesna Cons', () => {
 
     it('C2: maximum Disciplinary Action on entering Armed for Action', () => {
       const sim = run('Vesna E E W1', ['Vesna'], { Vesna: 2 })
-      const blade = sim.hits.find((h) => h.label === 'Windborne Blade Lv. 1')!
+      const blade = sim.hits.find((h) => h.label === 'Windborne Sword Lv. 1')!
       expect(blade).toBeTruthy()
       expect(
         sim.buffWindows.some(
@@ -929,7 +956,7 @@ describe('Vesna Cons', () => {
       const sim = run('Vesna E E E Q E N1 C W1', ['Vesna'], { Vesna: 6 })
       expect(sim.hits.some((h) => h.tag === 'charged')).toBe(false)
       expect(sim.warnings).toEqual([
-        expect.stringContaining('requires a Normal Attack'),
+        expect.stringContaining("a Charged Attack can't follow"),
       ])
 
       const withNormal = run('Vesna E E E Q E N2 C W1', ['Vesna'], { Vesna: 6 })
@@ -976,7 +1003,7 @@ describe('Vesna Cons', () => {
       )
       expect(
         full.hits.filter(
-          (h) => h.label === 'Windborne Blade Lv. 3 Spirit Blade Final'
+          (h) => h.label === 'Windborne Sword Lv. 3 Spirit Blade Final'
         )
       ).toHaveLength(3)
       expect(unused(full.notes)).toEqual([])
@@ -992,7 +1019,7 @@ describe('Vesna Cons', () => {
         .filter((w) => w.owner === 'Vesna' && w.name === 'Sword Essence')
         .map((w) => [+w.value.toFixed(2), w.text ?? ''])
 
-    it('Armed for Action gives 2, Normal and Charged Attacks points, a Windborne Blade spends one, the mode’s end loses them', () => {
+    it('Armed for Action gives 2, Normal and Charged Attacks points, a Windborne Sword spends one, the mode’s end loses them', () => {
       expect(essence(run('Vesna E N1 CA E W16', ['Vesna']))).toEqual([
         [2, ''],
         [2.17, '2 +1/6'],
@@ -1125,6 +1152,133 @@ describe('Xiao Cons', () => {
     expect(a4.map((w) => w.value)).toEqual(['1', '2', '3', ''])
     // the third use (W6 later) refreshes all of them: the stacks end 420 frames after it
     expect(a4[3].start - a4[2].start).toBe(420)
+  })
+})
+
+describe('Xiao (Enlightened, 7.4 beta game files)', () => {
+  const feathered = (sim: ReturnType<typeof play>) =>
+    sim.hits.filter((h) => h.path[0] === 'lockedPassive').map((h) => h.t)
+  const impacts = (sim: ReturnType<typeof play>) =>
+    sim.hits
+      .filter((h) => h.characterKey === 'Xiao' && h.path[0] === 'plunging')
+      .map((h) => h.t)
+
+  it('Accord: E and Q each give a Feathered Fight stack; an Anemo plunge impact spends one for a 450% hit 18 frames later', () => {
+    const sim = play('Xiao E Q J LP J LP J LP W1', ['Xiao', 'Xianyun'])
+    const lp = impacts(sim)
+    expect(lp).toHaveLength(3)
+    expect(feathered(sim)).toEqual(lp.slice(0, 2).map((t) => t + 18))
+    const ff = sim.hits.find((h) => h.label === 'Feathered Fight')!
+    expect([ff.tag, ff.element]).toEqual(['plunge', 'anemo'])
+    // without a Profound Yin character: no Accord, no Feathered Fight
+    expect(feathered(play('Xiao E Q J LP W1', ['Xiao']))).toEqual([])
+  })
+
+  it('Accord: a new Feathered Fight stack refreshes the others (game files: MultipleAllRefresh)', () => {
+    const plunges = (text: string) =>
+      feathered(play(text, ['Xiao', 'Xianyun'])).length
+    // the first E's stack is 12.4 s old at the plunges: alone it is gone, but the Q refreshed it
+    expect(plunges('Xiao E W10 Q J LP J LP W1')).toBe(2)
+    expect(plunges('Xiao E W12 Q J LP J LP W1')).toBe(1)
+  })
+
+  it('C1, Accord: ATK for 10 s from each Skill and Burst, as they give Feathered Fight', () => {
+    const atk = (members: CharacterKey[], cons: number) =>
+      play('Xiao E Q W12', members, { cons })
+        .buffWindows.filter((w) => w.path.join('.') === 'Xiao.c1Feathered')
+        .map((w) => [w.start, w.end])
+    expect(atk(['Xiao', 'Xianyun'], 1)).toEqual([
+      [0, 600],
+      [24, 624],
+    ])
+    expect(atk(['Xiao', 'Xianyun'], 0)).toEqual([])
+    expect(atk(['Xiao', 'Bennett'], 1)).toEqual([])
+  })
+
+  it('A1: his plunge and Skill hits in Bane of All Evil add 5% steps (once every 0.1 s), up to 4', () => {
+    const sim = play('Xiao Q E J LP J LP J LP J LP W1', ['Xiao'])
+    const steps = sim.buffWindows
+      .filter((w) => w.path[1] === 'a1HitStack')
+      .map((w) => w.value)
+    expect(steps).toEqual(['1', '2', '3', '4', ''])
+  })
+
+  it('C6 spends every stack (180% each, no 450% hit) and gives a Skill charge; C1 restores 30 Energy once every 15 s', () => {
+    const sim = play('Xiao E E Q J LP J LP W1', ['Xiao', 'Xianyun'], {
+      cons: { Xiao: 6 },
+    })
+    const lp = impacts(sim)
+    // (game files: C6's stacks fire only the 180% attacks)
+    expect(feathered(sim)).toEqual([])
+    expect(
+      sim.hits.filter((h) => h.label === 'Feathered Fight (C6)').map((h) => h.t)
+    ).toEqual([lp[0] + 18, lp[0] + 30, lp[0] + 30])
+    const c1 = sim.hits.filter(
+      (h) => h.path[1] === 'flatEnergy' && h.label.startsWith('Xiao C1')
+    )
+    expect(c1.map((h) => [h.t, h.path[2]])).toEqual([[lp[0], '30']])
+  })
+
+  it("C2: Bane of All Evil's HP drain gives a CRIT DMG stack each time (up to 3, all for 15 s from the last)", () => {
+    const sim = play('Xiao Q W2 J LP W25', ['Xiao'], { cons: { Xiao: 2 } })
+    const q = sim.actions.find(
+      (a) => a.characterKey === 'Xiao' && a.text === 'Q'
+    )!
+    const stacks = (t: number) =>
+      sim.buffWindows.find(
+        (w) => w.path[1] === 'c2CritStack' && w.start <= t && t < w.end
+      )?.value ?? ''
+    // drains each second from 117 frames on, the last at 897, each refreshing all three (game
+    // files: MultipleAllRefresh)
+    expect(
+      [116, 117, 177, 237, 897, 1677, 1796, 1797].map((d) =>
+        stacks(q.start + d)
+      )
+    ).toEqual(['', '1', '2', '3', '3', '3', '3', ''])
+    // (his plunge in Bane lands with stacks up)
+    const plunge = sim.hits.find((h) => h.label === 'Low Plunge')!
+    expect(stacks(plunge.t)).not.toBe('')
+    // (below C2: none)
+    expect(
+      play('Xiao Q W2', ['Xiao'], { cons: { Xiao: 1 } }).buffWindows.filter(
+        (w) => w.path[1] === 'c2CritStack'
+      )
+    ).toEqual([])
+  })
+
+  it('C6: for 1 s after Feathered Fight is spent his Skill ignores its cooldown (no charge used)', () => {
+    const skillsAfter = (cons: number) => {
+      const sim = play('Xiao E Q J LP E E E E W1', ['Xiao', 'Xianyun'], {
+        cons: { Xiao: cons },
+      })
+      const lp = impacts(sim)[0]
+      return sim.actions
+        .filter(
+          (a) => a.characterKey === 'Xiao' && a.text === 'E' && a.start > lp
+        )
+        .map((a) => a.start)
+    }
+    // (C6: two free in that second, then its charge and one of his own: no wait)
+    const c6 = skillsAfter(6)
+    expect(c6).toHaveLength(4)
+    expect(c6[3] - c6[0]).toBeLessThan(120)
+    // (C5, three charges and none given: the fourth waits for a charge)
+    const c5 = skillsAfter(5)
+    expect(c5[3] - c5[0]).toBeGreaterThan(300)
+  })
+
+  it('Grand Accord: 50 Energy once per combat as the party gains it', () => {
+    const sim = play('Xianyun E -> Xiao E Q W5 -> Xianyun E -> Xiao E W1', [
+      'Xiao',
+      'Xianyun',
+    ])
+    const ga = sim.hits.filter((h) => h.label === 'Xiao (Enlightenment)')
+    expect(ga.map((h) => h.path.slice(1, 3))).toEqual([['flatEnergy', '50']])
+    const xiaoE = sim.actions.find(
+      (a) => a.characterKey === 'Xiao' && a.text === 'E'
+    )!
+    // (his Skill, the second cast, counts 2 frames in)
+    expect(ga[0].t).toBe(xiaoE.start + 2)
   })
 })
 
@@ -1266,12 +1420,13 @@ describe('Yumemizuki Mizuki', () => {
       expect(delayed.warnings).toEqual([])
       expect(delayed.frames).toBe(baseline.frames)
       expect(nukesBySkill(baseline)).toEqual([
-        [50, 270, 446],
-        [50, 270, 446],
+        [60, 280, 456],
+        [60, 280, 456],
       ])
       expect(nukesBySkill(delayed)).toEqual([
-        [50, 202, 378, 554],
-        [50, 202, 378, 554],
+        [60, 222, 398, 574],
+        // (set off before she leaves, it counts on the play's last frame)
+        [60, 222, 398, 569],
       ])
 
       const moves = delayed.waits?.filter((w) => w.outOfRange) ?? []
@@ -1287,19 +1442,20 @@ describe('Yumemizuki Mizuki', () => {
             a.characterKey === KEY && a.text === 'E' && a.start < move.start
         )!.start
         expect(move.start - start).toBe(78)
-        // Cloud 2 is already travelling and lands inside OUT. Cloud 3 launches when she returns.
+        // Cloud 2 is already travelling and lands inside OUT. Cloud 3 is due at 106 and tried again
+        // every 15f: at 136, the first try after she is back at 126.
         const clouds = delayed.hits.filter(
           (h) =>
             h.label.startsWith('Dreamdrifter Continuous Attack') && h.t >= start
         )
         expect(clouds.slice(0, 4).map((h) => h.t - start)).toEqual([
-          48, 92, 156, 200,
+          48, 92, 166, 210,
         ])
         const dream = delayed.buffWindows.find(
           (w) =>
             w.owner === KEY && w.path[1] === 'skillDream' && w.start === start
         )
-        expect(dream?.end).toBeGreaterThan(start + 554)
+        expect(dream?.end).toBeGreaterThan(start + 562)
       }
     })
 
@@ -1314,7 +1470,7 @@ describe('Yumemizuki Mizuki', () => {
     })
 
     it('lets a timed Burst enhance the final cloud while it is in flight', () => {
-      const sim = playTeam('W0.8 OUT0.8 W4.5 Q W0.5')
+      const sim = playTeam('W0.8 OUT0.8 W4.6 Q W0.5')
       const skill = sim.actions.find(
         (a) => a.characterKey === KEY && a.text === 'E'
       )!
@@ -1322,18 +1478,18 @@ describe('Yumemizuki Mizuki', () => {
         (h) =>
           h.characterKey === KEY && h.label === 'Anraku Secret Spring Therapy'
       )!
-      expect(burst.t - skill.start).toBe(489) // cloud 11 launches at 478 and hits at 508
+      expect(burst.t - skill.start).toBe(495) // cloud 11 launches at 488 and hits at 518
       expect(nukesBySkill(sim)).toEqual([
-        [50, 202, 378, 510],
-        [50, 202, 378, 510],
+        [60, 222, 398, 530],
+        [60, 222, 398, 522],
       ])
     })
 
     it('also supports the early Burst timing without an out-of-range step', () => {
       const sim = playTeam('W0.5 Q W6.9')
       expect(nukesBySkill(sim)).toEqual([
-        [50, 182, 358, 534],
-        [50, 182, 358, 534],
+        [60, 192, 368, 544],
+        [60, 192, 368, 544],
       ])
       expect(sim.waits?.some((w) => w.outOfRange)).toBe(false)
     })
@@ -1341,8 +1497,11 @@ describe('Yumemizuki Mizuki', () => {
     it('requires both a Swirl and an elapsed Revelation cooldown for an in-flight upgrade', () => {
       // The Skill Swirls at frame 2. Burst at frame 151 is 1f too early;
       // Burst at 152 can enhance cloud 4, which launched at 150 and lands at 180.
-      expect(nukesBySkill(playTeam('W28f Q W7'))[0][1]).toBe(270)
-      expect(nukesBySkill(playTeam('W29f Q W7'))[0][1]).toBe(182)
+      expect(nukesBySkill(playTeam('W28f Q W7'))[0][1]).toBe(280)
+      expect(nukesBySkill(playTeam('W29f Q W7'))[0][1]).toBe(192)
+      // It takes 15f to be enhanced: a Burst at 165 still makes it, one at 166 enhances cloud 5
+      expect(nukesBySkill(playTeam('W42f Q W7'))[0][1]).toBe(192)
+      expect(nukesBySkill(playTeam('W43f Q W7'))[0][1]).toBe(236)
 
       const noAura = simulateRotation({
         rotation: parseRotation('Mizuki E W29f Q W7', names),
@@ -1379,6 +1538,59 @@ describe('Yumemizuki Mizuki', () => {
       ])
     })
 
+    const LOOP =
+      'Faruzan Q -> Odette E E -> Mizuki E W1 -> TravelerCryo E Q N1C -> Mizuki E W0.8 OUT0.8 W7.4 -> Faruzan'
+    const OPENER =
+      'TravelerCryo E -> Faruzan Q -> Odette E E -> Mizuki E W1 -> TravelerCryo Q N1C -> Mizuki E W0.8 OUT0.8 W7.4 -> Faruzan'
+    const playReset = (opener: boolean, rotations: number) => {
+      const rotation = parseRotation(LOOP, names)
+      if (opener) rotation.opener = parseRotation(OPENER, names).steps
+      return simulateRotation({
+        rotation,
+        members,
+        elements,
+        constellations: { Faruzan: 6, TravelerCryo: 6, [KEY]: 2 },
+        gear: { [KEY]: { weapon: 'SacrificialFragments', refinement: 5 } },
+        repeats: rotations,
+        openerCounted: opener,
+        keep: 'play',
+        swapFrames: 5,
+      })
+    }
+
+    it("lands her attacks on gcsim's frames over 12 rotations, with an opener and without", () => {
+      // (gcsim's `walk[skip_ticks=2]` for OUT0.8, swap_delay=5; the short Dreamdrifter has one)
+      const all = Array.from({ length: 12 }, () => [
+        [60],
+        [60, 222, 398, 574],
+      ]).flat()
+      // (the last one lands after the play: on its last frame)
+      all[23] = [60, 222, 398, 569]
+      expect(nukesBySkill(playReset(false, 12))).toEqual(all)
+      // Rotation 6: Faruzan's vortex and her cloud use up the Cryo 88f before the next comes
+      expect(nukesBySkill(playReset(true, 12))).toEqual(
+        all.map((nukes, i) => (i === 11 ? [60, 222, 486] : nukes))
+      )
+    })
+
+    it('counts the attack a cloud sets off in the rotation of the cloud', () => {
+      for (const rotations of [1, 2, 4]) {
+        const sim = playReset(false, rotations)
+        const end = sim.start + sim.frames
+        const nukes = sim.hits.filter(
+          (h) => h.path.join('.') === 'lockedPassive.skillContSsDmg'
+        )
+        expect(nukes).toHaveLength(5 * rotations)
+        expect(nukes.at(-1)!.follows).toBeLessThan(end)
+        expect(nukes.at(-1)!.t).toBeLessThan(end)
+        expect(
+          lastRotation(sim).hits.filter(
+            (h) => h.path.join('.') === 'lockedPassive.skillContSsDmg'
+          )
+        ).toHaveLength(5)
+      }
+    })
+
     it('handles frame notation and returning too early or too late', () => {
       expect(nukesBySkill(playTeam('W48f OUT48f W444f'))).toEqual(
         nukesBySkill(playTeam('W0.8 OUT0.8 W7.4'))
@@ -1386,8 +1598,8 @@ describe('Yumemizuki Mizuki', () => {
       const early = playTeam('W0.8 OUT0.3 W7.9')
       expect(nukesBySkill(early)).toEqual(nukesBySkill(playTeam('W9')))
       expect(nukesBySkill(playTeam('W0.8 OUT3 W5.2'))).toEqual([
-        [50, 334, 510],
-        [50, 334, 510],
+        [60, 357, 533],
+        [60, 357, 533],
       ])
     })
 
@@ -1448,5 +1660,319 @@ describe('Sayu (kqmsim internal/characters/sayu)', () => {
     expect(frames(sim, 'burst.darumaDmg')).toEqual([
       147, 237, 327, 417, 507, 597,
     ])
+  })
+})
+
+describe('Xiao (kqmsim internal/characters/xiao)', () => {
+  const starts = (sim: ReturnType<typeof play>, key: CharacterKey) =>
+    sim.actions.filter((a) => a.characterKey === key).map((a) => a.start)
+  const plungeHits = (sim: ReturnType<typeof play>) =>
+    sim.hits
+      .filter((h) => h.characterKey === 'Xiao' && h.path[0] === 'plunging')
+      .map((h) => h.t)
+
+  it('a high plunge leaves his burst jump at 6 frames, the airborne jump at 9; a low plunge at 5 (jump.go, template stam.go)', () => {
+    const solo = play('Xiao Q J HP J LP W1', ['Xiao'])
+    const [, j1, , j2] = starts(solo, 'Xiao')
+    expect(plungeHits(solo)).toEqual([j1 + 6 + 46, j2 + 5 + 46])
+    // under Xianyun's buff, in Bane of All Evil or not: the template's airborne jump
+    for (const q of ['Q ', '']) {
+      const sim = play(`Xianyun Q -> Xiao ${q}J HP J LP W1`, [
+        'Xianyun',
+        'Xiao',
+      ])
+      const jumps = sim.actions.filter(
+        (a) => a.characterKey === 'Xiao' && a.text === 'J'
+      )
+      expect(jumps.every((j) => !j.variant)).toBe(true)
+      const [hp, lp] = q ? [47, 46] : [46, 45]
+      expect(plungeHits(sim)).toEqual([
+        jumps[0].start + 9 + hp,
+        jumps[1].start + 5 + lp,
+      ])
+    }
+  })
+
+  it('a plunge under Xianyun’s Adeptal Assistance is named by the height written (a player report: HP showed as Low Plunge)', () => {
+    const sim = play('Xianyun Q -> Xiao Q J HP J LP W1', ['Xianyun', 'Xiao'])
+    const plunges = sim.actions.filter(
+      (a) => a.characterKey === 'Xiao' && a.text.endsWith('P')
+    )
+    expect(plunges.map((a) => [a.text, a.variant?.label])).toEqual([
+      ['HP', 'High Plunge'],
+      ['LP', 'Low Plunge'],
+    ])
+  })
+
+  it('a plunge with no jump before it is warned about: the jump is written (J HP), never implied', () => {
+    const warning =
+      'Xiao: a Plunging Attack needs a jump right before it ("J HP" or "J LP"): one without it is played without the jump’s frames.'
+    expect(play('Xiao Q HP W1', ['Xiao']).warnings).toContain(warning)
+    expect(play('Xiao Q J HP N1 J LP W1', ['Xiao']).warnings).toEqual([])
+  })
+
+  it('Charged Attack hitlag: 5 frames, 6 in Bane of All Evil, where N1’s first hit pauses 1 frame (charge.go, xiao.go)', () => {
+    const sim = play('Xiao N1 CA Q N1 CA E W1', ['Xiao'])
+    // kqmsim: CA → Q 42, Q N1 → CA 32, Q CA → E 44
+    expect(starts(sim, 'Xiao')).toEqual([0, 31, 73, 155, 187, 231])
+    expect(
+      sim.hits
+        .filter((h) => h.path[0] === '_marker' && h.path[1] === 'hitlag')
+        .map((h) => [h.t, h.animationPause])
+    ).toEqual([
+      [17, 5],
+      [47, 5],
+      [159, 1],
+      [173, 5],
+      [203, 6],
+    ])
+  })
+})
+
+describe('Xianyun Enlightened (7.4 beta)', () => {
+  const run = (text: string, members: CharacterKey[], cons: Cons = {}) =>
+    play(text, members, { cons })
+  const windows = (sim: ReturnType<typeof play>, cond: string) =>
+    sim.buffWindows
+      .filter((w) => w.path.join('.') === `Xianyun.${cond}` && w.value)
+      .map((w) => [w.value, w.start, w.end])
+  /** Bennett's every action is one plunge hit */
+  const plunger: KitModel = {
+    characterKey: 'Bennett',
+    element: 'pyro',
+    source: 'test',
+    act(c) {
+      c.hit(0, {
+        path: ['plunging', 'low'],
+        tag: 'plunge',
+        element: 'physical',
+        applies: true,
+        label: 'Low Plunge',
+      })
+      return { frames: 40 }
+    },
+  }
+
+  it('Accord: Stars Gather at Dusk lasts 4 s longer', () => {
+    const ticks = (members: CharacterKey[]) =>
+      run('Xianyun Q W20', members).hits.filter(
+        (h) => h.label === 'Starwicker (heal)'
+      ).length
+    expect(ticks(['Xianyun'])).toBe(7)
+    expect(ticks(['Xianyun', 'HuTao'])).toBe(9)
+  })
+
+  /** Bennett's plunge as hits at these offsets */
+  const plungeAt = (...offsets: number[]): KitModel => ({
+    ...plunger,
+    act(c) {
+      for (const t of offsets)
+        c.hit(t, {
+          path: ['plunging', 'low'],
+          tag: 'plunge',
+          element: 'physical',
+          applies: true,
+          label: 'Low Plunge',
+        })
+      return { frames: 40 }
+    },
+  })
+  const EXTRA = 'Starwicker (A4, 2nd trigger)'
+
+  it('A4: a second trigger in one plunge spends another stack for another Starwicker hit, 0.32 s after the first', () => {
+    const sim = play('Xianyun Q -> Bennett P W1', ['Xianyun', 'Bennett'], {
+      kits: { Xianyun: kitModels.Xianyun, Bennett: plungeAt(0, 1) },
+    })
+    const [first] = hitFrames(sim, 'Starwicker')
+    expect(hitFrames(sim, EXTRA)).toEqual([first + 19])
+  })
+
+  it('A4: the two triggers are counted from the first, not over the last 0.4 s', () => {
+    const sim = play('Xianyun Q -> Bennett P W1', ['Xianyun', 'Bennett'], {
+      kits: { Xianyun: kitModels.Xianyun, Bennett: plungeAt(0, 18, 26, 30) },
+    })
+    expect(
+      sim.hits
+        .filter((h) => h.characterKey === 'Bennett')
+        .map((h) => h.states?.some((s) => s.path[1] === 'a4HasStacks'))
+    ).toEqual([true, true, true, true])
+    expect(hitFrames(sim, EXTRA)).toHaveLength(2)
+  })
+
+  it("A4: Xiao's Feathered Fight is the second trigger of its plunge, and no plunge of its own", () => {
+    const run = (cons: number) => {
+      const sim = play('Xianyun Q -> Xiao E E Q J LP W2', ['Xianyun', 'Xiao'], {
+        cons: { Xiao: cons },
+      })
+      const plunge = sim.hits.find((h) => h.label === 'Low Plunge')!
+      const from = (label: string) =>
+        hitFrames(sim, label).map((t) => t - plunge.t)
+      return {
+        starwicker: from('Starwicker'),
+        extra: from(EXTRA),
+        a4: sim.hits
+          .filter((h) => h.path[1] === 'featheredDmg')
+          .map((h) => !!h.states?.some((s) => s.path[1] === 'a4HasStacks')),
+      }
+    }
+    expect(run(0)).toEqual({ starwicker: [5], extra: [25], a4: [true] })
+    // (C6's second and third land past the 0.4 s)
+    expect(run(6)).toEqual({
+      starwicker: [5],
+      extra: [25],
+      a4: [true, false, false],
+    })
+  })
+
+  it('C1: a Driftcloud Wave gives one more Storm Pinion', () => {
+    const stacks = (cons: number) =>
+      windows(run('Xianyun E P W1', ['Xianyun'], { Xianyun: cons }), 'a1Stacks')
+        .length
+    expect(stacks(0)).toBe(1)
+    expect(stacks(1)).toBe(2)
+  })
+
+  it('C4: a Driftcloud Wave gives Starwicker a stack back', () => {
+    const starwickers = (cons: number) =>
+      play(
+        `Xianyun Q E P -> Bennett ${Array(10).fill('P').join(' ')} W1`,
+        ['Xianyun', 'Bennett'],
+        {
+          cons: { Xianyun: cons },
+          kits: { Xianyun: kitModels.Xianyun, Bennett: plunger },
+        }
+      ).hits.filter((h) => h.label === 'Starwicker').length
+    expect(starwickers(0)).toBe(8)
+    expect(starwickers(4)).toBe(9)
+  })
+
+  it('C6 Accord: Driftcloud Waves lower DEF by 30% for 16 s', () => {
+    const sim = run('Xianyun E P W1', ['Xianyun', 'HuTao'], { Xianyun: 6 })
+    const wave = sim.hits.find((h) => h.label.startsWith('Driftcloud'))!
+    // (after the hit: game files, onAttackLanded)
+    expect(windows(sim, 'c6DefRed')).toEqual([['on', wave.t + 1, wave.t + 961]])
+    expect(
+      windows(run('Xianyun E P W1', ['Xianyun'], { Xianyun: 6 }), 'c6DefRed')
+    ).toEqual([])
+  })
+
+  it('Grand Accord: Starwicker hits shred the active member’s element’s RES for 4.5 s', () => {
+    const sim = play(
+      'HuTao E -> Xianyun Q -> Bennett P W1',
+      ['HuTao', 'Xianyun', 'Bennett'],
+      { kits: { ...kitModels, Bennett: plunger } }
+    )
+    const hit = sim.hits.find((h) => h.label === 'Starwicker')!
+    expect(windows(sim, 'grandAccordRes')).toEqual([
+      ['pyro', hit.t + 1, hit.t + 271],
+    ])
+  })
+})
+
+describe('Xianyun (kqmsim internal/characters/xianyun)', () => {
+  const starwickers = (sim: ReturnType<typeof play>) =>
+    sim.hits.filter((h) => h.label === 'Starwicker').map((h) => h.t)
+  const a4 = (sim: ReturnType<typeof play>) =>
+    sim.hits
+      .filter((h) =>
+        h.states?.some((s) => s.path[1] === 'a4HasStacks' && s.value === 'on')
+      )
+      .map((h) => h.t)
+
+  it('one Adeptal Assistance stack per plunge: Kazuha’s A1 hit and his plunge fire one Starwicker, A4 on the first (burst.go lossIcd)', () => {
+    const sim = play(
+      'Bennett E -> Xianyun Q -> KaedeharaKazuha E P W1',
+      ['Bennett', 'Xianyun', 'KaedeharaKazuha'],
+      { cons: 0 }
+    )
+    const a1 = sim.hits.find((h) => h.path.join('.') === 'passive1.absorb')!
+    expect(starwickers(sim)).toEqual([a1.t + 5])
+    // (7.4 Enlightened A4: twice per 0.4 s, and its second spends a stack for another hit)
+    expect(a4(sim)).toEqual(betaKits ? [a1.t, a1.t + 1] : [a1.t])
+  })
+
+  it('A4 once per character every 0.4 s, though plunge hits 4 frames apart each spend a stack (asc.go)', () => {
+    const probe = (offsets: number[]): KitModel => ({
+      characterKey: 'Bennett',
+      element: 'pyro',
+      source: 'test',
+      act(c) {
+        for (const t of offsets)
+          c.hit(t, {
+            path: ['plunging', 'low'],
+            tag: 'plunge',
+            element: 'physical',
+            applies: true,
+            label: 'Low Plunge',
+          })
+        return { frames: 40 }
+      },
+    })
+    const run = (offsets: number[]) =>
+      play('Xianyun Q -> Bennett P W1', ['Xianyun', 'Bennett'], {
+        kits: { Xianyun: kitModels.Xianyun, Bennett: probe(offsets) },
+      })
+    const near = run([0, 10])
+    const [t] = a4(near)
+    expect(starwickers(near)).toEqual([t + 5, t + 15])
+    expect(a4(near)).toEqual(betaKits ? [t, t + 10] : [t])
+    expect(a4(run([0, 25]))).toEqual([t, t + 25])
+  })
+
+  it('C6: the 16 s without cooldown start at the Burst hit, 75 frames after the cast (burst.go, cons.go)', () => {
+    const uses = (wait: number) =>
+      play(`Xianyun Q W${wait}f E P W1`, ['Xianyun'], { cons: 6 })
+        .skillUses!.filter((u) => u.characterKey === 'Xianyun')
+        .map((u) => u.t)
+    // the wait starts 99 frames in: E at 1029 is free, at 1036 (75 + 960 + 1) it is not
+    expect(uses(930)).toEqual([])
+    expect(uses(937)).toEqual([1036])
+  })
+
+  it('C4: Driftcloud Wave heals the party by the leaps used, once every 5 s; Ocean-Hued Clam takes it', () => {
+    const heals = (cons: number) => {
+      const sim = play('Xianyun Q E E P E P W1', ['Xianyun'], { cons })
+      const wave = sim.hits.find((h) => h.label.startsWith('Driftcloud'))!
+      return sim.hits
+        .filter((h) => h.path[1] === 'constellation4')
+        .map((h) => [h.t - wave.t, h.path.join('.')])
+    }
+    // (C6: no cooldown after the burst; the second wave is within 5 s)
+    expect(heals(6)).toEqual([[0, '_heal.constellation4.heal2']])
+    expect(heals(3)).toEqual([])
+    const sim = play('Xianyun E E P W4', ['Xianyun', 'Bennett'], {
+      cons: 4,
+      gear: { Xianyun: { sets: { OceanHuedClam: 4 } } },
+    })
+    const foam = sim.hits.find((h) => h.label === 'Sea-Dyed Foam')
+    expect(foam?.healing).toEqual([
+      { path: ['constellation4', 'heal2'], count: 2 },
+    ])
+  })
+})
+
+describe('Venti’s Windsunder Arrows (with a second Hexerei member)', () => {
+  /** His Normal Attack arrows: when each lands, and whether it is a Windsunder Arrow */
+  const arrows = (text: string) => {
+    const sim = play(text, ['Venti', 'Durin'])
+    return hitsOf(sim, 'Venti')
+      .filter((h) => h.path[0] === 'normal')
+      .map((h) => [h.t, h.element] as const)
+  }
+  /** Wind's Grand Ode is over 93 + 480 frames after the cast; an arrow flies for 10 */
+  const OVER = 573
+
+  it('one let go before Wind’s Grand Ode is over lands as one', () => {
+    const [first, second] = arrows('Venti Q W460f N1 W2')
+    expect(first).toEqual([OVER + 7, 'anemo'])
+    expect(second).toEqual([OVER + 17, 'physical'])
+  })
+
+  it('a string counts the time its own first arrows add', () => {
+    const string = arrows('Venti Q W440f N5 W2')
+    expect(string[0][0]).toBeLessThan(OVER)
+    const later = string.filter(([t]) => t > OVER + 10)
+    expect(later.length).toBeGreaterThan(1)
+    expect(later.every(([, element]) => element === 'anemo')).toBe(true)
   })
 })

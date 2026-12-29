@@ -121,6 +121,67 @@ export function objPathValue(
   return keys.reduce((a, k) => (a as any)?.[k], obj)
 }
 
+/**
+ * Whether two values hold the same data (plain objects and arrays, `undefined` as a value).
+ * `known`: the objects found the same so far, so that shared parts are compared once.
+ */
+export function sameData(
+  a: unknown,
+  b: unknown,
+  known = new Map<object, object>()
+): boolean {
+  if (Object.is(a, b)) return true
+  if (typeof a !== 'object' || typeof b !== 'object' || !a || !b) return false
+  if (known.get(a) === b) return true
+  if (Array.isArray(a) !== Array.isArray(b)) return false
+  const keys = Object.keys(a)
+  if (keys.length !== Object.keys(b).length) return false
+  for (const key of keys)
+    if (
+      !(key in b) ||
+      !sameData(
+        (a as Record<string, unknown>)[key],
+        (b as Record<string, unknown>)[key],
+        known
+      )
+    )
+      return false
+  known.set(a, b)
+  return true
+}
+
+/**
+ * `next`, with what holds the same data as in `last` kept as `last`'s own objects: a part that
+ * didn't change stays the same object, all of it `last` itself when nothing did. Changes neither.
+ */
+export function keepSame<T>(last: unknown, next: T): T {
+  if (Object.is(last, next)) return next
+  if (typeof last !== 'object' || typeof next !== 'object' || !last || !next)
+    return next
+  if (Array.isArray(last) !== Array.isArray(next)) return next
+  const before = last as Record<string, unknown>
+  const after = next as Record<string, unknown>
+  const keys = Object.keys(after)
+  const keysBefore = Object.keys(before)
+  let isSame = keys.length === keysBefore.length
+  let kept: Record<string, unknown> | undefined
+  for (let i = 0; i < keys.length; i++) {
+    const key = keys[i]
+    const value = keepSame(before[key], after[key])
+    if (value !== after[key]) {
+      kept ??= (Array.isArray(next) ? [...next] : { ...next }) as Record<
+        string,
+        unknown
+      >
+      kept[key] = value
+    }
+    // (in another order: not the same)
+    if (isSame && (keysBefore[i] !== key || !Object.is(value, before[key])))
+      isSame = false
+  }
+  return (isSame ? last : (kept ?? next)) as T
+}
+
 export function objClearEmpties(o: Record<string, unknown>) {
   for (const k in o) {
     if (typeof o[k] !== 'object') continue

@@ -285,6 +285,8 @@ export const energyWeaponKeys: readonly WeaponKey[] = [
   'SongOfTheVigil',
   'TheDockhandsAssistant',
   'WhitelakeFrostfeather',
+  'AdeptalMelody',
+  'GeoContract',
 ]
 export const isEnergyWeapon = (weaponKey: WeaponKey) =>
   energyWeaponKeys.includes(weaponKey)
@@ -419,11 +421,11 @@ export function teamEnergyNeeds(
   weapons: Partial<Record<CharacterKey, ICachedWeapon>>,
   teamOpt: TeamOpt
 ): Partial<Record<CharacterKey, number>> {
-  return energyNeedsOf(teamStatFilters(base, weapons, teamOpt))
+  return energyNeedsFromFilters(teamStatFilters(base, weapons, teamOpt))
 }
 
 /** Each member's minimum Energy Recharge in these constraints (absent: none) */
-export function energyNeedsOf(
+export function energyNeedsFromFilters(
   statFilters: Partial<Record<CharacterKey, StatFilters>>
 ): Partial<Record<CharacterKey, number>> {
   const needs: Partial<Record<CharacterKey, number>> = {}
@@ -490,6 +492,8 @@ export interface WeaponCalculatorImpact {
     to: number
     diff: number
   }[]
+  /** The figures are the timed rotation's (else the rotation average's) */
+  timed: boolean
 }
 
 export function weaponCalculatorImpact(
@@ -527,7 +531,12 @@ export function weaponCalculatorImpact(
     const diff = Math.round((from - to) * 10) / 10
     if (diff >= 0.1) changes.push({ characterKey: ck, from, to, diff })
   }
-  return { base: without.targets, withWeapon: withIt.targets, changes }
+  return {
+    base: without.targets,
+    withWeapon: withIt.targets,
+    changes,
+    timed: !!without.tracked,
+  }
 }
 
 /** The members' current weapons */

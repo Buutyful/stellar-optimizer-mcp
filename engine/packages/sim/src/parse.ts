@@ -1,4 +1,13 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
+import type { GcsimExpr } from './gcsimScript'
+import {
+  blockBars,
+  blockHeaderEnd,
+  blockInside,
+  MAX_BLOCK_DEPTH,
+  type ReadStep,
+  readBlock,
+} from './rotationBlocks'
 import { memberHead, nameStarts } from './rotationMembers'
 import { closings, shownText, stepSyntax } from './rotationSyntax'
 
@@ -19,17 +28,28 @@ import { closings, shownText, stepSyntax } from './rotationSyntax'
  *   CA[weakspot]  an aimed shot that hits a weak point (Prototype Crescent's passive)
  *   N3[movement=4]  after any action: the metres the active member moves with it, each normal attack
  *                of a string counted (gcsim's movement param; only Iansan's Scale uses it)
+ *   CA[ground]  Ganyu's Frostflake Arrow shot at the ground by the opponent: the arrow misses and
+ *                only its bloom hits (the arrow's Cryo leaves the aura alone)
  *   CA[cancel]  Arlecchino's Charged Attack cancelled early: she absorbs the Blood-Debt Directive
  *                and the attack never hits (gcsim's charge[early_cancel=1], also accepted)
  *   E[recast]  Fischl's Skill recalling Oz to her side while he is out, the Burst's Oz too (gcsim's
  *                skill[recast=1], also accepted); a plain E summons a new Oz once he has left
+ *   E[counter=1]  Beidou's tap catches 1 hit (2: its maximum bonus; the enemy has to attack)
+ *   E[foresight=crit,er]  Qingping's Subtle Foresight buffs granted in that order from this Skill
+ *                on (the rest after them; DMG, CRIT Rate, ER by default), [foresight=average] a third
+ *                of a stack of each per White Stone
  *   C3 / C3F / CF  Mavuika's Flamestrider Charged Attack held for 3 spins (1 by default), then
  *                its finisher waited for (F): KQM's "C3FD C3FD CF"
  *   D       dash                             J    jump
+ *   D[pickup=2]  Hydro Traveler's dash picking up 2 Sourcewater Droplets (none by default; gcsim's
+ *                dash[pickup_droplets=2], also accepted)
  *   4[N5 CD] / 4N5CD / 4(N5 CD)  a group written once with how many times (1 to 20)
  *   W1.5    wait 1.5 s (W90f: 90 frames; Mualani in her blessing walks on Sharky meanwhile)
  *   OUT0.8  Mizuki stays outside Dreamdrifter cloud range for 0.8 s (OUT48f: 48 frames)
  *   WK / WK11f  walk (gcsim's walk: 1 frame by default; Tartaglia's next Skill is his walking one)
+ *   PU / PU[pyro]  pick up a Crystallize shard now (gcsim's pick_up_crystallize): with one in the
+ *                rotation, shards are picked up only where it says (else by a dash, and Archaic
+ *                Petra's wearer dashes to one before it leaves the field)
  *   E? / Q?  only when ready (left out, not waited for, when it is not: "Sucrose N1 E? D")
  *   [Q EEE]?/[N3 N3 N3]  a group played only when its first Skill or Burst is ready, the
  *                alternative instead of all of it ("[Q EEE]?" alone: left out)
@@ -37,6 +57,13 @@ import { closings, shownText, stepSyntax } from './rotationSyntax'
  *                ": …": left out when not ready)
  *   D? / D?/CA  a dash only when the kit allows it (Wanderer: Descent up), else left out or the
  *                alternative
+ *   {Xiangling Q? -> Bennett E | Bennett N1}  a block of whole steps, any members: decided as it
+ *                starts (before any swap) by its first "?" Skill or Burst, wherever it is
+ *                ("{Fischl N1 E? | Fischl N2 Q}"); the steps after "|" play when it is not ready
+ *                (gcsim's "if .xiangling.burst.ready { … } else { … }")
+ *   {if .airborne: Xiao HP | Xiao N1}  a block decided by a gcsim condition, read in the fight as it
+ *                starts (fields the simulation can't read count as 0, said)
+ *   {while .kinich.nightsoul.state: Kinich N1}  its steps again while the condition holds
  *   entry / swap  swap in and straight out again (a name alone mid-rotation is the same): her
  *                swap-in effects only, e.g. Danica's Entry Skill once Will to Cleanse is full
  * A trailing step with no actions ("-> bina") marks the swap back to that member: where the
@@ -63,8 +90,12 @@ export interface RotationAction {
   hold?: boolean
   /** Skill: the stacks a hold is held for (Beidou's Polaris, "hE[stacks=1]"; the kit's most when absent) */
   stacks?: number
+  /** Skill: the hits a tap parries (Beidou's Tidecaller, "E[counter=1]", gcsim's counter) */
+  counter?: number
   /** Skill: Fischl's recall of the Oz out ("E[recast]"), not a new summon */
   recast?: boolean
+  /** Skill: Qingping's Subtle Foresight order ("E[foresight=crit,er]": "crit,er,dmg"), or "average" */
+  foresight?: string
   /** Normal: how many hits of the string (N4 = 4); wait: seconds */
   count?: number
   /**
@@ -76,6 +107,11 @@ export interface RotationAction {
   walk?: boolean
   /** Wait: Mizuki moves beyond Dreamdrifter cloud range for this duration (OUT0.8). */
   outOfRange?: true
+  /**
+   * "PU": the member on the field picks up a Crystallize shard (any, or of this element: "PU[pyro]"),
+   * gcsim's pick_up_crystallize; with one in the rotation, shards are picked up only there
+   */
+  shard?: 'any' | 'pyro' | 'hydro' | 'electro' | 'cryo'
   /** Used only when ready ("E?", "Q?"): left out, not waited for, when it is not */
   optional?: boolean
   /** "E!": an optional Skill that a Sacrificial weapon's reset is assumed to make ready */
@@ -91,6 +127,13 @@ export interface RotationAction {
   inGroup?: number
   /** A group's first action as written alone ("Q" in "[Q EEE]?"): its label when the group plays */
   leadText?: string
+  /**
+   * The blocks it is in ("{Xiangling Q? -> Bennett E | Bennett N1}"), outermost first: played
+   * only when each block took this branch ("then": its gate was ready, "else": it was not)
+   */
+  blocks?: RotationBlockRef[]
+  /** The block whose gate it is (its id): the "?" Skill or Burst whose readiness decides it */
+  blockLead?: number
   /** The metres the active member moves with it, per normal attack of a string ("N3[movement=4]") */
   movement?: number
   /** Charged: Sandrone's condensed beams before she releases it ("CA[beams=2]") */
@@ -105,17 +148,43 @@ export interface RotationAction {
   cancel?: boolean
   /** Charged: an aimed shot at a weak point ("CA[weakspot]", gcsim's aim[weakspot=1]) */
   weakspot?: boolean
+  /** Charged: Ganyu's Frostflake Arrow shot at the ground ("CA[ground]"): only its bloom hits */
+  ground?: boolean
+  /** Dash: the Sourcewater Droplets Hydro Traveler picks up ("D[pickup=2]"; none when absent) */
+  pickup?: number
   /** Plunge: high or low ("HP", "LP"; a plain "P" is the kit's usual one) */
   height?: 'high' | 'low'
   /** Plunge: its collision hit on the way down, the share of plunges that get one ("HP[collision]": 1) */
   collision?: number
+  /**
+   * Gaming's Burst or E-plunge: the frames Suanni Man Chai takes to come back to him
+   * ("Q[man_chai_delay=40]", gcsim's man_chai_delay; 100 after the Burst and 92 after a plunge when absent)
+   */
+  manChaiDelay?: number
+  /**
+   * Its short form ("[short]"): Alhaitham's low plunge after his held Skill, 20 frames short
+   * (gcsim's low_plunge[short=1]); Kirara's short hold, one parcel then the kick (skill[short_hold=1])
+   */
+  short?: true
   /** As written (for messages) */
   text: string
+  /** Charged: where it is written in `plainRotationText`, when asked for (`parseRotation`) */
+  at?: number
   /**
    * A Burst every Nth rotation, in a copy without it (KQM's ER calculator): played only when it is
-   * the member's short Burst (Varesa's Volcanic Kablam, Flins' Thunderous Symphony)
+   * the member's short Burst (Varesa's Volcano Kablam, Flins' Thunderous Symphony)
    */
   onlyShort?: boolean
+}
+
+export interface RotationBlockRef {
+  id: number
+  branch: 'then' | 'else'
+  /** "{if .airborne: …}": a gcsim condition decides it (not a "?" Skill or Burst), as written */
+  cond?: GcsimExpr
+  condText?: string
+  /** "{while …: …}": played again while its condition holds */
+  loop?: true
 }
 
 export interface RotationStep {
@@ -192,7 +261,7 @@ export const plainRotationText = (text: string) =>
     .replace(new RegExp(INVISIBLE.source, 'g'), '')
 
 /** Where each character of `plainRotationText(text)` is in `text`, and its end (none: the same) */
-function plainPlaces(text: string) {
+export function plainPlaces(text: string) {
   if (!INVISIBLE.test(text)) return undefined
   const places: number[] = []
   for (let i = 0; i < text.length; i++)
@@ -246,7 +315,7 @@ export function writtenParts(
   // (how many closed brackets or parentheses each place is in)
   const inside = new Int32Array(s.length + 1)
   for (let i = 0; i < s.length; i++)
-    if ((s[i] === '(' || s[i] === '[') && close[i] > i) {
+    if ((s[i] === '(' || s[i] === '[' || s[i] === '{') && close[i] > i) {
       inside[i + 1]++
       inside[close[i]]--
     }
@@ -320,15 +389,36 @@ export function writtenParts(
 }
 
 /** Each written step read: its member, actions and problems (`broken`: words but none played) */
-function readParts(text: string, members: readonly RotationMember[]) {
+function readParts(
+  text: string,
+  members: readonly RotationMember[],
+  ids = { next: 0 },
+  at?: number
+) {
   const { s, parts } = writtenParts(text, members)
-  const ids = { next: 0 }
   const read = parts.map((part) => {
+    const block = blockInside(s.slice(part.notesTo ?? part.from, part.to))
+    if (block)
+      return {
+        part,
+        text: s.slice(part.from, part.to),
+        block,
+        head: undefined,
+        rest: '',
+        syntax: { actions: [] as RotationAction[], nodes: [], problems: [] },
+        notesOnly: false,
+        misplaced: undefined,
+      }
     const head = part.head
     const rest = head
       ? s.slice(head.restFrom, part.to)
       : s.slice(part.from, part.to)
-    const syntax = stepSyntax(rest, head?.characterKey, head ? ids : undefined)
+    const syntax = stepSyntax(
+      rest,
+      head?.characterKey,
+      head ? ids : undefined,
+      head && at !== undefined ? at + head.restFrom : undefined
+    )
     const before =
       head && part.notesTo !== undefined
         ? s.slice(part.from, part.notesTo).trim()
@@ -336,6 +426,7 @@ function readParts(text: string, members: readonly RotationMember[]) {
     return {
       part,
       text: s.slice(part.from, part.to),
+      block: undefined,
       head,
       rest,
       syntax,
@@ -357,25 +448,86 @@ function readParts(text: string, members: readonly RotationMember[]) {
   }))
 }
 
+/** `placed`: with where each Charged Attack is written (`RotationAction.at`), for a fix to the text */
 export function parseRotation(
   text: string,
-  members: readonly RotationMember[]
+  members: readonly RotationMember[],
+  placed = false
 ): ParsedRotation {
   const warnings: string[] = []
-  const steps: RotationStep[] = []
+  const { steps, loopsTo } = readSteps(
+    text,
+    members,
+    { next: 0 },
+    warnings,
+    placed ? 0 : undefined
+  )
+  return { steps: steps.map((r) => r.step), loopsTo, warnings }
+}
+
+/**
+ * The text's steps, each with its actions as written (`ids`: the rotation's group and block ids so
+ * far; `at`: where the text starts, when each Charged Attack's place is asked for; `inner`: a
+ * block's part, with no loop back)
+ */
+function readSteps(
+  text: string,
+  members: readonly RotationMember[],
+  ids: { next: number },
+  warnings: string[],
+  at?: number,
+  inner = false,
+  depth = 0
+): { steps: ReadStep[]; loopsTo?: CharacterKey } {
+  const steps: ReadStep[] = []
   // steps naming no member: said once, with every name that was not found
   const unknown: string[] = []
   let loopsTo: CharacterKey | undefined
   for (const {
+    block,
     head,
     part: written,
     text: part,
+    rest,
     syntax,
     loopBack,
     broken,
     notesOnly,
     misplaced,
-  } of readParts(text, members)) {
+  } of readParts(text, members, ids, at)) {
+    // (a block, "{A Q? -> B E | B N1}", even where its first word reads as a name)
+    if (block && 'inside' in block) {
+      if (depth >= MAX_BLOCK_DEPTH) {
+        warnings.push('blocks nested too deeply (skipped)')
+        continue
+      }
+      steps.push(
+        ...readBlock(
+          block.inside,
+          (t, from) =>
+            readSteps(
+              t,
+              members,
+              ids,
+              warnings,
+              at === undefined
+                ? undefined
+                : at + (written.notesTo ?? written.from) + block.from + from,
+              true,
+              depth + 1
+            ).steps,
+          ids,
+          (m) => warnings.push(m)
+        )
+      )
+      continue
+    }
+    if (block) {
+      warnings.push(
+        `"${part.trim().slice(0, 24)}…": no "}" closes the block (skipped)`
+      )
+      continue
+    }
     if (!head) {
       // (a note on its own, "(setup)", is no step; else the name after the notes is said)
       if (!notesOnly)
@@ -392,16 +544,21 @@ export function parseRotation(
       warnings.push(
         `${name}: "${misplaced}" is before the name: a step's actions go after it (left out)`
       )
+    if (/[{}]/.test(rest))
+      warnings.push(
+        `${name}: a block "{…}" is a step of its own, written between "->" ("A E -> {B Q? | B N1} -> C E")`
+      )
     warnings.push(...syntax.problems.map((p) => `${name}: ${p.message}`))
-    if (loopBack) {
+    if (loopBack && !inner) {
       loopsTo = characterKey
       continue
     }
     // (its actions all left out: no step, not a swap in for nothing)
     if (broken) continue
+    const shown = actions.length ? shownText(rest, syntax.nodes) : 'swap'
     // a name alone mid-rotation: swap in and out (Danica's Entry Skill once Will to Cleanse is full)
     if (!actions.length) actions.push({ kind: 'swap', text: 'swap' })
-    steps.push({ characterKey, actions })
+    steps.push({ step: { characterKey, actions }, text: shown })
   }
   if (unknown.length) {
     const names = [...new Set(unknown)].map((n) => `"${n}"`).join(', ')
@@ -411,7 +568,7 @@ export function parseRotation(
         : `${names}: no team member with that name (${unknown.length} steps skipped)`
     )
   }
-  return { steps, loopsTo, warnings }
+  return { steps, loopsTo }
 }
 
 /**
@@ -422,13 +579,7 @@ export function writtenStepTexts(
   text: string,
   members: readonly RotationMember[]
 ): string[] {
-  return readParts(text, members).flatMap(
-    ({ head, rest, syntax, loopBack, broken }) => {
-      if (!head || loopBack || broken) return []
-      if (!syntax.actions.length) return ['swap']
-      return [shownText(rest, syntax.nodes)]
-    }
-  )
+  return readSteps(text, members, { next: 0 }, []).steps.map((r) => r.text)
 }
 
 /** A written step's member and the rest of its text, named as `parseRotation` reads it */
@@ -452,14 +603,37 @@ export const writtenSteps = (
   return parts.map((p) => s.slice(p.from, p.to))
 }
 
-/** A member's steps in a rotation, as written without its name ("E Q") */
+/** Split a block's inside into header prefix ("if …:") and branch texts */
+export function splitBlockText(inside: string) {
+  const headEnd = blockHeaderEnd(inside) ?? 0
+  const prefix = inside.slice(0, headEnd)
+  const body = inside.slice(headEnd)
+  const bars = blockBars(body)
+  const parts: string[] = []
+  let at = 0
+  for (const b of bars) {
+    parts.push(body.slice(at, b))
+    at = b + 1
+  }
+  parts.push(body.slice(at))
+  return { prefix, parts }
+}
+
+/** A member's steps in a rotation, as written without its name ("E Q"), inside blocks too */
 export function memberSteps(
   text: string,
   members: readonly RotationMember[],
-  characterKey: CharacterKey
+  characterKey: CharacterKey,
+  depth = 0
 ): string[] {
+  if (depth >= MAX_BLOCK_DEPTH) return []
   const { s, parts } = writtenParts(text, members)
-  return parts.flatMap(({ head, to }) => {
+  return parts.flatMap(({ head, from, notesTo, to }) => {
+    const block = blockInside(s.slice(notesTo ?? from, to))
+    if (block && 'inside' in block)
+      return splitBlockText(block.inside).parts.flatMap((p) =>
+        memberSteps(p, members, characterKey, depth + 1)
+      )
     const rest = head && s.slice(head.restFrom, to).trim()
     return head?.characterKey === characterKey && rest ? [rest] : []
   })
@@ -483,44 +657,67 @@ export function swapRotationMembers(
     longest?: boolean
   }[]
 ): string {
-  const read = readParts(text, members)
-  // (the step each replacement plays its part at)
-  const at = new Map<CharacterKey, number>()
-  for (const swap of swaps) {
-    if (swap.part === undefined) continue
-    read.forEach((r, i) => {
-      if (r.head?.characterKey !== swap.from || r.loopBack || r.broken) return
-      const best = at.get(swap.from)
-      const size = r.syntax.actions.length
-      const bestSize = best === undefined ? 0 : read[best].syntax.actions.length
-      if (
-        best === undefined ||
-        (!bestSize && size) ||
-        (swap.longest && size > bestSize)
-      )
-        at.set(swap.from, i)
+  const placed = new Set<CharacterKey>()
+  const rewrite = (src: string, top: boolean, depth: number): string => {
+    if (depth >= MAX_BLOCK_DEPTH) return src
+    const read = readParts(src, members)
+    const at = new Map<CharacterKey, number>()
+    for (const swap of swaps) {
+      if (swap.part === undefined || placed.has(swap.from)) continue
+      read.forEach((r, i) => {
+        if (r.head?.characterKey !== swap.from || r.loopBack || r.broken) return
+        const best = at.get(swap.from)
+        const size = r.syntax.actions.length
+        const bestSize =
+          best === undefined ? 0 : read[best].syntax.actions.length
+        if (
+          best === undefined ||
+          (!bestSize && size) ||
+          (swap.longest && size > bestSize)
+        )
+          at.set(swap.from, i)
+      })
+    }
+    const out: { text: string; name?: string }[] = []
+    let loop: string | undefined
+    let loopSwapped = false
+    read.forEach((r, index) => {
+      if (r.block && 'inside' in r.block) {
+        const { prefix, parts } = splitBlockText(r.block.inside)
+        const mapped = parts.map((p) => rewrite(p, false, depth + 1))
+        // (a branch left with no steps keeps its place: the others stay the branches they were)
+        const body = mapped.some(Boolean) ? mapped.join(' | ').trim() : ''
+        if (body)
+          out.push({
+            text: `{${prefix ? `${prefix.trimEnd()} ` : ''}${body}}`,
+          })
+        return
+      }
+      const swap = r.head && swaps.find((s) => s.from === r.head!.characterKey)
+      if (top && r.loopBack) {
+        if (swap) loopSwapped = true
+        else loop = r.text
+        return
+      }
+      if (!swap) {
+        out.push({ text: r.text, name: r.head?.name })
+        return
+      }
+      if (at.get(swap.from) === index) {
+        placed.add(swap.from)
+        out.push({ text: `${swap.name} ${swap.part}`.trim(), name: swap.name })
+      }
     })
+    if (top) {
+      for (const swap of swaps)
+        if (swap.part !== undefined && !placed.has(swap.from) && src.trim())
+          out.push({
+            text: `${swap.name} ${swap.part}`.trim(),
+            name: swap.name,
+          })
+      if (loopSwapped) loop = out.find((o) => o.name)?.name
+    }
+    return [...out.map((o) => o.text), ...(loop ? [loop] : [])].join(' -> ')
   }
-  const out: { text: string; name?: string }[] = []
-  let loop: string | undefined
-  let loopSwapped = false
-  read.forEach((r, index) => {
-    const swap = r.head && swaps.find((s) => s.from === r.head!.characterKey)
-    if (r.loopBack) {
-      if (swap) loopSwapped = true
-      else loop = r.text
-      return
-    }
-    if (!swap) {
-      out.push({ text: r.text, name: r.head?.name })
-      return
-    }
-    if (at.get(swap.from) === index)
-      out.push({ text: `${swap.name} ${swap.part}`.trim(), name: swap.name })
-  })
-  for (const swap of swaps)
-    if (swap.part !== undefined && !at.has(swap.from) && text.trim())
-      out.push({ text: `${swap.name} ${swap.part}`.trim(), name: swap.name })
-  if (loopSwapped) loop = out.find((o) => o.name)?.name
-  return [...out.map((o) => o.text), ...(loop ? [loop] : [])].join(' -> ')
+  return rewrite(text, true, 0)
 }

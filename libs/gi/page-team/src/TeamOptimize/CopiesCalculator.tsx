@@ -22,7 +22,7 @@ import {
 } from './consInvestment'
 import { formatGain, formatRateFull } from './format'
 import { MemberAvatar } from './MemberAvatar'
-import { capsLabelSx, focusSx, insetSx, numSx, tokens, type } from './ui'
+import { focusSx, insetSx, numSx, smallLabelSx, tokens, type } from './ui'
 
 /** The highest constellation and refinement */
 const MAX_CONS = 6
@@ -200,7 +200,7 @@ export function CopiesCalculator({
         <Typography
           id="copies-calculator-title"
           component="h3"
-          sx={capsLabelSx}
+          sx={smallLabelSx}
         >
           {t('teamOpt.invest.calcTitle', 'Try copies')}
         </Typography>

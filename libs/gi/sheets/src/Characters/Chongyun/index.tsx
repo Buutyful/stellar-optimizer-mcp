@@ -1,14 +1,24 @@
 import { characterFormulas } from '@genshin-optimizer/engine/formulas'
-import { equal, infoMut, input, subscript } from '@genshin-optimizer/gi/wr'
+import {
+  equal,
+  greaterEq,
+  infoMut,
+  input,
+  subscript,
+} from '@genshin-optimizer/gi/wr'
 import { st, stg } from '../../SheetUtil'
 import { CharacterSheet } from '../CharacterSheet'
 import { charTemplates } from '../charTemplates'
+import { enlightenedTalent } from '../enlightened'
 import type { TalentSheet } from '../ICharacterSheet'
 
 const {
+  c6AfterCast_critDMG_,
   condAsc4,
   condAsc4Path,
   condC6,
+  condC6AfterCast,
+  condC6AfterCastPath,
   condC6Path,
   condSkill,
   condSkillPath,
@@ -16,6 +26,8 @@ const {
   dm,
   dmgFormulas,
   elementKey,
+  en,
+  grandAccord_skill_dmg_,
   key,
   nodeAsc1Disp,
   nodeAsc4,
@@ -24,7 +36,7 @@ const {
   nodeC6,
 } = characterFormulas.Chongyun
 
-const ct = charTemplates(key)
+const ct = charTemplates(key, en.isEnlightened)
 
 const sheet: TalentSheet = {
   auto: ct.talentTem('auto', [
@@ -198,6 +210,31 @@ const sheet: TalentSheet = {
     }),
   ]),
   passive3: ct.talentTem('passive3'),
+  lockedPassive: enlightenedTalent(ct, key, 'yang', en, [
+    ct.fieldsTem('lockedPassive', {
+      canShow: greaterEq(input.asc, 4, en.accord),
+      fields: [
+        { text: st('enlightened.accord') },
+        {
+          node: infoMut(dmgFormulas.lockedPassive.bladeDmg, {
+            name: ct.ch('enlightened.bladeDmg'),
+          }),
+        },
+        {
+          text: st('triggerCD'),
+          value: dm.lockedPassive.bladeCd,
+          unit: 's',
+        },
+      ],
+    }),
+    ct.fieldsTem('lockedPassive', {
+      canShow: equal(en.isEnlightened, 1, en.grandAccord),
+      fields: [
+        { text: st('enlightened.grandAccordCond') },
+        { node: grandAccord_skill_dmg_ },
+      ],
+    }),
+  ]),
   constellation1: ct.talentTem('constellation1', [
     ct.fieldsTem('constellation1', {
       fields: [
@@ -227,6 +264,24 @@ const sheet: TalentSheet = {
           fields: [
             {
               node: nodeC6,
+            },
+          ],
+        },
+      },
+    }),
+    ct.condTem('constellation6', {
+      value: condC6AfterCast,
+      path: condC6AfterCastPath,
+      canShow: en.accord,
+      name: ct.ch('enlightened.c6AfterCast'),
+      states: {
+        on: {
+          fields: [
+            { node: c6AfterCast_critDMG_ },
+            {
+              text: stg('duration'),
+              value: dm.constellation6.duration,
+              unit: 's',
             },
           ],
         },

@@ -150,7 +150,6 @@ export function optionsSummary(database: ArtCharDatabase, teamId: string) {
       .map((m) => m.key)
       .filter((key) => !teamOpt.keep.includes(key)),
     kept: teamOpt.keep,
-    search: teamOpt.fullSearch ? 'full' : 'quick',
     optimizeWeapons: teamOpt.optimizeWeapons,
     weapons: Object.fromEntries(
       optMembers.map((member) => [
@@ -317,12 +316,6 @@ export const teamOptions: Command = ({ database }, args) => {
     patch.levelLow = minLevel
     patch.levelHigh = Math.max(current.levelHigh, minLevel)
   }
-  const search = args['search']
-  if (search !== undefined) {
-    if (search !== 'quick' && search !== 'full')
-      throw new AgentCommandError('search: "quick" or "full"')
-    patch.fullSearch = search === 'full'
-  }
   const memberWeapons = args['memberWeapons']
   if (memberWeapons !== undefined) {
     if (typeof memberWeapons !== 'object' || memberWeapons === null)
@@ -416,11 +409,7 @@ export const teamOptions: Command = ({ database }, args) => {
   if (Object.keys(patch).length) {
     const next: TeamOpt = { ...current, ...patch }
     // (absent, not undefined, as the page leaves them)
-    for (const name of [
-      'fullSearch',
-      'includedWeapons',
-      'excludedWeaponMembers',
-    ] as const)
+    for (const name of ['includedWeapons', 'excludedWeaponMembers'] as const)
       if (!next[name]) delete next[name]
     database.teams.set(teamId, { teamOpt: next })
   }

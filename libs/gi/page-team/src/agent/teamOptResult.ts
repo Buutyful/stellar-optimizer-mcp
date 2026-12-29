@@ -219,7 +219,8 @@ export function resultSummary(
     teamId,
     status: 'done',
     foundAt: found.savedAt ? new Date(found.savedAt).toISOString() : undefined,
-    search: teamOpt.fullSearch ? 'full' : 'quick',
+    // (the one search there is; results from before may be Quick ones)
+    search: 'full',
     searchSeconds: round(found.searchSeconds, 1),
     ...(found.cache
       ? {

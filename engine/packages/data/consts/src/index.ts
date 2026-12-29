@@ -14,6 +14,7 @@ export type {
 export {
   allArtifactRarityKeys,
   allArtifactSetKeys,
+  allArtifactSetKeysByRelease,
   allArtifactSlotKeys,
   allKqmStandardKeys,
   allMainStatKeys,
@@ -22,6 +23,7 @@ export {
   artifactCircletStatKeys,
   artifactGobletStatKeys,
   artifactSandsStatKeys,
+  artifactSetKeyOf,
   artMaxLevel,
   artSlotMainKeys,
   artSubstatRollData,
@@ -31,6 +33,8 @@ export {
   kqmLimitMax,
   kqmOwnRollsMax,
   kqmOwnRollsValue,
+  officialSetKeyOf,
+  writtenSetKeysOf,
 } from './artifact'
 export type {
   CharacterKey,

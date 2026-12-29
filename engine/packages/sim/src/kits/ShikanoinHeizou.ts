@@ -1,10 +1,12 @@
 import type { HitElement } from '../types'
 import { defineKit } from '../types'
 import {
+  airbornePlunge,
   flatEnergy,
   GCSIM,
   type NormalHit,
   normalString,
+  pausedBy,
   templateJump,
   withHitlag,
 } from './common'
@@ -64,9 +66,9 @@ const irisEles: HitElement[] = ['pyro', 'hydro', 'electro', 'cryo']
 interface HeizouState {
   /** Declension stacks (0-4) */
   stacks: number
-  /** C1: the next swap-in works from this frame (once every 10 s) */
+  /** C1: the next swap-in works from this frame of his clock (once every 10 s) */
   c1Ready: number
-  /** A1: the next Swirl stack from this frame (0.1 s ICD) */
+  /** A1: the next Swirl stack from this frame of his clock (0.1 s ICD) */
   a1Ready: number
 }
 
@@ -78,6 +80,7 @@ export const kit = defineKit({
   characterKey: 'ShikanoinHeizou',
   element: 'anemo',
   source: `${GCSIM}/heizou`,
+  chargeFollows: 'open',
   meters: (_ctx, s: HeizouState) => [
     {
       name: 'Declension',
@@ -88,6 +91,8 @@ export const kit = defineKit({
     },
   ],
   init: (): HeizouState => ({ stacks: 0, c1Ready: 0, a1Ready: -1 }),
+  staminaCost: (_ctx, _s: HeizouState, action) =>
+    action.kind === 'charged' ? 25 : undefined,
   act(ctx, s: HeizouState, action, previous) {
     switch (action.kind) {
       case 'normal':
@@ -114,10 +119,20 @@ export const kit = defineKit({
           icd: 'none',
           label: 'Charged Attack',
         })
-        return {
-          frames: 46,
-          framesInto: { normal: 38, skill: 38, burst: 38, dash: 24, jump: 24 },
-        }
+        return pausedBy(
+          ctx,
+          {
+            frames: 46,
+            framesInto: {
+              normal: 38,
+              skill: 38,
+              burst: 38,
+              dash: 24,
+              jump: 24,
+            },
+          },
+          { hitmarks: [24], hitlag: [6] }
+        )
       case 'skill': {
         const hold = !!action.hold
         const d0 = s.stacks
@@ -160,7 +175,8 @@ export const kit = defineKit({
           ['ShikanoinHeizou', 'skillHit'],
           'on',
           hitAt,
-          600
+          600,
+          { hitlag: 'recipient' }
         )
         return withHitlag(
           {
@@ -201,6 +217,7 @@ export const kit = defineKit({
             applies: true,
             icd: 'none',
             label: 'Windmuster Iris',
+            snapshotDelay: 0,
           })
           // C4: the Kick's first Iris explosion restores 9 Energy
           if (c.constellation('ShikanoinHeizou') >= 4)
@@ -214,12 +231,19 @@ export const kit = defineKit({
           framesInto: { normal: 71, skill: 71, jump: 70, swap: 69 },
         }
       }
-      case 'plunge':
+      case 'plunge': {
         ctx.note(
           "Heizou: a plunge needs the team airborne (Xianyun's burst), assumed; modelled as a High Plunge."
         )
         // (gcsim's optional collision hit, a plunge parameter, is not modelled)
-        ctx.hit(47, {
+        // (the airborne jump allows a low plunge first: the high one starts the difference later)
+        const lead =
+          previous?.kind === 'jump' &&
+          ctx.hasBuff('Xianyun', ['Xianyun', '_airborne'])
+            ? airbornePlunge('catalyst', 'high') -
+              airbornePlunge('catalyst', 'low')
+            : 0
+        ctx.hit(lead + 47, {
           path: ['plunging', 'high'],
           tag: 'plunge',
           element: 'anemo',
@@ -228,9 +252,16 @@ export const kit = defineKit({
           label: 'High Plunge',
         })
         return {
-          frames: 78,
-          framesInto: { normal: 69, skill: 70, burst: 69, dash: 47, swap: 62 },
+          frames: lead + 78,
+          framesInto: {
+            normal: lead + 69,
+            skill: lead + 70,
+            burst: lead + 69,
+            dash: lead + 47,
+            swap: lead + 62,
+          },
         }
+      }
       case 'dash':
         // Boy body: a 21-frame dash, which can jump after 2 frames
         return { frames: 21, framesInto: { jump: 2 } }
@@ -246,10 +277,10 @@ export const kit = defineKit({
     if (
       to !== 'ShikanoinHeizou' ||
       ctx.constellation('ShikanoinHeizou') < 1 ||
-      ctx.now < s.c1Ready
+      ctx.characterFrame('ShikanoinHeizou') < s.c1Ready
     )
       return
-    s.c1Ready = ctx.now + 600
+    s.c1Ready = ctx.characterFrame('ShikanoinHeizou') + 601
     addStack(s)
     ctx.modifyAttackSpeed('HeizouC1', 0.15, 300, 'ShikanoinHeizou')
   },
@@ -261,10 +292,10 @@ export const kit = defineKit({
       hit.characterKey !== 'ShikanoinHeizou' ||
       ctx.onField !== 'ShikanoinHeizou' ||
       !/Swirl$/.test(hit.path[1]) ||
-      ctx.now < s.a1Ready
+      ctx.characterFrame('ShikanoinHeizou') < s.a1Ready
     )
       return
-    s.a1Ready = ctx.now + 7
+    s.a1Ready = ctx.characterFrame('ShikanoinHeizou') + 7
     addStack(s)
   },
 })

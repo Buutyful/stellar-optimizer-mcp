@@ -5,15 +5,20 @@ import {
   startsWithoutEnergy,
 } from '@genshin-optimizer/engine/fight'
 import { PARTY_HEALERS } from '@genshin-optimizer/engine/team'
+import {
+  type CharacterKey,
+  charKeyToLocGenderedCharKey,
+} from '@genshin-optimizer/gi/consts'
 import type {
   InnateAura,
   Team,
   TeamFightSettings,
 } from '@genshin-optimizer/gi/db'
 import { initTeamOpt, innateAuraKeys } from '@genshin-optimizer/gi/db'
-import { useDatabase } from '@genshin-optimizer/gi/db-ui'
+import { useDatabase, useDBMeta } from '@genshin-optimizer/gi/db-ui'
 import { ElementIcon } from '@genshin-optimizer/gi/svgicons'
 import { giTokens } from '@genshin-optimizer/gi/theme'
+import { CharIconSide } from '@genshin-optimizer/gi/ui'
 import { alpha, Box, ButtonBase, InputBase, Typography } from '@mui/material'
 import type { ReactNode } from 'react'
 import { useContext, useEffect, useState } from 'react'
@@ -163,32 +168,39 @@ export function MoongeckoSettings({
 }
 
 /** A setting's line: its name, its field and toggle, and where its default comes from */
-function Row({
+export function Row({
   label,
   hint,
   inline,
+  stacked,
   children,
 }: {
   label: string
   hint?: string
   /** Beside another row (no label column to line up with) */
   inline?: boolean
+  /** In a narrow column: its name above, its field as wide as the column */
+  stacked?: boolean
   children: ReactNode
 }) {
   return (
     <Box
-      sx={{
-        display: 'flex',
-        alignItems: 'center',
-        flexWrap: 'wrap',
-        columnGap: 1,
-        rowGap: 0.5,
-      }}
+      sx={
+        stacked
+          ? { display: 'grid', gap: 0.75 }
+          : {
+              display: 'flex',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              columnGap: 1,
+              rowGap: 0.5,
+            }
+      }
     >
       <Typography
         sx={{
           ...type.label,
-          minWidth: inline ? 0 : 108,
+          minWidth: inline || stacked ? 0 : 108,
           mr: inline ? 0.25 : 0,
         }}
       >
@@ -204,11 +216,12 @@ function Row({
   )
 }
 
-/** A few seconds, to 0.1 s; emptied: the team's own (its placeholder) */
-function SecondsField({
+/** A few seconds, to 0.1 s (`whole`: a count); emptied: the team's own (its placeholder) */
+export function SecondsField({
   value,
   min,
   max,
+  whole,
   placeholder,
   disabled,
   onChange,
@@ -218,6 +231,7 @@ function SecondsField({
   value: number | undefined
   min: number
   max: number
+  whole?: boolean
   placeholder: string
   disabled?: boolean
   onChange: (value: number | undefined) => void
@@ -229,11 +243,15 @@ function SecondsField({
   const [text, setText] = useState(shown)
   useEffect(() => setText(shown), [shown])
   const save = () => {
-    const trimmed = text.trim().replace(',', '.').replace(/s$/i, '')
+    const trimmed = text
+      .trim()
+      .replace(',', '.')
+      .replace(/\s*(s|%)$/i, '')
     if (!trimmed) return value === undefined ? setText('') : onChange(undefined)
     const v = Number(trimmed)
     if (!Number.isFinite(v)) return setText(shown)
-    const next = Math.round(Math.min(max, Math.max(min, v)) * 10) / 10
+    const digits = whole ? 1 : 10
+    const next = Math.round(Math.min(max, Math.max(min, v)) * digits) / digits
     if (next !== value) onChange(next)
     else setText(shown)
   }
@@ -445,11 +463,13 @@ export function GameModeSetting({
   team,
   disabled,
   inline,
+  stacked,
 }: {
   teamId: string
   team: Team
   disabled?: boolean
   inline?: boolean
+  stacked?: boolean
 }) {
   const { t } = useTranslation('page_team')
   const scope = useContext(EnemyScopeContext)
@@ -474,16 +494,23 @@ export function GameModeSetting({
     setEnemy((enemy) => setGameModeEnergy(enemy, value))
   }
   return (
-    <Row label={t('enemy.gameMode', 'Game mode')} inline={inline}>
+    <Row
+      label={t('enemy.gameMode', 'Game mode')}
+      inline={inline}
+      stacked={stacked}
+    >
       <Segmented
         size="small"
+        fullWidth={stacked}
         value={stygian ? 'stygian' : 'abyss'}
         onChange={set}
         aria-label={t('enemy.gameMode', 'Game mode')}
         options={[
           {
             value: 'abyss',
-            label: t('enemy.gameModeAbyss', 'Spiral Abyss'),
+            label: stacked
+              ? t('enemy.gameModeAbyssShort', 'Abyss')
+              : t('enemy.gameModeAbyss', 'Spiral Abyss'),
             tip: t(
               'enemy.gameModeAbyssTip',
               'Enemies drop Energy particles: 9 over the clear time in the ER calculator.'
@@ -492,7 +519,9 @@ export function GameModeSetting({
           },
           {
             value: 'stygian',
-            label: t('enemy.gameModeStygian', 'Stygian Onslaught'),
+            label: stacked
+              ? t('enemy.gameModeStygianShort', 'Stygian')
+              : t('enemy.gameModeStygian', 'Stygian Onslaught'),
             tip: t(
               'enemy.gameModeStygianTip',
               'The boss drops no Energy particles: 0 in the ER calculator.'
@@ -511,11 +540,13 @@ export function StartEnergySetting({
   team,
   disabled,
   inline,
+  stacked,
 }: {
   teamId: string
   team: Team
   disabled?: boolean
   inline?: boolean
+  stacked?: boolean
 }) {
   const { t } = useTranslation('page_team')
   const setEnemy = useSetEnemy(teamId)
@@ -525,9 +556,14 @@ export function StartEnergySetting({
       team.fightSettings = { ...team.fightSettings, fullEnergy }
     })
   return (
-    <Row inline={inline} label={t('enemy.startEnergy', 'Energy at the start')}>
+    <Row
+      inline={inline}
+      stacked={stacked}
+      label={t('enemy.startEnergy', 'Energy at the start')}
+    >
       <Segmented
         size="small"
+        fullWidth={stacked}
         value={full ? 'full' : 'empty'}
         onChange={(v) => set(v === 'full')}
         aria-label={t('enemy.startEnergy', 'Energy at the start')}
@@ -544,6 +580,106 @@ export function StartEnergySetting({
           },
         ]}
       />
+    </Row>
+  )
+}
+
+/**
+ * Members' HP at the start, in % of Max HP (kqmsim's start_hp%): full, or set per member. The
+ * rotation tracks it from there (costs, drains, heals); what reads HP (Hu Tao, Homa, Bennett…) reads it
+ */
+export function StartHpSetting({
+  teamId,
+  team,
+  disabled,
+  inline,
+}: {
+  teamId: string
+  team: Team
+  disabled?: boolean
+  inline?: boolean
+}) {
+  const { t } = useTranslation(['page_team', 'charNames_gen'])
+  const { gender } = useDBMeta()
+  const database = useDatabase()
+  const setEnemy = useSetEnemy(teamId)
+  const startHp = team.fightSettings?.startHp
+  const [open, setOpen] = useState(false)
+  const custom = open || !!startHp
+  const members = team.loadoutData.flatMap((datum) => {
+    const key = datum && database.teamChars.get(datum.teamCharId)?.key
+    return key ? [key as CharacterKey] : []
+  })
+  const set = (key: CharacterKey, value: number | undefined) =>
+    setEnemy((enemy) => {
+      const next = { ...enemy.fightSettings?.startHp }
+      if (value === undefined || value >= 100) delete next[key]
+      else next[key] = value
+      const { startHp: _old, ...rest } = enemy.fightSettings ?? {}
+      enemy.fightSettings = Object.keys(next).length
+        ? { ...rest, startHp: next }
+        : rest
+    })
+  const full = () => {
+    setOpen(false)
+    setEnemy((enemy) => {
+      if (!enemy.fightSettings?.startHp) return
+      const { startHp: _old, ...rest } = enemy.fightSettings
+      enemy.fightSettings = rest
+    })
+  }
+  return (
+    <Row inline={inline} label={t('enemy.startHp', 'HP at the start')}>
+      <Segmented
+        size="small"
+        value={custom ? 'custom' : 'full'}
+        onChange={(v) => (v === 'full' ? full() : setOpen(true))}
+        aria-label={t('enemy.startHp', 'HP at the start')}
+        options={[
+          {
+            value: 'full',
+            label: t('enemy.startHpFull', 'Full'),
+            tip: t(
+              'enemy.startHpFullTip',
+              'Everyone starts at full HP; costs, drains and heals change it from there.'
+            ),
+            disabled,
+          },
+          {
+            value: 'custom',
+            label: t('enemy.startHpCustom', 'Custom'),
+            tip: t(
+              'enemy.startHpCustomTip',
+              'Set a member’s HP at the start, in % of Max HP.'
+            ),
+            disabled,
+          },
+        ]}
+      />
+      {custom &&
+        members.map((key) => (
+          <Box
+            key={key}
+            sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}
+          >
+            <CharIconSide characterKey={key} />
+            <SecondsField
+              value={startHp?.[key]}
+              min={1}
+              max={100}
+              placeholder="100"
+              suffix="%"
+              disabled={disabled}
+              onChange={(value) => set(key, value)}
+              aria-label={t('enemy.startHpOf', {
+                defaultValue: 'HP at the start: {{name}}',
+                name: t(
+                  `charNames_gen:${charKeyToLocGenderedCharKey(key, gender)}`
+                ),
+              })}
+            />
+          </Box>
+        ))}
     </Row>
   )
 }

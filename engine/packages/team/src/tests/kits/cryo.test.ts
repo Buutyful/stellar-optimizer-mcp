@@ -99,12 +99,12 @@ describe('Anastasya', () => {
       expect(windowAt(sim, 'blessing', 100)).toBe('honor')
     })
 
-    it('Blessed Spear N3 D spam takes 78 frames a round (kqmsim 14 + 28 + 14 + a 14-frame dash, 8 of hitlag; footage: 80 at best) and keeps each N3 hit', () => {
+    it('Blessed Spear N3 D spam takes 81 frames a round (14 + 28 + 15 + a 16-frame dash, 8 of hitlag; live 7.3 recordings; footage: 80 at best) and keeps each N3 hit', () => {
       const sim = run('Anastasya hE N3 D N3 D N3 D', ['Anastasya'])
       const n3 = sim.actions.filter((a) => a.text === 'N3').map((a) => a.start)
       expect(n3).toHaveLength(3)
-      expect(n3[1] - n3[0]).toBe(78)
-      expect(n3[2] - n3[1]).toBe(78)
+      expect(n3[1] - n3[0]).toBe(81)
+      expect(n3[2] - n3[1]).toBe(81)
       // every round's N3 thrust still lands, after the dash has started
       expect(
         sim.hits.filter((h) => h.label.startsWith('Blessed Spear N3'))
@@ -114,7 +114,7 @@ describe('Anastasya', () => {
       const [n, burst] = ['N3', 'Q'].map(
         (text) => q.actions.find((a) => a.text === text)!.start
       )
-      expect(burst - n).toBe(14 + 2 + 28 + 4 + 14 + 2)
+      expect(burst - n).toBe(14 + 2 + 28 + 4 + 15 + 2)
     })
 
     it('Evernight Seals the others, Blessed Spear hits shorten it, then Doom runs its three stages', () => {
@@ -210,26 +210,26 @@ describe('Anastasya', () => {
       })
     })
 
-    it('Doom’s stages take kqmsim’s frames, the third the longest (burst.go skillDoomFrames 34/45/100, Stellar hits at 35/19/74)', () => {
+    it('Doom’s stages take the live 7.3 frames, the third the longest (40/45/100, Stellar hits at 34/24/77; kqmsim 34/45/100, 35/19/74)', () => {
       const sim = run('Anastasya hE Q N5 E E E W2', ['Anastasya'])
       const es = sim.actions.filter((a) => a.text === 'E')
-      expect(es.map((a) => a.frames)).toEqual([34, 45, 100])
+      expect(es.map((a) => a.frames)).toEqual([40, 45, 100])
       ;['doom0Sc', 'doom1Sc', 'doom2Sc'].forEach((stage, i) =>
         expect(sim.hits.find((h) => h.path[1] === stage)!.t - es[i].start).toBe(
-          [35, 19, 74][i]
+          [34, 24, 77][i]
         )
       )
       expect(
         sim.hits
           .filter((h) => h.path.join('.') === 'burst.doom1Dmg')
           .map((h) => h.t - es[0].start)
-      ).toEqual([5, 10, 15, 25, 30])
+      ).toEqual([0, 11, 16, 23, 29])
       const c6 = run('Anastasya hE E W2', ['Anastasya'], { Anastasya: 6 })
       const strike = c6.actions.find((a) => a.variant?.key === 'c6doom')!
       expect(strike.frames).toBe(100)
       expect(
         c6.hits.find((h) => h.path[0] === 'constellation6')!.t - strike.start
-      ).toBe(74)
+      ).toBe(77)
     })
 
     it('C6 Honor: the Skill right after the hold Skill is Doom’s third attack, with no cooldown wait', () => {
@@ -309,7 +309,7 @@ describe('Anastasya', () => {
       )
     })
 
-    it('sheet reflects 7.2.52 CRIT DMG ascension, A4 +10% Swirl coefficient (added), C2 50% CRIT DMG, and C6 200%/250% multipliers', () => {
+    it('sheet reflects 7.2.52 CRIT DMG ascension, A4 ×1.1 Swirl coefficient, C2 50% CRIT DMG, and C6 200%/250% multipliers', () => {
       const db = new ArtCharDatabase(1, new SandboxStorage({}))
       db.chars.set('Anastasya', {
         key: 'Anastasya',
@@ -354,15 +354,30 @@ describe('Anastasya', () => {
         0.1,
         6
       )
-      // (the A4's 10% is added to each Stellar Swirl multiplier, the game's
-      // `StarSwirlDamageFactorDelta`: 75% + 10%, 200% + 10%, 300% + 10%)
+      // (the A4's 10% multiplies each Stellar Swirl multiplier, as kqmsim: 75%, 200% and 300% × 1.1;
+      // with 10% more, × 1.2)
       const swirl = loveAna.getDisplay()['reaction']
       const vortex1 = swirl['stellarswirl_vortex1'].value
       expect(swirl['stellarswirl_vortex2'].value / vortex1).toBeCloseTo(
-        3.1 / 2.1,
+        3 / 2,
         9
       )
-      expect(swirl['stellarswirl'].value / vortex1).toBeCloseTo(0.85 / 2.1, 9)
+      expect(swirl['stellarswirl'].value / vortex1).toBeCloseTo(0.75 / 2, 9)
+      db.teamChars.set(loveId, { bonusStats: { stellarswirl_mult_: 10 } })
+      const more = uiDataForTeam(
+        getTeamDataWith(db, loveTeamId, {})! as never,
+        'F',
+        'Anastasya'
+      ).Anastasya!.target
+      expect(more.get(input.total.stellarswirl_mult_).value).toBeCloseTo(0.2, 6)
+      for (const hit of [
+        'stellarswirl',
+        'stellarswirl_vortex1',
+        'stellarswirl_vortex2',
+      ])
+        expect(
+          more.getDisplay()['reaction'][hit].value / swirl[hit].value
+        ).toBeCloseTo(1.2 / 1.1, 9)
       expect(
         loveAna.get(input.total.stellarconduct_critDMG_).value
       ).toBeCloseTo(0.5, 6)
@@ -398,7 +413,13 @@ describe('Anastasya', () => {
           conditional: { Anastasya: { blessing: 'honor', accolades } },
         })
         const teamId = db.teams.new({
-          loadoutData: [{ teamCharId: id }] as LoadoutDatum[],
+          loadoutData: [
+            { teamCharId: id },
+            ...(['Danica', 'Odette', 'Mitya'] as const).map((key) => {
+              db.chars.getWithInitWeapon(key)
+              return { teamCharId: db.teamChars.new(key) }
+            }),
+          ] as LoadoutDatum[],
         })
         return uiDataForTeam(
           getTeamDataWith(db, teamId, {})! as never,
@@ -410,6 +431,114 @@ describe('Anastasya', () => {
         3 * 0.12 * 1.3,
         5
       )
+    })
+  })
+
+  // The game divides a Sealed member's Accolades equally among the members who are not Sealed: base +
+  // base × Sealed / unsealed, over the members the party has (kqmsim's a1 and c1 the same)
+  describe('Anastasya: Accolades are shared out over the members there are', () => {
+    const allies = ['Ganyu', 'Fischl', 'Diona'] as const
+    const partyOf = (size: number, constellation: number, state: string) => {
+      const db = new ArtCharDatabase(1, new SandboxStorage())
+      const keys = ['Anastasya', ...allies.slice(0, size - 1)] as const
+      const loadoutData = keys.map((key) => {
+        db.chars.set(key, {
+          ...db.chars.getWithInitWeapon(key),
+          level: 90,
+          ascension: 6,
+          constellation: key === 'Anastasya' ? constellation : 0,
+        })
+        return {
+          teamCharId: db.teamChars.new(
+            key,
+            key === 'Anastasya' && state
+              ? {
+                  conditional: {
+                    Anastasya: {
+                      blessing: state === 'honorSeal' ? 'honor' : 'love',
+                      accolades: state,
+                    },
+                  },
+                }
+              : {}
+          ),
+        }
+      })
+      const teamId = db.teams.new({
+        loadoutData: loadoutData as LoadoutDatum[],
+      })
+      return (member: CharacterKey) => {
+        const { target } = uiDataForTeam(
+          getTeamDataWith(db, teamId, {})! as never,
+          'F',
+          member
+        )[member]!
+        return {
+          critDMG: target.get(input.total.critDMG_).value,
+          atk: target.get(input.total.atk_).value,
+          eleMas: target.get(input.total.eleMas).value,
+        }
+      }
+    }
+    /** What the Accolades add to a member, against the same team without them */
+    const gain = (
+      size: number,
+      constellation: number,
+      state: string,
+      member: CharacterKey
+    ) => {
+      const on = partyOf(size, constellation, state)(member)
+      const off = partyOf(size, constellation, '')(member)
+      return {
+        units: (on.critDMG - off.critDMG) / 0.12,
+        atk: (on.atk - off.atk) / 0.15,
+        eleMas: (on.eleMas - off.eleMas) / 60,
+      }
+    }
+    it.each([2, 3, 4])('a party of %i', (size) => {
+      const others = size - 1
+      for (const member of ['Anastasya', ...allies.slice(0, others)] as const) {
+        const self = member === 'Anastasya'
+        for (const constellation of [0, 1]) {
+          const units = (state: string) =>
+            gain(size, constellation, state, member).units
+          expect(units('on')).toBeCloseTo(1, 6)
+          expect(units('loveSeal')).toBeCloseTo(
+            self ? constellation : 1 + (constellation ? 3 : 1) / others,
+            6
+          )
+          expect(units('honorSeal')).toBeCloseTo(
+            self ? 1 + others : constellation,
+            6
+          )
+        }
+      }
+    })
+    it.each([2, 3, 4])('C1’s ATK and EM copies in a party of %i', (size) => {
+      const others = size - 1
+      const love = gain(size, 1, 'loveSeal', 'Ganyu')
+      // (Ganyu and Diona are Cryo, Fischl is not)
+      expect(love.atk).toBeCloseTo(1 + 3 / others, 6)
+      expect(love.eleMas).toBeCloseTo(0, 6)
+      if (size > 2) {
+        const fischl = gain(size, 1, 'loveSeal', 'Fischl')
+        expect(fischl.atk).toBeCloseTo(3 / others, 6)
+        expect(fischl.eleMas).toBeCloseTo(1, 6)
+      }
+      const honor = gain(size, 1, 'honorSeal', 'Anastasya')
+      expect(honor.atk).toBeCloseTo([1, 2, 2, 3][others], 6)
+      expect(honor.eleMas).toBeCloseTo([0, 0, 1, 1][others], 6)
+    })
+    it('alone, she has only her own', () => {
+      for (const constellation of [0, 1]) {
+        const units = (state: string) =>
+          gain(1, constellation, state, 'Anastasya')
+        expect(units('on').units).toBeCloseTo(1, 6)
+        expect(units('honorSeal').units).toBeCloseTo(1, 6)
+        expect(units('loveSeal').units).toBeCloseTo(constellation, 6)
+        expect(units('honorSeal').atk).toBeCloseTo(constellation, 6)
+        expect(units('honorSeal').eleMas).toBeCloseTo(0, 6)
+      }
     })
   })
 
@@ -845,5 +974,72 @@ describe('Citlali C1: Stellar Blades', () => {
     expect(inc['Mavuika']).toBeGreaterThan(0)
     expect(inc['Bennett']).toBe(0)
     expect(inc['Citlali']).toBe(0)
+  })
+})
+
+describe('Shenhe C2 and Escoffier C1 on Stellar Swirl', () => {
+  /** Ganyu's crit Stellar Swirl: its Anemo part and its first Cryo vortex */
+  const swirl = (shenhe: number, escoffier: number) => {
+    const db = new ArtCharDatabase(1, new SandboxStorage({}))
+    const members: CharacterKey[] = ['Ganyu', 'Shenhe', 'Escoffier', 'Furina']
+    const weapons = {
+      Ganyu: 'HuntersBow',
+      Shenhe: 'BeginnersProtector',
+      Escoffier: 'BeginnersProtector',
+      Furina: 'DullBlade',
+    } as const
+    const cons: Partial<Record<CharacterKey, number>> = {
+      Shenhe: shenhe,
+      Escoffier: escoffier,
+    }
+    for (const key of members) {
+      db.chars.set(key, {
+        key,
+        level: 90,
+        ascension: 6,
+        talent: { auto: 9, skill: 9, burst: 9 },
+        constellation: cons[key] ?? 0,
+      })
+      db.weapons.new({
+        key: weapons[key as keyof typeof weapons],
+        level: 90,
+        ascension: 6,
+        refinement: 1,
+        location: charKeyToLocCharKey(key),
+        lock: false,
+      })
+    }
+    const settings: Partial<Record<CharacterKey, object>> = {
+      Ganyu: { hitMode: 'critHit' },
+      Shenhe: { conditional: { Shenhe: { asc1: 'field' } } },
+      Escoffier: { conditional: { Escoffier: { c1AfterSkillBurst: 'on' } } },
+    }
+    const teamId = db.teams.new({
+      loadoutData: members.map((key) => ({
+        teamCharId: db.teamChars.new(key, settings[key] ?? {}),
+      })) as LoadoutDatum[],
+    })
+    const ui = uiDataForTeam(
+      getTeamDataWith(db, teamId, {})! as never,
+      'F',
+      'Ganyu'
+    )
+    const reaction = ui.Ganyu!.target.getDisplay()['reaction']
+    return {
+      anemo: reaction['stellarswirl'].value,
+      cryo: reaction['stellarswirl_vortex1'].value,
+    }
+  }
+
+  it('their Cryo CRIT DMG also counts on its Anemo part (game files: StarSwirlWindDamage)', () => {
+    const base = swirl(1, 0)
+    for (const [label, buffed] of [
+      ['Shenhe C2', swirl(2, 0)],
+      ['Escoffier C1', swirl(1, 1)],
+    ] as const) {
+      const cryo = buffed.cryo / base.cryo
+      expect(cryo, label).toBeGreaterThan(1)
+      expect(buffed.anemo / base.anemo, label).toBeCloseTo(cryo, 6)
+    }
   })
 })

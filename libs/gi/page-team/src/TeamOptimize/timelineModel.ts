@@ -16,6 +16,10 @@ import {
 import type { TeamOptAttack } from '@genshin-optimizer/gi/db'
 import { getCharEle } from '@genshin-optimizer/gi/stats'
 import type { BuffEffect } from './buffs'
+import {
+  type ElementApplication,
+  elementApplication,
+} from './elementApplication'
 
 /** One stretch of a track: its value from `start` to `end` (frames) */
 export interface TrackSegment {
@@ -44,11 +48,20 @@ export interface TimelineTrack {
   constant?: boolean
   /** A kit's resource (`SimulationResult.resources`): no conditional, named by its kit */
   resource?: { name: string; about?: string }
+  /** Set on one hit by its kit, never timed (`hitStateTracks`): up only on that hit's frame */
+  hitOnly?: true
 }
 
 const CHARACTERS: ReadonlySet<string> = new Set(allCharacterKeys)
-const refKey = (b: { owner: string; path: string[] }) =>
+/** A track's key: its owner and conditional */
+export const refKey = (b: { owner: string; path: string[] }) =>
   `${b.owner}|${b.path.join('.')}`
+/** Where a conditional's track belongs: the team's, a member's own kit, or a weapon's or set's */
+export const trackGroup = (
+  owner: string,
+  path: readonly string[]
+): TimelineTrack['group'] =>
+  owner === 'team' ? 'team' : CHARACTERS.has(path[0]) ? 'kit' : 'gear'
 const isNumber = (value: string) => value !== '' && Number.isFinite(+value)
 
 /**
@@ -101,8 +114,7 @@ export function timelineTracks(sim: SimulationResult): TimelineTrack[] {
       owner,
       path,
       kind: steps ? 'steps' : 'ribbon',
-      group:
-        owner === 'team' ? 'team' : CHARACTERS.has(path[0]) ? 'kit' : 'gear',
+      group: trackGroup(owner, path),
       segments,
       max: steps ? Math.max(1, ...segments.map((s) => +s.value)) : 1,
     })
@@ -135,7 +147,9 @@ function resourceTracks(
       else segments.push({ start, end, value, ...(w.text && { text: w.text }) })
     }
     if (segments.every((s) => +s.value === 0)) return []
-    const { owner, name, max, about } = list[list.length - 1]
+    const { owner, name, about } = list[list.length - 1]
+    // (a meter whose scale grows with it, Bond of Life's: its largest)
+    const max = Math.max(...list.map((w) => w.max))
     return [
       {
         key: `resource|${key}`,
@@ -258,6 +272,88 @@ export const damagingHits = (sim: SimulationResult): SimHit[] =>
       h.t >= sim.start &&
       h.t <= sim.start + sim.frames
   )
+
+/** A reaction as the timeline marks it */
+export interface HitReaction {
+  /** What the legend counts it as: the reaction, a Swirl by its element ('hydroSwirl') */
+  key: string
+  /** Its colour's key in the theme's palette ('vaporize', 'swirl', 'lunarcharged'…) */
+  palette: string
+  /** The elements that meet in it, as the legend shows them */
+  elements: readonly string[]
+  /** The reaction's own damage (Overloaded, a Swirl…), not a hit it amplified (Vaporize, Spread…) */
+  own: boolean
+}
+
+/** The amplifying and additive reactions' elements (Spread and Aggravate: on Quicken) */
+const AMPLIFIED: Record<string, readonly string[]> = {
+  vaporize: ['pyro', 'hydro'],
+  melt: ['pyro', 'cryo'],
+  spread: ['dendro', 'electro'],
+  aggravate: ['electro', 'dendro'],
+}
+/**
+ * The reactions that deal damage of their own, by the sim's reaction node. Not Lunar or Stellar
+ * reactions: in their teams nearly every hit is one, so their hits keep their own hue instead
+ */
+const OWN_DAMAGE: Record<string, readonly string[]> = {
+  overloaded: ['pyro', 'electro'],
+  superconduct: ['cryo', 'electro'],
+  electrocharged: ['electro', 'hydro'],
+  burning: ['pyro', 'dendro'],
+  bloom: ['dendro', 'hydro'],
+  hyperbloom: ['electro', 'dendro'],
+  burgeon: ['pyro', 'dendro'],
+  shattered: ['cryo', 'geo'],
+}
+
+/** The reaction a hit is part of: one it amplified, or the reaction's own damage */
+export function hitReaction(
+  hit: Pick<SimHit, 'path' | 'reaction'>
+): HitReaction | undefined {
+  if (hit.reaction)
+    return {
+      key: hit.reaction,
+      palette: hit.reaction,
+      elements: AMPLIFIED[hit.reaction] ?? [],
+      own: false,
+    }
+  if (hit.path[0] !== 'reaction') return undefined
+  const node = hit.path[1] ?? ''
+  const swirled = /^([a-z]+)Swirl$/.exec(node)?.[1]
+  if (swirled)
+    return {
+      key: node,
+      palette: 'swirl',
+      elements: ['anemo', swirled],
+      own: true,
+    }
+  const elements = OWN_DAMAGE[node]
+  return elements
+    ? { key: node, palette: node, elements, own: true }
+    : undefined
+}
+
+/**
+ * The two elements a reaction's glyph shows: an amplified hit's own element, then the one it met;
+ * a reaction's own damage, its pair
+ */
+export function reactionElements(
+  hit: Pick<SimHit, 'element'>,
+  reaction: HitReaction
+): readonly [string, string] {
+  const [a = hit.element, b = a] = reaction.own
+    ? reaction.elements
+    : [hit.element, ...reaction.elements.filter((e) => e !== hit.element)]
+  return [a, b]
+}
+
+/** An amplifying reaction's multiplier, by its trigger's element (additive ones: none) */
+export function amplifiedBy(hit: Pick<SimHit, 'reaction' | 'element'>) {
+  if (hit.reaction === 'vaporize') return hit.element === 'pyro' ? 1.5 : 2
+  if (hit.reaction === 'melt') return hit.element === 'pyro' ? 2 : 1.5
+  return undefined
+}
 
 /**
  * The damage of the hits in a stretch of the timeline (frames `from` to `to`, both included): in
@@ -419,6 +515,8 @@ export interface RotationConditions {
       damageStacks?: number
     }[]
   }
+  /** The elements the rotation applies to the enemy (`elementApplication`) */
+  application?: ElementApplication
 }
 
 const segmentAt = (track: TimelineTrack | undefined, frame: number) =>
@@ -600,6 +698,8 @@ export function rotationConditions(
       ...(perMember.length > 0 && { members: perMember }),
     }
   }
+  const application = elementApplication(sim)
+  if (application?.elements.length) out.application = application
   return out
 }
 
@@ -656,7 +756,26 @@ export function attackKey(
   attack: TeamOptAttack,
   held?: Partial<Record<CharacterKey, SimGear>>,
   anyGear = false
-) {
+): string {
+  let keys = attackKeys.get(attack)
+  if (!keys) attackKeys.set(attack, (keys = new WeakMap()))
+  const gear = anyGear ? ANY_GEAR : (held ?? NO_GEAR)
+  let key = keys.get(gear)
+  if (key === undefined)
+    keys.set(gear, (key = attackKeyOf(attack, held, anyGear)))
+  return key
+}
+
+/** The keys worked out, by the attack and what is held: each draw of a timeline asks again */
+const attackKeys = new WeakMap<TeamOptAttack, WeakMap<object, string>>()
+const ANY_GEAR = {}
+const NO_GEAR = {}
+
+function attackKeyOf(
+  attack: TeamOptAttack,
+  held: Partial<Record<CharacterKey, SimGear>> | undefined,
+  anyGear: boolean
+): string {
   const refs = <T extends GearRef>(list: readonly T[] | undefined) =>
     anyGear
       ? (list ?? []).filter((entry) => !isGearRef(entry))
@@ -693,5 +812,70 @@ export function attackKey(
           stateKeys(list),
         ])
       ),
+  })
+}
+
+/** A member's attacks in the run, with each one's damage there */
+export interface RunAttacks {
+  listed: readonly TeamOptAttack[]
+  damage?: readonly number[]
+  held?: Partial<Record<CharacterKey, SimGear>>
+  /** What attacks the run does not have deal per hit, by their key (`unlistedAttacks`) */
+  worked?: ReadonlyMap<string, number | undefined>
+}
+
+/**
+ * The attacks of a play the run does not have, each once, by their key: a rotation before the
+ * counted ones has other buffs (full HP, fewer stacks), so its hits are none of the run's
+ */
+export function unlistedAttacks(
+  attacks: readonly TeamOptAttack[],
+  { listed, held }: Pick<RunAttacks, 'listed' | 'held'>
+) {
+  const known = new Set(listed.map((attack) => attackKey(attack, held)))
+  const found = new Map<string, TeamOptAttack>()
+  for (const attack of attacks) {
+    const key = attackKey(attack, held)
+    if (!known.has(key) && !found.has(key)) found.set(key, attack)
+  }
+  return found
+}
+
+/**
+ * What each attack of a play deals per hit: the run's same attack, else its own (`worked`). Until
+ * that is known, the run's attack under the same buffs but gear's, else its average hit of that name.
+ */
+export function attackDamages(
+  attacks: readonly TeamOptAttack[],
+  { listed, damage, held, worked }: RunAttacks
+) {
+  const exact = new Map<string, number>()
+  const withoutGear = new Map<string, number>()
+  const byPath = new Map<string, { sum: number; hits: number }>()
+  for (const [i, attack] of listed.entries()) {
+    const full = attackKey(attack, held)
+    const loose = attackKey(attack, held, true)
+    if (!exact.has(full)) exact.set(full, i)
+    if (!withoutGear.has(loose)) withoutGear.set(loose, i)
+    const total = damage?.[i]
+    if (total === undefined) continue
+    const path = JSON.stringify(attack.path)
+    const sums = byPath.get(path) ?? { sum: 0, hits: 0 }
+    sums.sum += total
+    sums.hits += attack.hits || 1
+    byPath.set(path, sums)
+  }
+  return attacks.map((attack) => {
+    const key = attackKey(attack, held)
+    const same = exact.get(key)
+    const own = same === undefined ? worked?.get(key) : undefined
+    if (own !== undefined) return own
+    const i = same ?? withoutGear.get(attackKey(attack, held, true))
+    if (i === undefined) {
+      const sums = byPath.get(JSON.stringify(attack.path))
+      return sums?.hits ? sums.sum / sums.hits : undefined
+    }
+    const total = damage?.[i]
+    return total === undefined ? undefined : total / (listed[i].hits || 1)
   })
 }

@@ -122,6 +122,9 @@
       "@genshin-optimizer/gi/page-team/agent": [
         "./libs/gi/page-team/src/agent/index.ts"
       ],
+      "@genshin-optimizer/gi/page-team/currentDps": [
+        "./libs/gi/page-team/src/TeamOptimize/currentDps.ts"
+      ],
       "@genshin-optimizer/gi/page-team/import": [
         "./libs/gi/page-team/src/TeamLinkImport.tsx"
       ],
@@ -160,6 +163,7 @@
         "./engine/packages/calc/uidata/src/index.ts"
       ],
       "@genshin-optimizer/gi/upopt": ["./libs/gi/upopt/src/index.ts"],
+      "@genshin-optimizer/gi/usage": ["./libs/gi/usage/src/index.ts"],
       "@genshin-optimizer/gi/util": [
         "./engine/packages/model/util/src/index.ts"
       ],

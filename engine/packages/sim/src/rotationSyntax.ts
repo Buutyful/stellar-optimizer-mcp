@@ -51,7 +51,16 @@ const SIGNED = /(?:^|[^\p{L}])(?:wk|w|out)$/iu
 const REPEAT_GLUED = /(\d+)(?=[a-z])/iy
 /** "[movement=4]", "[recast]" and the like, written where no action is before it */
 const SETTING_ONLY =
-  /^\s*(?:(?:recast|cancel|early_cancel|weakspot|collision)\s*$|[a-z_]+\s*=)/i
+  /^\s*(?:(?:recast|cancel|early_cancel|weakspot|ground|collision|short|pyro|hydro|electro|cryo)\s*$|[a-z_]+\s*=)/i
+
+/** Closing `"` of a double-quoted string at `at` on the same line (-1: unclosed) */
+export function quoteEnd(s: string, at: number) {
+  for (let j = at + 1; j < s.length && s[j] !== '\n'; j++) {
+    if (s[j] === '\\' && j + 1 < s.length && s[j + 1] !== '\n') j++
+    else if (s[j] === '"') return j
+  }
+  return -1
+}
 
 /**
  * Each "(" and "[" with its closing one, both ways (-1: none), in one pass; one left open inside
@@ -62,9 +71,14 @@ export function closings(s: string) {
   const open: number[] = []
   for (let i = 0; i < s.length; i++) {
     const c = s[i]
-    if (c === '(' || c === '[') open.push(i)
-    else if (c === ')' || c === ']') {
-      const want = c === ')' ? '(' : '['
+    if (c === '"') {
+      const q = quoteEnd(s, i)
+      if (q > i) i = q
+      continue
+    }
+    if (c === '(' || c === '[' || c === '{') open.push(i)
+    else if (c === ')' || c === ']' || c === '}') {
+      const want = c === ')' ? '(' : c === ']' ? '[' : '{'
       let k = open.length - 1
       while (k >= 0 && s[open[k]] !== want) k--
       if (k < 0) continue
@@ -77,11 +91,15 @@ export function closings(s: string) {
   return close
 }
 
-/** A step's text read as one tree, then played out (`ids`: the rotation's group ids so far) */
+/**
+ * A step's text read as one tree, then played out (`ids`: the rotation's group ids so far; `at`:
+ * where the text starts, when each Charged Attack's place is asked for)
+ */
 export function stepSyntax(
   text: string,
   characterKey?: CharacterKey,
-  ids: { next: number } = { next: 0 }
+  ids: { next: number } = { next: 0 },
+  at?: number
 ): StepSyntax {
   const c: Context = {
     s: text,
@@ -96,6 +114,7 @@ export function stepSyntax(
     ids,
     made: 0,
     capped: false,
+    at,
     // (only a step with a cancel needs to know where each action was written)
     places: /cancel/i.test(text) ? new Map() : undefined,
   }

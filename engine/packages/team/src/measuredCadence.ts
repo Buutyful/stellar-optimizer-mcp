@@ -28,7 +28,7 @@ export function burstEveryMeasured(
   ).members
   const every = Object.fromEntries(
     keys.map((k) => {
-      const n = members[k]?.burstEvery ?? 1
+      const n = energy?.cadence?.[k] ?? members[k]?.burstEvery ?? 1
       return [k, Math.round(n) <= MAX_LOOPS ? n : 1]
     })
   ) as BurstEvery
@@ -56,6 +56,27 @@ const playedPrint = (
     })
   )
 
+/** Whether two cadences play alike (`playedPrint`: below every 2nd, every rotation) */
+export const samePlayedCadence = (
+  keys: readonly CharacterKey[],
+  a: BurstEvery | undefined,
+  b: BurstEvery | undefined
+) => playedPrint(keys, a) === playedPrint(keys, b)
+
+/** Whether a play at a cadence measures that same cadence (`fixed`: the members it is set for) */
+export const measuresItself = (
+  keys: readonly CharacterKey[],
+  energy: RotationEnergy | undefined,
+  at: BurstEvery | undefined,
+  fixed?: BurstEvery
+) =>
+  !!energy &&
+  samePlayedCadence(
+    keys,
+    withFixed(burstEveryMeasured(keys, energy), fixed),
+    at
+  )
+
 interface Tried<T> {
   at: BurstEvery | undefined
   result: T
@@ -69,8 +90,7 @@ function nextStep<T extends { energy?: RotationEnergy }>(
 ): { keep: T } | { play: BurstEvery | undefined } {
   const last = tried[tried.length - 1]!
   const next = withFixed(burstEveryMeasured(keys, last.result.energy), fixed)
-  if (playedPrint(keys, next) === playedPrint(keys, last.at))
-    return { keep: last.result }
+  if (samePlayedCadence(keys, next, last.at)) return { keep: last.result }
   const seen = tried.findIndex(
     (t) => playedPrint(keys, t.at) === playedPrint(keys, next)
   )
@@ -142,8 +162,17 @@ function mostBursts<T extends { energy?: RotationEnergy }>(
   const energy = result.energy!
   const measured = burstEveryMeasured(keys, energy)
   const members = { ...energy.members }
+  const cadence = energy.cadence ? { ...energy.cadence } : undefined
   for (const key of keys)
-    if (members[key] && playedPrint([key], measured) !== playedPrint([key], at))
+    if (
+      members[key] &&
+      playedPrint([key], measured) !== playedPrint([key], at)
+    ) {
       members[key] = { ...members[key], burstEvery: at?.[key] ?? 1 }
-  return { ...result, energy: { ...energy, members } }
+      if (cadence) cadence[key] = at?.[key] ?? 1
+    }
+  return {
+    ...result,
+    energy: { ...energy, members, ...(cadence && { cadence }) },
+  }
 }

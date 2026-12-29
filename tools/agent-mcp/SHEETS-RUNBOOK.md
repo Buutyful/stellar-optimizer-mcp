@@ -62,7 +62,7 @@ Do it once per character, for every team you will test, and show the user the ta
    - **Cooldowns and windows against the rotation length:** Danica's Anchor lasts 25 s, Odette's E
      has a 15 s cooldown and her Coda window is 6 s.
 4. **Where sources disagree** (member order, the carry's combo), check each variant with
-   `check_rotation`. Then run it Quick on the step's best team (section 5) and keep the better one.
+   `check_rotation`. Then run it on the step's best team (section 5) and keep the better one.
 5. **`check_rotation`:**
    - Fix every wait of 1 s or more.
    - Read the notes. Danica's "Storm Anchor ran out before a swap-in" means her Entry Skill missed a
@@ -264,16 +264,15 @@ What to do:
     36 hypothetical weapons stay.
   - A character whose runs need other sets (another DPS set, Instructor on a support) needs them
     added to `--sets` first.
-- **Run Full directly.** On the four-set account a cold Full run takes 30–50 s, less than Quick took
-  on the full account. Quick halves it again (24 s against 48 s, same DPS), but every reported
-  number needs a Full run anyway.
+- **There is one search now** (since v2; it was Quick and Full). Times and the word "Full" below are
+  from before: on the four-set account a cold Full run took 30–50 s.
 - **The path's runs (2026-12-06):** 12 Full runs and 4 investments took 12 minutes on the
   four-set account. A Full run starting warm took 8–40 s, a new line-up 40–50 s, and
   `run_investment` with `budget: 2` about 30 s.
 - **Run the setup calls in parallel** (`check_rotation`, `open_team`, `set_character`,
   `team_options` on different teams), and do the rotation pass (section 2) before the first run, not
   between runs.
-- **Write the results here** (Quick/Full gap, minutes per run, account size), so the next character
+- **Write the results here** (minutes per run, account size), so the next character
   starts from numbers rather than guesses.
 
 ### Measured: Quick against Full (2026-12-06, Anastasya, Database 2)

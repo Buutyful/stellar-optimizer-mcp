@@ -2,6 +2,7 @@ import type { IConditionalValues } from '@genshin-optimizer/engine/formulas'
 import type {
   BonusStats,
   CharacterOverride,
+  TeamDataOverrides,
 } from '@genshin-optimizer/engine/team'
 import {
   constValue,
@@ -17,16 +18,31 @@ import type {
   StatFilters,
   TeamOpt,
 } from '@genshin-optimizer/gi/db'
+import { graphValues, kqmFormulaIR } from '@genshin-optimizer/gi/solver'
 import { getMainStatValue } from '@genshin-optimizer/gi/util'
 import type { Data, OptNode } from '@genshin-optimizer/gi/wr'
-import { precompute } from '@genshin-optimizer/gi/wr'
 import type { TeamOptEvaluation } from './solveTypes'
+
+type ArtValues = Readonly<Record<string, number>>
+/** The stats read so far, by the level main stats count at (a stored artifact never changes) */
+const artValues = new Map<number, WeakMap<ICachedArtifact, ArtValues>>()
 
 /** An artifact's stats as the solver sees them (see `compactArtifacts`) */
 export function teamOptArtValues(
   art: ICachedArtifact,
   mainStatAssumptionLevel: number
-): Record<string, number> {
+): ArtValues {
+  let known = artValues.get(mainStatAssumptionLevel)
+  if (!known) artValues.set(mainStatAssumptionLevel, (known = new WeakMap()))
+  let values = known.get(art)
+  if (!values)
+    known.set(art, (values = readArtValues(art, mainStatAssumptionLevel)))
+  return values
+}
+function readArtValues(
+  art: ICachedArtifact,
+  mainStatAssumptionLevel: number
+): ArtValues {
   const values: Record<string, number> = {
     [art.setKey]: 1,
     [art.mainStatKey]: getMainStatValue(
@@ -44,18 +60,33 @@ export function teamOptArtValues(
   return values
 }
 
-export function evaluateNodes(
+/** Formulas of a build's stats, for a build now and then: walked, not compiled */
+export function nodesEvaluator(
   nodes: OptNode[],
-  arts: ICachedArtifact[],
   mainStatAssumptionLevel: number
-) {
-  const compute = precompute(nodes, {}, (r) => r.path[1], arts.length)
-  return compute(
-    arts.map((art) => ({
-      values: teamOptArtValues(art, mainStatAssumptionLevel),
-    })) as never
-  )
+): (arts: readonly (ICachedArtifact | undefined)[]) => Float64Array {
+  const graph = kqmFormulaIR(nodes)
+  const valuesAt = graphValues(graph)
+  const places = new Map(graph.columns.map((stat, i) => [stat, i]))
+  return (arts) => {
+    const stats = new Float64Array(places.size)
+    for (const art of arts) {
+      if (!art) continue
+      const values = teamOptArtValues(art, mainStatAssumptionLevel)
+      for (const stat in values) {
+        const place = places.get(stat)
+        if (place !== undefined) stats[place] += values[stat]
+      }
+    }
+    return valuesAt(stats)
+  }
 }
+
+export const evaluateNodes = (
+  nodes: OptNode[],
+  arts: readonly ICachedArtifact[],
+  mainStatAssumptionLevel: number
+) => nodesEvaluator(nodes, mainStatAssumptionLevel)(arts)
 
 /** The rotation's damage with the given builds (missing members: their loadout's build) */
 export function evaluateTeamRotation(
@@ -71,8 +102,10 @@ export function evaluateTeamRotation(
     extraConditionals,
     onField,
     bonusStats,
+    ownBonusStats,
     characters,
     conditionalOverrides,
+    teamConditional,
     enemyOverride,
   }: {
     /** Builds of the members: real artifacts or data (missing: their loadout's) */
@@ -86,18 +119,23 @@ export function evaluateTeamRotation(
     onField?: CharacterKey
     /** Extra bonus stats per member (`teamOptBonusStats`) */
     bonusStats?: Partial<Record<CharacterKey, BonusStats>>
+    /** Whether the members' own bonus stats count (`teamOptExtraBuffs`) */
+    ownBonusStats?: boolean
     /** Members with another level, ascension or talent levels */
     characters?: Partial<Record<CharacterKey, CharacterOverride>>
     /** Conditionals over the members' own (`TeamDataOverrides.conditionalOverrides`) */
     conditionalOverrides?: Partial<
       Record<CharacterKey, Record<string, Record<string, string>>>
     >
+    /** The team's switches instead of its own (`TeamDataOverrides.teamConditional`) */
+    teamConditional?: TeamDataOverrides['teamConditional']
     /** The enemy's stats over the team's own (another RES, as a boss's fight changes it) */
     enemyOverride?: Partial<Record<string, number>>
   }
 ): TeamOptEvaluation | undefined {
   const nodes = teamRotationNodes(database, teamId, gender, {
     conditionalOverrides,
+    teamConditional,
     arts,
     attacks,
     mainStatAssumptionLevel,
@@ -106,6 +144,7 @@ export function evaluateTeamRotation(
     extraConditionals,
     onField,
     bonusStats,
+    ownBonusStats,
     characters,
     enemyOverride,
   })
@@ -113,12 +152,16 @@ export function evaluateTeamRotation(
   return evaluateTeamNodes(database, teamId, attacks, nodes)
 }
 
-/** `evaluateTeamRotation` from the team's formulas already built (`teamRotationNodes`) */
+/**
+ * `evaluateTeamRotation` from the team's formulas already built (`teamRotationNodes`): constants,
+ * or with `amountOf` each
+ */
 export function evaluateTeamNodes(
   database: ArtCharDatabase,
   teamId: string,
   attacks: TeamOpt['attacks'],
-  nodes: NonNullable<ReturnType<typeof teamRotationNodes>>
+  nodes: NonNullable<ReturnType<typeof teamRotationNodes>>,
+  amountOf: (node: OptNode) => number = constValue
 ): TeamOptEvaluation {
   const result: TeamOptEvaluation = {
     total: 0,
@@ -131,14 +174,14 @@ export function evaluateTeamNodes(
     result.attacks[characterKey] = (attacks[characterKey] ?? []).map(() => 0)
   }
   for (const { characterKey, attack, node } of nodes.terms) {
-    const value = constValue(node) || 0
+    const value = amountOf(node) || 0
     result.total += value
     result.members[characterKey] = (result.members[characterKey] ?? 0) + value
     const perAttack = (result.attacks[characterKey] ??= [])
     perAttack[attack] = (perAttack[attack] ?? 0) + value
   }
   for (const { characterKey, index, path, value, min } of nodes.constraints) {
-    const reached = constValue(value)
+    const reached = amountOf(value)
     if (reached >= min) continue
     ;(result.unmet[characterKey] ??= []).push(index)
     ;((result.shortfalls ??= {})[characterKey] ??= []).push({

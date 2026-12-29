@@ -1,5 +1,15 @@
+import type { SteadyWorker } from '@genshin-optimizer/common/util'
+import {
+  deviceMemoryGb,
+  errorFrom,
+  steadyWorker,
+  WORKER_AGAIN_MS,
+  workerFailure,
+} from '@genshin-optimizer/common/util'
 import type { KqmResult } from '@genshin-optimizer/engine/optimizers/kqm'
 import {
+  followKqmRuns,
+  isKqmRunning,
   kqmSimGear,
   kqmTeamOverrides,
   releaseKqmBuilders,
@@ -9,27 +19,40 @@ import type {
   RotationMember,
   RotationTimingSettings,
 } from '@genshin-optimizer/engine/sim'
-import { DEFAULT_SWAP_FRAMES } from '@genshin-optimizer/engine/sim'
 import type { Snapshot } from '@genshin-optimizer/engine/team'
 import { databaseSnapshot } from '@genshin-optimizer/engine/team'
 import type { CharacterKey, GenderKey } from '@genshin-optimizer/gi/consts'
 import type { ArtCharDatabase, TeamOpt } from '@genshin-optimizer/gi/db'
 import { yieldTask } from '@genshin-optimizer/gi/solver'
+import type { RotationScore } from './rotationCandidate'
+import type { OpenerPlay } from './rotationFirst'
 import type {
-  RotationScore,
-  RotationScorer,
-  RotationVerifier,
-} from './rotationSearch'
-import type { OpenerPlay, RotationSearchSetup } from './rotationSearchScore'
+  RotationPlayOptions,
+  RotationSearchSetup,
+} from './rotationSearchScore'
 import { rotationScorer } from './rotationSearchScore'
 
 /*
- * A rotation search plays thousands of rotations (~40 ms each), so they are played in a pool of
- * workers, each with a copy of the page's database and its own player (`rotationScorer`, whose
- * kept stats and damage then serve the rotations it plays). Rotations go out in runs of a few in
- * a row: the edits of one rotation are alike, so a worker's kept work serves them best. Without
- * workers (tests, or one that fails to load) they are played here, one at a time.
+ * A rotation search plays thousands of rotations (10 to 40 ms each), so they are played in a pool
+ * of workers, each with a copy of the page's database and its own player (`rotationScorer`, whose
+ * kept stats and damage then serve the rotations it plays). Without workers (tests, or one that
+ * fails to load) they are played here, one at a time.
  */
+
+/** A rotation to play, and how */
+export interface RotationPlay extends RotationPlayOptions {
+  text: string
+}
+
+/**
+ * Plays rotations with the search's builds, several at once; `stop` ends it early (the rotations
+ * not played yet are undefined); `opener`: played with them instead of the setup's
+ */
+export type RotationScorer = (
+  texts: string[],
+  stop?: () => boolean,
+  opener?: OpenerPlay
+) => Promise<(RotationScore | undefined)[]>
 
 export type RotationSearchCommand =
   | ({ type: 'data' } & Snapshot)
@@ -39,42 +62,12 @@ export type RotationSearchCommand =
       id: number
       key: string
       dataKey: string
-      texts: string[]
-      opener?: OpenerPlay
-    }
-  | {
-      type: 'verify'
-      id: number
-      key: string
-      dataKey: string
-      texts: string[]
-      offsets: number[]
+      plays: RotationPlay[]
     }
 export type RotationSearchReply =
   | { type: 'played'; id: number; scores: (RotationScore | undefined)[] }
-  | {
-      type: 'verified'
-      id: number
-      scores: (RotationScore | undefined)[][]
-    }
   | { type: 'missing'; id: number }
   | { type: 'error'; id: number; message: string }
-
-/** Swap-frame perturbations (about ±16–33 ms of ping) used to verify top candidates */
-export const JITTER_SWAP_OFFSETS = [-4, -2, 2, 4] as const
-
-/** Distinct non-zero swap offsets relative to `baseSwap` after clamping swapFrames >= 1 */
-export function jitterSwapOffsets(baseSwap = DEFAULT_SWAP_FRAMES): number[] {
-  const seen = new Set<number>([Math.max(1, baseSwap)])
-  const offsets: number[] = []
-  for (const offset of JITTER_SWAP_OFFSETS) {
-    const target = Math.max(1, baseSwap + offset)
-    if (seen.has(target)) continue
-    seen.add(target)
-    offsets.push(target - baseSwap)
-  }
-  return offsets
-}
 
 /** The builds a KQM rotation search plays with: a KQM result's, as they played the rotation */
 export type RotationSearchBase = Pick<
@@ -113,181 +106,228 @@ export function kqmRotationSearchSetup(
   }
 }
 
-/** Rotations sent to a worker at once */
+/** Rotations of a list sent to a worker at once */
 const RUN = 6
-/** Rotations verified per worker batch (each runs several swap offsets) */
-const VERIFY_RUN = 2
 
 const cores = () => globalThis.navigator?.hardwareConcurrency || 4
 /**
- * Workers for a search: every core but the page's, fewer on a device with less memory (each
- * holds the game data and a database copy; in GB, as the browser rounds it)
+ * Workers for a search: every core but the page's, fewer on a device with less memory (each takes
+ * some 200 MB; in GB, as the browser rounds it). One with 8 cores may have no more than 8 GB, where
+ * the browser doesn't say, and has no more than 5 of them play while builds are found.
  */
 export function rotationSearchThreads() {
-  const memory =
-    (globalThis.navigator as { deviceMemory?: number } | undefined)
-      ?.deviceMemory ?? 8
-  const most = memory >= 8 ? 8 : memory >= 4 ? 3 : 1
+  const memory = deviceMemoryGb() ?? 8
+  const enough = memory > 8 || cores() > 8 ? 8 : 5
+  const most = memory >= 8 ? enough : memory >= 4 ? 3 : 1
   return Math.max(1, Math.min(cores() - 1, most))
 }
 
 interface Slot {
-  worker: Worker
+  worker: SteadyWorker
+  /** It has answered: its file loaded */
+  answered?: boolean
   dataKey?: string
+  /** The builds it plays with (`Side.key`) */
   setupKey?: string
   run?: Run
 }
-type Run =
-  | {
-      kind: 'play'
-      id: number
-      texts: string[]
-      opener?: OpenerPlay
-      done: (scores: (RotationScore | undefined)[]) => void
-    }
-  | {
-      kind: 'verify'
-      id: number
-      texts: string[]
-      offsets: number[]
-      done: (scores: ((RotationScore | undefined)[] | undefined)[]) => void
-    }
+/** One player's side of the pool: its builds, as the workers get them or as they are played here */
+interface Side {
+  key: string
+  setup: RotationSearchSetup
+  released: boolean
+  here?: ReturnType<typeof rotationScorer>
+}
+interface Run {
+  id: number
+  side: Side
+  plays: RotationPlay[]
+  /** Not worth playing any more */
+  stop?: () => boolean
+  done: (scores: (RotationScore | undefined)[]) => void
+}
 
 let nextId = 1
 
-/**
- * The player of one search: `score` plays rotations with `setup`'s builds in workers (the
- * database copied once); `verify` re-scores top candidates at nearby swap-frame offsets;
- * `release` ends them. One search at a time per player.
- */
-export function rotationSearchPlayer(
-  database: ArtCharDatabase,
-  setup: RotationSearchSetup,
-  threads = rotationSearchThreads()
-): {
+export interface RotationSearchPlayer {
+  /** Plays a rotation, once a thread is free; undefined: it can't be played, or it ended */
+  play: (play: RotationPlay) => Promise<RotationScore | undefined>
   score: RotationScorer
-  verify: RotationVerifier
   /** The threads playing: the workers', or 1 when they could not start */
   threads: () => number
   release: () => void
-} {
-  const setupKey = `${Date.now()}:${nextId++}`
-  const offsets = jitterSwapOffsets(setup.timing.swapFrames)
+}
+
+/** The workers of a search: they go on, warm, from one set of builds to the next */
+export interface RotationSearchPool {
+  /** Plays rotations with `setup`'s builds (one player at a time: each has the workers' caches) */
+  player: (setup: RotationSearchSetup) => RotationSearchPlayer
+  /**
+   * At most so many of its threads play at once, the others left to other work (none given: all
+   * do; 0: what is asked waits). With `letGo` those left over end, and start again once needed: a
+   * device with little memory has it for the other work.
+   */
+  limit: (threads?: number, letGo?: boolean) => void
+  threads: () => number
+  release: () => void
+}
+
+/** The pools of the page's searches, told when one more starts or ends */
+const pools = new Set<() => void>()
+const tellPools = () => {
+  for (const adapt of pools) adapt()
+}
+
+/**
+ * The workers that play a search's rotations (the database copied once), till `release` ends them.
+ * Beside another search or a KQM run it has a third of them: Chrome gives the page and all its
+ * workers 4 GB together, whatever the device has.
+ */
+export function rotationSearchPool(
+  database: ArtCharDatabase,
+  threads = rotationSearchThreads()
+): RotationSearchPool {
   let slots: Slot[] = []
   let broken = typeof Worker === 'undefined'
+  let released = false
   let snapshot: Snapshot | undefined
-  let here:
-    | ((
-        text: string,
-        swapOffset?: number,
-        opener?: OpenerPlay
-      ) => RotationScore | undefined)
-    | undefined
+  let most = threads
+  /** The workers left over end instead of waiting */
+  let lean = false
+  /** What `limit` asked for */
+  let limited = threads
+  let letsGo = false
   const queue: Run[] = []
 
-  const cancelRun = (run: Run) => {
-    if (run.kind === 'play') run.done(run.texts.map(() => undefined))
-    else run.done(run.texts.map(() => undefined))
-  }
-  const playHere = async (
-    texts: string[],
-    stop?: () => boolean,
-    opener?: OpenerPlay
-  ) => {
-    here ??= rotationScorer(database, setup)
+  const cancelRun = (run: Run) => run.done(run.plays.map(() => undefined))
+  const isOver = (run: Run) => released || run.side.released || !!run.stop?.()
+  const runHere = async (run: Run) => {
+    const { side } = run
     const scores: (RotationScore | undefined)[] = []
-    for (const text of texts) {
-      if (stop?.()) {
-        scores.push(undefined)
-        continue
-      }
+    for (const { text, ...options } of run.plays) {
       await yieldTask()
       try {
-        scores.push(here(text, 0, opener))
+        const play = () => {
+          side.here ??= rotationScorer(database, side.setup)
+          return side.here(text, options)
+        }
+        scores.push(isOver(run) ? undefined : play())
       } catch {
         scores.push(undefined)
       }
     }
-    return scores
-  }
-  const verifyHere = async (
-    texts: string[],
-    offs: number[],
-    stop?: () => boolean
-  ) => {
-    here ??= rotationScorer(database, setup)
-    const scores: ((RotationScore | undefined)[] | undefined)[] = []
-    for (const text of texts) {
-      if (stop?.()) {
-        scores.push(undefined)
-        continue
-      }
-      const perOffset: (RotationScore | undefined)[] = []
-      let aborted = false
-      for (const offset of offs) {
-        if (stop?.()) {
-          aborted = true
-          break
-        }
-        await yieldTask()
-        try {
-          perOffset.push(here(text, offset))
-        } catch {
-          perOffset.push(undefined)
-        }
-      }
-      scores.push(aborted ? undefined : perOffset)
-    }
-    return scores
+    run.done(scores)
   }
   // (a worker that fails gets one replacement: the dev server, loading thousands of modules for
   // several workers at once, can fail one now and then)
   let replacements = threads
+  /** The workers there can be: those that failed for good are not started again */
+  let able = threads
+  /** One is asked for again, or will be, as the file of one did not load */
+  let again: ReturnType<typeof setTimeout> | undefined
+  let asked: SteadyWorker | undefined
+  /** Their file did not load, so far */
+  let missing: Error | undefined
+  const make = () =>
+    steadyWorker(
+      () =>
+        // @ts-expect-error TS1470 (this library is typed as CommonJS; the bundler loads it as a module)
+        new Worker(new URL('./rotationSearch.worker.ts', import.meta.url), {
+          type: 'module',
+        })
+    )
+  const add = (worker: SteadyWorker) => {
+    const slot: Slot = { worker }
+    worker.onmessage = ({ data }: MessageEvent<RotationSearchReply>) =>
+      onReply(slot, data)
+    worker.onerror = (e) => {
+      e.preventDefault?.()
+      const failure = errorFrom(
+        workerFailure(e, 'A play worker could not start')
+      )
+      const loads = slot.answered || !!e.message
+      if (loads) console.warn('A rotation search lost a worker:', failure)
+      else missing = failure
+      lost(slot, loads)
+    }
+    slots.push(slot)
+  }
   const spawn = () => {
     try {
-      const worker = new Worker(
-        // @ts-expect-error TS1470 (this library is typed as CommonJS; the bundler loads it as a module)
-        new URL('./rotationSearch.worker.ts', import.meta.url),
-        { type: 'module' }
-      )
-      const slot: Slot = { worker }
-      worker.onmessage = ({ data }: MessageEvent<RotationSearchReply>) =>
-        onReply(slot, data)
-      worker.onerror = (e) => {
-        e.preventDefault?.()
-        lost(slot)
-      }
-      slots.push(slot)
+      add(make())
     } catch {
       // (no worker: played without it)
+      able--
     }
   }
+  /** Starts the workers that may play now, those there already go on */
   const start = () => {
-    if (slots.length || broken) return
+    if (broken || slots.length >= most) return
     // Release idle KQM builder workers first so two large worker pools don't stack in Chrome's V8 cage
-    releaseKqmBuilders(0)
-    for (let i = 0; i < threads; i++) spawn()
+    if (!slots.length) releaseKqmBuilders(0)
+    while (slots.length < Math.min(most, able)) spawn()
     if (!slots.length) playAllHere()
   }
-  /** A worker failed: its rotations go to the others (here when none is left) */
-  const lost = (slot: Slot) => {
+  /** Ends the idle workers there are too many of */
+  const trim = () => {
+    for (const slot of slots.slice().reverse()) {
+      if (slots.length <= most) return
+      if (slot.run) continue
+      slot.worker.terminate()
+      slots = slots.filter((s) => s !== slot)
+    }
+  }
+  /**
+   * A worker failed: its rotations go to the others (here when none is left). `loads`: its file
+   * did; otherwise a replacement's would not either, until later
+   */
+  const lost = (slot: Slot, loads: boolean) => {
     slot.worker.terminate()
     slots = slots.filter((s) => s !== slot)
     if (slot.run) queue.unshift(slot.run)
-    if (replacements-- > 0) spawn()
-    if (!slots.length) playAllHere()
-    else dispatch()
-  }
-  const runHere = (run: Run) => {
-    if (run.kind === 'play')
-      playHere(run.texts, undefined, run.opener).then(run.done)
-    else verifyHere(run.texts, run.offsets).then(run.done)
+    if (!loads) askAgain()
+    if (!loads || replacements-- <= 0) able--
+    if (!able) return playAllHere()
+    start()
+    dispatch()
   }
   const playAllHere = () => {
     broken = true
-    for (const run of queue.splice(0)) runHere(run)
+    for (const run of queue.splice(0)) void runHere(run)
+  }
+  /** Until one answers, as with a connection that was lost: the next rotations are for all of them */
+  const askAgain = () => {
+    again ??= setTimeout(() => {
+      const worker = make()
+      asked = worker
+      worker.onmessage = () => {
+        again = undefined
+        asked = undefined
+        missing = undefined
+        broken = false
+        able = threads
+        add(worker)
+        start()
+        trim()
+      }
+      worker.onerror = (e) => {
+        e.preventDefault?.()
+        worker.terminate()
+        again = undefined
+        if (!e.message) askAgain()
+      }
+      // (it says that it misses the builds)
+      worker.postMessage({
+        type: 'play',
+        id: 0,
+        key: '',
+        dataKey: '',
+        plays: [],
+      } satisfies RotationSearchCommand)
+    }, WORKER_AGAIN_MS)
   }
   const send = (slot: Slot, run: Run) => {
+    const { key, setup } = run.side
     slot.run = run
     snapshot ??= databaseSnapshot(database, {
       teamId: setup.teamId,
@@ -301,141 +341,119 @@ export function rotationSearchPlayer(
       slot.dataKey = snapshot.key
       slot.setupKey = undefined
     }
-    if (slot.setupKey !== setupKey) {
+    if (slot.setupKey !== key) {
       slot.worker.postMessage({
         type: 'setup',
-        key: setupKey,
+        key,
         setup,
       } satisfies RotationSearchCommand)
-      slot.setupKey = setupKey
+      slot.setupKey = key
     }
-    if (run.kind === 'play')
-      slot.worker.postMessage({
-        type: 'play',
-        id: run.id,
-        key: setupKey,
-        dataKey: snapshot.key,
-        texts: run.texts,
-        ...(run.opener !== undefined && { opener: run.opener }),
-      } satisfies RotationSearchCommand)
-    else
-      slot.worker.postMessage({
-        type: 'verify',
-        id: run.id,
-        key: setupKey,
-        dataKey: snapshot.key,
-        texts: run.texts,
-        offsets: run.offsets,
-      } satisfies RotationSearchCommand)
+    slot.worker.postMessage({
+      type: 'play',
+      id: run.id,
+      key,
+      dataKey: snapshot.key,
+      plays: run.plays,
+    } satisfies RotationSearchCommand)
   }
   const dispatch = () => {
+    let free = most - slots.filter((slot) => slot.run).length
     for (const slot of slots) {
+      if (free <= 0) return
       if (slot.run) continue
-      const run = queue.shift()
+      let run = queue.shift()
+      while (run && isOver(run)) {
+        cancelRun(run)
+        run = queue.shift()
+      }
       if (!run) return
       send(slot, run)
+      free--
     }
   }
   const onReply = (slot: Slot, reply: RotationSearchReply) => {
+    slot.answered = true
     const run = slot.run
     slot.run = undefined
-    if (!run || run.id !== reply.id) return dispatch()
-    if (reply.type === 'played' && run.kind === 'play') run.done(reply.scores)
-    else if (reply.type === 'verified' && run.kind === 'verify')
-      run.done(reply.scores)
-    else if (reply.type === 'missing') {
-      slot.dataKey = undefined
-      queue.unshift(run)
-    } else runHere(run)
+    if (run?.id === reply.id) {
+      if (reply.type === 'played') run.done(reply.scores)
+      else if (reply.type === 'missing') {
+        slot.dataKey = undefined
+        queue.unshift(run)
+      } else void runHere(run)
+    } else if (run) slot.run = run
+    if (lean) trim()
     dispatch()
   }
+  const adapt = () => {
+    const isShared = pools.size > 1 || isKqmRunning()
+    most = isShared ? Math.min(limited, Math.ceil(threads / 3)) : limited
+    lean = letsGo || isShared
+    if (lean) trim()
+    if (queue.length) start()
+    dispatch()
+  }
+  pools.add(adapt)
+  const unfollow = followKqmRuns(adapt)
+  tellPools()
+  const playing = () => (broken ? 1 : Math.min(most, slots.length || threads))
 
-  const score: RotationScorer = async (texts, progress, stop, opener) => {
-    const scores: (RotationScore | undefined)[] = texts.map(() => undefined)
-    let played = 0
-    start()
-    const runs: Promise<void>[] = []
-    for (let at = 0; at < texts.length; at += RUN) {
-      const part = texts.slice(at, at + RUN)
-      runs.push(
-        new Promise<void>((resolve) => {
-          const done = (got: (RotationScore | undefined)[]) => {
-            got.forEach((s, i) => {
-              scores[at + i] = s
-            })
-            played += part.length
-            progress?.(played)
-            resolve()
-          }
-          const run: Run = {
-            kind: 'play',
-            id: nextId++,
-            texts: part,
-            opener,
-            done: (got) => {
-              // (asked to stop: what is left is not played)
-              if (stop?.()) queue.splice(0).forEach(cancelRun)
-              done(got)
-            },
-          }
-          if (broken)
-            (stop?.()
-              ? Promise.resolve(part.map(() => undefined))
-              : playHere(part, stop, opener)
-            ).then(done)
-          else queue.push(run)
-        })
-      )
-    }
-    dispatch()
-    await Promise.all(runs)
-    return scores
-  }
-  const verify: RotationVerifier = async (texts, stop) => {
-    if (!offsets.length) return texts.map(() => [])
-    const scores: ((RotationScore | undefined)[] | undefined)[] = texts.map(
-      () => undefined
-    )
-    start()
-    const runs: Promise<void>[] = []
-    for (let at = 0; at < texts.length; at += VERIFY_RUN) {
-      const part = texts.slice(at, at + VERIFY_RUN)
-      runs.push(
-        new Promise<void>((resolve) => {
-          const done = (got: ((RotationScore | undefined)[] | undefined)[]) => {
-            got.forEach((s, i) => {
-              scores[at + i] = s
-            })
-            resolve()
-          }
-          const run: Run = {
-            kind: 'verify',
-            id: nextId++,
-            texts: part,
-            offsets,
-            done: (got) => {
-              if (stop?.()) queue.splice(0).forEach(cancelRun)
-              done(got)
-            },
-          }
-          if (broken)
-            (stop?.()
-              ? Promise.resolve(part.map(() => undefined))
-              : verifyHere(part, offsets, stop)
-            ).then(done)
-          else queue.push(run)
-        })
-      )
-    }
-    dispatch()
-    await Promise.all(runs)
-    return scores
-  }
   return {
-    score,
-    verify,
-    threads: () => (broken ? 1 : slots.length || threads),
+    player: (setup) => {
+      const side: Side = {
+        key: `${Date.now()}:${nextId++}`,
+        setup,
+        released: false,
+      }
+      const playAll = (plays: RotationPlay[], stop?: () => boolean) =>
+        new Promise<(RotationScore | undefined)[]>((done) => {
+          const run: Run = { id: nextId++, side, plays, stop, done }
+          if (released || side.released) return cancelRun(run)
+          start()
+          if (broken) void runHere(run)
+          else {
+            queue.push(run)
+            dispatch()
+          }
+        })
+      return {
+        play: async (play) => (await playAll([play]))[0],
+        score: async (texts, stop, opener) => {
+          const runs: Promise<(RotationScore | undefined)[]>[] = []
+          for (let at = 0; at < texts.length; at += RUN) {
+            const plays = texts
+              .slice(at, at + RUN)
+              .map((text) => ({ text, ...(opener && { opener }) }))
+            runs.push(playAll(plays, stop))
+          }
+          return (await Promise.all(runs)).flat()
+        },
+        threads: playing,
+        // (what a worker is at is played to its end: it stays warm for the next player)
+        release: () => {
+          side.released = true
+          for (const run of queue.filter((own) => own.side === side)) {
+            queue.splice(queue.indexOf(run), 1)
+            cancelRun(run)
+          }
+        },
+      }
+    },
+    limit: (count = threads, letGo = false) => {
+      limited = Math.max(0, Math.min(threads, count))
+      letsGo = letGo
+      adapt()
+    },
+    threads: playing,
     release: () => {
+      released = true
+      unfollow()
+      if (pools.delete(adapt)) tellPools()
+      clearTimeout(again)
+      asked?.terminate()
+      if (broken && missing)
+        console.warn('A rotation search had no workers:', missing)
       const running = slots.flatMap((s) => (s.run ? [s.run] : []))
       for (const slot of slots) slot.worker.terminate()
       slots = []

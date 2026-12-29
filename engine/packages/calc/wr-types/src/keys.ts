@@ -63,6 +63,14 @@ export const allNonstackBuffs = [
   'angelos',
   'heartofthefurnace',
   'breezeborne',
+  'kingfisher4',
+  'symphonist',
+  'fracturedHalo',
+  'frostFaeMischief',
+  'athame',
+  'decree',
+  'decreeComplete',
+  'maiden4',
 ] as const
 export type NonStackBuff = (typeof allNonstackBuffs)[number]
 export const allMoves = [
@@ -176,9 +184,13 @@ export const allNonModStats = [
     `${sr}_directDmgInc` as const,
     `${sr}_mult_` as const,
   ]),
+  // (Stellar Swirl's Anemo part only: Shenhe C2 and Escoffier C1 list it beside their Cryo)
+  'stellarswirlAnemo_critDMG_' as const,
   ...allEleEnemyResKeys,
   'enemyDefRed_' as const,
   'enemyDefIgn_' as const,
+  // (opponents take more DMG: the game's DMG reduction, below zero; its own multiplier)
+  'enemyDmgTaken_' as const,
   ...allMisc,
   ...allBase,
 ] as const

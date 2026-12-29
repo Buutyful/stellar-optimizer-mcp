@@ -6,6 +6,7 @@ import {
   type NormalHit,
   normalString,
   templateJump,
+  warnGroundPlunge,
 } from './common'
 
 /* Adapted from gcsim (https://github.com/genshinsim/gcsim, AGPLv3), internal/characters/gaming, main as of 2026-11-10. */
@@ -157,7 +158,7 @@ export const kit = defineKit({
         return {
           cooldown: { key: 'skill', frames: SKILL_CD, delay: SKILL_DELAY },
           frames: 64,
-          framesInto: { plunge: 23, jump: 63, swap: 63 },
+          framesInto: { plunge: 23, jump: 63, swap: 63, walk: 62 },
         }
       case 'burst': {
         ctx.hit(60, {
@@ -173,12 +174,12 @@ export const kit = defineKit({
           s.burstUntil = gamingClock(c) + 720
           if (c.healthTracked) c.healPercent('Gaming', 0.3, ['Gaming'])
         })
-        // Suanni Man Chai: out 61 frames in, back 100 frames later
-        ctx.at(61, (c) => manChai(c, s, 100))
+        // Suanni Man Chai: out 61 frames in, back 100 frames later ("Q[man_chai_delay=N]": N)
+        ctx.at(61, (c) => manChai(c, s, action.manChaiDelay ?? 100))
         return {
           cooldown: { key: 'burst', frames: 900 },
           frames: 77,
-          framesInto: { normal: 63, skill: 63, dash: 66, jump: 65 },
+          framesInto: { normal: 63, skill: 63, dash: 66, jump: 65, walk: 63 },
         }
       }
       case 'plunge': {
@@ -208,7 +209,8 @@ export const kit = defineKit({
           // a frame later: Man Chai while Wushou Stance is up with HP above 50%, then the HP cost
           // (15% of his Max HP, not below 10%)
           ctx.at(33, (c) => {
-            if (gamingClock(c) <= s.burstUntil && hpAbove(c)) manChai(c, s, 92)
+            if (gamingClock(c) <= s.burstUntil && hpAbove(c))
+              manChai(c, s, action.manChaiDelay ?? 92)
             const ratio = c.hpRatio('Gaming')
             if (ratio !== undefined && ratio > 0.1)
               c.drainHp('Gaming', Math.min(0.15, ratio - 0.1))
@@ -221,10 +223,12 @@ export const kit = defineKit({
               burst: 52,
               dash: 32,
               swap: 69,
+              walk: 74,
             },
           }
         }
         // not after the skill: a plain Low Plunge (gcsim only allows plunges in its Xianyun-airborne state)
+        warnGroundPlunge(ctx, 'Gaming', previous, 'his Skill ("E P")')
         ctx.hit(43, {
           path: ['plunging', 'low'],
           tag: 'plunge',

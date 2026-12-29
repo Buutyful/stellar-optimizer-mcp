@@ -1,7 +1,9 @@
 import { notEmpty } from '@genshin-optimizer/common/util'
+import type { TeamDataOverrides } from '@genshin-optimizer/engine/team'
 import {
   getTeamDataWith,
-  teamOptBonusStats,
+  memberRotation,
+  teamOptExtraBuffs,
   teamOptMembers,
 } from '@genshin-optimizer/engine/team'
 import type { CharacterKey, GenderKey } from '@genshin-optimizer/gi/consts'
@@ -16,6 +18,18 @@ import type { CalcResult, UIData } from '@genshin-optimizer/gi/uidata'
 import { uiDataForTeam } from '@genshin-optimizer/gi/uidata'
 import { uiInput } from '@genshin-optimizer/gi/wr'
 import type { TeamOptResult } from './solveTypes'
+
+/** The artifacts of a result's build. One that is in another slot since is not the one it found. */
+export const resultArtifacts = (
+  database: ArtCharDatabase,
+  build: TeamOptResult['builds'][CharacterKey]
+) =>
+  Object.entries(build ?? {})
+    .map(([slotKey, id]) => {
+      const artifact = id ? database.arts.get(id) : undefined
+      return artifact?.slotKey === slotKey ? artifact : undefined
+    })
+    .filter(notEmpty)
 
 /**
  * The artifacts and weapons of a Team Optimize result, per member (TC builds are kept as they
@@ -34,9 +48,7 @@ export function teamOptResultGear(
   for (const member of teamOptMembers(database, teamId)) {
     if (member.isTc) continue
     const { characterKey } = member
-    arts[characterKey] = Object.values(result.builds[characterKey] ?? {})
-      .map((id) => (id ? database.arts.get(id) : undefined))
-      .filter(notEmpty)
+    arts[characterKey] = resultArtifacts(database, result.builds[characterKey])
     const weapon = database.weapons.get(
       result.weapons?.[characterKey] ?? member.weaponId
     )
@@ -56,7 +68,9 @@ export function teamOptUIData(
   teamId: string,
   gender: GenderKey,
   teamOpt: TeamOpt,
-  result?: Pick<TeamOptResult, 'builds' | 'weapons'>
+  result?: Pick<TeamOptResult, 'builds' | 'weapons'>,
+  /** Buffs in another state than the usual one */
+  states?: TeamDataOverrides['states']
 ): Partial<Record<CharacterKey, UIData>> | undefined {
   const keys = teamOptMembers(database, teamId).map((m) => m.characterKey)
   const { arts, weapons } = result
@@ -66,7 +80,8 @@ export function teamOptUIData(
     arts,
     weapons,
     mainStatAssumptionLevel: teamOpt.assumeMaxMain ? 20 : 0,
-    bonusStats: teamOptBonusStats(teamOpt, keys),
+    ...(states && { states }),
+    ...teamOptExtraBuffs(teamOpt, keys),
   })
   if (!teamData) return undefined
   const active =
@@ -84,6 +99,73 @@ export function teamOptUIData(
     keys.flatMap((key) => {
       const target = uiData[key]?.target
       return target ? [[key, target]] : []
+    })
+  )
+}
+
+/**
+ * `teamOptUIData` with each member as most of its hits find it in the written rotation: the buffs
+ * up for them, and who is on the field (attacks that keep no such buffs: the usual states)
+ */
+export function teamOptHitUIData(
+  database: ArtCharDatabase,
+  teamId: string,
+  gender: GenderKey,
+  teamOpt: TeamOpt,
+  result?: Pick<TeamOptResult, 'builds' | 'weapons'>
+): Partial<Record<CharacterKey, UIData>> | undefined {
+  if (!teamOpt.rotationBuffs)
+    return teamOptUIData(database, teamId, gender, teamOpt, result)
+  return Object.fromEntries(
+    teamOptMembers(database, teamId).flatMap(({ characterKey }) => {
+      const rotation = memberRotation(teamOpt, characterKey)
+      const own = teamOptUIData(
+        database,
+        teamId,
+        gender,
+        { ...teamOpt, onField: rotation?.onField ?? teamOpt.onField },
+        result,
+        rotation?.states
+      )?.[characterKey]
+      return own ? [[characterKey, own]] : []
+    })
+  )
+}
+
+/**
+ * Each member's stats as its character screen shows them, with the builds and weapons of a Team
+ * Optimize result (without one: what is equipped now): the member alone, every effect a switch
+ * turns on off, no teammates' buffs, resonance or extra buffs
+ */
+export function teamOptSheetUIData(
+  database: ArtCharDatabase,
+  teamId: string,
+  gender: GenderKey,
+  teamOpt: TeamOpt,
+  result?: Pick<TeamOptResult, 'builds' | 'weapons'>
+): Partial<Record<CharacterKey, UIData>> | undefined {
+  const { arts, weapons } = result
+    ? teamOptResultGear(database, teamId, result)
+    : { arts: {}, weapons: {} }
+  const teamData = getTeamDataWith(database, teamId, {
+    arts,
+    weapons,
+    mainStatAssumptionLevel: teamOpt.assumeMaxMain ? 20 : 0,
+    ownBuild: false,
+    ownKit: false,
+    extraConditionals: {},
+    teamConditional: { resonance: {}, reaction: {} },
+  })
+  if (!teamData) return undefined
+  return Object.fromEntries(
+    teamOptMembers(database, teamId).flatMap(({ characterKey }) => {
+      const own = teamData[characterKey]
+      const target =
+        own &&
+        uiDataForTeam({ [characterKey]: own }, gender, characterKey)[
+          characterKey
+        ]?.target
+      return target ? [[characterKey, target]] : []
     })
   )
 }

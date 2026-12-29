@@ -7,6 +7,7 @@ import {
   type NormalHit,
   normalString,
   particleMarker,
+  rotationBuffsOf,
   templateJump,
 } from './common'
 
@@ -186,7 +187,8 @@ function monaAct(
       )
     case 'charged': {
       // the windup (14 frames) when Mona is still in her previous action's animation
-      const windup = now <= s.busyUntil ? 14 : 0
+      const windup = now - ctx.late <= s.busyUntil ? 14 : 0
+      ctx.frameTrace?.windups.push({ at: 0, frames: -windup })
       ctx.hit(66 - windup, {
         path: ['charged', 'dmg'],
         tag: 'charged',
@@ -231,14 +233,7 @@ function monaAct(
           applies: true,
           icd: 'skill',
           label: 'Mirror Reflection of Doom (DoT)',
-          statSnapshots: [
-            {
-              stat: 'atk',
-              path: ['total', 'atk'],
-              t: now,
-              onField: ctx.onField,
-            },
-          ],
+          snapshotDelay: 0,
         })
       ctx.hit(first + 243, {
         path: ['skill', 'dmg'],
@@ -246,12 +241,8 @@ function monaAct(
         element: 'hydro',
         applies: true,
         icd: 'none',
-        // gcsim snapshots her stats at the cast (ATK here) but applies attack mods such as the
-        // Omen's DMG bonus at impact, so the other stats are left to the impact
         label: 'Mirror Reflection of Doom (explosion)',
-        statSnapshots: [
-          { stat: 'atk', path: ['total', 'atk'], t: now, onField: ctx.onField },
-        ],
+        snapshotDelay: 0,
       })
       // her particles come with the explosion, not the ticks (gcsim's particleCB)
       particleMarker(ctx, first + 243, 'Mirror Reflection of Doom particles')
@@ -354,6 +345,7 @@ export const kit = defineKit({
   characterKey: 'Mona',
   element: 'hydro',
   source: `${GCSIM}/mona`,
+  simOnlyBuffs: rotationBuffsOf('Mona', { lockStacks: 0 }),
   init: (): MonaState => ({
     bubbleFrom: -1e9,
     bubbleUntil: -1e9,
@@ -383,6 +375,10 @@ export const kit = defineKit({
     ctx.state('Mona', ['Mona', 'lockHomework'], 'on')
     if (ctx.constellation('Mona') >= 6) c6OmenTicker(ctx, s)
   },
+  // Her alternate sprint starts at 10
+  staminaCost: (_ctx, _s: MonaState, action) =>
+    action.kind === 'dash' ? 10 : undefined,
+  freeDash: () => true,
   act(ctx, s: MonaState, action, previous) {
     s.dashing = action.kind === 'dash'
     const r = monaAct(ctx, s, action, previous)
@@ -405,7 +401,9 @@ export const kit = defineKit({
     const omen = s.omenActive
     // C1: a hit on an Omen-affected enemy enhances the Hydro reactions for 8 s (from 1 frame later)
     if (c >= 1 && omen)
-      ctx.buff('Mona', ['Mona', 'ProphecyOfSubmersion'], 'on', 1, 8 * 60)
+      ctx.buff('Mona', ['Mona', 'ProphecyOfSubmersion'], 'on', 1, 8 * 60, {
+        hitlag: 'recipient',
+      })
     const marker = hit.path[0]?.startsWith('_') ?? false
     const own =
       !marker &&

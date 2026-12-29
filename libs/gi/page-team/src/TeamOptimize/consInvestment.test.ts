@@ -1,12 +1,15 @@
-import { describe, expect, it } from 'vitest'
+import type { CharacterKey } from '@genshin-optimizer/gi/consts'
+import { describe, expect, it, vi } from 'vitest'
 import {
-  bestInvestments,
+  comparisonScorer,
   investmentAllocationCounts,
   investmentAllocations,
   investmentStateKey,
   planInvestments,
-  spreads,
 } from './consInvestment'
+
+const spreads = (room: number[], cost: number) =>
+  investmentAllocations(room, [], cost).map((a) => a.consDelta)
 
 describe('constellation investment', () => {
   it('lists every way to spend a cost within each member’s room', () => {
@@ -33,33 +36,43 @@ describe('constellation investment', () => {
       cons.reduce((p, c, i) => p * (1 + gain[i][c]), 1) *
       (cons[0] >= 2 && cons[1] >= 1 ? 1.03 : 1)
     const evaluated: string[] = []
-    const found = await bestInvestments({
-      base: [0, 0, 0, 0],
-      baseDps: BASE,
-      single: (i, c) => truth([0, 1, 2, 3].map((k) => (k === i ? c : 0))),
-      evaluate: async (cons) => {
-        evaluated.push(cons.join())
-        return truth(cons)
-      },
-    })
+    const found = (
+      await planInvestments({
+        maxCons: [6, 6, 6, 6],
+        maxBudget: 24,
+        topK: 1,
+        baseCons: [0, 0, 0, 0],
+        baseDps: BASE,
+        evaluate: async ({ cons }) => {
+          evaluated.push(cons.join())
+          return { dps: truth(cons) }
+        },
+      })
+    )?.bestByCost
     expect(found).toHaveLength(25)
     for (const best of found!) {
       const all = spreads([6, 6, 6, 6], best.cost).map(truth)
       expect(best.dps).toBeCloseTo(Math.max(...all), 6)
       expect(best.cons.reduce((a, b) => a + b, 0)).toBe(best.cost)
     }
-    // (far fewer played than the 2401 there are)
-    expect(evaluated.length).toBeLessThan(100)
+    // The original bound counts combinations separately from the 24 standalone gains.
+    expect(evaluated.length - 24).toBeLessThan(100)
     expect(new Set(evaluated).size).toBe(evaluated.length)
   })
 
   it('starts from the run’s constellations and stops at C6 for everyone', async () => {
-    const found = await bestInvestments({
-      base: [6, 5, 6, 4],
-      baseDps: 100,
-      single: (i, c) => 100 + (i + 1) * c,
-      evaluate: async (cons) => 100 + cons[1] * 2 + cons[3] * 4 - 30,
-    })
+    const found = (
+      await planInvestments({
+        maxCons: [6, 6, 6, 6],
+        maxBudget: 24,
+        topK: 1,
+        baseCons: [6, 5, 6, 4],
+        baseDps: 100,
+        evaluate: async ({ cons }) => ({
+          dps: 100 + cons[1] * 2 + cons[3] * 4 - 30,
+        }),
+      })
+    )?.bestByCost
     expect(found?.map((x) => x.cost)).toEqual([0, 1, 2, 3])
     expect(found?.[0].cons).toEqual([6, 5, 6, 4])
     expect(found?.[3].cons).toEqual([6, 6, 6, 6])
@@ -181,7 +194,7 @@ describe('constellation investment', () => {
     const plan = await planInvestments({
       baseCons: [0, 0],
       maxCons: [6, 6],
-      canAddSig: [true, false],
+      maxSig: [1, 0],
       baseDps: 100,
       maxBudget: 1,
       topK: 1,
@@ -191,9 +204,140 @@ describe('constellation investment', () => {
           ? { dps: 200, unmet: true }
           : { dps: 100 + cons[0] * 10 + cons[1] * 5 },
     })
+    expect(plan!.singles.sig[0][1].unmet).toBe(true)
     expect(plan!.byBudget[1][0].cons).toEqual([1, 0])
     expect(plan!.byBudget[1][0].unmet).toBeFalsy()
     expect(plan!.bestByCost[1].dps).toBe(110)
+  })
+
+  it('does not hold a requirement the starting team already misses against an upgrade', async () => {
+    // The first member is short from the start and only its own signature mends that, for less damage.
+    // The second's signature leaves it short too.
+    const plan = await planInvestments({
+      baseCons: [0, 0],
+      maxCons: [0, 1],
+      maxSig: [1, 1],
+      baseDps: 100,
+      basePoint: {
+        team: 100,
+        members: {},
+        builds: {},
+        unmet: true,
+        unmetMembers: ['Baizhu'],
+      },
+      maxBudget: 2,
+      topK: 5,
+      evaluate: async ({ cons, sig }) => {
+        const unmetMembers: CharacterKey[] = [
+          ...(sig[0] ? [] : (['Baizhu'] as const)),
+          ...(sig[1] ? (['YaeMiko'] as const) : []),
+        ]
+        return {
+          dps: 100 - sig[0] + cons[1] * 13 + sig[1] * 20,
+          unmet: unmetMembers.length > 0,
+          unmetMembers,
+        }
+      },
+    })
+    expect(
+      plan!.byBudget[1].map(({ dps, newlyUnmet }) => [dps, !!newlyUnmet])
+    ).toEqual([
+      [113, false],
+      [99, false],
+      [120, true],
+    ])
+    expect(plan!.byBudget[1][0].unmetMembers).toEqual(['Baizhu'])
+    expect(plan!.bestByCost.map(({ dps }) => dps)).toEqual([100, 113, 112])
+  })
+
+  it('commits identical interaction winners with different pool widths, completion orders and cached extras', async () => {
+    const baseCons = [5, 5, 5, 5]
+    const maxCons = [6, 6, 6, 6]
+    const run = (
+      concurrency: number,
+      cache = new Map<string, { dps: number }>(),
+      most = 6
+    ) =>
+      planInvestments({
+        baseCons,
+        maxCons,
+        baseDps: 100,
+        maxBudget: 2,
+        concurrency,
+        most,
+        cache,
+        evaluate: async ({ cons }) => {
+          await new Promise((r) => setTimeout(r, cons[0] === 6 ? 3 : 0))
+          return {
+            dps:
+              cons[2] === 6 && cons[3] === 6
+                ? 200
+                : cons.reduce(
+                    (v, c, i) => (c === 6 ? v * [1.4, 1.3, 1.1, 1][i] : v),
+                    100
+                  ),
+          }
+        },
+      })
+    const cache = new Map<string, { dps: number }>()
+    const one = await run(1, cache)
+    expect(one?.bestByCost[2].dps).toBe(200)
+    expect(await run(2)).toEqual(one)
+    expect(await run(4)).toEqual(one)
+    expect(await run(2, cache)).toEqual(one)
+    const narrow = await run(1, undefined, 2)
+    expect(narrow?.bestByCost[2].dps).toBeCloseTo(182)
+    expect(await run(4, cache, 2)).toEqual(narrow)
+    expect(narrow?.coverage[2]).toEqual({ evaluated: 2, total: 6 })
+    expect(one?.coverage[2]).toEqual({ evaluated: 6, total: 6 })
+  })
+
+  it('publishes +1 before starting +2 and leaves the first snapshot unchanged', async () => {
+    const controller = new AbortController()
+    const seen: number[] = []
+    const plan = await planInvestments({
+      baseCons: [0],
+      maxCons: [6],
+      baseDps: 100,
+      maxBudget: 3,
+      isCancelled: () => controller.signal.aborted,
+      evaluate: async ({ cons }) => {
+        seen.push(cons[0])
+        return { dps: 100 + cons[0] }
+      },
+      onPartial: (partial) => {
+        expect(Object.keys(partial.singles.cons[0])).toEqual(['1'])
+        controller.abort()
+      },
+    })
+    expect(seen).toEqual([1])
+    expect(plan).toBeUndefined()
+  })
+
+  it('verifies every remaining allocation on request and reports unmet leaders as diagnostic', async () => {
+    const cache = new Map<string, { dps: number; unmet: boolean }>()
+    const options = {
+      baseCons: [0, 0],
+      maxCons: [6, 6],
+      maxSig: [5, 5],
+      baseDps: 100,
+      maxBudget: 3,
+      cache,
+      evaluate: async ({ cons, sig }: { cons: number[]; sig: number[] }) => ({
+        dps: 100 + cons[0] + sig[1],
+        unmet: true,
+      }),
+    }
+    const quick = await planInvestments(options)
+    expect(quick?.coverage[3].evaluated).toBeLessThan(20)
+    const verified = await planInvestments({
+      ...options,
+      most: Number.POSITIVE_INFINITY,
+    })
+    expect(verified?.coverage[3]).toEqual({ evaluated: 20, total: 20 })
+    expect(cache.size).toBe(34)
+    expect(verified?.bestByCost.slice(1).every((row) => row.unmet)).toBe(true)
+    expect(await planInvestments(options)).toEqual(quick)
   })
 
   it('executes single upgrades and combination waves in parallel when concurrency > 1', async () => {
@@ -327,7 +471,7 @@ describe('constellation investment', () => {
       baseDps: 1000,
       maxBudget: 4,
       topK: 2,
-      every: true,
+      most: Number.POSITIVE_INFINITY,
       evaluate: async (state) => {
         played.add(investmentStateKey(state))
         return { dps: truth(state.cons, state.sig) }
@@ -343,5 +487,93 @@ describe('constellation investment', () => {
       expect(path.dps).toBeCloseTo(truth(path.cons, path.sig), 6)
     expect(plan!.byBudget[4]).toHaveLength(2)
     expect(plan!.byBudget[4][0].cons).toEqual([4, 0])
+  })
+
+  it('never ranks a cost below the one under it when a pull more can repeat its best', async () => {
+    // additive gains: the members' own gains multiplied overshoot every combination, so the
+    // estimates reach for far ones and pass over the best below with a pull more
+    const gain = [
+      [0, 5, 10, 15, 20, 25, 120],
+      [0, 30, 35, 40, 45, 50, 55],
+      [0, 28, 33, 38, 43, 48, 53],
+      [0, 26, 31, 36, 41, 46, 51],
+    ]
+    const truth = (cons: number[]) =>
+      100 + cons.reduce((s, c, i) => s + gain[i][c], 0)
+    for (const most of [2, 3]) {
+      const plan = await planInvestments({
+        baseCons: [0, 0, 0, 0],
+        maxCons: [6, 6, 6, 6],
+        baseDps: 100,
+        maxBudget: 24,
+        most,
+        evaluate: async ({ cons }) => ({ dps: truth(cons) }),
+      })
+      const rows = plan!.bestByCost
+      expect(rows).toHaveLength(25)
+      rows
+        .slice(1)
+        .forEach((row, i) =>
+          expect(row.dps).toBeGreaterThanOrEqual(rows[i].dps)
+        )
+    }
+  })
+
+  it('measures a pull more again from the builds of the best below when its search fell short', async () => {
+    // [6, 6] searched on its own finds weaker builds than [6, 5] already has
+    const froms: string[] = []
+    const plan = await planInvestments({
+      baseCons: [5, 5],
+      maxCons: [6, 6],
+      baseDps: 100,
+      maxBudget: 2,
+      evaluate: async ({ cons }, from) => {
+        if (from) froms.push(`${cons.join()}<${from.cons.join()}`)
+        const full = cons[0] === 6 && cons[1] === 6
+        return {
+          dps:
+            full && !from ? 90 : 100 + (cons[0] - 5) * 30 + (cons[1] - 5) * 20,
+        }
+      },
+    })
+    expect(plan!.bestByCost.map((row) => row.dps)).toEqual([100, 130, 150])
+    expect(froms).toEqual(['6,6<6,5'])
+    expect(plan!.coverage[2]).toEqual({ evaluated: 1, total: 1 })
+  })
+
+  it('starts a KQM step up from the builds the state below found', async () => {
+    const keys: CharacterKey[] = ['Furina', 'Yelan']
+    const builds = (tag: string) =>
+      Object.fromEntries(keys.map((ck) => [ck, { tag }])) as never
+    const evaluate = vi.fn(async (job: { cons: Record<string, number> }) => ({
+      team: 100 + Object.values(job.cons).reduce((a, b) => a + b, 0),
+      members: {},
+      builds: builds(JSON.stringify(job.cons)),
+    }))
+    const scorer = (kqm: boolean) =>
+      comparisonScorer({
+        run: { evaluate } as never,
+        keys,
+        baseCons: [0, 0],
+        baseSig: [0, 0],
+        cache: new Map(),
+        kqm,
+        resolve: () => ({ isAuto: false }),
+        autoLabel: () => '',
+        inherit: () => {},
+      })
+    const { evaluate: kqmEval } = scorer(true)
+    const below = { cons: [1, 1], sig: [0, 0] }
+    await kqmEval(below)
+    await kqmEval({ cons: [2, 1], sig: [0, 0] }, below)
+    expect(evaluate.mock.calls[1][0]).toMatchObject({
+      start: builds(JSON.stringify({ Furina: 1, Yelan: 1 })),
+    })
+    // (inventory runs keep their own gear: nothing to start from)
+    evaluate.mockClear()
+    const { evaluate: invEval } = scorer(false)
+    await invEval(below)
+    await invEval({ cons: [2, 1], sig: [0, 0] }, below)
+    expect(evaluate.mock.calls[1][0]).toMatchObject({ start: undefined })
   })
 })

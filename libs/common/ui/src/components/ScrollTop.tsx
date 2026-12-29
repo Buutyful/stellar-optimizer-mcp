@@ -1,8 +1,10 @@
 import KeyboardArrowUpIcon from '@mui/icons-material/KeyboardArrowUp'
 import { Box, Fab, useScrollTrigger, Zoom } from '@mui/material'
+import { useTranslation } from 'react-i18next'
 import { aboveBottomBar } from '../hooks/useBottomBar'
 
 export function ScrollTop() {
+  const { t } = useTranslation('ui')
   const trigger = useScrollTrigger({
     target: window,
     disableHysteresis: true,
@@ -35,7 +37,11 @@ export function ScrollTop() {
           display: { xs: 'none', sm: 'block' },
         }}
       >
-        <Fab color="secondary" size="small" aria-label="scroll back to top">
+        <Fab
+          color="secondary"
+          size="small"
+          aria-label={t('scrollTop', 'Scroll back to top')}
+        >
           <KeyboardArrowUpIcon />
         </Fab>
       </Box>

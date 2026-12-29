@@ -1,12 +1,13 @@
 import type { RotationEnergy } from '@genshin-optimizer/engine/energy'
 import {
-  automaticEnergyCalculator,
   syncEnergyCalculator,
   withRotationEnergy,
 } from '@genshin-optimizer/engine/energy'
+import { startsWithoutEnergy } from '@genshin-optimizer/engine/fight'
 import {
+  kqmAutomaticCalculator,
+  kqmEnergyInput,
   kqmMemberConstellation,
-  kqmWeapons,
 } from '@genshin-optimizer/engine/optimizers/kqm'
 import type { BurstEvery, TeamOptMember } from '@genshin-optimizer/engine/team'
 import {
@@ -16,37 +17,29 @@ import {
 import type { GenderKey } from '@genshin-optimizer/gi/consts'
 import type {
   ArtCharDatabase,
+  Team,
   TeamOpt,
   TeamOptEnergyCalculator,
   TeamOptKqm,
 } from '@genshin-optimizer/gi/db'
 import type { i18n } from 'i18next'
 import { kqmEnergyEstimate } from './energyEstimate'
-import { settingsJson } from './settingsJson'
+import { loggedFailure } from './runFailure'
+import { kqmSettingsJson } from './settingsJson'
 import { kqmBackgroundReplayOf, kqmReplayOf } from './useKqmRun'
 
 /**
- * KQM's Automatic ER calculator: every member's inputs from the written rotation as KQM plays it
- * (`energy`, at its measured Burst cadence), only the fight's own settings kept from the saved one
+ * The written rotation (`playedRotationKey`) as Automatic ER is worked out and saved for it
+ * (`energyRotation`): marked when the KQM tab's fight starts without Energy, which the replay plays
  */
-export function kqmAutomaticCalculator(
-  members: TeamOptMember[],
+export const kqmEnergyRotationKey = (
+  written: string,
   teamOpt: TeamOpt,
-  energy: RotationEnergy | undefined,
-  rotationTime: number
-) {
-  const keys = members.map((m) => m.characterKey)
-  return automaticEnergyCalculator(
-    keys,
-    teamOpt.kqm?.energyCalculator,
-    rotationTime,
-    teamOpt.onField ?? keys[0],
-    Object.fromEntries(
-      keys.map((key) => [key, kqmMemberConstellation(key, teamOpt.kqm)])
-    ),
-    energy
-  )
-}
+  team: Team | undefined
+) =>
+  written && startsWithoutEnergy(teamOpt.kqm?.enemy ?? team)
+    ? `${written}|0 Energy`
+    : written
 
 /**
  * The ER calculator's settings for the team as it is now, for Manual ER's calculator: members added
@@ -103,31 +96,11 @@ export function kqmRotationEnergyOf(
       fixed
     )
     return { energy: played?.energy, rotationTime: played?.rotationTime }
-  } catch {
+  } catch (error) {
+    loggedFailure(error)
     return {}
   }
 }
-
-/** What `kqmRotationEnergyOf` plays the rotation with: each member's KQM constellation and weapons */
-const kqmEnergyInput = (members: TeamOptMember[], teamOpt: TeamOpt) => ({
-  constellations: Object.fromEntries(
-    members.map((m) => [
-      m.characterKey,
-      kqmMemberConstellation(m.characterKey, teamOpt.kqm),
-    ])
-  ),
-  gear: Object.fromEntries(
-    members.map((m) => [
-      m.characterKey,
-      {
-        candidates: {
-          weapons: kqmWeapons(m.characterKey, teamOpt.kqm).map((w) => w.key),
-        },
-      },
-    ])
-  ),
-  overrides: {},
-})
 
 /**
  * `kqmRotationEnergyOf` for the team's written rotation (or a draft of it), played in a background
@@ -147,14 +120,19 @@ export function kqmRotationEnergyInBackground(
   result: Promise<{ energy?: RotationEnergy; rotationTime?: number }>
   cancel: () => void
 } {
-  const player = kqmBackgroundReplayOf(
-    database,
-    gender,
-    i18n,
-    teamId,
-    teamOpt,
-    draft
-  )
+  let player: ReturnType<typeof kqmBackgroundReplayOf>
+  try {
+    player = kqmBackgroundReplayOf(
+      database,
+      gender,
+      i18n,
+      teamId,
+      teamOpt,
+      draft
+    )
+  } catch (error) {
+    loggedFailure(error)
+  }
   if (!player?.replay) return { result: Promise.resolve({}), cancel: () => {} }
   const { replay } = player
   const input = kqmEnergyInput(members, teamOpt)
@@ -167,7 +145,10 @@ export function kqmRotationEnergyInBackground(
       energy: played?.energy,
       rotationTime: played?.rotationTime,
     }))
-    .catch(() => ({}))
+    .catch((error) => {
+      loggedFailure(error)
+      return {}
+    })
     .finally(() => player.close())
   return { result, cancel: () => player.close() }
 }
@@ -218,7 +199,7 @@ export function kqmEnergyUpdate({
     delete energyCalculator.opening
     delete energyCalculator.timeline
   }
-  const json = settingsJson(energyCalculator)
+  const json = kqmSettingsJson(energyCalculator)
   const estimate = kqmEnergyEstimate(
     members.map((m) => m.characterKey),
     energyCalculator,
@@ -228,8 +209,9 @@ export function kqmEnergyUpdate({
   if (
     source === 'calculator' &&
     !newRotation &&
-    json === settingsJson(kqm?.energyCalculator) &&
-    settingsJson(estimate.targets) === settingsJson(kqm?.energyRecharge ?? {})
+    json === kqmSettingsJson(kqm?.energyCalculator) &&
+    kqmSettingsJson(estimate.targets) ===
+      kqmSettingsJson(kqm?.energyRecharge ?? {})
   )
     return undefined
   return {

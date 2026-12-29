@@ -56,14 +56,13 @@ export const claymore2: WeaponModule[] = [
         declare() {
           for (const k of api.members.filter(api.holds)) {
             api.window(k, path, '1', 0, 0)
-            if (api.wears(k))
-              api.window(
-                k,
-                ['GestOfTheMightyWolf', '_selfAttackSpeed'],
-                '0.1',
-                0,
-                Number.MAX_SAFE_INTEGER
-              )
+            api.window(
+              k,
+              ['GestOfTheMightyWolf', '_selfAttackSpeed'],
+              '0.1',
+              0,
+              Number.MAX_SAFE_INTEGER
+            )
           }
         },
         onAction(ctx, k, action) {
@@ -133,15 +132,14 @@ export const claymore2: WeaponModule[] = [
               hitlag: 'recipient',
             })
             // Shared normal-speed reader requested in shared/claymore2.md.
-            if (api.wears(k))
-              ctx.buff(
-                k,
-                ['SongOfBrokenPines', '_normalAttackSpeed'],
-                `${0.09 + 0.03 * api.refinement(k)}`,
-                0,
-                720,
-                { recipient, hitlag: 'recipient' }
-              )
+            ctx.buff(
+              k,
+              ['SongOfBrokenPines', '_normalAttackSpeed'],
+              `${0.09 + 0.03 * api.refinement(k)}`,
+              0,
+              720,
+              { recipient, hitlag: 'recipient' }
+            )
           }
         },
       }
@@ -213,8 +211,7 @@ export const claymore2: WeaponModule[] = [
   },
   {
     // Any party Pyro reaction refreshes the wielder's 8 s Skill bonus, off field
-    // too; as kqmsim earthshaker.go. Pyro damage alone is not a trigger; Burgeon has no
-    // reaction mark (its damage is the event).
+    // too; as kqmsim earthshaker.go. Pyro damage alone is not a trigger.
     weapon: 'EarthShaker',
     custom: (api) => {
       const path = ['EarthShaker', 'pyroReaction']
@@ -225,18 +222,17 @@ export const claymore2: WeaponModule[] = [
         },
         onHit(ctx, hit) {
           const reaction = hit.path[1]
-          const burgeon = hit.path[0] === 'reaction' && reaction === 'burgeon'
           if (
-            !burgeon &&
-            (hit.path[0] !== '_reaction' ||
-              (![
-                'overloaded',
-                'vaporize',
-                'melt',
-                'pyroSwirl',
-                'burning',
-              ].includes(reaction) &&
-                !(reaction === 'crystallize' && hit.element === 'pyro')))
+            hit.path[0] !== '_reaction' ||
+            (![
+              'overloaded',
+              'vaporize',
+              'melt',
+              'pyroSwirl',
+              'burning',
+              'burgeon',
+            ].includes(reaction) &&
+              !(reaction === 'crystallize' && hit.element === 'pyro'))
           )
             return
           for (const k of api.members.filter(api.holds))
@@ -285,7 +281,7 @@ export const claymore2: WeaponModule[] = [
         onHit(ctx, hit) {
           const k = hit.characterKey
           if (
-            !api.wears(k) ||
+            !api.holds(k) ||
             hit.onField !== k ||
             !damage(hit) ||
             (hit.tag !== 'normal' && hit.tag !== 'charged')
@@ -300,7 +296,7 @@ export const claymore2: WeaponModule[] = [
           }
           credit.set(k, next - 1)
           readyAt.set(k, clock + 600)
-          ctx.hit(1, {
+          api.strike(ctx, 1, {
             characterKey: k,
             path: [
               'weapon:SnowTombedStarsilver',

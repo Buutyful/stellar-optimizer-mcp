@@ -2,6 +2,14 @@ import { deepFreeze } from '@genshin-optimizer/common/util'
 import type { TriggerString } from './common'
 import type { Database } from './Database'
 
+let lastTime = 0
+/** Never the same twice, here or in another database, and in the order they are made */
+function newSuffix(): string {
+  lastTime = Math.max(Date.now(), lastTime + 1)
+  const [random] = crypto.getRandomValues(new Uint32Array(1))
+  return `${lastTime.toString(36)}${random.toString(36).padStart(7, '0')}`
+}
+
 export class DataManagerBase<
   CacheKey extends string,
   DataKey extends string,
@@ -117,16 +125,57 @@ export class DataManagerBase<
     if (!old && notify) this.trigger(key, 'new', cached)
     return true
   }
+  /** Validate and store a full entry without merging fields from any previous entry at `key`. */
+  replace(key: CacheKey, value: Partial<StorageValue>, notify = true): boolean {
+    const existed = key in this.data
+    const validated = this.validate(value, key)
+    if (!validated) {
+      this.trigger(key, 'invalid', value)
+      return false
+    }
+    const cached = this.toCache(validated, key)
+    if (!cached) {
+      this.trigger(key, 'invalid', value)
+      return false
+    }
+    this.setCached(key, cached)
+    if (!existed && notify) this.trigger(key, 'new', cached)
+    return true
+  }
+  /** Store an entry that has already passed `validate`, avoiding a duplicate validation pass. */
+  setValidated(key: CacheKey, validated: StorageValue, notify = true): boolean {
+    const existed = key in this.data
+    const cached = this.toCache(validated, key)
+    if (!cached) {
+      this.trigger(key, 'invalid', validated)
+      return false
+    }
+    this.setCached(key, cached)
+    if (!existed && notify) this.trigger(key, 'new', cached)
+    return true
+  }
+  copyCacheFrom(other: this) {
+    this.data = { ...other.data }
+    this.cachedKeys = undefined
+    this.cachedValues = undefined
+    this.cachedEntries = undefined
+  }
   setCached(key: CacheKey, cached: CacheValue) {
-    deepFreeze(cached)
-    // (a new key, notified or not: an import's silent `set` must not leave `keys` stale)
-    if (!(key in this.data)) this.cachedKeys = undefined
-    this.data[key] = cached
+    this.hold(key, deepFreeze(cached))
     this.saveStorageEntry(key, cached)
     this.trigger(key, 'update', cached)
   }
+  /** Puts a (frozen) entry in the data only: what of it is saved is in the storage already */
+  protected hold(key: CacheKey, cached: CacheValue) {
+    // (a new key, notified or not: an import's silent `set` must not leave `keys` stale)
+    if (!(key in this.data)) this.cachedKeys = undefined
+    this.data[key] = cached
+    this.cachedValues = undefined
+    this.cachedEntries = undefined
+  }
   /** Trigger update event */
   trigger(key: CacheKey, reason: TriggerString, object?: any) {
+    this.database.changes++
     if (reason === 'new' || reason === 'remove') {
       this.cachedKeys = undefined
       this.cachedValues = undefined
@@ -149,41 +198,14 @@ export class DataManagerBase<
     this.removeStorageEntry(key)
 
     if (notify) this.trigger(key, 'remove', rem)
-    delete this.listeners[key]
     return rem
-  }
-  /**
-   * change the id of the entry in `oldKey` to a `newKey`.
-   * Will fail if
-   *   oldKey == newKey
-   *   data[oldKey] doesnt exist
-   *   data[newKey] exists
-   *   setting data[newKey] fails.
-   * @param oldKey
-   * @param newKey
-   * @param notify
-   * @returns
-   */
-  changeId(oldKey: CacheKey, newKey: CacheKey, notify = false): boolean {
-    if (oldKey === newKey) return false
-    const value = this.get(oldKey)
-    if (!value) return false
-    if (this.get(newKey)) return false
-    if (!this.set(newKey, value, notify)) return false
-    this.remove(oldKey, notify)
-    return true
   }
   get goKeySingle() {
     if (this.dataKey.endsWith('s')) return this.dataKey.slice(0, -1)
     return this.dataKey
   }
-  generateKey(keys: Set<string> = new Set(this.keys)): string {
-    let ind = keys.size
-    let candidate = ''
-    do {
-      candidate = `${this.goKeySingle}_${ind++}`
-    } while (keys.has(candidate))
-    return candidate
+  generateKey(): string {
+    return `${this.goKeySingle}_${newSuffix()}`
   }
 
   clear() {

@@ -22,8 +22,9 @@ import {
   type SheetRowView,
   SheetSets,
   SheetWeapon,
-  useRotationTurns,
+  useShownRotation,
 } from './ResultSheet'
+import { shownField, usePacedPlay } from './rotationLength'
 
 /**
  * KQM builds as a theorycrafting sheet, as Team optimize's: one row per member (its weapon, sets and
@@ -60,9 +61,10 @@ export function KqmSheet({
   const { t } = useTranslation('page_team')
   const theme = useTheme()
   const [picture, setPicture] = useState(false)
-  const { turns } = useRotationTurns(teamId, members, 'kqm')
+  const { rotation } = useShownRotation(teamId, members, 'kqm')
   const { total } = view.after
-  const field = result.played?.fieldTime
+  const paced = usePacedPlay(result.played)
+  const field = shownField(paced)
   const hasField = !!rotationTime && !!field
   const talents = kqmTalentLevel(setup.kqm)
   const rows: SheetRowView[] = members.map(({ characterKey }) => {
@@ -121,8 +123,9 @@ export function KqmSheet({
         rows={rows}
         total={total}
         rotationTime={rotationTime}
+        pace={paced.pace}
         hasField={hasField}
-        turns={turns}
+        rotation={rotation}
         notes={
           <>
             <span>

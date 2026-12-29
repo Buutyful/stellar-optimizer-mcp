@@ -5,6 +5,7 @@ import {
   type NormalHit,
   normalString,
   particleMarker,
+  rotationBuffsOf,
   templateJump,
 } from './common'
 
@@ -42,6 +43,7 @@ const flinsNormals: NormalHit[] = [
     toNormal: 68,
     toCharged: 68,
     toAbil: 29,
+    into: { walk: 58 },
     frames: 68,
   },
 ]
@@ -58,8 +60,6 @@ interface FlinsState {
   /** C2 (The Devil's Wall): armed by Northland Spearstorm, spent by the first flame normal hit */
   c2Armed: boolean
   c2Until: number
-  /** C2 (Moonsign: Ascendant Gleam): the enemy's Electro RES shred lasts until this frame */
-  c2ShredUntil: number
   /** A Lunar-Charged reaction's thundercloud is up until this frame (gcsim's LcKey status) */
   lcUntil: number
   /** Its particle (1 per Manifest Flame normal hit) is on its 2 s ICD until this, on his clock */
@@ -79,6 +79,7 @@ export const kit = defineKit({
   moonsign: 1,
   element: 'electro',
   source: `${GCSIM}/flins`,
+  simOnlyBuffs: rotationBuffsOf('Flins', { c2AfterElectro: 2 }),
   init: (): FlinsState => ({
     flame: false,
     flameEnd: -1,
@@ -87,7 +88,6 @@ export const kit = defineKit({
     symphonyEnd: -1,
     c2Armed: false,
     c2Until: -1,
-    c2ShredUntil: -1,
     lcUntil: -1,
     particleIcd: -1,
     plungeNoted: false,
@@ -182,7 +182,14 @@ export const kit = defineKit({
           })
         return {
           frames: 60,
-          framesInto: { skill: 28, burst: 28, dash: 28, jump: 28, swap: 43 },
+          framesInto: {
+            skill: 28,
+            burst: 28,
+            dash: 28,
+            jump: 28,
+            swap: 43,
+            walk: 52,
+          },
         }
       case 'skill': {
         if (s.flame) {
@@ -336,17 +343,9 @@ export const kit = defineKit({
     )
       return
     // (from the next frame: the hit that applies it does not get it)
-    const from = Math.max(hit.t + 1, s.c2ShredUntil)
-    const until = hit.t + 1 + C2_SHRED
-    if (until > from)
-      ctx.buff(
-        'Flins',
-        ['Flins', 'c2AfterElectro'],
-        'on',
-        from - hit.t,
-        until - from
-      )
-    s.c2ShredUntil = Math.max(s.c2ShredUntil, until)
+    ctx.buff('Flins', ['Flins', 'c2AfterElectro'], 'on', 1, C2_SHRED, {
+      hitlag: 'enemy',
+    })
   },
   onSwapOut(_ctx, s: FlinsState) {
     s.flame = false

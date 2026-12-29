@@ -1,7 +1,7 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import type { InventoryPlayed } from '../inventoryPlay'
-import { clearInventoryPlays, inventoryPlay } from '../inventoryPlay'
+import { inventoryPlay } from '../inventoryPlay'
 
 type Cons = Partial<Record<CharacterKey, number>>
 
@@ -50,18 +50,26 @@ const statesOf = (played: InventoryPlayed | undefined) =>
     .sort()
 
 describe('inventoryPlay', () => {
-  beforeEach(() => clearInventoryPlays())
-
   it('adds constellations that only buff to the hits played without them, playing nothing more', () => {
     const { played, play } = fakeTeam()
-    const parts = inventoryPlay('t1', { Furina: 1, Bennett: 1 }, play)
+    const parts = inventoryPlay(
+      't1',
+      { Furina: 1, Bennett: 1 },
+      play,
+      new Map()
+    )
     expect(statesOf(parts.played)).toEqual(['Bennett.c1=on', 'Furina.c1=on'])
     expect(played).toEqual(['[]', '[["Furina",1]]', '[["Bennett",1]]'])
   })
 
   it('plays two constellations that change the same buff together', () => {
     const { played, play } = fakeTeam()
-    const parts = inventoryPlay('t2', { Furina: 1, KaedeharaKazuha: 1 }, play)
+    const parts = inventoryPlay(
+      't2',
+      { Furina: 1, KaedeharaKazuha: 1 },
+      play,
+      new Map()
+    )
     expect(statesOf(parts.played)).toEqual(['Furina.c1=off'])
     expect(played).toContain('[["Furina",1],["KaedeharaKazuha",1]]')
   })
@@ -71,7 +79,8 @@ describe('inventoryPlay', () => {
     const parts = inventoryPlay(
       't3',
       { Xiangling: 1, Furina: 1, Bennett: 1 },
-      play
+      play,
+      new Map()
     )
     expect(parts.played?.attacks.Furina?.[0].hits).toBe(2)
     expect(statesOf(parts.played)).toEqual(['Bennett.c1=on', 'Furina.c1=on'])
@@ -80,8 +89,9 @@ describe('inventoryPlay', () => {
 
   it('plays nothing raised again for a constellation that changes nothing', () => {
     const { played, play } = fakeTeam()
-    inventoryPlay('t4', { Furina: 1 }, play)
-    const parts = inventoryPlay('t4', { Furina: 1, Chongyun: 2 }, play)
+    const plays = new Map()
+    inventoryPlay('t4', { Furina: 1 }, play, plays)
+    const parts = inventoryPlay('t4', { Furina: 1, Chongyun: 2 }, play, plays)
     expect(parts.changing).toEqual({ Furina: 1 })
     expect(played).toHaveLength(3)
   })

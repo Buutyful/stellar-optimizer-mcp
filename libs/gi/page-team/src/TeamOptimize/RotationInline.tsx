@@ -1,4 +1,6 @@
+import { Fold } from '@genshin-optimizer/common/ui'
 import type { KqmBuild } from '@genshin-optimizer/engine/optimizers/kqm'
+import { previewRotation } from '@genshin-optimizer/engine/optimizers/team'
 import type {
   RotationMember,
   RotationStep,
@@ -11,13 +13,14 @@ import {
 import type { TeamOptMember } from '@genshin-optimizer/engine/team'
 import {
   simulateWritten,
-  simulateWrittenAsync,
   type WrittenRotation,
+  writtenPace,
   writtenSeconds,
 } from '@genshin-optimizer/engine/team'
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import type { TeamOptKqm } from '@genshin-optimizer/gi/db'
-import { useDatabase, useDBMeta } from '@genshin-optimizer/gi/db-ui'
+import { useDatabase, useDBMeta, useTeam } from '@genshin-optimizer/gi/db-ui'
+import { useSimText } from '@genshin-optimizer/gi/i18n'
 import { giCtaSx, giTokens } from '@genshin-optimizer/gi/theme'
 import EditRoundedIcon from '@mui/icons-material/EditRounded'
 import ReplayRoundedIcon from '@mui/icons-material/ReplayRounded'
@@ -27,11 +30,8 @@ import {
   Box,
   Button,
   ButtonBase,
-  Checkbox,
-  Collapse,
   TextField,
   Tooltip,
-  Typography,
 } from '@mui/material'
 import type { ReactNode } from 'react'
 import {
@@ -43,16 +43,19 @@ import {
   useState,
 } from 'react'
 import { useTranslation } from 'react-i18next'
+import { handSetCadences } from './draftEnergy'
 import { MemberAvatar } from './MemberAvatar'
+import { type PlayAtSkill, playAtSkill } from './playerSkillPlay'
 import { laneColor } from './RotationTimeline'
 import {
-  FIRST_ROTATIONS,
   firstRotations,
   openerCounted,
-  RotationsCountedTip,
+  PlayerSkillDropdown,
   RotationsDropdown,
-  STEADY_RANGE,
+  type RotationTimingSettings,
+  withOpenerCounted,
 } from './RotationTiming'
+import { RotationWarnings } from './RotationWarnings'
 import {
   editorSx,
   insertWord,
@@ -62,8 +65,10 @@ import {
   WriterQuickRow,
 } from './RotationWriter'
 import { actionCode, writtenWords } from './rotationCodes'
+import { shownLength } from './rotationLength'
 import {
   applyWritten,
+  tabBurstEvery,
   useMemberNames,
   useSimTeam,
   writtenHits,
@@ -77,17 +82,7 @@ import {
   useRotationSettings,
   useRotationText,
 } from './rotationStore'
-import {
-  FieldLabel,
-  focusSx,
-  hairline,
-  insetSx,
-  numSx,
-  quickSx,
-  Segmented,
-  tokens,
-  type,
-} from './ui'
+import { focusSx, hairline, insetSx, numSx, quickSx, tokens, type } from './ui'
 import type { TeamOptUpdate } from './useTeamOpt'
 
 // (Windows has none of the first three: Consolas or Cascadia Mono there)
@@ -97,7 +92,8 @@ const shortcut =
   typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
     ? '⌘ Enter'
     : 'Ctrl+Enter'
-const narrowRotation = '@container (max-width: 640px)'
+/** The width the rotation keeps beside its controls: with less, they go below it */
+const besideControls = 440
 
 /**
  * The rotation as text, on the page: read as the members' steps, a click opens the writer dialog
@@ -163,10 +159,20 @@ export function RotationInline({
   }, [typed, writing])
   const { opener, timing, frameData } = settings
   const isKqm = !!kqm
+  const teamOpt = useTeam(teamId, (team) => team?.teamOpt)
+  const tab = kqm ?? teamOpt
+  // A draft can use explicit choices immediately. Inferred frequencies belong to the saved text.
+  const calculator =
+    tab?.energySource === 'calculator' ? tab.energyCalculator : undefined
+  const burstEvery = useMemo(
+    () => handSetCadences(calculator) ?? {},
+    [calculator]
+  )
   const prepare = useMemo(
     () =>
       (value: string, as: typeof team = team) => ({
         kqm: isKqm,
+        burstEvery,
         text: value,
         opener,
         timing,
@@ -185,6 +191,7 @@ export function RotationInline({
       }),
     [
       isKqm,
+      burstEvery,
       opener,
       timing,
       frameData,
@@ -211,7 +218,6 @@ export function RotationInline({
         .filter((key) => isSacrificialWeapon(team.gear[key]?.weapon)),
     [members, team]
   )
-  const hasSacrificial = sacHolders.length > 0
   const [sampled, setSampled] = useState<{
     input: string
     prepare: typeof prepare
@@ -219,10 +225,11 @@ export function RotationInline({
     error?: string
   }>()
   useEffect(() => {
-    if (!hasSacrificial || !settled.trim() || writing) return undefined
+    if (!settled.trim() || writing) return undefined
     let cancelled = false
-    void simulateWrittenAsync(prepare(settled), () => cancelled)
-      .then((result) => {
+    void previewRotation(prepare(settled), () => cancelled)
+      .then((preview) => {
+        const result = preview?.result
         if (!cancelled)
           startTransition(() => setSampled({ prepare, input: settled, result }))
       })
@@ -237,22 +244,14 @@ export function RotationInline({
     return () => {
       cancelled = true
     }
-  }, [hasSacrificial, writing, settled, prepare])
-  const basic = useMemo(() => {
-    if (hasSacrificial) return {}
-    try {
-      return { result: simulateWritten(prepare(settled)) }
-    } catch (e) {
-      return { error: e instanceof Error ? e.message : String(e) }
-    }
-  }, [hasSacrificial, prepare, settled])
+  }, [writing, settled, prepare])
   const sampleReady = sampled?.input === settled && sampled.prepare === prepare
-  const played = (hasSacrificial ? sampleReady && sampled : basic) || {}
-  const result: WrittenRotation | undefined = played.result
-  const stale = settled !== text || (hasSacrificial && !sampleReady)
+  const played = sampleReady ? sampled : undefined
+  const result: WrittenRotation | undefined = played?.result
+  const stale = settled !== text || !sampleReady
   const warnings = [
     ...new Set([
-      ...(played.error ? [played.error] : []),
+      ...(played?.error ? [played.error] : []),
       ...(result?.sim?.warnings ?? result?.rotation.warnings ?? []),
     ]),
   ]
@@ -271,6 +270,7 @@ export function RotationInline({
       members,
       setTeamOpt,
       result: now,
+      playedCadence: burstEvery,
       text,
       opener,
       timing,
@@ -296,11 +296,12 @@ export function RotationInline({
         sx={{
           ...insetSx,
           ...quickSx,
-          containerType: 'inline-size',
           display: 'flex',
           flexWrap: 'wrap',
           alignItems: 'stretch',
           minHeight: 48,
+          // (the controls' line shows only on the side facing the rotation)
+          overflow: 'hidden',
           '&:hover': { borderColor: tokens.hairlineStrong },
         }}
       >
@@ -311,10 +312,10 @@ export function RotationInline({
           aria-label={`${t('teamOpt.writer.edit', 'Edit rotation')}: ${applied}`}
           sx={{
             ...focusSx,
+            '&&.Mui-focusVisible': { outlineOffset: -2 },
             ...quickSx,
-            flex: 1,
+            flex: `999 1 ${besideControls}px`,
             minWidth: 0,
-            [narrowRotation]: { flexBasis: '100%' },
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'flex-start',
@@ -385,19 +386,16 @@ export function RotationInline({
             sx={{
               display: 'flex',
               alignItems: 'center',
-              justifyContent: 'flex-end',
               flexWrap: 'wrap',
+              flex: '1 1 auto',
               gap: 0.25,
               maxWidth: '100%',
               px: 0.875,
+              py: 0.625,
+              ml: '-1px',
+              mt: '-1px',
               borderLeft: hairline,
-              [narrowRotation]: {
-                flexBasis: '100%',
-                justifyContent: 'flex-start',
-                py: 0.625,
-                borderLeft: 0,
-                borderTop: hairline,
-              },
+              borderTop: hairline,
             }}
           >
             {trailing}
@@ -435,7 +433,7 @@ export function RotationInline({
         }}
         sx={editorSx}
       />
-      <Collapse in={focused || fresh} timeout={180} unmountOnExit>
+      <Fold in={focused || fresh} unmountOnExit>
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.75 }}>
           <WriterQuickRow
             members={members}
@@ -451,7 +449,7 @@ export function RotationInline({
             }
           />
         </Box>
-      </Collapse>
+      </Fold>
       {(pending || fresh) && (
         <Box
           sx={{
@@ -472,7 +470,7 @@ export function RotationInline({
             }}
           >
             {result?.sim &&
-              `${(writtenSeconds(result) ?? 0).toFixed(1)} s · ${t(
+              `${shownLength(writtenSeconds(result) ?? 0, writtenPace(result)).toFixed(1)} s · ${t(
                 'teamOpt.writer.hitCount',
                 {
                   defaultValue: '{{count}} hits',
@@ -519,11 +517,12 @@ export function RotationInline({
             opacity: stale ? 0.55 : 1,
           }}
         >
-          {warnings.map((w, i) => (
-            <Typography key={`${i}:${w}`} variant="body2" color="warning.main">
-              {w}
-            </Typography>
-          ))}
+          <RotationWarnings
+            warnings={warnings}
+            unledCharges={result?.sim?.unledCharges}
+            loop={{ text, setText }}
+            disabled={disabled || stale}
+          />
         </Box>
       )}
     </Box>
@@ -547,11 +546,23 @@ export function RotationReadout({
   names: RotationMember[]
 }) {
   const { t } = useTranslation('page_team')
+  const simText = useSimText()
   const parsed = useMemo(() => parseRotation(text, names), [text, names])
-  const openerSteps = useMemo(
-    () => (opener.trim() ? parseRotation(opener, names).steps : []),
+  const parsedOpener = useMemo(
+    () => (opener.trim() ? parseRotation(opener, names) : undefined),
     [opener, names]
   )
+  const openerSteps = parsedOpener?.steps ?? []
+  // (what the saved text leaves out or plays otherwise, as the writer warns of it)
+  const warnings = [
+    ...(parsedOpener?.warnings ?? []).map((warning) =>
+      t('teamOpt.writer.openerWarning', {
+        defaultValue: 'Opener: {{warning}}',
+        warning: simText(warning),
+      })
+    ),
+    ...parsed.warnings.map(simText),
+  ]
   // (each step's actions as written, as the writer has them: a group or a repeat stays one)
   const written = useMemo(() => writtenStepTexts(text, names), [text, names])
   const openerWritten = useMemo(
@@ -658,22 +669,33 @@ export function RotationReadout({
           </Tooltip>
         </>
       )}
-      {!!parsed.warnings.length && (
-        <Tooltip
-          arrow
-          title={
-            <Box component="span" sx={{ display: 'grid', gap: 0.25 }}>
-              {parsed.warnings.map((w, i) => (
-                <span key={`${i}:${w}`}>{w}</span>
-              ))}
-            </Box>
-          }
+      {!!warnings.length && (
+        <Box
+          component="span"
+          role="status"
+          sx={{
+            flexBasis: '100%',
+            display: 'grid',
+            gap: 0.25,
+            color: 'warning.main',
+            fontSize: 12.5,
+            lineHeight: 1.5,
+            wordBreak: 'break-word',
+          }}
         >
-          <WarningAmberRoundedIcon
-            aria-label={parsed.warnings.join('; ')}
-            sx={{ fontSize: 16, color: 'warning.main', flexShrink: 0 }}
-          />
-        </Tooltip>
+          {warnings.map((w, i) => (
+            <Box
+              key={`${i}:${w}`}
+              component="span"
+              sx={{ display: 'flex', alignItems: 'flex-start', gap: 0.5 }}
+            >
+              <WarningAmberRoundedIcon
+                sx={{ fontSize: 15, flexShrink: 0, mt: '1px' }}
+              />
+              {w}
+            </Box>
+          ))}
+        </Box>
       )}
     </Box>
   )
@@ -712,11 +734,10 @@ function Step({
       component="span"
       sx={{
         display: 'inline-flex',
-        alignItems: 'center',
-        flexWrap: 'wrap',
+        alignItems: 'flex-start',
         columnGap: 0.625,
-        rowGap: 0.25,
         minWidth: 0,
+        lineHeight: '20px',
         opacity: muted ? 0.7 : 1,
       }}
     >
@@ -766,30 +787,23 @@ function Step({
 }
 
 /**
- * The rotations a tab counts (Team optimize's, or KQM's own), on the page beside the rotation: the
- * steady pace (the default), or the first 1–6 from the start. Changing it plays the rotation in
- * use again with it (Undo as for using a rotation).
+ * How a tab (Team optimize's, or KQM's own) counts and plays its rotation, and what changes it: the
+ * rotation in use is played again with it (Undo as for using a rotation)
  */
-export function RotationsSetting({
+export function useTimingSetting({
   teamId,
   members,
   setTeamOpt,
   writer,
-  disabled,
   kqm,
-  compact,
 }: {
-  /** KQM theorycrafting's settings, on its tab: its own rotation, at its constellations */
-  kqm?: TeamOptKqm
   teamId: string
   members: TeamOptMember[]
   setTeamOpt: (update: TeamOptUpdate) => void
   writer: RotationWriterHandle
-  disabled?: boolean
-  /** A chip at the end of the rotation's line, its choices in a menu */
-  compact?: boolean
+  /** KQM theorycrafting's settings, on its tab: its own rotation, at its constellations */
+  kqm?: TeamOptKqm
 }) {
-  const { t } = useTranslation('page_team')
   const database = useDatabase()
   const { gender } = useDBMeta()
   const rid = rotationIdOf(teamId, kqm)
@@ -798,35 +812,25 @@ export function RotationsSetting({
   const names = useMemberNames(members)
   // (the tab's: the members' own constellations, or KQM's)
   const ownTeam = useSimTeam(members, kqm)
-  const first = firstRotations(timing)
-  // (undefined: the steady pace)
-  const set = (rotations: number | undefined) => {
-    const { rotations: _previous, ...rest } = timing
-    apply(rotations === undefined ? rest : { ...rest, rotations })
-  }
-  // (counted from the start: the first rotation written apart is a setup played before the start,
-  // not counted, or the first rotation)
-  const setOpenerCounted = (counted: boolean) => {
-    const { countOpener: _count, ...rest } = timing
-    apply(counted ? { ...rest, countOpener: true } : rest)
-  }
-  const apply = (next: typeof timing) => {
+  const playArgs = (timing: RotationTimingSettings) => ({
+    kqm: !!kqm,
+    text: applied,
+    opener,
+    timing,
+    burstEvery: tabBurstEvery(database, teamId, !!kqm),
+    frameData,
+    team: ownTeam,
+    names,
+    members,
+    database,
+    teamId,
+    gender,
+    openerWarning: (warning: string) => warning,
+  })
+  const setTiming = (next: RotationTimingSettings) => {
     if (applied.trim()) {
       try {
-        const result = simulateWritten({
-          kqm: !!kqm,
-          text: applied,
-          opener,
-          timing: next,
-          frameData,
-          team: ownTeam,
-          names,
-          members,
-          database,
-          teamId,
-          gender,
-          openerWarning: (warning) => warning,
-        })
+        const result = simulateWritten(playArgs(next))
         if (result?.sim) {
           const undo = applyWritten({
             database,
@@ -840,6 +844,7 @@ export function RotationsSetting({
             frameData,
             kqm: !!kqm,
             constellations: ownTeam.constellations,
+            preserveDraft: true,
           })
           if (undo) writer.onApplied(undo)
           return
@@ -850,95 +855,45 @@ export function RotationsSetting({
     }
     saveRotationTiming(database, rid, next)
   }
-  if (compact)
-    return (
+  const playAt: PlayAtSkill | undefined = applied.trim()
+    ? (skill, isCancelled) => playAtSkill(playArgs(timing))(skill, isCancelled)
+    : undefined
+  return { timing, hasOpener: !!opener.trim(), setTiming, playAt }
+}
+
+/**
+ * A tab's timing settings at the end of its rotation's line, their choices in menus: the rotations
+ * counted (the steady pace, or the first 1–6 from the start) and the player's skill
+ */
+export function RotationsSetting({
+  timing,
+  hasOpener,
+  setTiming,
+  playAt,
+  disabled,
+}: ReturnType<typeof useTimingSetting> & { disabled?: boolean }) {
+  return (
+    <>
       <RotationsDropdown
         timing={timing}
-        hasOpener={!!opener.trim()}
-        onChange={apply}
+        opener={
+          hasOpener
+            ? {
+                isCounted: openerCounted(timing),
+                onCounted: (isCounted) =>
+                  setTiming(withOpenerCounted(timing, isCounted)),
+              }
+            : undefined
+        }
+        onChange={setTiming}
         disabled={disabled}
-        variant="pill"
       />
-    )
-  const steadyLabel = t('teamOpt.timing.steady', {
-    defaultValue: 'Steady DPS (rot {{from}}–{{to}})',
-    ...STEADY_RANGE,
-  })
-  const tip = <RotationsCountedTip steadyLabel={steadyLabel} />
-  return (
-    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-      <FieldLabel tip={tip}>
-        {t('teamOpt.timing.counted', 'Counted')}
-      </FieldLabel>
-      <Segmented
-        size="small"
-        aria-label={t('teamOpt.timing.counted', 'Counted')}
-        value={first === undefined ? 'repeat' : 'start'}
-        onChange={(key) => set(key === 'repeat' ? undefined : (first ?? 1))}
-        options={[
-          {
-            value: 'repeat',
-            label: steadyLabel,
-            disabled,
-          },
-          {
-            value: 'start',
-            label: t('teamOpt.timing.fromStart', 'From the start'),
-            disabled,
-          },
-        ]}
+      <PlayerSkillDropdown
+        timing={timing}
+        onChange={setTiming}
+        playAt={playAt}
+        disabled={disabled}
       />
-      {first !== undefined && (
-        <>
-          <Typography component="span" sx={type.label}>
-            {t('teamOpt.timing.first', 'First')}
-          </Typography>
-          <Segmented
-            size="small"
-            aria-label={t(
-              'teamOpt.timing.rotationsFromStart',
-              'Rotations from the start'
-            )}
-            value={String(first)}
-            onChange={(key) => set(Number(key))}
-            options={FIRST_ROTATIONS.map((n) => ({
-              value: String(n),
-              label: String(n),
-              disabled,
-            }))}
-          />
-          {!!opener.trim() && (
-            <Tooltip
-              arrow
-              title={t(
-                'teamOpt.timing.openerCountedTip',
-                'Your “First rotation only” (in the rotation writer). Off (default): played before the start as a setup and not counted; its cooldowns, summons and auras carry into the rotations. On: it is the first rotation, and counted.'
-              )}
-            >
-              <Box
-                component="label"
-                sx={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 0.25,
-                  cursor: disabled ? 'default' : 'pointer',
-                  whiteSpace: 'nowrap',
-                  ...type.label,
-                }}
-              >
-                <Checkbox
-                  size="small"
-                  checked={!!timing.countOpener}
-                  disabled={disabled}
-                  onChange={(_, checked) => setOpenerCounted(checked)}
-                  sx={{ p: 0.5 }}
-                />
-                {t('teamOpt.timing.openerCounted', 'Opener counted')}
-              </Box>
-            </Tooltip>
-          )}
-        </>
-      )}
-    </Box>
+    </>
   )
 }

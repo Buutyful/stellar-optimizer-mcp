@@ -1,14 +1,11 @@
-import {
-  type RotationTemplate,
-  templatesForTeam,
-} from '@genshin-optimizer/engine/sim'
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import { useDatabase, useTeam } from '@genshin-optimizer/gi/db-ui'
 import { giTokens } from '@genshin-optimizer/gi/theme'
 import AddRoundedIcon from '@mui/icons-material/AddRounded'
 import ArrowForwardRoundedIcon from '@mui/icons-material/ArrowForwardRounded'
+import SyncAltRoundedIcon from '@mui/icons-material/SyncAltRounded'
 import { alpha, Box, ButtonBase, Tooltip, Typography } from '@mui/material'
-import { type ReactNode, useCallback, useMemo } from 'react'
+import { type ReactNode, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { MemberAvatar } from './MemberAvatar'
 import {
@@ -20,8 +17,8 @@ import {
   spotlightSx,
   trackPointer,
 } from './motion'
-import { TemplateCards } from './RotationTemplates'
 import { focusSx, hairline, quickSx, tokens, type } from './ui'
+import { GCSIM_BLUE, GcsimMark } from './WriterToolbar'
 
 /** Whether this tab has moved from the start screen to manual attack entry. */
 export function useManualStart(teamId: string, kqm: boolean) {
@@ -42,37 +39,42 @@ export function useManualStart(teamId: string, kqm: boolean) {
 const PREVIEW_HEIGHT = { xs: 92, sm: 112 }
 
 /**
- * The rotation before it has anything in it: two ways to start, each a tile with a small picture
- * of what it gives (a written line of the team's actions; the members' attack rows). Writing opens
- * the writer; adding attacks shows the members' attack lists (remembered). Under them, the built-in
- * templates for the team's main DPS (one opens in the writer). `footer`: Import.
+ * The rotation before it has anything in it: the ways to start, each a tile with a small picture
+ * of what it gives (rotations found and ranked; a written line of the team's actions; the members'
+ * attack rows). Finding one opens the search (`search` draws its tile, given what opens it), writing
+ * opens the writer, and adding attacks shows the members' attack lists (remembered). `onGcsim`: the
+ * writer, importing a gcsim config. `copy`: the other tab's rotation, when it has one. `footer`:
+ * Import.
  */
 export function TeamOptimizeStart({
   members,
+  search,
   onWrite,
-  onTemplate,
-  onStarter,
   onManual,
+  onGcsim,
+  copy,
   footer,
   disabled,
 }: {
   members: CharacterKey[]
+  search?: (tile: (open: () => void) => ReactNode) => ReactNode
   onWrite: () => void
-  onTemplate: (template: RotationTemplate) => void
-  onStarter: () => void
   onManual: () => void
+  onGcsim?: () => void
+  /** The other tab's rotation, copied here */
+  copy?: { label: string; tip: string; onClick: () => void }
   footer?: ReactNode
   disabled?: boolean
 }) {
   const { t } = useTranslation('page_team')
-  const templates = useMemo(() => templatesForTeam(members), [members])
   return (
     <Box
       sx={{
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
-        py: { xs: 2.5, sm: 5 },
+        pt: { xs: 1, sm: 1.5 },
+        pb: { xs: 2.5, sm: 4 },
       }}
     >
       <Box
@@ -87,9 +89,11 @@ export function TeamOptimizeStart({
           maxWidth: 620,
         }}
       >
+        {search?.((open) => (
+          <SearchTile members={members} onClick={open} disabled={disabled} />
+        ))}
         <Tile
-          main
-          delay={0}
+          delay={search ? 50 : 0}
           label={t('teamOpt.start.write', 'Write rotation')}
           tip={t(
             'teamOpt.start.writeTip',
@@ -101,7 +105,7 @@ export function TeamOptimizeStart({
           <WrittenLine members={members} />
         </Tile>
         <Tile
-          delay={70}
+          delay={search ? 100 : 70}
           label={t('teamOpt.start.manual', 'Add attacks')}
           tip={t(
             'teamOpt.start.manualTip',
@@ -113,40 +117,66 @@ export function TeamOptimizeStart({
           <AttackRows members={members} />
         </Tile>
       </Box>
-      {!disabled && (
-        <TemplateCards
-          templates={templates}
-          team={members}
-          onPick={onTemplate}
-          onStarter={onStarter}
-        />
-      )}
+      {copy && <CopyStrip {...copy} disabled={disabled} />}
+      {onGcsim && <GcsimStrip onClick={onGcsim} disabled={disabled} />}
       {footer && <Box sx={{ mt: 2 }}>{footer}</Box>}
     </Box>
   )
 }
 
+/** "Find the best rotation": opens the rotation search (here, and in the writer with nothing in it) */
+export function SearchTile({
+  members,
+  onClick,
+  disabled,
+}: {
+  members: CharacterKey[]
+  onClick: () => void
+  disabled?: boolean
+}) {
+  const { t } = useTranslation('page_team')
+  return (
+    <Tile
+      wide
+      delay={0}
+      label={t('teamOpt.start.search', 'Find the best rotation')}
+      note={t(
+        'teamOpt.start.searchNote',
+        'Pick your main DPS. It plays thousands of rotations and finds builds for the best ones.'
+      )}
+      onClick={onClick}
+      disabled={disabled}
+    >
+      <RankedRotations members={members} />
+    </Tile>
+  )
+}
+
 function Tile({
-  main,
+  wide,
   delay,
   label,
+  note,
   tip,
   onClick,
   disabled,
   children,
 }: {
-  main?: boolean
+  /** The way to start most teams want: across both columns, in gold */
+  wide?: boolean
   /** It comes in after this long (ms) */
   delay: number
   label: string
-  tip: string
+  /** Under its label */
+  note?: string
+  tip?: string
   onClick: () => void
   disabled?: boolean
   children: ReactNode
 }) {
   const gold = giTokens.gold
   return (
-    <Tooltip arrow title={tip} placement="top" enterDelay={400}>
+    <Tooltip arrow title={tip ?? ''} placement="top" enterDelay={400}>
       <ButtonBase
         onClick={onClick}
         onPointerMove={trackPointer}
@@ -161,20 +191,21 @@ function Tile({
           ...riseInSx(delay),
           transition: `${quickSx.transition}, box-shadow .3s ${ease.silk}`,
           display: 'flex',
-          flexDirection: 'column',
+          flexDirection: wide ? { xs: 'column', sm: 'row' } : 'column',
           alignItems: 'stretch',
           justifyContent: 'flex-start',
+          gridColumn: wide ? '1 / -1' : undefined,
           overflow: 'hidden',
           textAlign: 'left',
           borderRadius: tokens.radius.inset,
           bgcolor: tokens.inset,
           border: hairline,
-          borderColor: main ? alpha(gold, 0.4) : tokens.hairline,
+          borderColor: wide ? alpha(gold, 0.4) : tokens.hairline,
           '&:hover': {
             bgcolor: alpha(giTokens.parchment, 0.025),
-            borderColor: main ? alpha(gold, 0.75) : tokens.hairlineStrong,
+            borderColor: wide ? alpha(gold, 0.75) : tokens.hairlineStrong,
           },
-          '&:hover .tile-arrow': { color: main ? gold : 'text.primary' },
+          '&:hover .tile-arrow': { color: wide ? gold : 'text.primary' },
           [finePointer]: {
             '&:hover::before': { opacity: 1 },
             // (no lift: a tile moving off a pointer on its edge would flicker in and out of hover)
@@ -191,7 +222,11 @@ function Tile({
             display: 'grid',
             placeItems: 'center',
             px: 2,
-            borderBottom: hairline,
+            borderBottom: wide ? { xs: hairline, sm: 'none' } : hairline,
+            ...(wide && {
+              width: { sm: '50%' },
+              borderRight: { sm: hairline },
+            }),
           }}
         >
           {children}
@@ -203,16 +238,24 @@ function Tile({
             gap: 1,
             px: 2,
             py: 1.5,
+            flexGrow: wide ? 1 : undefined,
           }}
         >
-          <Typography sx={{ ...type.title, flexGrow: 1 }}>{label}</Typography>
+          <Box sx={{ flexGrow: 1, minWidth: 0 }}>
+            <Typography sx={type.title}>{label}</Typography>
+            {note && (
+              <Typography sx={{ ...type.label, fontSize: 12.5, mt: 0.25 }}>
+                {note}
+              </Typography>
+            )}
+          </Box>
           <ArrowForwardRoundedIcon
             className="tile-arrow"
             sx={{
               ...quickSx,
               transition: `${quickSx.transition}, transform .3s ${ease.spring}`,
               fontSize: 18,
-              color: main ? gold : 'text.secondary',
+              color: wide ? gold : 'text.secondary',
             }}
           />
         </Box>
@@ -221,7 +264,7 @@ function Tile({
   )
 }
 
-/** A key of the written rotation (E, Q, N3, CA); on the tile's hover, pressed in its turn */
+/** A key of the written rotation (E, Q, N2, CA); on the tile's hover, pressed in its turn */
 function Key({ children, index }: { children: string; index: number }) {
   return (
     <Box
@@ -294,7 +337,62 @@ const rowsHoverSx = {
   },
 } as const
 
-/** "Support E Q → Main N3 CA", with the team's own faces, and the writer's caret */
+/** The ranking's bars growing one after another, on hover */
+const rankedHoverSx = {
+  '@keyframes startBar': { from: { transform: 'scaleX(0)' } },
+  '& .start-bar': { transformOrigin: 'left' },
+  [finePointer]: {
+    '.MuiButtonBase-root:hover & .start-bar': {
+      animation: `startBar .55s ${ease.silk} both`,
+    },
+  },
+  [reducedMotion]: { '& .start-bar': { animation: 'none !important' } },
+} as const
+
+/** The team in a few orders, each with a bar for its DPS, the best first */
+function RankedRotations({ members }: { members: CharacterKey[] }) {
+  const [main, ...others] = members
+  const orders = [
+    [...others, main],
+    [...others.slice(1), ...others.slice(0, 1), main],
+    [main, ...others],
+  ].map((order) => order.filter((key) => key !== undefined))
+  return (
+    <Box
+      sx={{
+        width: '100%',
+        maxWidth: 250,
+        display: 'grid',
+        gap: 1,
+        ...rankedHoverSx,
+      }}
+    >
+      {orders.map((order, i) => (
+        <Box key={i} sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+          {order.map((key) => (
+            <MemberAvatar key={key} characterKey={key} size={20} />
+          ))}
+          <Box sx={{ flexGrow: 1, ml: 0.75 }}>
+            <Box
+              className="start-bar"
+              style={{ animationDelay: `${i * 70}ms` }}
+              sx={{
+                height: 6,
+                borderRadius: 1.5,
+                width: `${[100, 82, 67][i]}%`,
+                bgcolor: i
+                  ? alpha(giTokens.parchment, [0, 0.2, 0.12][i])
+                  : giTokens.gold,
+              }}
+            />
+          </Box>
+        </Box>
+      ))}
+    </Box>
+  )
+}
+
+/** "Support E Q → Main N2 CA", with the team's own faces, and the writer's caret */
 function WrittenLine({ members }: { members: CharacterKey[] }) {
   const [main, support] = members
   let key = 0
@@ -319,7 +417,7 @@ function WrittenLine({ members }: { members: CharacterKey[] }) {
       )}
       {main && <MemberAvatar characterKey={main} size={24} />}
       {!support && <Key index={key++}>E</Key>}
-      <Key index={key++}>N3</Key>
+      <Key index={key++}>N2</Key>
       <Key index={key++}>CA</Key>
       <Box
         component="span"
@@ -355,7 +453,7 @@ function AttackRows({ members }: { members: CharacterKey[] }) {
           <Box
             sx={{
               height: 6,
-              borderRadius: 3,
+              borderRadius: 1.5,
               width: `${[46, 34, 40][i]}%`,
               bgcolor: alpha(giTokens.parchment, 0.14),
             }}
@@ -363,7 +461,7 @@ function AttackRows({ members }: { members: CharacterKey[] }) {
           <Box
             sx={{
               height: 6,
-              borderRadius: 3,
+              borderRadius: 1.5,
               width: `${[16, 22, 12][i]}%`,
               bgcolor: alpha(giTokens.parchment, 0.07),
             }}
@@ -395,11 +493,155 @@ function AttackRows({ members }: { members: CharacterKey[] }) {
           sx={{
             height: 6,
             width: '30%',
-            borderRadius: 3,
+            borderRadius: 1.5,
             bgcolor: alpha(giTokens.signal, 0.45),
           }}
         />
       </Box>
     </Box>
+  )
+}
+
+/** The other tab's rotation, copied into this one (a strip like gcsim's, in the page's own tones) */
+function CopyStrip({
+  label,
+  tip,
+  onClick,
+  disabled,
+}: {
+  label: string
+  tip: string
+  onClick: () => void
+  disabled?: boolean
+}) {
+  return (
+    <ButtonBase
+      onClick={onClick}
+      disabled={disabled}
+      focusRipple
+      sx={{
+        ...quickSx,
+        ...focusSx,
+        ...pressSx,
+        ...riseInSx(120),
+        display: 'flex',
+        alignItems: 'center',
+        gap: 1.5,
+        width: '100%',
+        maxWidth: 620,
+        mt: 1.5,
+        px: { xs: 1.5, sm: 2 },
+        py: 1.25,
+        textAlign: 'left',
+        borderRadius: tokens.radius.inset,
+        bgcolor: tokens.inset,
+        border: hairline,
+        '&:hover': {
+          bgcolor: alpha(giTokens.parchment, 0.025),
+          borderColor: tokens.hairlineStrong,
+        },
+        [finePointer]: {
+          '&:hover .tile-arrow': { transform: 'translateX(4px)' },
+        },
+        '&.Mui-disabled': { opacity: 0.5 },
+      }}
+    >
+      <Box
+        aria-hidden
+        sx={{
+          display: 'grid',
+          placeItems: 'center',
+          width: 36,
+          height: 36,
+          flexShrink: 0,
+          borderRadius: '50%',
+          bgcolor: alpha(giTokens.parchment, 0.08),
+          color: 'text.secondary',
+        }}
+      >
+        <SyncAltRoundedIcon sx={{ fontSize: 20 }} />
+      </Box>
+      <Box sx={{ minWidth: 0, flexGrow: 1 }}>
+        <Typography sx={{ fontSize: 14, fontWeight: 650 }}>{label}</Typography>
+        <Typography sx={{ ...type.label, fontSize: 12, mt: 0.25 }}>
+          {tip}
+        </Typography>
+      </Box>
+      <ArrowForwardRoundedIcon
+        className="tile-arrow"
+        sx={{
+          fontSize: 20,
+          color: 'text.secondary',
+          flexShrink: 0,
+          transition: `transform .22s ${ease.spring}`,
+        }}
+      />
+    </ButtonBase>
+  )
+}
+
+/** A gcsim config to start from: the writer, its gcsim import open (gcsim's mascot and blue) */
+function GcsimStrip({
+  onClick,
+  disabled,
+}: {
+  onClick: () => void
+  disabled?: boolean
+}) {
+  const { t } = useTranslation('page_team')
+  return (
+    <ButtonBase
+      onClick={onClick}
+      disabled={disabled}
+      focusRipple
+      sx={{
+        ...quickSx,
+        ...focusSx,
+        ...pressSx,
+        ...riseInSx(140),
+        display: 'flex',
+        alignItems: 'center',
+        gap: 1.5,
+        width: '100%',
+        maxWidth: 620,
+        mt: 1.5,
+        px: { xs: 1.5, sm: 2 },
+        py: 1.25,
+        textAlign: 'left',
+        borderRadius: tokens.radius.inset,
+        bgcolor: alpha(GCSIM_BLUE, 0.07),
+        border: `1px solid ${alpha(GCSIM_BLUE, 0.3)}`,
+        '&:hover': {
+          bgcolor: alpha(GCSIM_BLUE, 0.13),
+          borderColor: alpha(GCSIM_BLUE, 0.55),
+        },
+        [finePointer]: {
+          '&:hover .tile-arrow': { transform: 'translateX(4px)' },
+        },
+        '&.Mui-disabled': { opacity: 0.5 },
+      }}
+    >
+      <GcsimMark size={36} />
+      <Box sx={{ minWidth: 0, flexGrow: 1 }}>
+        <Typography sx={{ fontSize: 14, fontWeight: 650, color: '#cfe0fb' }}>
+          {t('teamOpt.start.gcsim', 'Import from gcsim')}
+        </Typography>
+        <Typography sx={{ ...type.label, fontSize: 12, mt: 0.25 }}>
+          {t(
+            'teamOpt.start.gcsimTip',
+            'Paste a gcsim config, its rotation or a gcsim.app or KQM share link: it is written out in this writer’s words, with what reads differently listed.'
+          )}
+        </Typography>
+      </Box>
+      <ArrowForwardRoundedIcon
+        className="tile-arrow"
+        sx={{
+          fontSize: 20,
+          color: '#b9d4fb',
+          flexShrink: 0,
+          transition: `transform .22s ${ease.spring}`,
+        }}
+      />
+    </ButtonBase>
   )
 }

@@ -1,59 +1,68 @@
 import { characterAsset } from '@genshin-optimizer/gi/assets'
-import { charIllustration, charSplash } from '@genshin-optimizer/gi/char-cards'
+import {
+  charIllustration,
+  charSplash,
+  charSplashFace,
+  charSplashSmall,
+} from '@genshin-optimizer/gi/char-cards'
 import type { CharacterKey, GenderKey } from '@genshin-optimizer/gi/consts'
 import { getCharEle } from '@genshin-optimizer/gi/stats'
 import { cardElementColor } from './buildCardData'
-import {
-  paintPage,
-  SHEET_W,
-  type SheetImages,
-  sheetKit,
-  sheetTitle,
-} from './kqmSheetKit'
-import {
-  columns,
-  matrix,
-  roster,
-  type SheetLayout,
-  scoreboard,
-} from './kqmSheetLayouts'
-import { banner, bento, hero } from './kqmSheetLayouts2'
-import {
-  type KqmSheetLayout,
-  type KqmSheetThemeId,
-  kqmSheetTheme,
-} from './kqmSheetThemes'
-import { offscreen } from './renderBuildCard'
-import { betaMark, loadImage, loadShareFont, page } from './shareStyle'
+import { elementHue, GAME_ELEMENT } from './share/elements'
+import { TEAM_LAYOUTS } from './share/layouts'
+import { mainOf, teamModel } from './share/load'
+import { sharePalette } from './share/palettes'
+import type { ShareRotation } from './share/parts'
+import { drawPicture } from './share/picture'
+import { DEFAULT_SHARE_STYLE, type ShareStyle } from './share/style'
 
-/** A member on the KQM sheet */
-export type KqmCardMember = {
-  name: string
-  constellation: number
-  /** its level, when below the cap */
-  level?: number
-  elementColor: string
+/** A member's art and color, for every share picture (`kqmCardFace`) */
+export type CardFace = {
   /** its element ("cryo"): its cells' tints */
   element: string
+  elementColor: string
   /** its face icon */
   face: string
-  /** its splash art (the banner and hero layouts) */
+  /** its splash art (the layouts with art), and a small copy of it for a thumbnail */
   splash?: string
-  /** its weapon: name, refinement, icon */
+  splashSmall?: string
+  /** where its face is in it (fractions of its width and height), if known */
+  splashFace?: readonly [number, number]
+}
+
+/** What a member holds */
+export type CardGear = {
   weapon: { name: string; refinement: number; icon?: string }
   /** its set bonuses: name and icon (two for 2+2) */
   sets: { name: string; icon?: string }[]
-  /** its damage per rotation, formatted */
-  damage: string
-  /** its share of the team's damage, 0…1 */
-  share: number
-  /** its time on the field per rotation ("13.2s"), when known */
-  field?: string
-  /** its Energy Recharge ("111%") */
-  er: string
 }
 
-/** Everything the KQM sheet shows, as plain text and image URLs */
+/** A member on the KQM sheet */
+export type KqmCardMember = CardFace &
+  CardGear & {
+    name: string
+    constellation: number
+    /** its level, when below the cap */
+    level?: number
+    /** its damage per rotation, formatted */
+    damage: string
+    /** its share of the team's damage, 0…1 */
+    share: number
+    /** its time on the field per rotation ("13.2s"), when known */
+    field?: string
+    /** its Energy Recharge ("111%") */
+    er: string
+  }
+
+/** What a team plays once before its written rotation goes round */
+export type CardOpener = {
+  /** "First rotation"; "Setup" when it is only what comes before the rotation */
+  label: string
+  /** its members' turns apart */
+  turns: string[]
+}
+
+/** Everything a team's picture shows, as plain text and image URLs */
 export type KqmCardData = {
   name: string
   members: KqmCardMember[]
@@ -62,33 +71,30 @@ export type KqmCardData = {
   dps?: string
   /** "20.6s rotation" */
   seconds?: string
-  /** the rotation's length alone ("20.6s"), for a figure */
-  length?: string
-  /** the written rotation, its members' turns apart */
-  rotation?: string[]
+  /** the written rotations as they are played: the first one if it is its own, then the one that
+   * goes round */
+  rotations: ShareRotation[]
   /** the enemy, in one line (`enemyDetails`) */
   enemy?: string
+  /** what else to know of it (`joinNotes`) */
   notes: string
   /** it shows unreleased content: this name ("7.3 beta v5") over the whole sheet; absent: none */
   beta?: string
   labels: {
     team: string
+    member: string
+    weapon: string
+    sets: string
     damage: string
-    dist: string
+    share: string
     field: string
     er: string
     total: string
     dpr: string
     dps: string
-    rotation: string
-    enemy?: string
+    enemy: string
     notes: string
     siteName: string
-    member?: string
-    weapon?: string
-    sets?: string
-    teamDps?: string
-    perRotation?: string
   }
 }
 
@@ -101,99 +107,42 @@ export function kqmCardFace(characterKey: CharacterKey, gender: GenderKey) {
     face: characterAsset(characterKey, 'icon', gender) ?? '',
     splash:
       charSplash(characterKey, gender) ?? charIllustration(characterKey) ?? '',
+    splashSmall: charSplashSmall(characterKey, gender),
+    splashFace: charSplash(characterKey, gender)
+      ? charSplashFace(characterKey, gender)
+      : undefined,
   }
 }
 
-export const KQM_CARD_WIDTH = SHEET_W
-/** The usual height (for placeholders) */
-export const KQM_CARD_HEIGHT = 600
+/** A team's picture's usual proportions, for its placeholder */
+export const KQM_CARD_RATIO = '1280 / 800'
 
-/**
- * The elements' hues as the game shows them (its element symbols), for the share pictures: their
- * faces' rings, bars and cells
- */
-export const GAME_ELEMENT: Record<string, string> = {
-  pyro: '#ef7938',
-  hydro: '#4cc2f1',
-  cryo: '#9fd6e3',
-  electro: '#af8ec1',
-  anemo: '#74c2a8',
-  geo: '#fab632',
-  dendro: '#a5c83b',
-  physical: '#a8aab3',
-}
-/** A member's cells: the game's hue lightened (the portrait more, its rows less) */
-export const kqmCardTones = (m: { element: string; elementColor: string }) => {
-  const hue = GAME_ELEMENT[m.element] ?? m.elementColor
-  return { portrait: pastel(hue, 0.34), row: pastel(hue, 0.16) }
-}
-
-/** A color, as a pale cell (an element without its own tones) */
-function pastel(hex: string, amount = 0.2) {
-  const v = Number.parseInt(hex.slice(1, 7), 16)
-  const mix = (c: number) => Math.round(255 - (255 - c) * amount)
-  return `rgb(${mix((v >> 16) & 255)}, ${mix((v >> 8) & 255)}, ${mix(v & 255)})`
-}
-
-const LAYOUTS: Record<KqmSheetLayout, SheetLayout> = {
-  columns,
-  roster,
-  matrix,
-  scoreboard,
-  hero,
-  bento,
-  banner,
+/** The main damage dealer's element color: the "element" colors are made from it */
+export const teamCardHue = (data: KqmCardData) => {
+  const main = mainOf(data.members)
+  return main ? elementHue(main) : GAME_ELEMENT['physical']
 }
 
 /**
- * A KQM result as a theorycrafting sheet to share, in one of the sheet's themes (its palette and
- * layout, `kqmSheetThemes`): the members with their weapon and sets, each one's damage per
- * rotation, share, field time and Energy Recharge, the team's damage per rotation and per second;
- * under it all the rotation, the enemy and the notes.
+ * A team's result as a picture to share, in the layout and colors picked: its members with their
+ * weapon and sets, each one's damage, share, field time and Energy Recharge, the team's damage per
+ * second and rotation, the written rotation, and what it was worked out under. `small`: a
+ * thumbnail of it.
  */
 export async function renderKqmCard(
   data: KqmCardData,
-  themeId: KqmSheetThemeId = 'paper',
-  scale = 2
+  { layout, colors, name = true }: ShareStyle = {
+    layout: DEFAULT_SHARE_STYLE.team,
+    colors: DEFAULT_SHARE_STYLE.colors,
+  },
+  scale = 2,
+  small = false
 ): Promise<HTMLCanvasElement> {
-  const theme = kqmSheetTheme(themeId)
-  const layout = LAYOUTS[theme.layout]
-  const art = theme.layout === 'banner' || theme.layout === 'hero'
-  const [faces, weapons, sets, splashes, mark] = await Promise.all([
-    Promise.all(data.members.map((m) => loadImage(m.face))),
-    Promise.all(data.members.map((m) => loadImage(m.weapon.icon ?? ''))),
-    Promise.all(
-      data.members.map((m) =>
-        Promise.all(m.sets.map((set) => loadImage(set.icon ?? '')))
-      )
-    ),
-    Promise.all(
-      data.members.map((m) => loadImage(art ? (m.splash ?? '') : ''))
-    ),
-    loadImage('/favicon.svg'),
-    loadShareFont(),
-  ])
-  await document.fonts?.ready
-  const img: SheetImages = { faces, weapons, sets, splashes, mark }
-  const members = data.members.map((m) => ({
-    ...m,
-    hue: GAME_ELEMENT[m.element] ?? m.elementColor,
-  }))
-  const model = {
-    data,
-    members,
-    field: members.some((m) => m.field),
-    largest: Math.max(0.0001, ...members.map((m) => m.share)),
-  }
-  // (its height first: measured with the same type the picture uses)
-  const scratch = offscreen(8, 8).getContext('2d')
-  if (!scratch) throw new Error('Canvas is not supported')
-  const H = Math.ceil(layout.height(sheetKit(scratch, theme), model))
-  const { canvas, ctx } = page(SHEET_W, H, scale)
-  paintPage(ctx, theme, SHEET_W, H)
-  const k = sheetKit(ctx, theme)
-  sheetTitle(k, data.name, data.labels.siteName, mark)
-  layout.draw(k, model, img)
-  if (data.beta) betaMark(ctx, SHEET_W, H, data.beta)
-  return canvas
+  const drawn = TEAM_LAYOUTS[layout]
+  const model = await teamModel(name ? data : { ...data, name: '' }, {
+    art: drawn.art,
+    small,
+  })
+  const palette = sharePalette(colors, teamCardHue(data))
+  return drawPicture(drawn, model, palette, scale, data.beta)
 }

@@ -59,7 +59,7 @@ before it starts.
 | `check_rotation` | Plays a written rotation in the simulator and says what does not work (unreadable steps, failed actions, waits), without creating a team |
 | `open_team` | Creates the team with a template or a written rotation and shows its Team optimize page |
 | `show_team` | Shows one of your teams |
-| `team_options` | Reads or changes what Optimize gear does: members optimized, Quick or Full search, weapons too and which ones each member may get (`memberWeapons`: its own, any, only some, all but some), artifacts of other characters, Energy Recharge minimums, a 4-piece set a member must wear. It also shows the written rotation and the ER calculator's working (`energyBreakdown`) |
+| `team_options` | Reads or changes what Optimize gear does: members optimized, weapons too and which ones each member may get (`memberWeapons`: its own, any, only some, all but some), artifacts of other characters, Energy Recharge minimums, a 4-piece set a member must wear. It also shows the written rotation and the ER calculator's working (`energyBreakdown`) |
 | `set_character` | Changes a character's constellation, level or talents, for what-ifs ("with Anastasya C2"); your own characters only with `confirm: true`, after the agent asked you |
 | `run_team_optimize` | Runs Optimize gear on the team's page, as its dialog's Start does, and returns the result (`label` names the scenario; `onUnreachable: "relax"` lowers an Energy Recharge minimum no build reaches and runs again; `cache`: `"use"`, `"refresh"` or `"off"`, see below) |
 | `team_results` | The team's latest result, or the progress of a run still going |

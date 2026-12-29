@@ -132,6 +132,18 @@
       "0": "Muestra la ubicación de los <strong>objetos típicos de Liyue</strong> cercanos en el minimapa."
     }
   },
+  "lockedPassive": {
+    "name": "Iluminación: Fuego del juramento",
+    "description": {
+      "0": "Tras completar la misión <strong>«Compendio de la iluminación: Levantando la niebla»</strong>, Yanfei se convertirá en un <strong>personaje iluminado: yang radiante</strong>",
+      "1": "<br/>",
+      "2": "<tooltip ns=tooltips_gen baseKey18=11420001 values=[]><strong>Avenencia</strong></tooltip>",
+      "3": "Aumenta el daño del Ataque Cargado en un 240% de la cantidad original.",
+      "4": "Además, si tiene el máximo de sellos escarlatas, Yanfei obtendrá el efecto de <strong>dictamen sellado</strong>, con lo que el daño infligido por el próximo Ataque Cargado contará con un <pyro>Bono de Daño Pyro</pyro> del 20%.",
+      "5": "<tooltip ns=tooltips_gen baseKey18=11420002 values=[]><strong>Gran rito</strong></tooltip>",
+      "6": "Obtiene un 30% de <pyro>Bono de Daño Pyro</pyro>."
+    }
+  },
   "constellation1": {
     "name": "Insisto, Señoría",
     "description": {
@@ -169,6 +181,11 @@
     "name": "Cláusula adicional",
     "description": {
       "0": "Aumenta en 1 la cantidad máxima de sellos escarlatas que puede llevar Yanfei."
+    },
+    "upgradedDescription": {
+      "0": "Aumenta en 1 la cantidad máxima de sellos escarlatas que puede llevar Yanfei.",
+      "1": "Si no tiene sellos escarlatas, al golpear a un enemigo con un Ataque Normal o cuando el efecto de resplandor le otorgue un sello escarlata, Yanfei obtendrá un sello escarlata adicional.",
+      "2": "Además, por cada sello escarlata consumido, la Prob. CRIT de ese mismo Ataque Cargado aumentará en un 5%."
     }
   }
 }

@@ -1,0 +1,57 @@
+{
+  "blessingCond": "Benedizione attuale",
+  "love": "Benedizione dell'Amore (pressione)",
+  "honor": "Benedizione dell'Onore (pressione prolungata)",
+  "burstCond": "Verso il nuovo mondo attivo (Benedizione dell'Amore)",
+  "accoladesCond": "Encomi (dopo l'abilità elementale)",
+  "accoladesNormal": "Nessun Sigillo",
+  "accoladesLoveSeal": "Sigillo su Anastasya (Tripudio dell'Amore)",
+  "accoladesHonorSeal": "Sigillo sui compagni (Tripudio dell'Onore)",
+  "crownSc": "DAN da Astroconduzione di Corona della Candida Stella (Splendore)",
+  "crownSs": "DAN da Turbinio astrale di Corona della Candida Stella (Splendore)",
+  "burstCrownSc": "DAN da Astroconduzione aggiuntivi di Corona della Candida Stella (Verso il nuovo mondo)",
+  "burstCrownSs": "DAN da Turbinio astrale aggiuntivi di Corona della Candida Stella (Verso il nuovo mondo)",
+  "triumphSc": "DAN da Astroconduzione di Editto della Candida Stella: Trionfo",
+  "triumphSs": "DAN da Turbinio astrale di Editto della Candida Stella: Trionfo",
+  "evernightSc": "DAN da Astroconduzione di La notte eterna cede all'alba",
+  "evernightSs": "DAN da Turbinio astrale di La notte eterna cede all'alba",
+  "honorSc": {
+    "0": "DAN da Astroconduzione 1º colpo Lancia benedetta (Splendore)",
+    "1": "DAN da Astroconduzione 2º colpo Lancia benedetta (Splendore)",
+    "2": "DAN da Astroconduzione 3º colpo Lancia benedetta (Splendore)",
+    "3": "DAN da Astroconduzione 4º colpo Lancia benedetta (Splendore)",
+    "4": "DAN da Astroconduzione 5º colpo Lancia benedetta (Splendore)"
+  },
+  "honorSs": {
+    "0": "DAN da Turbinio astrale 1º colpo Lancia benedetta (Splendore)",
+    "1": "DAN da Turbinio astrale 2º colpo Lancia benedetta (Splendore)",
+    "2": "DAN da Turbinio astrale 3º colpo Lancia benedetta (Splendore)",
+    "3": "DAN da Turbinio astrale 4º colpo Lancia benedetta (Splendore)",
+    "4": "DAN da Turbinio astrale 5º colpo Lancia benedetta (Splendore)"
+  },
+  "doomSc": {
+    "0": "DAN da Astroconduzione 1º colpo Editto della Candida Stella: Rovina",
+    "1": "DAN da Astroconduzione 2º colpo Editto della Candida Stella: Rovina",
+    "2": "DAN da Astroconduzione 3º colpo Editto della Candida Stella: Rovina"
+  },
+  "doomSs": {
+    "0": "DAN da Turbinio astrale 1º colpo Editto della Candida Stella: Rovina",
+    "1": "DAN da Turbinio astrale 2º colpo Editto della Candida Stella: Rovina",
+    "2": "DAN da Turbinio astrale 3º colpo Editto della Candida Stella: Rovina"
+  },
+  "a4ScNote": "Campo astropolare: +1 accumulo per rilascio.",
+  "c6TriumphSc": "DAN da Astroconduzione di Trionfo C6 (al cambio)",
+  "c6TriumphSs": "DAN da Turbinio astrale di Trionfo C6 (al cambio)",
+  "c6DoomSc": "DAN da Astroconduzione 3º colpo Rovina C6 (alla pressione)",
+  "c6DoomSs": "DAN da Turbinio astrale 3º colpo Rovina C6 (alla pressione)",
+  "accoladesHint": "Segue «Encomi (dopo l'abilità elementale)» nella sezione dell'abilità elementale. Sigillo su Anastasya: la sua quota si divide in parti uguali tra i compagni (in una squadra di 4, ognuno 12% → 16%; alla C1 la parte condivisa è ×3 → 24%), e lei la conserva solo alla C1. Sigillo sui compagni: Anastasya riceve tutte le quote (48% in una squadra di 4), e i compagni con il Sigillo conservano la loro solo alla C1.",
+  "c1Hint": "Tramite Encomi. Ogni copia mantiene il tipo del personaggio da cui viene: copia Cryo = +15% ATT, copia non Cryo = +60 ME. Amore (Sigillo su Anastasya): la sua copia si divide tra gli alleati e la parte condivisa è x3 (in una squadra di 4, una copia intera a testa). Onore (Sigillo sugli alleati): Anastasya raccoglie la copia di ogni alleato.",
+  "c4Hint": "Tutti i bonus di Encomi (DAN da CRIT, ATT e ME della C1) sono moltiplicati per 1.3.",
+  "dispCdSelf": "DAN da CRIT — Anastasya",
+  "dispCdOthers": "DAN da CRIT — ogni alleato",
+  "dispAtkSelf": "ATT — Anastasya (C1)",
+  "dispAtkCryo": "ATT — ogni alleato Cryo (C1)",
+  "dispEmOthers": "Maestria elementale — ogni alleato non Cryo (C1)",
+  "dispEmSelf": "Maestria elementale — Anastasya (C1)",
+  "dispAtkNonCryo": "ATT — ogni alleato non Cryo (C1)"
+}

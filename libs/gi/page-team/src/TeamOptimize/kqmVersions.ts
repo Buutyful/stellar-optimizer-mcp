@@ -1,11 +1,15 @@
 import { kqmMemberConstellation } from '@genshin-optimizer/engine/optimizers/kqm'
 import {
   mainPart,
+  memberSteps,
   parseRotation,
   supportPart,
   swapRotationMembers,
 } from '@genshin-optimizer/engine/sim'
-import { teamOptMembers } from '@genshin-optimizer/engine/team'
+import {
+  tabStartsWithoutEnergy,
+  teamOptMembers,
+} from '@genshin-optimizer/engine/team'
 import type { CharacterKey, GenderKey } from '@genshin-optimizer/gi/consts'
 import { signatureWeapons } from '@genshin-optimizer/gi/consts'
 import type {
@@ -16,9 +20,10 @@ import type {
 import { defaultTeamOptKqm, initTeamOpt } from '@genshin-optimizer/gi/db'
 import type { i18n } from 'i18next'
 import { memberNamesOf } from './memberNames'
-import { applySavedRotation } from './rotationReplay'
+import { applySavedRotation, applySavedRotationAsync } from './rotationReplay'
 import {
   kqmRotationId,
+  savedTimingText,
   setWrittenRotation,
   writtenRotationOf,
 } from './rotationStore'
@@ -33,7 +38,6 @@ import { sortedJson } from './useTeamOpt'
 export const KQM_SHARED = [
   'enemy',
   'talents',
-  'fullSearch',
   'standard',
   'memberStandards',
   'constellations',
@@ -92,21 +96,33 @@ export function versionsOf(database: ArtCharDatabase, rootId: string) {
   )
 }
 
+/** The rotation timing a family shares, as its original's is saved */
+export const familyTiming = (database: ArtCharDatabase, teamId: string) =>
+  writtenRotationOf(database, kqmRotationId(versionRoot(database, teamId)))
+    .timing
+
 /**
  * What a version's run depends on from its original: the shared settings and the rotation's
  * timing (rotations counted, the opener), as JSON. Runs with another are out of date.
  */
-export function kqmSharedKey(database: ArtCharDatabase, teamId: string) {
+export function kqmSharedKey(
+  database: ArtCharDatabase,
+  teamId: string,
+  /** Shared settings there were once (`kqmSetupKey`) */
+  once: Record<string, unknown> = {},
+  timing = familyTiming(database, teamId)
+) {
   const rootId = versionRoot(database, teamId)
   const rootKqm = database.teams.get(rootId)?.teamOpt?.kqm
   const sig = signatureOf(database, teamId)
   const locks = locksOf(database, teamId)
   return sortedJson({
     // (the constellations it plays at: the family's with its own over them, its members' only)
-    kqm: sharedOf(rootKqm, {
-      cons: consFor(database, teamId, rootKqm),
-    }),
-    timing: writtenRotationOf(database, kqmRotationId(rootId)).timing,
+    kqm: {
+      ...sharedOf(rootKqm, { cons: consFor(database, teamId, rootKqm) }),
+      ...once,
+    },
+    timing,
     // (its own signature weapon choices and locks)
     ...(Object.keys(sig).length ? { sig } : {}),
     ...(locks.weapons ? { locks: locks.weapons } : {}),
@@ -219,6 +235,45 @@ export function setShowInTeams(
   return true
 }
 
+// An immediate run or navigation must see the original's updated attacks even if the worker is busy.
+const pending = new WeakMap<ArtCharDatabase, Map<string, () => void>>()
+
+export function followVersionSettings(
+  database: ArtCharDatabase,
+  teamId: string,
+  names: { i18n: i18n; gender: GenderKey }
+) {
+  const rootId = versionRoot(database, teamId)
+  const jobs = pending.get(database) ?? new Map<string, () => void>()
+  pending.set(database, jobs)
+  const settings = { ...names, kqm: true }
+  const flush = () => {
+    if (jobs.get(rootId) !== flush) return
+    jobs.delete(rootId)
+    applySavedRotation(database, rootId, settings)
+  }
+  let revision = 0
+  const replay = () => {
+    const current = ++revision
+    jobs.set(rootId, flush)
+    const cancelled = () => current !== revision || jobs.get(rootId) !== flush
+    void applySavedRotationAsync(database, rootId, settings, cancelled).then(
+      () => {
+        if (!cancelled()) jobs.delete(rootId)
+      }
+    )
+  }
+  const stop = database.teams.follow(teamId, () =>
+    pushVersionSettings(database, teamId, names, replay)
+  )
+  globalThis.addEventListener?.('pagehide', flush)
+  return () => {
+    stop()
+    globalThis.removeEventListener?.('pagehide', flush)
+    flush()
+  }
+}
+
 /**
  * A version's shared settings and rotation timing made its original's again; its rotation is
  * played again (at the new constellations or timing) when they change. Whether anything did.
@@ -228,6 +283,7 @@ export function syncVersion(
   teamId: string,
   names: { i18n: i18n; gender: GenderKey }
 ): boolean {
+  pending.get(database)?.get(teamId)?.()
   const rootId = versionRoot(database, teamId)
   if (rootId === teamId) return false
   const rootKqm = database.teams.get(rootId)?.teamOpt?.kqm
@@ -237,9 +293,9 @@ export function syncVersion(
     cons: { ...rootKqm?.constellations, ...ownConsOf(database, teamId) },
   })
   const settingsChanged = sortedJson(target) !== sortedJson(sharedOf(ownKqm))
-  const timing = writtenRotationOf(database, kqmRotationId(rootId)).timing
+  const timing = savedTimingText(database, kqmRotationId(rootId))
   const timingChanged =
-    timing !== writtenRotationOf(database, kqmRotationId(teamId)).timing
+    timing !== savedTimingText(database, kqmRotationId(teamId))
   if (!settingsChanged && !timingChanged) return false
   if (settingsChanged)
     database.teams.set(teamId, (team) => {
@@ -253,11 +309,7 @@ export function syncVersion(
       }
     })
   if (timingChanged)
-    database.teams.setRotationField(
-      kqmRotationId(teamId),
-      'Timing',
-      timing || null
-    )
+    database.teams.setRotationField(kqmRotationId(teamId), 'Timing', timing)
   applySavedRotation(database, teamId, { kqm: true, ...names })
   return true
 }
@@ -270,7 +322,8 @@ export function syncVersion(
 export function pushVersionSettings(
   database: ArtCharDatabase,
   teamId: string,
-  names: { i18n: i18n; gender: GenderKey }
+  names: { i18n: i18n; gender: GenderKey },
+  replay?: () => void
 ): boolean {
   const rootId = versionRoot(database, teamId)
   if (rootId === teamId) return false
@@ -297,9 +350,9 @@ export function pushVersionSettings(
     },
   })
   const settingsChanged = sortedJson(pushed) !== sortedJson(sharedOf(rootKqm))
-  const timing = writtenRotationOf(database, kqmRotationId(teamId)).timing
+  const timing = savedTimingText(database, kqmRotationId(teamId))
   const timingChanged =
-    timing !== writtenRotationOf(database, kqmRotationId(rootId)).timing
+    timing !== savedTimingText(database, kqmRotationId(rootId))
   if (ownChanged)
     database.teams.set(teamId, (team) => {
       team.versionCons = ownNow
@@ -317,19 +370,19 @@ export function pushVersionSettings(
       }
     })
   if (timingChanged)
-    database.teams.setRotationField(
-      kqmRotationId(rootId),
-      'Timing',
-      timing || null
-    )
-  applySavedRotation(database, rootId, { kqm: true, ...names })
+    database.teams.setRotationField(kqmRotationId(rootId), 'Timing', timing)
+  if (replay) replay()
+  else applySavedRotation(database, rootId, { kqm: true, ...names })
   return true
 }
 
+/** A part in a first rotation that starts without Energy: its Bursts only when they are ready */
+const partWithoutEnergy = (part: string) => part.replace(/\bQ\b(?!\?)/g, 'Q?')
+
 /**
  * A tab's rotation of the original (`rid`) for a version: each one swapped in plays its usual
- * support part (`supportPart`) at the first step of the one it replaces, and is left out of the
- * opener
+ * support part (`supportPart`) at the first step of the one it replaces, in the first rotation too
+ * when that one had a step there
  */
 function swappedRotation(
   database: ArtCharDatabase,
@@ -337,6 +390,8 @@ function swappedRotation(
   members: readonly CharacterKey[],
   swaps: readonly VersionSwap[],
   { i18n, gender }: { i18n: i18n; gender: GenderKey },
+  /** The fight starts without Energy (`tabStartsWithoutEnergy`) */
+  withoutEnergy: boolean,
   partOverrides?: Partial<Record<CharacterKey, string>>
 ) {
   const names = memberNamesOf(
@@ -372,7 +427,14 @@ function swappedRotation(
       ? swapRotationMembers(
           opener,
           names,
-          parts.map(({ from, name }) => ({ from, name }))
+          parts.map(({ part, ...swap }) =>
+            memberSteps(opener, names, swap.from).length
+              ? {
+                  ...swap,
+                  part: withoutEnergy ? partWithoutEnergy(part) : part,
+                }
+              : { from: swap.from, name: swap.name }
+          )
         )
       : '',
   }
@@ -397,6 +459,7 @@ export function versionRotation(
     members,
     swaps,
     names,
+    tabStartsWithoutEnergy(database, rootId, true),
     partOverrides
   )
 }
@@ -676,7 +739,14 @@ export function createVersion(
       rid,
       rotation ??
         (baseId === rootId
-          ? swappedRotation(database, rid, members, swaps, { i18n, gender })
+          ? swappedRotation(
+              database,
+              rid,
+              members,
+              swaps,
+              { i18n, gender },
+              tabStartsWithoutEnergy(database, id, rid !== id)
+            )
           : writtenRotationOf(database, baseRid))
     )
     for (const field of [

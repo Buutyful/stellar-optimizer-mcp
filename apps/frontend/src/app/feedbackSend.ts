@@ -1,5 +1,6 @@
 import type { ArtCharDatabase } from '@genshin-optimizer/gi/db'
 import { currentRelease } from '@genshin-optimizer/gi/ui'
+import { countUse } from '@genshin-optimizer/gi/usage'
 import type { FeedbackCrash, pageView } from './feedbackContext'
 import { dataSnapshot, feedbackContext } from './feedbackContext'
 import { currentBuild } from './updateCheck'
@@ -74,7 +75,9 @@ export async function sendFeedback(
       }),
     })
     if (response.status === 429) return 'limited'
-    return response.ok ? 'sent' : 'error'
+    if (!response.ok) return 'error'
+    countUse(post.crash ? 'crash-report' : 'feedback-sent')
+    return 'sent'
   } catch {
     return 'error'
   }

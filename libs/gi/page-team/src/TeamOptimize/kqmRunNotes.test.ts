@@ -54,13 +54,17 @@ describe('what a KQM family was run under', () => {
     expect(notes({ talents: 9 })[0]).toBe('KQM Standard · Talents 9/9/9')
   })
 
-  it('says Stygian Onslaught, and a start unlike its empty one', () => {
+  it('says Stygian Onslaught as one note more, and a start unlike its empty one', () => {
     const stygian = {
       energyCalculator: calculator(0),
       enemy: { enemyOverride: {}, fightSettings: { fullEnergy: false } },
     }
-    expect(notes(stygian)).toContain('Stygian Onslaught')
-    expect(notes(stygian).join()).not.toMatch(/Energy at the start/)
+    expect(notes(stygian)).toEqual([
+      'KQM Standard · Talents 10/10/10',
+      'Steady DPS (rot 3–4)',
+      'Stygian Onslaught',
+      'Enemy Lv. 100',
+    ])
     expect(
       notes({
         ...stygian,
@@ -75,7 +79,6 @@ describe('what a KQM family was run under', () => {
       enemy: { enemyOverride: {}, fightSettings: { fullEnergy: false } },
     })
     expect(empty).toContain('No Energy at the start')
-    expect(empty).not.toContain('Stygian Onslaught')
     expect(notes({ energyCalculator: calculator(5) })).toContain(
       'Enemy particles 5'
     )
@@ -170,12 +173,16 @@ describe('what a KQM family was run under', () => {
       { edits: {}, swapFrames: 18 }
     )
     expect(shown).toContain('Buffs: ATK +20%')
-    expect(shown).toContain('Anastasya: Crit Rate −5%')
+    expect(shown).toContain('Anastasya: CRIT Rate −5%')
     expect(shown.join()).not.toMatch(/Danica|Elemental Mastery/)
     expect(shown).toContain('Ping 150 ms')
     expect(notes({}, {}, { edits: {}, pingMs: 80, swapFrames: 10 })).toContain(
       'Ping 80 ms'
     )
+  })
+
+  it('leaves the player skill unsaid', () => {
+    expect(notes({}, {}, { edits: {}, playerSkill: 'casual' })).toEqual(notes())
   })
 
   it('says Mixed when the members have standards of their own', () => {

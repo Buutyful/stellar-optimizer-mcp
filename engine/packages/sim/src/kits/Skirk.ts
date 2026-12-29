@@ -7,6 +7,7 @@ import {
   GCSIM,
   type NormalHit,
   particleMarker,
+  rotationBuffsOf,
   templateJump,
   withHitlag,
 } from './common'
@@ -281,7 +282,9 @@ function skirkString(
         (!flash && previous?.kind === 'burst'))
         ? WINDUP
         : 0
+    if (remove) ctx.frameTrace?.windups.push({ at: start, frames: -remove })
     normalStarts.push({ offset: start, index: i })
+    ctx.queueFrom(start)
     const hit = table[i]
     const hitShift = flash ? remove : 0
     const hitmarks = hit.hitmarks.map((h) => h - hitShift)
@@ -308,7 +311,8 @@ function skirkString(
       pause += hit.hitlag?.[j] ?? 0
     })
     const speed = ctx.normalAttackSpeed?.(step > 0) ?? ctx.attackSpeed
-    const adj = (f: number) => Math.max(0, atkSpdAdjust(f, speed) - remove)
+    const adj = (f: number) =>
+      Math.max(hit.toAbil, atkSpdAdjust(f, speed)) - remove
     last = withHitlag(
       {
         frames: adj(hit.frames),
@@ -367,6 +371,7 @@ export const kit = defineKit({
   characterKey: 'Skirk',
   element: 'cryo',
   source: `${GCSIM}/skirk`,
+  chargeFollows: 'nothing',
   meters: (ctx, s: SkirkState) => [
     {
       name: "Serpent's Subtlety",
@@ -376,6 +381,10 @@ export const kit = defineKit({
         "Her Skill gives 45 (C2: 55) and each absorbed Void Rift 8 (100 at most); it drains 7 a second in the Seven-Phase Flash, which ends when it runs out. Her Burst's hits grow with what is above 50 (12 at most, C2: 22).",
     },
   ],
+  simOnlyBuffs: rotationBuffsOf('Skirk', {
+    burstSerpentOver: 0,
+    a4DeathStacks: 0,
+  }),
   init: (): SkirkState => ({
     ss: 100,
     ssAt: 0,
@@ -461,6 +470,7 @@ export const kit = defineKit({
               dash: 27,
               jump: 28,
               swap: 42,
+              walk: 52,
             },
           }
         }

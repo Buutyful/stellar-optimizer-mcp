@@ -1,6 +1,12 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import { allStats, getCharEle } from '@genshin-optimizer/gi/stats'
 import { energyCalcData } from '../energyCalcData'
+import {
+  type ParticleWatch,
+  particleWatch,
+  watchParticles,
+  watchSkillUse,
+} from '../particleWatch'
 import type { SimContext } from '../types'
 import { defineKit } from '../types'
 import {
@@ -8,6 +14,8 @@ import {
   GCSIM,
   type NormalHit,
   normalString,
+  pausedBy,
+  rotationBuffsOf,
   turretParticles,
 } from './common'
 
@@ -119,10 +127,11 @@ interface RaidenState {
   eyeUntil: Partial<Record<CharacterKey, number>>
   eyeIcd: number
   resolve: number
+  /** A1: the party's particle pickups, and when the next gives Resolve (3 s ICD) */
+  particles: ParticleWatch
   particleReady: number
-  /** Her Eye strikes' particles: their 0.8 s ICD and the expected count (a 50% chance each) */
+  /** Her Eye strikes' particles: their 0.8 s ICD */
   eyeParticleIcd: number
-  eyeParticles: number
   /** C6: its 1 s ICD and the count in this Musou Isshin (5 at most) */
   c6Icd: number
   c6Count: number
@@ -142,7 +151,9 @@ const inMusou = (s: RaidenState, ctx: SimContext) =>
 
 /** C4: party members (not Raiden) gain ATK +30% for 10 s when the Musou state ends */
 const c4Buff = (ctx: SimContext) =>
-  ctx.buff('RaidenShogun', ['RaidenShogun', 'c4'], 'c4', 0, 10 * 60)
+  ctx.buff('RaidenShogun', ['RaidenShogun', 'c4'], 'c4', 0, 10 * 60, {
+    hitlag: 'recipient',
+  })
 
 /** Musou Isshin ends (by time or by leaving the field): C2's DEF ignore stops, C4 starts */
 function endMusou(ctx: SimContext, s: RaidenState) {
@@ -172,6 +183,7 @@ export const kit = defineKit({
   characterKey: 'RaidenShogun',
   element: 'electro',
   source: `${GCSIM}/raiden`,
+  simOnlyBuffs: rotationBuffsOf('RaidenShogun', { skillEyeTeam: 0 }),
   init: (): RaidenState => ({
     restoreIcd: -1,
     restores: 0,
@@ -179,9 +191,9 @@ export const kit = defineKit({
     eyeUntil: {},
     eyeIcd: -1,
     resolve: 0,
+    particles: particleWatch(),
     particleReady: -1,
     eyeParticleIcd: -1,
-    eyeParticles: 0,
     c6Icd: -1,
     c6Count: 0,
   }),
@@ -200,6 +212,8 @@ export const kit = defineKit({
         return undefined
     }
   },
+  staminaCost: (ctx, s: RaidenState, action) =>
+    action.kind === 'charged' && inMusou(s, ctx) ? 20 : undefined,
   act(ctx, s: RaidenState, action, previous) {
     switch (action.kind) {
       case 'normal':
@@ -254,7 +268,11 @@ export const kit = defineKit({
             icd: 'normal',
             label: 'Musou Isshin (Charged Attack 2)',
           })
-          return { frames: 56, framesInto: { dash: 32, jump: 32 } }
+          return pausedBy(
+            ctx,
+            { frames: 56, framesInto: { dash: 32, jump: 32 } },
+            { hitmarks: [32], hitlag: [5] }
+          )
         }
         ctx.hit(22, {
           path: ['charged', 'dmg'],
@@ -265,10 +283,14 @@ export const kit = defineKit({
           icd: 'ExtraAttack',
           label: 'Charged Attack',
         })
-        return {
-          frames: 37,
-          framesInto: { dash: 22, jump: 22, swap: 36 },
-        }
+        return pausedBy(
+          ctx,
+          {
+            frames: 37,
+            framesInto: { dash: 22, jump: 22, swap: 36 },
+          },
+          { hitmarks: [22], hitlag: [5] }
+        )
       case 'skill': {
         ctx.hit(51, {
           path: ['skill', 'dmg'],
@@ -326,7 +348,7 @@ export const kit = defineKit({
           c2.state(
             'RaidenShogun',
             ['RaidenShogun', 'burstResolve'],
-            `${Math.floor(s.resolve)}`
+            `${Math.round(s.resolve * 10) / 10}`
           )
           s.resolve = 0
         })
@@ -425,16 +447,16 @@ export const kit = defineKit({
       )
     }
     // A1: a party member gaining particles gives 2 Resolve (once per 3 s)
-    if (hit.path[0] === '_particle' && ctx.now >= s.particleReady) {
+    watchParticles(ctx, s.particles, hit, (c) => {
+      if (c.now < s.particleReady) return
       s.resolve = Math.min(60, s.resolve + 2)
-      s.particleReady = ctx.now + 180
-    }
+      s.particleReady = c.now + 180
+    })
     if (hit.path[0].startsWith('_')) return
     if (hit.characterKey === 'RaidenShogun') {
       // C6: her Musou Isshin attacks (burst-tagged) while it lasts
       if (hit.tag === 'burst' && hit.path[1] !== 'dmg') c6(ctx, s)
-      // her Eye strikes' particles: a 50% chance of 1 (0.8 s ICD), as expected counts, 100 frames
-      // later (gcsim's particle delay)
+      // her Eye strikes' particles: a 50% chance of 1 (0.8 s ICD), as expected counts
       if (
         hit.path[0] === 'skill' &&
         hit.path[1] === 'coorDmg' &&
@@ -442,16 +464,6 @@ export const kit = defineKit({
       ) {
         s.eyeParticleIcd = ctx.characterFrame('RaidenShogun') + 48
         turretParticles(ctx, 0, 0.5, 'RaidenShogun')
-        s.eyeParticles += 0.5
-        if (s.eyeParticles >= 1) {
-          s.eyeParticles -= 1
-          ctx.hit(100, {
-            path: ['_particle', 'electro'],
-            tag: 'other',
-            element: 'electro',
-            label: 'Eye of Stormy Judgement (particle)',
-          })
-        }
       }
     }
     // The Eye: a party member's hit (not the Eye's own strike) sets off a coordinated strike, 0.9 s
@@ -478,6 +490,7 @@ export const kit = defineKit({
     })
   },
   onPartyAction(ctx, s: RaidenState, actor, action) {
+    watchSkillUse(s.particles, actor, action)
     if (actor === 'RaidenShogun' || action.kind !== 'burst') return
     const cost = energyCalcData[actor]?.burstCost
     if (!cost) {

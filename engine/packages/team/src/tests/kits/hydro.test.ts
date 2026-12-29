@@ -1,6 +1,7 @@
 import { SandboxStorage } from '@genshin-optimizer/common/database'
 import type { KitModel, SimHit } from '@genshin-optimizer/engine/sim'
 import {
+  betaKits,
   kitModels,
   parseRotation,
   rotationAttacks,
@@ -10,7 +11,10 @@ import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import type { LoadoutDatum } from '@genshin-optimizer/gi/db'
 import { ArtCharDatabase, type TeamOptAttack } from '@genshin-optimizer/gi/db'
 import { allStats } from '@genshin-optimizer/gi/stats'
+import { input } from '@genshin-optimizer/gi/wr'
+import { teamOptMembers } from '../../members'
 import { attackDamageOutcomes, attackHitData } from '../../teamRotationHits'
+import { ownConditional } from '../../writtenRotation'
 
 function run(
   members: CharacterKey[],
@@ -35,27 +39,27 @@ function run(
 const a4 = (hit: SimHit) =>
   hit.states?.find((s) => s.path.join('.') === 'Vodyanitsa.a4Hit')?.value
 
-it('casts 37 frames in with Song (dump: one ability; real runs 0.57-0.63 s), five Horn attacks and ten healing ticks within Song', () => {
+it('casts 34 frames in with Song (dump: one ability; gcsim’s count sheet), five Horn attacks and ten healing ticks within Song', () => {
   const sim = run(['Vodyanitsa'], 'Vodyanitsa E W18')
   expect(sim.warnings).toEqual([])
   expect(sim.hits.find((h) => h.path.join('.') === 'skill.skillDmg')?.t).toBe(
-    37
+    34
   )
   expect(
     sim.hits.filter((h) => h.path.join('.') === 'skill.hornDmg').map((h) => h.t)
-  ).toEqual([226, 406, 586, 766, 946])
+  ).toEqual([224, 400, 576, 752, 928])
   expect(
     sim.hits
       .filter((h) => h.path.join('.') === '_heal.skill.songHeal')
       .map((h) => h.t)
-  ).toEqual(Array.from({ length: 10 }, (_, i) => 136 + 90 * i))
+  ).toEqual(Array.from({ length: 10 }, (_, i) => 139 + 88 * i))
   const first = sim.hits.find((h) => h.path.join('.') === 'skill.skillDmg')!
   expect(a4(first)).toBeUndefined()
   expect(first.states?.find((s) => s.path[1] === 'skillHit')?.value).toBe('')
   expect(
     sim.buffWindows.find((b) => b.path[1] === 'skillSong' && b.value === 'on')
       ?.end
-  ).toBe(37 + 960)
+  ).toBe(34 + 960)
 })
 
 it('shares 25 active and 10 off-field uses across characters, with no bonus after exhaustion', () => {
@@ -599,4 +603,75 @@ it('adds Song to the burst HP coefficient and caps managed elemental/Stellar fla
   expect(
     rolls.reduce((sum, r) => sum + r.damage * r.probability, 0)
   ).toBeCloseTo(result.hit!.value, 6)
+})
+
+describe('Yelan', () => {
+  it('C4: her first E deals damage on her Max HP without its own mark, the second with one (kqmsim fixes the HP at the cast)', () => {
+    const members: CharacterKey[] = ['Yelan', 'Bennett']
+    const database = new ArtCharDatabase(1, new SandboxStorage({}))
+    for (const key of members)
+      database.chars.set(key, {
+        key,
+        level: 90,
+        ascension: 6,
+        talent: { auto: 9, skill: 9, burst: 9 },
+        constellation: key === 'Yelan' ? 4 : 0,
+      })
+    for (const [location, key] of [
+      ['Yelan', 'FavoniusWarbow'],
+      ['Bennett', 'FavoniusSword'],
+    ] as const)
+      database.weapons.new({
+        key,
+        level: 90,
+        ascension: 6,
+        refinement: 1,
+        location,
+        lock: false,
+      })
+    const teamId = database.teams.new({
+      loadoutData: members.map((k) => ({
+        teamCharId: database.teamChars.new(k, {}),
+      })) as LoadoutDatum[],
+    })
+    const sim = simulateRotation({
+      rotation: parseRotation(
+        'Yelan E E',
+        members.map((characterKey) => ({ characterKey, name: characterKey }))
+      ),
+      members,
+      elements: { Yelan: 'hydro', Bennett: 'pyro' },
+      constellations: { Yelan: 4 },
+      repeats: 1,
+      keep: 'all',
+    })
+    const hp = rotationAttacks(sim, (owner, path) =>
+      ownConditional(
+        database,
+        teamId,
+        teamOptMembers(database, teamId),
+        owner,
+        path
+      )
+    )
+      .Yelan!.filter((a) => a.path.join('.') === 'skill.dmg')
+      .map((attack) => {
+        const { target } = attackHitData(database, teamId, 'F', {
+          attack,
+          characterKey: 'Yelan',
+          onField: 'Yelan',
+        })!
+        return [
+          target.get(input.total.hp).value,
+          target.get(input.base.hp).value,
+        ]
+      })
+    expect(hp).toHaveLength(2)
+    expect(hp[0][0]).toBeCloseTo(16184, 0)
+    // (15% per mark once Enlightened, the 7.4 beta kit)
+    expect(hp[1][0]).toBeCloseTo(
+      hp[0][0] + (betaKits ? 0.15 : 0.1) * hp[0][1],
+      6
+    )
+  })
 })

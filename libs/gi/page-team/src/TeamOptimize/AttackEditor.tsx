@@ -21,8 +21,9 @@ import type {
 } from '@genshin-optimizer/engine/team'
 import {
   attackHitData,
+  partySwitch,
   sameBuff,
-  teamOptBonusStats,
+  teamOptExtraBuffs,
   teamOptMembers,
 } from '@genshin-optimizer/engine/team'
 import type {
@@ -37,7 +38,7 @@ import {
   allowedAdditiveReactions,
   allowedAmpReactions,
 } from '@genshin-optimizer/gi/consts'
-import type { TeamOptAttack } from '@genshin-optimizer/gi/db'
+import type { TeamOptAttack, TeamOptBuffState } from '@genshin-optimizer/gi/db'
 import { useDatabase, useDBMeta } from '@genshin-optimizer/gi/db-ui'
 import { KeyMap } from '@genshin-optimizer/gi/keymap'
 import { giCtaSx, giTokens } from '@genshin-optimizer/gi/theme'
@@ -45,6 +46,7 @@ import {
   AdditiveReactionModeText,
   AmpReactionModeText,
   BENTO_EASE,
+  basicStats,
   CharacterName,
   DataContext,
   FieldDisplayList,
@@ -52,6 +54,7 @@ import {
   MemberArt,
   NodeFieldDisplay,
   StatEditorList,
+  stateAt,
   statName,
   TILE,
 } from '@genshin-optimizer/gi/ui'
@@ -104,10 +107,9 @@ import { extraStatKeys } from './ExtraBuffs'
 import { formatHits } from './format'
 import { MemberAvatar } from './MemberAvatar'
 import { AnimatedNumber, riseInSx } from './motion'
-import { basicStats } from './ResultDetails'
+import { statsUsed } from './statsUsed'
 import type { AuraKey } from './timelineModel'
 import {
-  capsLabelSx,
   EmptyLine,
   FieldLabel,
   focusSx,
@@ -119,6 +121,7 @@ import {
   quickSx,
   rowHoverSx,
   Segmented,
+  smallLabelSx,
   tokens,
   type,
 } from './ui'
@@ -141,35 +144,6 @@ const ImpactScaleContext = createContext(0)
 /** Gains and losses, in the hues of the team's heatmap (What raises team damage) */
 const GAIN = giTokens.signal
 const LOSS = '#fb7185'
-
-/**
- * Every stat in a hit's formula, by its key ("atk_", "electro_critRate_", "eleMas"): inside its
- * parts too (EM in a transformative multiplier, ER in a DMG Bonus that scales with it). A
- * teammate's buff is the stat it raises, not what it is worked out from: its formula reads the
- * teammate's own stats (Kazuha's EM in his DMG Bonus), not the attacker's.
- */
-function statsUsed(
-  hit: CalcResult | undefined,
-  attacker: CharacterKey
-): ReadonlySet<string> | undefined {
-  if (!hit) return undefined
-  const out = new Set<string>()
-  const seen = new Set<CalcResult>()
-  // (a Traveler's source carries its gender: "TravelerGeoF")
-  const own = (source: string | undefined) =>
-    !source ||
-    source === attacker ||
-    (attacker.startsWith('Traveler') && source.startsWith(attacker))
-  const walk = (node: CalcResult) => {
-    if (seen.has(node)) return
-    seen.add(node)
-    if (node.info?.path) out.add(node.info.path)
-    if (node.info?.asConst && !own(node.info.source)) return
-    for (const op of node.meta?.ops ?? []) walk(op)
-  }
-  walk(hit)
-  return out
-}
 
 /** A section's header in the editor: its title (with ⓘ), and on the right a meta line */
 const sectionHeaderSx = {
@@ -303,6 +277,32 @@ export function withBuffLimit(
 }
 
 /**
+ * `buff`, then the other members' copies of it among `buffs` when it is a party switch: one copy off
+ * alone changes nothing while another is on, so they are set together
+ */
+export function buffCopies(buff: TeamBuff, buffs: readonly TeamBuff[]) {
+  const name = partySwitch(buff.ref)
+  return name
+    ? [buff, ...buffs.filter((b) => b !== buff && partySwitch(b.ref) === name)]
+    : [buff]
+}
+
+/**
+ * `attack` with `buff` off for all its hits, and in the stats it took earlier (a party switch: every
+ * member's copy)
+ */
+export function withBuffOff(
+  attack: TeamOptAttack,
+  buff: TeamBuff,
+  buffs: readonly TeamBuff[]
+) {
+  return buffCopies(buff, buffs).reduce(
+    (a, b) => withSnapshotsBuff(withBuffLimit(a, b.ref, 0), b, false),
+    attack
+  )
+}
+
+/**
  * `attack`, a shared reaction, with `buff` up (or off) for each of its contributors, whose states
  * were captured as the hit landed: what a buff changes there it changes for all of them. (A
  * captured state is over the team's own switches: off is a state of its own, '', not a missing one)
@@ -315,21 +315,57 @@ function withContributorsBuff(
   const captured = attack.reactionContributorStates
   if (!captured) return attack
   const states = Object.fromEntries(
-    Object.entries(captured).map(([key, list = []]) => {
-      const value = on
-        ? list.find((s) => sameBuff(s, buff.ref))?.value || buff.value
-        : ''
-      return [
-        key,
-        [
-          ...list.filter((s) => !sameBuff(s, buff.ref)),
-          { owner: buff.ref.owner, path: [...buff.ref.path], value },
-        ],
-      ]
-    })
+    Object.entries(captured).map(([key, list = []]) => [
+      key,
+      withCaptured(list, buff, on),
+    ])
   )
   return { ...attack, reactionContributorStates: states }
 }
+
+/**
+ * `attack` with `buff` up, off or in a state in the stats it took earlier (`statSnapshots`: Oz's at
+ * his summon), which are the hit's whatever is up when it lands
+ */
+export function withSnapshotsBuff(
+  attack: TeamOptAttack,
+  buff: TeamBuff,
+  on: boolean | string
+): TeamOptAttack {
+  const snapshots = attack.statSnapshots
+  if (!snapshots?.length) return attack
+  return {
+    ...attack,
+    statSnapshots: snapshots.map((snapshot) => ({
+      ...snapshot,
+      states: withCaptured(snapshot.states, buff, on),
+    })),
+  }
+}
+
+/** Captured states with `buff` up (in its captured state, else its own), off, or in `on` */
+function withCaptured(
+  list: readonly TeamOptBuffState[],
+  buff: TeamBuff,
+  on: boolean | string
+): TeamOptBuffState[] {
+  const value =
+    typeof on === 'string'
+      ? on
+      : on
+        ? list.find((s) => sameBuff(s, buff.ref))?.value || buff.value
+        : ''
+  return [
+    ...list.filter((s) => !sameBuff(s, buff.ref)),
+    { owner: buff.ref.owner, path: [...buff.ref.path], value },
+  ]
+}
+
+/** The state `buff` is up in, in the stats `attack` took earlier */
+const snapshotStateOf = (attack: TeamOptAttack, buff: BuffRef) =>
+  attack.statSnapshots
+    ?.flatMap((snapshot) => snapshot.states)
+    .find((s) => s.value && sameBuff(s, buff))?.value
 
 /**
  * Edits one attack of the rotation: how often it hits, how (hit mode, reaction), who is on the
@@ -1046,7 +1082,7 @@ function AttackHeader({
           },
         }}
       >
-        <Typography component="span" sx={capsLabelSx}>
+        <Typography component="span" sx={smallLabelSx}>
           {eyebrow}
         </Typography>
         <Typography
@@ -1219,7 +1255,7 @@ const dialogSx = {
   bgcolor: TILE,
   backgroundImage: 'none',
   border: 'none',
-  borderRadius: '20px',
+  borderRadius: '16px',
   outline: `1px solid ${alpha(giTokens.parchment, 0.09)}`,
   boxShadow: '0 40px 80px -24px rgba(0, 0, 0, .85)',
   overflow: 'hidden',
@@ -1354,13 +1390,15 @@ interface BuffImpact {
   on: number
   /** ...and without it */
   off: number
+  /** ...and as the attack has it */
+  asIs: number
 }
 
 const impactRatio = ({ on, off }: BuffImpact) =>
   off > 0 ? on / off - 1 : on > 0 ? 1 : 0
 
 /** The buff changes nothing for this attack (exactly: float noise aside) */
-const noChange = (impact: BuffImpact | undefined) =>
+const noChange = (impact: Pick<BuffImpact, 'on' | 'off'> | undefined) =>
   !!impact &&
   Number.isFinite(impact.on) &&
   Number.isFinite(impact.off) &&
@@ -1464,16 +1502,38 @@ function BuffList({
   )
   const shown = idle ? inUse.filter((b) => !idle.has(b.key)) : inUse
   const folded = idle ? inUse.filter((b) => idle.has(b.key)) : []
+  // A party switch is one row, on the first member's copy listed: it sets every copy
+  const ordered = useMemo(
+    () => owners.flatMap((owner) => inUse.filter((b) => b.ref.owner === owner)),
+    [owners, inUse]
+  )
+  const copies = useMemo(() => {
+    const out: Partial<Record<string, TeamBuff[]>> = {}
+    const listed = new Set<string>()
+    for (const buff of ordered) {
+      if (listed.has(buff.key)) continue
+      const all = buffCopies(buff, ordered)
+      for (const b of all) listed.add(b.key)
+      if (all.length > 1) out[buff.key] = all
+    }
+    return out
+  }, [ordered])
+  /** The copies a party switch's row sets (not rows of their own) */
+  const copyKeys = useMemo(
+    () =>
+      new Set(
+        Object.values(copies).flatMap((all) => all!.slice(1).map((b) => b.key))
+      ),
+    [copies]
+  )
   // Buffs that only work together (Danica's enhanced Maid Form needs her Burst in Radiance too):
   // without either, the same is lost. The effect is shown once, on the one whose own sheet lists
   // it (Danica's ATK is her Burst's: its Maid Form, a Skill state, is only needed for it), else on
   // the first one listed.
   const sharedWith = useMemo(() => {
-    const ordered = owners.flatMap((owner) =>
-      inUse.filter((b) => b.ref.owner === owner)
-    )
     const bySignature = new Map<string, TeamBuff[]>()
     for (const buff of ordered) {
+      if (copyKeys.has(buff.key)) continue
       const found = gains[buff.key]
       if (!found?.length) continue
       const signature = found
@@ -1487,7 +1547,7 @@ function BuffList({
       const data = teamData?.[owner]?.target
       const stats = new Set((gains[buff.key] ?? []).map((g) => g.key))
       const state = stateOf(attack, buff.ref) ?? buff.value
-      return buffEffects(buff.fields?.[state], data).some(
+      return buffEffects(buff.fields && stateAt(buff.fields, state), data).some(
         (effect) => !!effect.stat && stats.has(effect.stat)
       )
     }
@@ -1498,7 +1558,7 @@ function BuffList({
       for (const buff of group) if (buff !== holder) shared[buff.key] = holder
     }
     return shared
-  }, [owners, inUse, gains, teamData, characterKey, attack])
+  }, [ordered, copyKeys, gains, teamData, characterKey, attack])
   // (a buff only needed for another's effect is not a row of its own: its state is set on that
   // one's row, "Elemental Burst +400 ATK" with Danica's Maid Form under it)
   const requires = useMemo(() => {
@@ -1525,7 +1585,10 @@ function BuffList({
     owners
       .map((owner) => ({
         owner,
-        buffs: list.filter((b) => b.ref.owner === owner && !sharedWith[b.key]),
+        buffs: list.filter(
+          (b) =>
+            b.ref.owner === owner && !sharedWith[b.key] && !copyKeys.has(b.key)
+        ),
       }))
       .filter((g) => g.buffs.length)
       .map(({ owner, buffs }, index) => (
@@ -1540,6 +1603,7 @@ function BuffList({
           gains={gains}
           critUncapped={critUncapped}
           requires={requires}
+          copies={copies}
           teamData={teamData}
           onChange={change}
         />
@@ -1580,8 +1644,8 @@ function BuffList({
       {!buffs.length ? (
         <EmptyLine
           info={t(
-            'teamOpt.editor.noBuffs',
-            'No conditional buffs are on in this team. Turn them on in Team settings or on each character’s tabs.'
+            'teamOpt.editor.noBuffsOn',
+            'A written rotation turns each buff on while it is up. For attacks entered by hand, set them under Team buffs on Team optimize.'
           )}
         >
           {t('teamOpt.editor.noBuffsShort', 'No buffs are on in this team')}
@@ -1764,6 +1828,7 @@ function BuffGroup({
   gains,
   critUncapped,
   requires,
+  copies,
   teamData,
   onChange,
 }: {
@@ -1779,6 +1844,8 @@ function BuffGroup({
   critUncapped?: number
   /** The buffs each one needs for its effect (they work only together), by its key */
   requires: Partial<Record<string, TeamBuff[]>>
+  /** A party switch's copies (itself first), by its key: its row sets them all */
+  copies: Partial<Record<string, TeamBuff[]>>
   teamData: TeamUIData
   onChange: (attack: TeamOptAttack) => void
 }) {
@@ -1821,6 +1888,7 @@ function BuffGroup({
             gains={gains[buff.key]}
             critUncapped={critUncapped}
             requires={requires[buff.key]}
+            copies={copies[buff.key]}
             data={data}
             divider={i > 0}
             onChange={onChange}
@@ -1838,6 +1906,7 @@ function BuffRow({
   gains,
   critUncapped,
   requires = [],
+  copies = [buff],
   data,
   divider,
   onChange,
@@ -1846,6 +1915,8 @@ function BuffRow({
   attack: TeamOptAttack
   /** The buffs its effect needs too (Danica's Maid Form, for her Burst's ATK): their states here */
   requires?: TeamBuff[]
+  /** Every member's copy of a party switch (itself first): set together, on while any one is */
+  copies?: TeamBuff[]
   /** What the buff is worth on one hit; undefined while computing */
   impact: BuffImpact | undefined
   /** What it gives the attacker, exactly; undefined while computing */
@@ -1861,8 +1932,17 @@ function BuffRow({
   const database = useDatabase()
   const figures = useContext(AttackFiguresContext)
   const readOnly = useContext(AttackReadOnlyContext)
-  const on = buffOn(attack, buff)
-  const state = stateOf(attack, buff.ref) ?? buff.value
+  const live = copies.some((b) => buffOn(attack, b))
+  // off when the hit lands, but up in the stats it took earlier (Oz's at his summon): the hit has it
+  const held =
+    !live && !!impact && !noChange({ on: impact.asIs, off: impact.off })
+  const on = live || held
+  const state =
+    (held ? snapshotStateOf(attack, buff.ref) : stateOf(attack, buff.ref)) ??
+    buff.value
+  const forCopies = (
+    edit: (attack: TeamOptAttack, buff: TeamBuff) => TeamOptAttack
+  ) => onChange(copies.reduce(edit, attack))
   // No effect because the hit's CRIT Rate is over 100% even without it: says so (it is not that
   // the buff does not apply)
   const critGain = (gains ?? [])
@@ -1884,9 +1964,10 @@ function BuffRow({
           ? gains.map(gainEffect)
           : data && gains
             ? // (its values are someone else's: only what it does, in words)
-              buffEffects(buff.fields?.[state], data).filter(
-                (effect) => effect.value === undefined
-              )
+              buffEffects(
+                buff.fields && stateAt(buff.fields, state),
+                data
+              ).filter((effect) => effect.value === undefined)
             : undefined,
     [buff, state, data, gains, figures]
   )
@@ -1928,16 +2009,20 @@ function BuffRow({
           size="small"
           checked={on}
           onChange={(_, checked) =>
-            onChange(
-              checked
-                ? withBuffOn(attack, buff)
-                : buff.fromRotation
-                  ? withBuffState(
-                      withBuffLimit(attack, buff.ref, undefined),
-                      buff.ref,
-                      undefined
-                    )
-                  : withBuffLimit(attack, buff.ref, 0)
+            forCopies((a, b) =>
+              withSnapshotsBuff(
+                checked
+                  ? withBuffOn(a, b)
+                  : b.fromRotation
+                    ? withBuffState(
+                        withBuffLimit(a, b.ref, undefined),
+                        b.ref,
+                        undefined
+                      )
+                    : withBuffLimit(a, b.ref, 0),
+                b,
+                checked
+              )
             )
           }
           inputProps={{ 'aria-label': t('teamOpt.editor.buffOn', 'Up') }}
@@ -2012,7 +2097,7 @@ function BuffRow({
             arrow
             title={t(
               'teamOpt.editor.fromRotationTip',
-              'Its switch is off: your rotation turns it on for the hits it is up for, and off for the rest.'
+              'Your rotation turns it on for the hits it is up for, and off for the rest.'
             )}
           >
             <Box
@@ -2037,8 +2122,8 @@ function BuffRow({
           <Tooltip
             arrow
             title={t(
-              'teamOpt.editor.autoTip',
-              'Set automatically for this rotation and team. Choose a state on the character’s weapon or artifacts to use another one.'
+              'teamOpt.editor.autoSet',
+              'Set automatically for this rotation and team. You can pick another state for this attack.'
             )}
           >
             <Typography
@@ -2142,11 +2227,15 @@ function BuffRow({
             disabled={readOnly}
             onChange={(value) =>
               onChange(
-                withBuffState(
-                  attack,
-                  buff.ref,
-                  value === buff.value && !buff.fromRotation ? undefined : value
-                )
+                held
+                  ? withSnapshotsBuff(attack, buff, value)
+                  : withBuffState(
+                      attack,
+                      buff.ref,
+                      value === buff.value && !buff.fromRotation
+                        ? undefined
+                        : value
+                    )
               )
             }
           />
@@ -2187,7 +2276,14 @@ function BuffRow({
         )}
       </Box>
       <Box sx={{ gridArea: 'hits', justifySelf: 'end', minWidth: 0 }}>
-        {on && <HitsLimit attack={attack} buff={buff} onChange={onChange} />}
+        {on && (
+          <HitsLimit
+            attack={attack}
+            buff={buff}
+            copies={copies}
+            onChange={onChange}
+          />
+        )}
       </Box>
     </Box>
   )
@@ -2267,8 +2363,8 @@ function StateSelect({
   return (
     <Tooltip
       title={t(
-        'teamOpt.editor.stateHint',
-        'Its state during this attack. The rotation’s is the one set in Team settings or on the character’s tabs.'
+        'teamOpt.editor.stateDuring',
+        'Its state during this attack, in place of the one the rest of the rotation uses'
       )}
       placement="top"
       // (not on focus: it would cover the buff's name after a pick)
@@ -2327,10 +2423,13 @@ function StateSelect({
 function HitsLimit({
   attack,
   buff,
+  copies,
   onChange,
 }: {
   attack: TeamOptAttack
   buff: TeamBuff
+  /** Every member's copy of a party switch (itself first): limited together */
+  copies: TeamBuff[]
   onChange: (attack: TeamOptAttack) => void
 }) {
   const { t } = useTranslation('page_team')
@@ -2371,10 +2470,14 @@ function HitsLimit({
             onChange={(v) => {
               setEditing(false)
               onChange(
-                withBuffLimit(
-                  attack,
-                  buff.ref,
-                  v >= attack.hits ? undefined : Math.max(0, v)
+                copies.reduce(
+                  (a, b) =>
+                    withBuffLimit(
+                      a,
+                      b.ref,
+                      v >= attack.hits ? undefined : Math.max(0, v)
+                    ),
+                  attack
                 )
               )
             }}
@@ -3065,6 +3168,7 @@ function useAttackStats(
     attack.infusionAura,
     attack.limits,
     attack.states,
+    attack.statSnapshots,
     attack.onField ?? onField,
     attack.bonusStats,
     teamOpt.bonusStats,
@@ -3075,7 +3179,7 @@ function useAttackStats(
     if (!active) return undefined
     let cancelled = false
     // every member's extra buffs: a teammate's can change this attack too
-    const bonusStats = teamOptBonusStats(
+    const { bonusStats, ownBonusStats } = teamOptExtraBuffs(
       teamOpt,
       teamOptMembers(database, teamId).map((m) => m.characterKey)
     )
@@ -3086,6 +3190,7 @@ function useAttackStats(
         mainStatAssumptionLevel,
         onField,
         bonusStats,
+        ownBonusStats,
         overrides,
       })
     const hitValue = (data: ReturnType<typeof dataOf>) =>
@@ -3104,28 +3209,41 @@ function useAttackStats(
           setSettledKey(key)
           return
         }
-        // up for every hit: the attack as it is, unless the buff is off or limited there (a shared
-        // reaction: for each contributor too, whose states were captured as the hit landed)
-        const shared = !!attack.reactionContributors?.length
-        const on = shared
-          ? dataOf(withContributorsBuff(withBuffOn(attack, buff), buff, true))
-          : limitOf(attack, buff.ref) || !buffOn(attack, buff)
-            ? dataOf(withBuffOn(attack, buff))
-            : asIs
+        // off for every hit (a shared reaction: for each contributor too, whose states were
+        // captured as the hit landed)
         const off = dataOf(
-          shared
-            ? withContributorsBuff(
-                withBuffLimit(attack, buff.ref, 0),
-                buff,
-                false
-              )
-            : withBuffLimit(attack, buff.ref, 0)
+          buffCopies(buff, buffs).reduce(
+            (a, b) => withContributorsBuff(a, b, false),
+            withBuffOff(attack, buff, buffs)
+          )
         )
+        // up for every hit: the attack as it is, unless the buff is off or limited there (off in
+        // the stats it took earlier too: up there as well)
+        const held =
+          !buffOn(attack, buff) &&
+          !noChange({ on: hitValue(asIs), off: hitValue(off) })
+        const on = attack.reactionContributors?.length
+          ? dataOf(
+              withContributorsBuff(
+                withSnapshotsBuff(withBuffOn(attack, buff), buff, true),
+                buff,
+                true
+              )
+            )
+          : !buffOn(attack, buff) && !held
+            ? dataOf(withSnapshotsBuff(withBuffOn(attack, buff), buff, true))
+            : limitOf(attack, buff.ref)
+              ? dataOf(withBuffOn(attack, buff))
+              : asIs
         const found = on && off ? statGains(on.target, off.target) : []
         setGains((prev) => ({ ...prev, [buff.key]: found }))
         setImpacts((prev) => ({
           ...prev,
-          [buff.key]: { on: hitValue(on), off: hitValue(off) },
+          [buff.key]: {
+            on: hitValue(on),
+            off: hitValue(off),
+            asIs: hitValue(asIs),
+          },
         }))
       }
       i++

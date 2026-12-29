@@ -1,11 +1,19 @@
 import { notEmpty, objKeyMap } from '@genshin-optimizer/common/util'
+import {
+  isCalcEnergyWeapon,
+  isFavonius,
+} from '@genshin-optimizer/engine/energy'
 import type { TeamOptMember } from '@genshin-optimizer/engine/team'
 import {
   addBonusStats,
-  constValue,
+  canWield,
+  energyNeedsFromFilters,
+  isWeaponExcludedFor,
+  tabStartsWithoutEnergy,
   teamOptBonusStats,
   teamOptMembers,
   teamRotationNodes,
+  teamRuleInputs,
   teamStatFilters,
   withAttackStates,
 } from '@genshin-optimizer/engine/team'
@@ -19,40 +27,25 @@ import type {
   TeamOpt,
 } from '@genshin-optimizer/gi/db'
 import { withForcedSet } from '@genshin-optimizer/gi/db'
-import { optimizerGpuSupported } from '@genshin-optimizer/gi/solver'
-import { constant, optimize, prod, sum } from '@genshin-optimizer/gi/wr'
-import {
-  evaluateNodes,
-  evaluateTeamRotation,
-  teamOptArtValues,
-} from './evaluate'
-import type { PrefilterProblem } from './prefilter'
-import { fastSeedBuild, quickPool, seedBuild } from './prefilter'
-import {
-  GPU_SEED_FROM_BUILDS,
-  QUICK_FROM_BUILDS,
-  QUICK_FROM_BUILDS_BG,
-  QUICK_FROM_BUILDS_CPU,
-  TEAM_GPU_MIN_TOTAL,
-} from './searchSizes'
-import { meetsSetRules, SET_KEYS, WEAPON_KEYS } from './setRules'
+import { evaluateNodes, evaluateTeamRotation } from './evaluate'
+import { createPlayFormulas } from './playFormulas'
+import { fourPieceSet, meetsSetRules, SET_KEYS, WEAPON_KEYS } from './setRules'
 import type { OptimizeTeamRequest } from './solve'
-import {
-  hash53,
-  PROBLEM_MEMO_SIZE,
-  problemMemo,
-  rememberSolve,
-  solveKey,
-  solveMemo,
-} from './solveMemo'
+import { hash53, PROBLEM_MEMO_SIZE, problemMemo } from './solveMemo'
 import type {
   TeamOptBuilds,
   TeamOptEvaluation,
   TeamOptSolveInput,
-  TeamOptSolver,
 } from './solveTypes'
-import type { TeamState } from './teamState'
-import { buildsOf, copyState, teamOptPool } from './teamState'
+import {
+  createFormulaCache,
+  createTeamFormulas,
+  damageNode,
+  memberProblem,
+} from './teamFormulas'
+import { createTeamSolver } from './teamSolver'
+import type { TeamGearContext, TeamState } from './teamState'
+import { copyState, teamOptPool } from './teamState'
 
 /** A run's members, gear pools, evaluation, solver problems and set rules, from its request */
 export function createTeamSetup({
@@ -67,148 +60,20 @@ export function createTeamSetup({
   solve: solveRaw,
   teamId,
   teamOpt,
-}: {
-  attackStates: OptimizeTeamRequest['attackStates']
-  database: OptimizeTeamRequest['database']
-  from: OptimizeTeamRequest['from']
-  gender: OptimizeTeamRequest['gender']
-  maxRounds: NonNullable<OptimizeTeamRequest['maxRounds']>
-  rankingBonusStats: OptimizeTeamRequest['rankingBonusStats']
-  rotationForWeapons: OptimizeTeamRequest['rotationForWeapons']
-  rotationKey: OptimizeTeamRequest['rotationKey']
-  solve: OptimizeTeamRequest['solve']
-  teamId: OptimizeTeamRequest['teamId']
-  teamOpt: OptimizeTeamRequest['teamOpt']
-}) {
-  /**
-   * The search `solveRaw` is given: Quick narrows each slot to the artifacts that can matter
-   * (`quickPool`); both start above a good build found fast, when it meets every requirement and
-   * beats `floor` (a floor cuts the next best builds: only for a top 1)
-   */
-  const prepare = async (
-    input: TeamOptSolveInput,
-    floor: number,
-    quick = !teamOpt.fullSearch
-  ) => {
-    const problem: PrefilterProblem = {
-      arts: input.arts,
-      objective: input.objective,
-      constraints: input.constraints.filter((c) => c.value !== input.objective),
-      values: (art) => teamOptArtValues(art, input.mainStatAssumptionLevel),
-      allowed: (arts) => meetsSetRules(arts, input.exclusion),
-    }
-    const space = buildsOf(input.arts)
-    const quickLimit = optimizerGpuSupported()
-      ? input.background
-        ? QUICK_FROM_BUILDS_BG
-        : QUICK_FROM_BUILDS
-      : QUICK_FROM_BUILDS_CPU
-    // (a search this small is fast as it is: narrowing it would cost more than it saves)
-    const { arts, seed, refine } =
-      quick && space > quickLimit
-        ? await quickPool(problem)
-        : {
-            arts: input.arts,
-            // A fast single-start climb speeds up very large GPU searches (>= 200M builds)
-            // by establishing a tight floor that prunes >90% of prefixes and skips Pass 1.
-            seed: input.background
-              ? undefined
-              : optimizerGpuSupported() && space >= TEAM_GPU_MIN_TOTAL
-                ? space >= GPU_SEED_FROM_BUILDS
-                  ? await fastSeedBuild(problem)
-                  : undefined
-                : await seedBuild(problem),
-            refine: undefined,
-          }
-    const seeded =
-      (input.topN ?? 1) === 1 && seed?.feasible && seed.value >= floor
-        ? seed
-        : undefined
-    return {
-      input: {
-        ...input,
-        arts: [...arts],
-        constraints: seeded
-          ? [
-              ...input.constraints,
-              {
-                value: input.objective,
-                min: seeded.value - Math.abs(seeded.value) * 1e-9,
-              },
-            ]
-          : input.constraints,
-      },
-      seed: seeded,
-      refine,
-    }
-  }
-  /** `quick`: Quick or not, whatever the run's search (a preview's own search) */
-  const solve = async (
-    input: TeamOptSolveInput,
-    quick = !teamOpt.fullSearch
-  ): ReturnType<TeamOptSolver> => {
-    // several builds: not in the memo (it keeps a problem's top 1)
-    if ((input.topN ?? 1) > 1) {
-      const result = await solveRaw(
-        (await prepare(input, Number.NEGATIVE_INFINITY, quick)).input
-      )
-      return result
-    }
-    // the same problem solved before (this run or an earlier one): its answer is known.
-    // An exact (full) memo entry is also valid for a quick lookup.
-    const { key: problemKey, floor } = solveKey(input)
-    const key = quick ? `${problemKey}|quick` : problemKey
-    const known =
-      solveMemo.get(key) ?? (quick ? solveMemo.get(problemKey) : undefined)
-    if (known?.best) {
-      return known.best.value >= floor ? known.best : undefined
-    }
-    if (known?.below !== undefined && known.below <= floor) {
-      return undefined
-    }
-    const prepared = await prepare(input, floor, quick)
-    // the solver picks CPU or GPU itself: measured on Apple Silicon, starting members on the
-    // CPU's branch and bound was slower than the GPU's sweep, even where the floor pruned it well
-    const found = await solveRaw({
-      ...prepared.input,
-    })
-    // (nothing above the seed's floor: the seed is the best, as its value was computed apart)
-    let result =
-      found ??
-      (prepared.seed && {
-        value: prepared.seed.value,
-        artifactIds: prepared.seed.arts.map((a) => a.id),
-      })
-    // Quick: once more with the artifacts that can matter around the build found, if any were left
-    // out (a piece can count only next to others: crit rate from them for a crit damage circlet)
-    const wider =
-      result &&
-      (await prepared.refine?.(
-        result.artifactIds
-          .map((id) => input.arts.find((a) => a.id === id))
-          .filter((a): a is ICachedArtifact => !!a)
-      ))
-    if (result && wider) {
-      const again = await solveRaw({
-        ...prepared.input,
-        arts: wider,
-        constraints: [
-          ...input.constraints,
-          {
-            value: input.objective,
-            min: result.value + Math.abs(result.value) * 1e-9,
-          },
-        ],
-      })
-      if (again && again.value > result.value) result = again
-    }
-    // a build found is the problem's best (floors only cut what is below it)
-    const entry = result
-      ? { best: result }
-      : { ...known, below: Math.min(known?.below ?? floor, floor) }
-    rememberSolve(key, entry)
-    return result
-  }
+}: Pick<
+  OptimizeTeamRequest,
+  | 'attackStates'
+  | 'database'
+  | 'from'
+  | 'gender'
+  | 'rankingBonusStats'
+  | 'rotationForWeapons'
+  | 'rotationKey'
+  | 'solve'
+  | 'teamId'
+  | 'teamOpt'
+> & { maxRounds: number }) {
+  const solve = createTeamSolver(solveRaw)
   const members = teamOptMembers(database, teamId)
   // (one set left on among the sets the inventory has pieces of: its 4 pieces in every build)
   const owned = new Set<string>(database.arts.values.map((a) => a.setKey))
@@ -230,6 +95,38 @@ export function createTeamSetup({
       optConfigs[m.characterKey]?.statFilters ?? {},
     ])
   ) as Partial<Record<CharacterKey, StatFilters>>
+  // The calculator and manual weapon relief depend on the ordered weapons, never artifacts (and
+  // only on those that give Energy).
+  const givesEnergy = ({ id, key }: ICachedWeapon) =>
+    isFavonius(key) || isCalcEnergyWeapon(key) || !!teamOpt.weaponEnergy[id]
+  const requirements = new Map<
+    string,
+    {
+      filters: ReturnType<typeof teamStatFilters>
+      needs: ReturnType<typeof energyNeedsFromFilters>
+    }
+  >()
+  const requirementsFor = (
+    weapons: Partial<Record<CharacterKey, ICachedWeapon>>
+  ) => {
+    const key = members
+      .map(({ characterKey }) => {
+        const weapon = weapons[characterKey]
+        return weapon && givesEnergy(weapon)
+          ? `${weapon.id}:${weapon.key}:${weapon.refinement}`
+          : ''
+      })
+      .join('|')
+    let value = requirements.get(key)
+    if (!value) {
+      const filters = teamStatFilters(statFilters, weapons, teamOpt)
+      value = { filters, needs: energyNeedsFromFilters(filters) }
+      requirements.set(key, value)
+      if (requirements.size > 128)
+        requirements.delete(requirements.keys().next().value!)
+    }
+    return value
+  }
   const mainStatAssumptionLevel = teamOpt.assumeMaxMain ? 20 : 0
   const attacks = withAttackStates(teamOpt.attacks, attackStates)
   // the extra buffs (food, an Abyss blessing...) of each member
@@ -249,6 +146,8 @@ export function createTeamSetup({
         ])
       )
     : shownBonusStats
+  // (the Extra buffs switch: off, the members' own bonus stats do not count either)
+  const ownBonusStats = !teamOpt.extraBuffsOff
 
   // The starting state: the members' current builds (an artifact in two of them stays with the
   // first) and weapons. An optimized member's pieces outside its pool are left out (`teamOptPool`:
@@ -260,7 +159,8 @@ export function createTeamSetup({
     if (teamOpt.keep.includes(member.characterKey)) return false
     const art = database.arts.get(id)
     const optConfig = optConfigs[member.characterKey]
-    if (!art || !optConfig) return !!teamOpt.excludedArts?.includes(id)
+    if (!art || !optConfig)
+      return !teamOpt.excludedArtsOff && !!teamOpt.excludedArts?.includes(id)
     return !teamOptPool(
       [art],
       member,
@@ -316,10 +216,49 @@ export function createTeamSetup({
       if (id && database.weapons.get(id))
         state.weaponIds[ck] = worn.weaponIds[ck] = id
   }
+  /**
+   * The builds and weapons the play reads the team's stats with (a heal's or a drain's share of
+   * Max HP, a CRIT for Energy): the members' own at first, then each round's from its start
+   * (`useContext`). A member's step counts the others' stat-driven effects with their builds then,
+   * its own with the build it had.
+   */
+  let context: TeamGearContext = copyState(worn)
+  const useContext = (s: TeamGearContext) => {
+    context = copyState(s)
+  }
+  const playIn = (
+    weapons: Partial<Record<CharacterKey, ICachedWeapon>>,
+    ctx: TeamGearContext = context
+  ) => rotationForWeapons?.(weapons, ctx)
+  /** The plays with random hits this one is the average of: the more, the less it jumps with the builds */
+  const samplesIn = (
+    weapons: Partial<Record<CharacterKey, ICachedWeapon>>,
+    ctx: TeamGearContext = context
+  ) => Math.max(1, playIn(weapons, ctx)?.samples ?? 1)
+  // (problems and evaluations are kept by the play they score on; a play without a key is taken
+  // to be one per set of weapons)
+  const playKeyIn = (
+    weapons: Partial<Record<CharacterKey, ICachedWeapon>>,
+    ctx: TeamGearContext = context
+  ) => {
+    const key = rotationForWeapons?.playKey?.(weapons, ctx)
+    return key === undefined ? '' : String(hash53(key))
+  }
+  /** The artifact stats this play read */
+  const statsRead = (
+    weapons: Partial<Record<CharacterKey, ICachedWeapon>>,
+    ctx: TeamGearContext = context
+  ) => {
+    playIn(weapons, ctx)
+    return rotationForWeapons?.statsRead?.(weapons, ctx) ?? []
+  }
   const artsIn = (s: TeamState, characterKey: CharacterKey) =>
     Object.values(s.builds[characterKey] ?? {})
       .map((id) => id && database.arts.get(id))
       .filter(notEmpty)
+  /** The 4-piece set each optimized member wears */
+  const setsIn = (s: TeamState) =>
+    order.map((m) => fourPieceSet(artsIn(s, m.characterKey)) ?? '').join('|')
   const fixedArtsIn = (s: TeamState, except?: CharacterKey) =>
     Object.fromEntries(
       members
@@ -352,25 +291,43 @@ export function createTeamSetup({
   // A play of other weapons that lasts longer or shorter (a Sacrificial weapon's extra Skill) is
   // ranked by its damage over the members' own play's length: damage per second, as the result
   // shows it. Only the ranking: what is shown is its own (`shownIn`).
-  const baseTime = rotationForWeapons?.(
+  const baseTime = playIn(
     weaponsIn({ builds: {}, weaponIds: ownWeaponIds })
   )?.rotationTime
   const timeScaleOf = (
-    weapons: Partial<Record<CharacterKey, ICachedWeapon>>
+    weapons: Partial<Record<CharacterKey, ICachedWeapon>>,
+    ctx: TeamGearContext = context
   ) => {
-    const time = baseTime && rotationForWeapons?.(weapons)?.rotationTime
+    const time = baseTime && playIn(weapons, ctx)?.rotationTime
     return baseTime && time && time !== baseTime ? baseTime / time : 1
+  }
+  /** The length of the rotation `s` plays (seconds) */
+  const timeIn = (s: TeamState, ctx: TeamGearContext = context) =>
+    playIn(weaponsIn(s), ctx)?.rotationTime ?? teamOpt.rotationTime
+  const withStates = new WeakMap<TeamOpt['attacks'], TeamOpt['attacks']>()
+  /** The attacks played with these weapons (the same object for the same play) */
+  const attacksIn = (
+    weapons: Partial<Record<CharacterKey, ICachedWeapon>>,
+    ctx: TeamGearContext = context
+  ): TeamOpt['attacks'] => {
+    const played = playIn(weapons, ctx)?.attacks
+    if (!played) return attacks
+    let own = withStates.get(played)
+    if (!own)
+      withStates.set(played, (own = withAttackStates(played, attackStates)))
+    return own
   }
   // The states of sets and weapons that `s` gives nobody (the run's candidates, `teamOptRunGear`)
   // count nowhere: dropped, so the hits they split share buff contexts again. `dyn`'s sets stay
   // (its artifacts are the variables).
   const heldAttacksIn = (
-    s: TeamState,
+    fixed: ReturnType<typeof fixedArtsIn>,
     weapons: Partial<Record<CharacterKey, ICachedWeapon>>,
-    dyn?: CharacterKey
+    dyn?: CharacterKey,
+    ctx: TeamGearContext = context
   ): TeamOpt['attacks'] => {
     const sets = new Map<string, Set<string>>()
-    for (const [ck, arts] of Object.entries(fixedArtsIn(s, dyn))) {
+    for (const [ck, arts] of Object.entries(fixed)) {
       const counts = new Map<string, number>()
       for (const { setKey } of arts ?? [])
         counts.set(setKey, (counts.get(setKey) ?? 0) + 1)
@@ -391,12 +348,8 @@ export function createTeamSetup({
       const weapon = weapons[owner as CharacterKey]
       return !WEAPON_KEYS.has(key) || !weapon || weapon.key === key
     }
-    const played = rotationForWeapons?.(weapons)
-    const current = played
-      ? withAttackStates(played.attacks, attackStates)
-      : attacks
     return Object.fromEntries(
-      Object.entries(current).map(([ck, list]) => [
+      Object.entries(attacksIn(weapons, ctx)).map(([ck, list]) => [
         ck,
         list?.map((a) => ({
           ...a,
@@ -420,36 +373,176 @@ export function createTeamSetup({
       ])
     ) as TeamOpt['attacks']
   }
+  /** The weapons a member may hold in the run, one of each kind (one more is added when it is met) */
+  const mayHold = ({ characterKey }: TeamOptMember) => {
+    const own = state.weaponIds[characterKey]
+    const weapons = [
+      ...(own ? [database.weapons.get(own)!] : []),
+      ...(teamOpt.optimizeWeapons && !teamOpt.keep.includes(characterKey)
+        ? database.weapons.values.filter(
+            (w) =>
+              canWield(characterKey, w) &&
+              !isWeaponExcludedFor(characterKey, w, teamOpt)
+          )
+        : []),
+    ]
+    return [
+      ...new Map(
+        weapons.map((w) => [
+          `${w.key}|${w.level}|${w.ascension}|${w.refinement}`,
+          w,
+        ])
+      ).values(),
+    ]
+  }
+  const fromPlay = createPlayFormulas({
+    database,
+    teamId,
+    gender,
+    members,
+    settings: {
+      mainStatAssumptionLevel,
+      onField: teamOpt.onField,
+      bonusStats,
+      ownBonusStats,
+    },
+    weapons: Object.fromEntries(
+      members.filter((m) => !m.isTc).map((m) => [m.characterKey, mayHold(m)])
+    ),
+    mainStatAssumptionLevel,
+  })
+  // (`rotationForWeapons`: a play per set of weapons, or of builds when a kit reads their stats)
+  const formulasOf = createFormulaCache()
+  /** The rotation as it is played with these weapons */
+  const playedWith = (
+    weapons: Partial<Record<CharacterKey, ICachedWeapon>>,
+    ctx: TeamGearContext = context
+  ) => ({
+    attacks: attacksIn(weapons, ctx),
+    scale: timeScaleOf(weapons, ctx),
+  })
+  /** The team's formulas with these weapons in a rotation played already, with them or others */
+  const formulasPlayed = (
+    play: ReturnType<typeof playedWith>,
+    weapons: Partial<Record<CharacterKey, ICachedWeapon>>
+  ) =>
+    fromPlay({
+      ...play,
+      weapons,
+      statFilters: requirementsFor(weapons).filters,
+    })
+  /** The team's formulas in this play */
+  const formulasIn = (
+    weapons: Partial<Record<CharacterKey, ICachedWeapon>>,
+    ctx: TeamGearContext = context
+  ) => {
+    const formulas = formulasPlayed(playedWith(weapons, ctx), weapons)
+    if (formulas) return formulas
+    return formulasOf(
+      JSON.stringify([
+        members.map((m) => weapons[m.characterKey]?.id),
+        playKeyIn(weapons, ctx),
+      ]),
+      () => {
+        const attacks = heldAttacksIn({}, weapons, undefined, ctx)
+        const nodes = teamRotationNodes(database, teamId, gender, {
+          dyn: members.filter((m) => !m.isTc).map((m) => m.characterKey),
+          arts: {},
+          attacks,
+          mainStatAssumptionLevel,
+          statFilters: requirementsFor(weapons).filters,
+          weapons,
+          onField: teamOpt.onField,
+          bonusStats,
+          ownBonusStats,
+        })
+        return (
+          nodes &&
+          createTeamFormulas({
+            database,
+            teamId,
+            attacks,
+            nodes,
+            scale: timeScaleOf(weapons, ctx),
+            mainStatAssumptionLevel,
+          })
+        )
+      }
+    )
+  }
+  /**
+   * `characterKey`'s own requirements with these weapons, for its artifacts (no play is made for
+   * them); `undefined`: for the caller to calculate
+   */
+  const minimumsWith = (
+    s: TeamState,
+    characterKey: CharacterKey,
+    weapons: Partial<Record<CharacterKey, ICachedWeapon>>
+  ) =>
+    fromPlay({
+      attacks,
+      weapons,
+      statFilters: requirementsFor(weapons).filters,
+      scale: 1,
+    })?.minimums?.(fixedArtsIn(s, characterKey), characterKey)
   // (a state is evaluated once: several steps ask for the same one)
   const evaluations = new Map<string, ReturnType<typeof evaluateInRaw>>()
-  const evaluateIn = (s: TeamState) => {
-    const key = JSON.stringify([s.builds, s.weaponIds])
-    if (evaluations.has(key)) return evaluations.get(key)
-    const result = evaluateInRaw(s)
-    evaluations.set(key, result)
+  const evaluationKey = (s: TeamState, ctx: TeamGearContext) =>
+    JSON.stringify([s.builds, s.weaponIds, playKeyIn(weaponsIn(s), ctx)])
+  /** `s`'s damage, its stat-driven effects with `ctx`'s builds (the round's) */
+  const evaluateIn = (s: TeamState, ctx: TeamGearContext = context) => {
+    const known = evaluationKey(s, ctx)
+    if (evaluations.has(known)) return evaluations.get(known)
+    const result = evaluateInRaw(s, false, ctx)
+    // (its play's key once played: the same as other builds' that play the same)
+    evaluations.set(evaluationKey(s, ctx), result)
     return result
   }
-  const evaluateInRaw = (s: TeamState, shown = false) => {
+  /** `s`'s damage with its own builds' stat-driven effects, as its replay counts it */
+  const settledIn = (s: TeamState) => evaluateIn(s, s)
+  /** `settledIn`, where that takes no new play (none: these builds were not played yet) */
+  const playedIn = (s: TeamState) => {
+    const own = evaluationKey(s, s)
+    return evaluations.has(own) || own === evaluationKey(s, context)
+      ? settledIn(s)
+      : undefined
+  }
+  const evaluateInRaw = (
+    s: TeamState,
+    shown = false,
+    ctx: TeamGearContext = context
+  ) => {
     const weapons = weaponsIn(s)
-    const evaluation = evaluateTeamRotation(database, teamId, gender, {
-      arts: fixedArtsIn(s),
-      attacks: heldAttacksIn(s, weapons),
-      mainStatAssumptionLevel,
-      statFilters: teamStatFilters(statFilters, weapons, teamOpt),
-      weapons,
-      onField: teamOpt.onField,
-      bonusStats: shown ? shownBonusStats : bonusStats,
-    })
-    const scale = shown ? 1 : timeScaleOf(weapons)
+    const arts = fixedArtsIn(s)
+    const evaluation =
+      (shown && rankingBonusStats
+        ? undefined
+        : formulasIn(weapons, ctx)
+      )?.evaluate(arts) ??
+      evaluateTeamRotation(database, teamId, gender, {
+        arts,
+        attacks: heldAttacksIn(arts, weapons, undefined, ctx),
+        mainStatAssumptionLevel,
+        statFilters: requirementsFor(weapons).filters,
+        weapons,
+        onField: teamOpt.onField,
+        bonusStats: shown ? shownBonusStats : bonusStats,
+        ownBonusStats,
+      })
+    const scale = shown ? 1 : timeScaleOf(weapons, ctx)
     return evaluation && scale !== 1 ? scaled(evaluation, scale) : evaluation
   }
   /**
    * `s`'s damage as the result shows it: without the ranking's bonus stats, over its own play's
    * length
    */
-  const shownIn = (s: TeamState, ranked: TeamOptEvaluation) =>
-    rankingBonusStats || timeScaleOf(weaponsIn(s)) !== 1
-      ? (evaluateInRaw(s, true) ?? ranked)
+  const shownIn = (
+    s: TeamState,
+    ranked: TeamOptEvaluation,
+    ctx: TeamGearContext = context
+  ) =>
+    rankingBonusStats || timeScaleOf(weaponsIn(s), ctx) !== 1
+      ? (evaluateInRaw(s, true, ctx) ?? ranked)
       : ranked
 
   const before = evaluateIn(state)
@@ -468,7 +561,6 @@ export function createTeamSetup({
           (before.members[a.characterKey] ?? 0)
     )
   const allArts = database.arts.values
-  const shouldFold = ({ path: [p] }: { path: readonly string[] }) => p !== 'dyn'
 
   /**
    * A member's problem in `s`, with `weapon` (else its weapon in `s`): the team's damage as a
@@ -479,6 +571,8 @@ export function createTeamSetup({
   // the per-step weapon/build state is hashed into `problemRunKey` so any inventory, character,
   // enemy, conditional or rotation change cleanly misses the cache.
   const teamEntry = database.teams.get(teamId)
+  // A custom replay without a stable identity can share only within this run.
+  const reuseProblems = !rotationForWeapons || rotationKey !== undefined
   const problemRunKey = hash53(
     JSON.stringify({
       teamId,
@@ -490,12 +584,18 @@ export function createTeamSetup({
       rotationTime: teamOpt.rotationTime,
       weaponEnergy: teamOpt.weaponEnergy,
       attacks,
+      rotationBuffs: teamEntry?.teamOpt?.rotationBuffs,
       rotationKey,
       // (what a play of other weapons is ranked over: the members' own weapons' play)
       baseTime,
       bonusStats,
+      ownBonusStats,
       statFilters,
       teamCond: teamEntry?.conditional,
+      rules: teamRuleInputs(database, teamId),
+      startsEmpty:
+        rotationForWeapons && tabStartsWithoutEnergy(database, teamId),
+      attackStates: rotationForWeapons && attackStates,
       enemyOverride: teamEntry?.enemyOverride,
       members: members.map((m) => ({
         ck: m.characterKey,
@@ -510,7 +610,7 @@ export function createTeamSetup({
   const artSig = (id: string | undefined) => {
     const a = id ? database.arts.get(id) : undefined
     if (!a) return ''
-    return `${a.setKey}:${a.slotKey}:${a.rarity}:${a.level}:${a.mainStatKey}:${a.substats.map((x) => `${x.key}=${x.value}`).join(',')}`
+    return `${a.setKey}:${a.slotKey}:${a.rarity}:${a.level}:${a.mainStatKey}:${a.substats.map((x) => `${x.key}=${x.accurateValue}`).join(',')}`
   }
   const wepSig = (w: ICachedWeapon | undefined) =>
     w ? `${w.id}:${w.key}:${w.level}:${w.ascension}:${w.refinement}` : ''
@@ -521,6 +621,7 @@ export function createTeamSetup({
     weapon?: ICachedWeapon
   ) => {
     const weapons = weaponsIn(s, characterKey, weapon)
+    const playKey = playKeyIn(weapons)
     const key = members
       .map(
         (m) =>
@@ -531,11 +632,11 @@ export function createTeamSetup({
           }`
       )
       .join('|')
-    const id = `${characterKey}>${key}`
+    const id = `${characterKey}>${key}>${playKey}`
     if (problems.has(id)) {
       return problems.get(id)
     }
-    const crossKey = `${problemRunKey}|${characterKey}|${hash53(
+    const crossKey = `${problemRunKey}|${characterKey}|${playKey}|${hash53(
       members
         .map(
           (m) =>
@@ -549,7 +650,7 @@ export function createTeamSetup({
         )
         .join('|')
     )}`
-    if (problemMemo.has(crossKey)) {
+    if (reuseProblems && problemMemo.has(crossKey)) {
       const cached = problemMemo.get(crossKey)
       problemMemo.delete(crossKey)
       problemMemo.set(crossKey, cached)
@@ -558,6 +659,7 @@ export function createTeamSetup({
     }
     const result = problemInRaw(s, characterKey, weapon)
     problems.set(id, result)
+    if (!reuseProblems) return result
     problemMemo.set(crossKey, result)
     if (problemMemo.size > PROBLEM_MEMO_SIZE)
       problemMemo.delete(problemMemo.keys().next().value as string)
@@ -569,42 +671,27 @@ export function createTeamSetup({
     weapon?: ICachedWeapon
   ) => {
     const weapons = weaponsIn(s, characterKey, weapon)
+    const arts = fixedArtsIn(s, characterKey)
+    const formulas = formulasIn(weapons)
+    if (formulas) return formulas.problem(arts, characterKey)
     const nodes = teamRotationNodes(database, teamId, gender, {
       dyn: characterKey,
-      arts: fixedArtsIn(s, characterKey),
-      attacks: heldAttacksIn(s, weapons, characterKey),
+      arts,
+      attacks: heldAttacksIn(arts, weapons, characterKey),
       mainStatAssumptionLevel,
       // the team's energy weapons lower the members' Energy Recharge requirements
-      statFilters: teamStatFilters(statFilters, weapons, teamOpt),
+      statFilters: requirementsFor(weapons).filters,
       weapons,
       onField: teamOpt.onField,
       bonusStats,
+      ownBonusStats,
     })
     if (!nodes) return undefined
-    const scale = timeScaleOf(weapons)
-    const damage = nodes.terms.length
-      ? sum(...nodes.terms.map((t) => t.node))
-      : constant(0)
-    const [objective] = optimize(
-      [scale === 1 ? damage : prod(scale, damage)],
-      {},
-      shouldFold
-    )
-    // constraints that do not depend on this member are what they are: nothing to optimize
-    const constraints = nodes.constraints
-      .filter(({ value }) => value.operation !== 'const')
-      .map(({ value, min, path }) => ({ value, min, path }))
-    const unmetOthers = new Set(
+    return memberProblem(
+      characterKey,
+      damageNode(nodes, timeScaleOf(weapons)),
       nodes.constraints
-        .filter(
-          (c) =>
-            c.characterKey !== characterKey &&
-            c.value.operation === 'const' &&
-            !(constValue(c.value) >= c.min)
-        )
-        .map((c) => c.characterKey)
     )
-    return { objective, constraints, unmetOthers }
   }
   /** A member's build in `s`: its value (the team's damage) and whether it meets its constraints */
   const currentIn = (
@@ -650,22 +737,36 @@ export function createTeamSetup({
     artsIn,
     before,
     bonusStats,
+    ownBonusStats,
     breaksSetRules,
     currentIn,
     evaluateIn,
     fixedArtsIn,
+    formulasIn,
+    formulasPlayed,
     keepsSetRules,
     mainStatAssumptionLevel,
     members,
+    minimumsWith,
     optConfigs,
     order,
+    playedIn,
+    playedWith,
+    playKeyIn,
     problemIn,
+    requirementsFor,
+    setsIn,
+    settledIn,
     shownIn,
     solve,
     start,
     statFilters,
     state,
+    samplesIn,
+    statsRead,
     teamLocations,
+    timeIn,
+    useContext,
     weaponsIn,
     worn,
   }

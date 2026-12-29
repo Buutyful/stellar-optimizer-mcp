@@ -1,4 +1,8 @@
-import { allElementWithPhyKeys } from '@genshin-optimizer/gi/consts'
+import {
+  allCharacterKeys,
+  allElementWithPhyKeys,
+  type CharacterKey,
+} from '@genshin-optimizer/gi/consts'
 import type { EleEnemyResKey } from '@genshin-optimizer/gi/keymap'
 
 /** An enemy's stats over the defaults: its level, DEF reduction and ignore, RES per element */
@@ -9,6 +13,10 @@ export type EnemyOverride = Partial<
   >
 >
 
+/** The shield up as a boss's big attack lands: some bosses take more from a Geo or Electro one */
+export const blastShieldKeys = ['geoElectro', 'other', 'none'] as const
+export type BlastShield = (typeof blastShieldKeys)[number]
+
 /**
  * How the team plays a boss's mechanics where its fight cannot tell: seconds to break the Radiant
  * Moongecko's Moonstone Anchor ward (1–60: past its 35 s, not in time), and to be healed to full
@@ -17,8 +25,16 @@ export type EnemyOverride = Partial<
 export interface TeamFightSettings {
   wardSeconds?: number
   healSeconds?: number
+  /** Whether what a boss summons is defeated in time (absent: as the rotation has it) */
+  summonDefeated?: boolean
+  /** Absent: the rotation's own */
+  blastShield?: BlastShield
+  /** How many of its attacks land each time a boss heals from them (0–20; absent: assumed) */
+  hitsTaken?: number
   /** Absent: Stygian fights start empty, custom enemies start full. */
   fullEnergy?: boolean
+  /** Members' HP at the start, in % of Max HP (kqmsim's start_hp%); absent: full */
+  startHp?: Partial<Record<CharacterKey, number>>
 }
 /**
  * The elements an enemy can carry as its own, as a Hydro Slime does Hydro (the game's ElementState
@@ -39,13 +55,37 @@ export const isInnateAura = (value: unknown): value is InnateAura =>
 export const MAX_ENEMY_HP = 1e12
 const MAX_WARD_SECONDS = 60
 const MAX_HEAL_SECONDS = 40
+const MAX_HITS_TAKEN = 20
 /** `TeamFightSettings` kept to their ranges (to 0.1 s); none left: undefined */
 export function validateFightSettings(
   value: unknown
 ): TeamFightSettings | undefined {
   if (!value || typeof value !== 'object') return undefined
-  const { wardSeconds, healSeconds, fullEnergy } = value as TeamFightSettings
+  const {
+    wardSeconds,
+    healSeconds,
+    summonDefeated,
+    blastShield,
+    hitsTaken,
+    fullEnergy,
+    startHp,
+  } = value as TeamFightSettings
   const tenth = (v: number) => Math.round(v * 10) / 10
+  const hp =
+    startHp && typeof startHp === 'object'
+      ? Object.fromEntries(
+          Object.entries(startHp)
+            .filter(
+              ([key, v]) =>
+                allCharacterKeys.includes(key as CharacterKey) &&
+                typeof v === 'number' &&
+                Number.isFinite(v) &&
+                v >= 1 &&
+                v < 100
+            )
+            .map(([key, v]) => [key, tenth(v as number)])
+        )
+      : {}
   const out: TeamFightSettings = {
     ...(typeof wardSeconds === 'number' &&
     Number.isFinite(wardSeconds) &&
@@ -59,7 +99,18 @@ export function validateFightSettings(
       (healSeconds >= 0 && healSeconds <= MAX_HEAL_SECONDS))
       ? { healSeconds: healSeconds === -1 ? -1 : tenth(healSeconds) }
       : {}),
+    ...(typeof summonDefeated === 'boolean' ? { summonDefeated } : {}),
+    ...(blastShieldKeys.includes(blastShield as BlastShield)
+      ? { blastShield }
+      : {}),
+    ...(typeof hitsTaken === 'number' &&
+    Number.isFinite(hitsTaken) &&
+    hitsTaken >= 0 &&
+    hitsTaken <= MAX_HITS_TAKEN
+      ? { hitsTaken: Math.round(hitsTaken) }
+      : {}),
     ...(typeof fullEnergy === 'boolean' ? { fullEnergy } : {}),
+    ...(Object.keys(hp).length ? { startHp: hp } : {}),
   }
   return Object.keys(out).length ? out : undefined
 }

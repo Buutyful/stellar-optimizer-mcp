@@ -1,21 +1,28 @@
 import type { RotationEnergy } from '@genshin-optimizer/engine/energy'
-import type { KqmPlayed } from '@genshin-optimizer/engine/team'
+import type {
+  CharacterOverride,
+  KqmPlayed,
+} from '@genshin-optimizer/engine/team'
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 
 export type InventoryPlayed = KqmPlayed & { energy?: RotationEnergy }
 type Cons = Partial<Record<CharacterKey, number>>
 
+/** The members at these constellations */
+export const charactersAt = (cons: Cons) =>
+  Object.fromEntries(
+    Object.entries(cons).map(([ck, constellation]) => [ck, { constellation }])
+  ) as Partial<Record<CharacterKey, CharacterOverride>>
+
 const PLAY_CACHE_MAX = 128
-/** Plays by what they share (team, rotation, gear) and the constellations played */
-const plays = new Map<
+/**
+ * Plays by what they share (team, rotation, gear) and the constellations played: for one database
+ * snapshot, as the gear in the key is known by its ids
+ */
+export type InventoryPlays = Map<
   string,
   { played: InventoryPlayed | undefined; same: string }
->()
-
-/** Drop the cached plays (a worker's database snapshot changed) */
-export function clearInventoryPlays() {
-  plays.clear()
-}
+>
 
 /** What two plays must share to be the same rotation: its attacks, its time and its Energy */
 const sameKey = (played: InventoryPlayed | undefined) =>
@@ -30,6 +37,7 @@ const sameKey = (played: InventoryPlayed | undefined) =>
     : ''
 
 function cachedPlay(
+  plays: InventoryPlays,
   scope: string,
   cons: Cons,
   play: (cons: Cons) => InventoryPlayed | undefined
@@ -53,7 +61,8 @@ function cachedPlay(
 export function inventoryPlay(
   scope: string,
   cons: Cons,
-  play: (cons: Cons) => InventoryPlayed | undefined
+  play: (cons: Cons) => InventoryPlayed | undefined,
+  plays: InventoryPlays
 ): {
   /** The constellations that change the rotation, which `played` played */
   changing: Cons
@@ -62,16 +71,16 @@ export function inventoryPlay(
   /** The rotation with no constellation raised */
   base: InventoryPlayed | undefined
 } {
-  const base = cachedPlay(scope, {}, play)
+  const base = cachedPlay(plays, scope, {}, play)
   if (!base.played) {
-    const all = cachedPlay(scope, cons, play)
+    const all = cachedPlay(plays, scope, cons, play)
     return { changing: cons, played: all.played, base: undefined }
   }
   const alone = (Object.entries(cons) as [CharacterKey, number][])
     .map(([key, level]) => ({
       key,
       level,
-      ...cachedPlay(scope, { [key]: level }, play),
+      ...cachedPlay(plays, scope, { [key]: level }, play),
     }))
     .filter(({ same }) => same !== base.same)
   const changing = Object.fromEntries(
@@ -87,26 +96,26 @@ export function inventoryPlay(
       .map(({ key, level }) => [key, level])
   ) as Cons
   const anchor = Object.keys(moving).length
-    ? cachedPlay(scope, moving, play).played
+    ? cachedPlay(plays, scope, moving, play).played
     : base.played
   if (!anchor)
     return {
       changing,
-      played: cachedPlay(scope, changing, play).played,
+      played: cachedPlay(plays, scope, changing, play).played,
       base: base.played,
     }
   const buffs = alone.filter(({ key }) => !(key in moving))
   const played = !buffs.length
     ? anchor
     : buffs.length === 1
-      ? cachedPlay(scope, changing, play).played
+      ? cachedPlay(plays, scope, changing, play).played
       : (overlay(
           anchor,
           buffs.map(
             ({ key, level }) =>
-              cachedPlay(scope, { ...moving, [key]: level }, play).played
+              cachedPlay(plays, scope, { ...moving, [key]: level }, play).played
           )
-        ) ?? cachedPlay(scope, changing, play).played)
+        ) ?? cachedPlay(plays, scope, changing, play).played)
   return { changing, played, base: base.played }
 }
 

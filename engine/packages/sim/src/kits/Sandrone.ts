@@ -2,10 +2,12 @@ import type { RotationAction } from '../parse'
 import type { ActionResult, SimContext } from '../types'
 import { defineKit } from '../types'
 import {
+  inRadiance,
   KQMSIM,
   type NormalHit,
   normalString,
   particleMarker,
+  rotationBuffsOf,
   templateJump,
 } from './common'
 
@@ -180,6 +182,8 @@ function radianceHit(
         : `${base}Dmg`
   ctx.hit(0, {
     path: [group, node],
+    blunt: true,
+    poiseDamage: group === 'burst' ? (radiance ? 100 : 70) : radiance ? 45 : 30,
     tag:
       radiance === 'conduct'
         ? 'directStellarConduct'
@@ -232,7 +236,7 @@ function playAction(
   settleDecode(s, ctx.now)
   const swappedIn = !s.onField
   // Idle: her last action's animation has ended (after a wait, or played out to its end)
-  const idle = ctx.characterFrame('Sandrone') > s.animationEnd
+  const idle = ctx.characterFrame('Sandrone') - ctx.late > s.animationEnd
   s.onField = true
   const id = ++s.action
   switch (action.kind) {
@@ -263,8 +267,7 @@ function playAction(
           swappedIn ||
           idle ||
           !previous ||
-          previous.kind === 'dash' ||
-          previous.kind === 'jump'
+          ['wait', 'dash', 'jump'].includes(previous.kind)
             ? 25
             : 0
         const first = odWindup + 18
@@ -312,15 +315,15 @@ function playAction(
             ? `Sandrone: a charge fires ${maxBeams(c >= 1)} beams at most${c >= 1 ? '' : ' before C1'} ("${action.text}" fired ${channel.beams.length}).`
             : `Sandrone: "${action.text}" fired ${channel.beams.length} of ${action.beams} beams: Fagio's Decoding Power was too high for more.`
         )
-      // Windup 25f from idle (the start, a dash, a jump or a swap); otherwise in the endlag
+      // Windup 25f from idle (the start, a walk, a dash, a jump or a swap); otherwise in the endlag
       const windup =
         swappedIn ||
         idle ||
         !previous ||
-        previous.kind === 'dash' ||
-        previous.kind === 'jump'
+        ['wait', 'dash', 'jump'].includes(previous.kind)
           ? 25
           : 0
+      ctx.frameTrace?.windups.push({ at: 0, frames: windup })
       const t0 = windup + 18 // the first tick
       s.decode = channel.decode
       s.nextDecay = ctx.now + t0 + channel.exit + 30
@@ -425,7 +428,7 @@ function playAction(
           tag: 'skill',
           element: 'cryo',
           applies: true,
-          icd: 'none',
+          icd: 'skill',
           label: 'Prism Shot',
         })
         c2.at(10, (c3) => {
@@ -449,7 +452,7 @@ function playAction(
             element: 'cryo',
             applies: !radiance,
             durability: radiance ? 0 : 25,
-            icd: 'none',
+            icd: radiance ? 'none' : 'skill',
             label: radiance
               ? `Prism Shot (Stellar-${radiance === 'conduct' ? 'Conduct' : 'Swirl'})`
               : 'Prism Shot (2nd)',
@@ -522,6 +525,7 @@ function playAction(
           dash: 103,
           jump: 103,
           swap: 102,
+          walk: 105,
         },
       }
     }
@@ -544,6 +548,7 @@ export const kit = defineKit({
   characterKey: 'Sandrone',
   element: 'cryo',
   source: `${KQMSIM}/sandrone`,
+  simOnlyBuffs: rotationBuffsOf('Sandrone', { c1Decoding: 1, c2Stacks: 2 }),
   init: (): SandroneState => ({
     onField: false,
     particleReady: -1,
@@ -557,6 +562,9 @@ export const kit = defineKit({
     decreased: 0,
     c4Ready: -1,
   }),
+  chargeLetGo: () => true,
+  staminaCost: (_ctx, _s: SandroneState, action) =>
+    action.kind === 'charged' ? 0 : undefined,
   act(ctx, s: SandroneState, action, previous) {
     const result = playAction(ctx, s, action, previous)
     // gcsim's AnimationLength (her longest cancel), on her clock (hitlag lengthens it): a charge
@@ -575,6 +583,14 @@ export const kit = defineKit({
     settleDecode(s, ctx.now)
     s.onField = false
     s.action++
+  },
+  onBeforeHit(ctx, _s: SandroneState, hit) {
+    inRadiance(
+      hit,
+      'Sandrone',
+      'a0StellarRadianceSc',
+      ctx.radiance === 'conduct' ? 'on' : ctx.radiance === 'swirl' ? 'ss' : ''
+    )
   },
   // C4: her Stellar-Conduct / Stellar Swirl DMG calls a coordinated Prismatic Resonance Cannon
   // (15 frames later, once per 4 s on her clock), counted as that Stellar Glimmer DMG

@@ -32,6 +32,7 @@ import type { Data, Info, NodeData, NumNode, ReadNode, StrNode } from './type'
 import {
   constant,
   equal,
+  equalStr,
   frac,
   infoMut,
   lookup,
@@ -138,6 +139,12 @@ const inputBase = {
   flags: {
     isHexerei: read(),
     isMoonsign: read(),
+    /** Enlightenment quest done (7.4 Liyue kits); Radiant Yang / Profound Yin (both for some) */
+    isEnlightened: read(),
+    isRadiantYang: read(),
+    isProfoundYin: read(),
+    /** this member's Grand Accord switch (any member's switch gives the party Grand Accord) */
+    grandAccord: read(),
     radiance: stringRead('small'),
   },
 
@@ -145,6 +152,8 @@ const inputBase = {
     overridableSelf: stringRead('small'),
     nonOverridableSelf: stringRead('small'),
     team: stringRead('small'),
+    /** The party's Pyro one again: it melts away the Cryo that `team` reads first */
+    teamPyro: stringRead('small'),
   },
 
   base: objKeyMap(['atk', 'hp', 'def'], (key) => read('add', info(key))),
@@ -211,6 +220,8 @@ const inputBase = {
     ]),
     defRed: read(undefined),
     defIgn: read(undefined),
+    /** Opponents' DMG taken multiplier (every hit and reaction) */
+    dmgTakenMulti: read(undefined, info('enemyDmgTaken_multi_')),
   },
 
   hit: {
@@ -240,16 +251,26 @@ const inputBase = {
     maxEleMas: read('max'),
     moonsign: read('add'),
     hexerei: read('add'),
+    enlightened: read('add'),
+    radiantYang: read('add'),
+    profoundYin: read('add'),
+    grandAccord: read('add'),
   },
 }
 const input = setReadNodeKeys(deepNodeClone(inputBase))
 const { base, customBonus, premod, total, art, hit, enemy } = input
-/** The hit's reaction: a simulated one (rotations) wins over the configured one */
+/**
+ * The hit's reaction: an attack's (a rotation's, `none` when it played none) wins over the
+ * configured one, which only data without an attack reads (a character's page)
+ */
 const effectiveReaction = lookup(
   hit.simReaction,
-  objKeyMap(['vaporize', 'melt', 'spread', 'aggravate'] as const, (r) =>
-    constant(r)
-  ),
+  {
+    ...objKeyMap(['vaporize', 'melt', 'spread', 'aggravate'] as const, (r) =>
+      constant(r)
+    ),
+    none,
+  },
   hit.reaction
 )
 
@@ -463,6 +484,7 @@ const common: Data = {
         objKeyMap(allElements, (ele) => enemy[`${ele}_resMulti_` as const]),
         Number.NaN
       ),
+      enemy.dmgTakenMulti,
       hit.ampMulti
     ),
     ampMulti: lookup(
@@ -527,6 +549,7 @@ const common: Data = {
       res(total[`${ele}_enemyRes_`]),
     ]),
     defIgn: total.enemyDefIgn_,
+    dmgTakenMulti: sum(one, total.enemyDmgTaken_),
   },
 }
 
@@ -547,8 +570,19 @@ const tally = {
  */
 const uiInput = input
 
+/**
+ * Infusions that can be overridden are elements on the weapon, and react there (KQM's library,
+ * Weapon Infusion, and its Candace guide): Pyro melts Cryo away, Hydro overtakes Pyro, Cryo freezes
+ * a Hydro weapon, which then deals Cryo DMG, and the party's overtake the character's own.
+ */
 export const infusionNode = stringPrio(
   input.infusion.nonOverridableSelf,
+  equalStr(input.infusion.team, 'cryo', input.infusion.teamPyro),
+  equalStr(
+    input.infusion.team,
+    'hydro',
+    equalStr(input.infusion.overridableSelf, 'cryo', 'cryo')
+  ),
   unequalStr(input.infusion.team, none, input.infusion.team),
   input.infusion.overridableSelf
 )

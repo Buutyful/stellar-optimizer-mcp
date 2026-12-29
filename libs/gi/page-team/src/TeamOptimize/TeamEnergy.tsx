@@ -3,15 +3,16 @@ import {
   useDataManagerValues,
 } from '@genshin-optimizer/common/database-ui'
 import { InfoTooltipInline } from '@genshin-optimizer/common/ui'
-import type { RotationEnergy } from '@genshin-optimizer/engine/energy'
 import {
   automaticEnergyCalculator,
   isCalcEnergyWeapon,
   isFavonius,
   syncEnergyCalculator,
   withRotationEnergy,
+  withRotationInputs,
 } from '@genshin-optimizer/engine/energy'
 import { startsWithoutEnergy } from '@genshin-optimizer/engine/fight'
+import { previewFavoniusCrit } from '@genshin-optimizer/engine/optimizers/team'
 import type { TeamOptMember } from '@genshin-optimizer/engine/team'
 import {
   canWield,
@@ -19,9 +20,8 @@ import {
   teamCalculatorEnergy,
   teamCalculatorTargets,
   teamEnergyAuto,
-  teamFavoniusCrit,
-  teamOptBonusStats,
   teamOptCurrentWeapons,
+  teamOptExtraBuffs,
   teamOptWeaponCandidates,
 } from '@genshin-optimizer/engine/team'
 import type { CharacterKey, WeaponKey } from '@genshin-optimizer/gi/consts'
@@ -32,32 +32,37 @@ import type {
   TeamOptEnergyCalculator,
 } from '@genshin-optimizer/gi/db'
 import { useDatabase, useDBMeta, useTeam } from '@genshin-optimizer/gi/db-ui'
+import { useSimText } from '@genshin-optimizer/gi/i18n'
 import { giCtaSx } from '@genshin-optimizer/gi/theme'
 import CloseIcon from '@mui/icons-material/Close'
 import { Box, Button, Drawer, IconButton, Typography } from '@mui/material'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  startTransition,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { useTranslation } from 'react-i18next'
+import type { WorkedEnergy } from './automaticEnergy'
+import { energyPlayed, energyPlayKey, playEnergy } from './automaticEnergy'
 import { handSetCadences } from './draftEnergy'
 import type { EnergyGear } from './energyEstimate'
 import { energyEstimate } from './energyEstimate'
 import type { EnergyFight } from './KqmEnergyCalculator'
 import { calculatorDrawerZ, KqmEnergyCalculator } from './KqmEnergyCalculator'
+import { useMemberNames, useSimTeam } from './rotationReplay'
 import {
-  teamRotationEnergyAsync,
-  useMemberNames,
-  useSimTeam,
-} from './rotationReplay'
-import { useAppliedRotation, useRotationSettings } from './rotationStore'
+  playedRotationKey,
+  useAppliedRotation,
+  useRotationSettings,
+} from './rotationStore'
 import { settingsJson } from './settingsJson'
 import { focusSx, hairline, quickSx, tokens, type } from './ui'
-import type { TeamOptUpdate } from './useTeamOpt'
+import type { SetTeamOpt } from './useTeamOpt'
 
 const ER_PATH = JSON.stringify(['basic', 'enerRech_'])
-/** The last play of each team's written rotation for its ER inputs (by its play key) */
-const playedEnergy = new WeakMap<
-  ReturnType<typeof useDatabase>,
-  Map<string, { for: string; energy?: RotationEnergy; rotationTime?: number }>
->()
 
 /** How a ticked energy weapon changes a member's Min ER (shown under Min ER in RunDialog) */
 export interface MemberErHint {
@@ -104,7 +109,7 @@ function useTeamEnergyAuto(
   teamId: string,
   members: TeamOptMember[],
   teamOpt: TeamOpt,
-  setTeamOpt: (update: TeamOptUpdate) => void
+  setTeamOpt: SetTeamOpt
 ) {
   const database = useDatabase()
   const { gender } = useDBMeta()
@@ -116,18 +121,9 @@ function useTeamEnergyAuto(
   const text = useAppliedRotation(teamId)
   const { opener, timing, frameData } = useRotationSettings(teamId)
   const names = useMemberNames(members)
-  const written = text.trim()
-    ? `${text.trim()}|${JSON.stringify([opener, timing, frameData])}`
-    : ''
-  // (the Burst cadences set by hand on their chips, not the saved measured ones: the play measures
-  // the rest from the rotation, `measuredEnergy`)
-  const handSet = handSetCadences(teamOpt.energyCalculator)
-  const playKey = `${written}|${JSON.stringify([own.constellations, own.gear, zeroEnergy, handSet])}`
-  const [worked, setWorked] = useState<{
-    for: string
-    energy?: RotationEnergy
-    rotationTime?: number
-  }>()
+  const written = playedRotationKey(text, opener, timing, frameData)
+  const playKey = energyPlayKey(written, own, useTeam(teamId))
+  const [worked, setWorked] = useState<WorkedEnergy>()
   const latest = useRef({ own, names, members, teamOpt })
   latest.current = { own, names, members, teamOpt }
   useEffect(() => {
@@ -136,14 +132,15 @@ function useTeamEnergyAuto(
       return
     }
     // (played before with the same inputs: that play at once)
-    const seen = playedEnergy.get(database)?.get(teamId)
-    if (seen?.for === playKey) {
-      setWorked(seen)
+    const seen = energyPlayed(database, teamId, playKey)
+    if (seen) {
+      startTransition(() => setWorked(seen))
       return
     }
     let cancelled = false
     const id = setTimeout(() => {
-      void teamRotationEnergyAsync(
+      void playEnergy(
+        playKey,
         {
           database,
           teamId,
@@ -154,31 +151,26 @@ function useTeamEnergyAuto(
           fixed: handSetCadences(latest.current.teamOpt.energyCalculator),
         },
         () => cancelled
-      )
-        .catch(() => undefined)
-        .then((result) => {
-          if (cancelled) return
-          const next = {
-            for: playKey,
-            energy: result?.energy,
-            rotationTime: result?.rotationTime,
-          }
-          const byTeam = playedEnergy.get(database) ?? new Map()
-          playedEnergy.set(database, byTeam)
-          byTeam.set(teamId, next)
-          setWorked(next)
-        })
+      ).then((next) => {
+        if (next) startTransition(() => setWorked(next))
+      })
     }, 0)
     return () => {
       cancelled = true
       clearTimeout(id)
     }
   }, [database, teamId, gender, written, playKey])
-  const ready = !!written && worked?.for === playKey && !!worked.energy
+  const played = !written || worked?.for === playKey
+  const ready = !!written && played && !!worked?.energy
+  // (a run reads the saved minimums: not up to date until this rotation's are saved)
   const updating =
-    teamOpt.energySource !== 'manual' && !!written && worked?.for !== playKey
+    teamOpt.energySource !== 'manual' &&
+    (!played || (ready && teamOpt.energyRotation !== written))
   const energy = ready ? worked?.energy : undefined
   const playedTime = ready ? worked?.rotationTime : undefined
+  const sacrificialRotationTime = ready
+    ? worked?.sacrificialRotationTime
+    : undefined
 
   // The Favonius hits' CRIT chances for the members' builds as they are, after the play
   const arts = useDataManagerValues(database.arts)
@@ -198,50 +190,66 @@ function useTeamEnergyAuto(
   const critReady = !!crit && crit.for.every((value, i) => value === critFor[i])
   useEffect(() => {
     if (!timeline) return undefined
+    let cancelled = false
     const id = setTimeout(() => {
       const { members: now, teamOpt: settings } = latest.current
-      setCrit({
-        for: [timeline, gearVersion, critInputs],
-        chances: teamFavoniusCrit(
-          database,
-          teamId,
-          gender,
-          { timeline },
-          {
-            mainStatAssumptionLevel: settings.assumeMaxMain ? 20 : 0,
-            bonusStats: teamOptBonusStats(
-              settings,
-              now.map((m) => m.characterKey)
-            ),
-          }
-        ),
-      })
+      void previewFavoniusCrit(
+        database,
+        teamId,
+        gender,
+        { timeline },
+        {
+          mainStatAssumptionLevel: settings.assumeMaxMain ? 20 : 0,
+          ...teamOptExtraBuffs(
+            settings,
+            now.map((m) => m.characterKey)
+          ),
+        },
+        () => cancelled
+      )
+        .catch(() => undefined)
+        .then((chances) => {
+          if (!cancelled)
+            startTransition(() =>
+              setCrit({ for: [timeline, gearVersion, critInputs], chances })
+            )
+        })
     }, 0)
-    return () => clearTimeout(id)
+    return () => {
+      cancelled = true
+      clearTimeout(id)
+    }
   }, [database, teamId, gender, timeline, gearVersion, critInputs])
   const favoniusCrit = critReady ? crit?.chances : undefined
 
-  // Automatic ER's calculator: from the rotation alone (only the fight's settings kept)
-  const automatic = useMemo(() => {
-    const settings = automaticEnergyCalculator(
+  // Automatic ER's calculator: from the rotation alone (only the fight's settings and what is set
+  // by hand on the page kept)
+  const automaticOf = useCallback(
+    (saved: TeamOptEnergyCalculator | undefined) => {
+      const settings = automaticEnergyCalculator(
+        keys,
+        saved,
+        playedTime || (teamOpt.rotationTime ?? 20),
+        teamOpt.onField ?? keys[0],
+        own.constellations,
+        energy
+      )
+      return favoniusCrit ? { ...settings, favoniusCrit } : settings
+    },
+    [
       keys,
-      teamOpt.energyCalculator,
-      playedTime || (teamOpt.rotationTime ?? 20),
-      teamOpt.onField ?? keys[0],
+      playedTime,
+      teamOpt.rotationTime,
+      teamOpt.onField,
       own.constellations,
-      energy
-    )
-    return favoniusCrit ? { ...settings, favoniusCrit } : settings
-  }, [
-    keys,
-    teamOpt.energyCalculator,
-    playedTime,
-    teamOpt.rotationTime,
-    teamOpt.onField,
-    own.constellations,
-    energy,
-    favoniusCrit,
-  ])
+      energy,
+      favoniusCrit,
+    ]
+  )
+  const automatic = useMemo(
+    () => automaticOf(teamOpt.energyCalculator),
+    [automaticOf, teamOpt.energyCalculator]
+  )
   // Manual ER's calculator: the inputs changed by hand kept, the rotation's filling in the rest
   const calculatorOf = useCallback(
     (saved: TeamOptEnergyCalculator | undefined) => {
@@ -283,7 +291,7 @@ function useTeamEnergyAuto(
     if (source === 'manual') return
     // (not before the rotation's energy is worked out: the typed rotation time would be saved, then
     // the played one, on every visit; nor before its Favonius CRIT chances)
-    if (updating || (timeline && !critReady)) return
+    if (!played || (timeline && !critReady)) return
     const newRotation = ready && teamOpt.energyRotation !== written
     if (source !== 'calculator' && !(ready && !source)) return
     const applied = teamOpt.energyCalculator
@@ -298,17 +306,18 @@ function useTeamEnergyAuto(
     // (written once per change: if the saved settings come back different, the same inputs are
     // not written again, or it would loop)
     const key = `${json}|${ready ? written : ''}`
-    if (key === lastWritten.current) return
+    // A rapid switch back to Auto can yield the previous result after the pin invalidated it.
+    if (key === lastWritten.current && !newRotation) return
     lastWritten.current = key
     setTeamOpt((o) => {
       o.energySource = 'calculator'
       o.energyCalculator = energyCalculator
       if (ready) o.energyRotation = written
-    })
+    }, true)
   }, [
     teamOpt,
     ready,
-    updating,
+    played,
     written,
     automatic,
     setTeamOpt,
@@ -324,7 +333,9 @@ function useTeamEnergyAuto(
     ready,
     updating,
     automatic,
+    automaticOf,
     calculatorOf,
+    sacrificialRotationTime,
   }
 }
 
@@ -338,7 +349,7 @@ export function TeamEnergySync({
   teamId: string
   members: TeamOptMember[]
   teamOpt: TeamOpt
-  setTeamOpt: (update: TeamOptUpdate) => void
+  setTeamOpt: SetTeamOpt
 }) {
   useTeamEnergyAuto(teamId, members, teamOpt, setTeamOpt)
   return null
@@ -354,7 +365,7 @@ export function useTeamEnergy(
   teamId: string,
   members: TeamOptMember[],
   teamOpt: TeamOpt,
-  setTeamOpt: (update: TeamOptUpdate) => void
+  setTeamOpt: SetTeamOpt
 ) {
   const database = useDatabase()
   const inventoryWeapons = useDataManagerValues(database.weapons)
@@ -367,7 +378,9 @@ export function useTeamEnergy(
     ready,
     updating,
     automatic,
+    automaticOf,
     calculatorOf,
+    sacrificialRotationTime,
   } = useTeamEnergyAuto(teamId, members, teamOpt, setTeamOpt)
   // the weapons a member may hold in a run: its own, or (weapons chosen too) those it may wield
   const gear = useMemo<EnergyGear>(() => {
@@ -608,6 +621,18 @@ export function useTeamEnergy(
       o.energyCalculator = structuredClone(automatic)
       o.energyRotation = written
     })
+  /**
+   * Automatic ER: what it keeps set by hand changed (a weapon card's Favonius count given back to
+   * the rotation), its calculator saved at once (the sync saves one calculator once)
+   */
+  const setHandSet = (
+    update: (settings: TeamOptEnergyCalculator) => TeamOptEnergyCalculator
+  ) =>
+    setTeamOpt((o) => {
+      if (!o.energyCalculator) return
+      const next = update(o.energyCalculator)
+      o.energyCalculator = updating ? next : automaticOf(next)
+    })
   /** Automatic ER's fight settings, kept on the team: its calculator follows them */
   const setFight = (fight: EnergyFight) =>
     setTeamOpt((o) => {
@@ -621,6 +646,12 @@ export function useTeamEnergy(
     setTeamOpt((o) => {
       o.energySource = 'manual'
     })
+  // (Automatic ER's targets are its saved calculator's: its length, played without the resets)
+  const savedTime = teamOpt.energyCalculator?.rotationTime
+  const sacrificialTimes =
+    calculated && savedTime !== undefined && sacrificialRotationTime
+      ? { seconds: savedTime, withResets: sacrificialRotationTime }
+      : undefined
   return {
     calculated,
     targets,
@@ -628,6 +659,8 @@ export function useTeamEnergy(
     erHints,
     gear,
     fromRotation: ready,
+    sacrificialRotationTime,
+    sacrificialTimes,
     updating,
     draft,
     updateDraft,
@@ -638,6 +671,7 @@ export function useTeamEnergy(
     toAuto,
     toManual,
     setFight,
+    setHandSet,
   }
 }
 
@@ -652,6 +686,7 @@ export function TeamEnergyDrawer({
   energy: TeamEnergy
 }) {
   const { t } = useTranslation('page_team')
+  const simText = useSimText()
   const { draft, updateDraft } = energy
   // (the panel keeps its content while it slides out)
   const shown = useRef(draft)
@@ -724,12 +759,24 @@ export function TeamEnergyDrawer({
             kqm={undefined}
             gear={energy.gear}
             fromRotation={energy.fromRotation}
+            sacrificialRotationTime={energy.sacrificialRotationTime}
             readOnly={energy.calculated}
             mode={{
               automatic: energy.calculated,
               onChange: (on) => (on ? energy.toAuto() : energy.toManual()),
             }}
             setFight={energy.calculated ? energy.setFight : undefined}
+            onUseRotationInputs={
+              energy.calculated
+                ? () =>
+                    energy.setHandSet((previous) =>
+                      withRotationInputs(
+                        previous,
+                        members.map((m) => m.characterKey)
+                      )
+                    )
+                : undefined
+            }
             settings={settings}
             setSettings={updateDraft}
           />
@@ -755,7 +802,7 @@ export function TeamEnergyDrawer({
             color: 'warning.main',
           }}
         >
-          {energy.draftErrors[0] ?? ''}
+          {simText(energy.draftErrors[0] ?? '')}
         </Typography>
         {energy.calculated ? (
           <Button

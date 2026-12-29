@@ -8,7 +8,9 @@ import {
   allArtifactSetKeys,
   allElementWithPhyKeys,
   allWeaponKeys,
+  nonTravelerCharacterKeys,
 } from '@genshin-optimizer/gi/consts'
+import { Translate } from '@genshin-optimizer/gi/i18n'
 import { elementalData } from '@genshin-optimizer/gi/keymap'
 import { ArtifactSetName, WeaponName } from '@genshin-optimizer/gi/ui'
 import { Box, Tooltip } from '@mui/material'
@@ -20,13 +22,15 @@ import { numSx } from './ui'
 
 /**
  * Where a buff comes from, short: a character's talent ("Elemental Skill", "Elemental Burst",
- * "A1", "A4", "C2"), else its weapon, artifact set or the team's effect (a resonance, the
- * Polestar Field). Its condition ("After hitting an opponent with…") is for its tooltip.
+ * "A1", "A4", "C2", a quest passive by its own name), else its weapon, artifact set or the
+ * team's effect (a resonance, the Polestar Field). Its condition ("After hitting an opponent
+ * with…") is for its tooltip.
  */
 export function talentLabel(
   t: TFunction<'page_team'>,
-  talent: string | undefined
-): string | undefined {
+  talent: string | undefined,
+  owner?: string
+): ReactNode {
   if (!talent) return undefined
   const cons = /^constellation(\d)$/.exec(talent)
   if (cons) return `C${cons[1]}`
@@ -45,6 +49,10 @@ export function talentLabel(
       return 'A4'
     case 'moonsign':
       return t('teamOpt.buff.moonsign', 'Moonsign')
+    case 'lockedPassive':
+      if ((nonTravelerCharacterKeys as readonly string[]).includes(owner ?? ''))
+        return <Translate ns={`char_${owner}_gen`} key18="lockedPassive.name" />
+      return t('teamOpt.buff.passive', 'Passive')
     default:
       return t('teamOpt.buff.passive', 'Passive')
   }
@@ -110,7 +118,7 @@ export function useBuffSource() {
     name?: ReactNode
     ref?: { owner: string; path: readonly string[] }
   }): ReactNode =>
-    talentLabel(t, buff.talent) ??
+    talentLabel(t, buff.talent, buff.ref?.owner) ??
     (buff.ref && itemLabel(buff.ref)) ??
     buff.title ??
     buff.label ??
@@ -145,6 +153,20 @@ function signedValue(value: ReactNode): ReactNode {
   return value
 }
 
+/** The stat a buff raises, by its short name in its element's or reaction's colour */
+export function EffectName({
+  effect,
+}: {
+  effect: Pick<BuffEffect, 'name' | 'variant' | 'stat'>
+}) {
+  const { i18n } = useTranslation('page_team')
+  return (
+    <ColorText color={effect.variant}>
+      {shortStatName(effect.stat, i18n.language ?? 'en') ?? effect.name}
+    </ColorText>
+  )
+}
+
 /** What a buff gives, value first: "+400 ATK", "−30% Electro RES" (else a line of what it does) */
 export function EffectText({
   effect,
@@ -156,7 +178,7 @@ export function EffectText({
   /** A stat the hit does not use (its row's other effects do): faint, and says so */
   unused?: boolean
 }) {
-  const { t, i18n } = useTranslation('page_team')
+  const { t } = useTranslation('page_team')
   if (unused)
     return (
       <Tooltip
@@ -165,6 +187,23 @@ export function EffectText({
       >
         <Box component="span" sx={{ opacity: 0.4, display: 'inline-flex' }}>
           <EffectText effect={effect} dim={dim} />
+        </Box>
+      </Tooltip>
+    )
+  if (effect.struck)
+    return (
+      <Tooltip
+        arrow
+        title={t(
+          'buffs.notStacked',
+          'Not counted: a teammate gives the same, and it doesn’t stack'
+        )}
+      >
+        <Box
+          component="s"
+          sx={{ opacity: 0.55, display: 'inline-flex', cursor: 'help' }}
+        >
+          <EffectText effect={{ ...effect, struck: false }} dim={dim} />
         </Box>
       </Tooltip>
     )
@@ -205,9 +244,7 @@ export function EffectText({
           color: 'text.secondary',
         }}
       >
-        <ColorText color={effect.variant}>
-          {shortStatName(effect.stat, i18n.language ?? 'en') ?? effect.name}
-        </ColorText>
+        <EffectName effect={effect} />
       </Box>
     </Box>
   )

@@ -3,7 +3,9 @@ import { energyCalcData } from '../energyCalcData'
 import type { RotationAction } from '../parse'
 import type { NormalStateStart, SimContext } from '../types'
 import { GLEAM_STATE } from './constants'
+import { dashForShard } from './crystallizeShards'
 import type { GearState } from './gearState'
+import { nighttimeLook, nighttimeShard } from './nighttimeWhispers'
 
 /** Before a member acts */
 export function beforeActionEffects(
@@ -13,7 +15,8 @@ export function beforeActionEffects(
   action: RotationAction
 ) {
   g.weapons.onAction(ctx, actor, action)
-  if (action.kind === 'dash' && actor === g.live.active) g.takeOne(ctx, actor)
+  if (g.autoShards && action.kind === 'dash' && actor === g.live.active)
+    dashForShard(g, ctx, actor)
 }
 
 /** A member acts */
@@ -24,7 +27,7 @@ export function actionEffects(
   action: RotationAction,
   normalStarts?: readonly NormalStateStart[]
 ) {
-  if (actor === g.live.active) g.pickUp(ctx)
+  if (g.autoShards && actor === g.live.active) nighttimeShard(g, actor, ctx.now)
   // Clash of Kings (gcsim): the wielder's Skill on the field grants Laws of the Board (ATK, EM)
   // for 6 s (hitlag-extended), once per 12 s on its own clock
   if (
@@ -64,27 +67,32 @@ export function actionEffects(
       c.state(actor, ['HereticsMoltenBlade', 'passive'], '')
     })
   }
-  // a Starspark per Skill, Burst and Normal Attack performed (each Normal of a string)
-  if (action.kind === 'normal' && normalStarts?.length)
-    for (const start of normalStarts)
-      if (start.offset > 0)
-        ctx.at(start.offset, (c) => g.gainSpark(actor, c.now))
-      else g.gainSpark(actor, ctx.now)
-  else if (
+  // a Starspark per Skill, Burst and Normal Attack performed (each press of a string)
+  if (
     action.kind === 'skill' ||
     action.kind === 'burst' ||
     action.kind === 'normal'
-  )
+  ) {
     g.gainSpark(actor, ctx.now)
-  if (action.kind === 'burst' && g.gear[actor]?.weapon === 'PrototypeAmber') {
-    const refinement = Math.max(1, Math.min(5, g.gear[actor]?.refinement ?? 1))
-    const fraction = (3.5 + 0.5 * refinement) / 100
+    for (const { offset } of normalStarts ?? [])
+      if (offset > 0) {
+        ctx.queueFrom(offset)
+        ctx.at(offset, (c) => g.gainSpark(actor, c.now))
+      }
+    ctx.queueFrom(0)
+  }
+  if (action.kind === 'burst' && g.gear.wears(actor, 'PrototypeAmber')) {
+    const fraction =
+      (3.5 + 0.5 * g.gear.refinement(actor, 'PrototypeAmber')) / 100
     for (const recipient of g.members)
       for (const delay of [120, 240, 360])
         ctx.atCharacter(recipient, delay, (at) =>
           at.healPercent(actor, fraction, [recipient])
         )
   }
+  // Traveling Doctor: using a Burst heals the wearer 20% of its Max HP
+  if (action.kind === 'burst' && g.wears(actor, 'TravelingDoctor'))
+    ctx.healPercent(actor, 0.2, [actor])
   if (!g.live.initialized) {
     g.live.initialized = true
     for (const member of g.members) {
@@ -141,9 +149,11 @@ export function actionEffects(
   // last skill
   if (action.kind === 'skill' && g.opens(actor, 'CrimsonWitchOfFlames'))
     g.stack(actor, ['CrimsonWitchOfFlames', 'stack'], ctx.now, 600, 3)
-  // Shimenawa's Reminiscence (gcsim): the wearer's Skill on the field (with 15 Energy to
-  // spend: not modelled, assumed) gives Normal, Charged and Plunging DMG +50% for 10 s; not
-  // again while it lasts
+  // Shimenawa's Reminiscence (kqmsim reminiscence.go): the wearer's Skill on the field (with 15
+  // Energy to spend: assumed, as the sim keeps no Energy) gives Normal, Charged and Plunging DMG
+  // +50% for 10 s, not again while it lasts, and drains the 15 Energy 10 frames later: marked for
+  // the ER calculator, which takes it from a build wearing the 4 pieces (worn or a candidate alike,
+  // so a team's energy inputs don't move with its gear)
   if (
     action.kind === 'skill' &&
     g.opens(actor, 'ShimenawasReminiscence') &&
@@ -151,8 +161,16 @@ export function actionEffects(
     // (15 Energy to spend: none for a member whose Burst costs none, Skirk's, Mavuika's)
     energyCalcData[actor]?.burstCost !== 0 &&
     g.ready(`shimenawa.${actor}`, ctx.now, 600)
-  )
+  ) {
     ctx.buff(actor, ['ShimenawasReminiscence', 'usedEnergy'], 'used', 0, 600)
+    ctx.hit(10, {
+      characterKey: actor,
+      path: ['_marker', 'setDrain', 'ShimenawasReminiscence'],
+      tag: 'other',
+      element: 'physical',
+      label: "Shimenawa's Reminiscence (15 Energy)",
+    })
+  }
   // Martial Artist (gcsim): Normal and Charged Attack DMG +25% for 8 s after the Skill
   if (action.kind === 'skill' && g.opens(actor, 'MartialArtist'))
     ctx.buff(actor, ['MartialArtist', 'state'], 'on', 0, 480)
@@ -162,16 +180,5 @@ export function actionEffects(
     g.opens(actor, 'MaidenBeloved')
   )
     ctx.buff(actor, ['MaidenBeloved', 'state'], 'on', 0, 600)
-  // Nighttime Whispers in the Echoing Woods: Geo DMG +20% for 10 s after the skill
-  if (
-    action.kind === 'skill' &&
-    g.opens(actor, 'NighttimeWhispersInTheEchoingWoods')
-  )
-    ctx.buff(
-      actor,
-      ['NighttimeWhispersInTheEchoingWoods', 'afterSkill'],
-      'on',
-      0,
-      600
-    )
+  if (action.kind === 'skill') nighttimeLook(g, ctx, actor, true)
 }

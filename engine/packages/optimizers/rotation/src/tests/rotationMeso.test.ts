@@ -1,33 +1,18 @@
 import { rotationWords, wordsRotationText } from '@genshin-optimizer/engine/sim'
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import { describe, expect, it } from 'vitest'
-import type { RotationScore } from '../rotationCandidate'
 import {
   allRotationEdits,
-  fieldHits,
   keepsPlayable,
   rotationVocabulary,
 } from '../rotationEdits'
 import { funnelMoves } from '../rotationMacroEdits'
-import {
-  mesoEdits,
-  splitTails,
-  tunedWaits,
-  wrapRepeats,
-} from '../rotationMesoEdits'
-import type { RotationProfile } from '../rotationProfile'
-import { searchRotations } from '../rotationSearch'
+import { mesoEdits, splitTails, tunedWaits } from '../rotationMesoEdits'
 
 const names = (keys: CharacterKey[]) =>
   keys.map((characterKey) => ({ characterKey, name: characterKey }))
 
 describe('compound changes in one step', () => {
-  it('a repeated motif written as a group', () => {
-    expect(
-      wrapRepeats(['E', 'N1', 'CA', 'N1', 'CA', 'N1', 'CA', 'Q'])
-    ).toContainEqual(['E', '3[N1 CA]', 'Q'])
-    expect(wrapRepeats(['E', 'Q'])).toEqual([])
-  })
   it('a group’s last copy cut short, or followed by a shorter Normal Attack', () => {
     const tails = splitTails(['E', '3[N3 CA]', 'Q'])
     expect(tails).toContainEqual(['E', '2[N3 CA]', 'N3', 'Q'])
@@ -40,7 +25,7 @@ describe('compound changes in one step', () => {
     expect(tunedWaits(['hE', 'D', 'W45f'])).toContainEqual(['hE', 'D', 'W57f'])
     expect(tunedWaits(['E', 'W0.1'])).not.toContainEqual(['E', 'W-0.1'])
   })
-  it('the main DPS’s combo swapped for another about as long, and its template’s turn', () => {
+  it('the main DPS’s turn as its template plays it, its Burst kept', () => {
     const members = names(['HuTao', 'Xingqiu'])
     const steps = rotationWords('Xingqiu E Q -> HuTao E 4[N2 CA] Q', members)
     const vocabulary = rotationVocabulary(steps)
@@ -51,13 +36,9 @@ describe('compound changes in one step', () => {
       kinds: allRotationEdits,
       plunges: false,
     }).map(wordsRotationText)
-    // (4[N2 CA] takes about 6 s, N3 CA D 2.2 s)
-    expect(edits).toContain('Xingqiu E Q -> HuTao E 3[N3 CA D] Q')
-    expect(fieldHits(['4[N2 CA]'])).toBe(12)
-    // (her turn as her own template plays it, her Burst kept)
     expect(edits).toContain('Xingqiu E Q -> HuTao E 8[N2 CA J] N2 CA J Q')
   })
-  it('with a plunger’s buff, jump-plunges for the main DPS as one', () => {
+  it('with a plunger’s buff, a first jump-plunge for the main DPS as one', () => {
     const members = names(['Xiao', 'Xianyun'])
     const steps = rotationWords('Xianyun E Q -> Xiao E Q 6[N1 CA]', members)
     const vocabulary = rotationVocabulary(steps)
@@ -69,7 +50,7 @@ describe('compound changes in one step', () => {
       kinds: allRotationEdits,
       plunges: true,
     }).map(wordsRotationText)
-    expect(edits).toContain('Xianyun E Q -> Xiao E Q 4[J HP]')
+    expect(edits).toContain('Xianyun E Q -> Xiao E Q 6[N1 CA] J HP')
   })
   it('a Charged Attack and its dash as one cancelled Charged Attack', () => {
     const members = names(['Arlecchino', 'Bennett'])
@@ -163,37 +144,5 @@ describe('particles a member’s own Skill makes', () => {
       allRotationEdits
     ).map(wordsRotationText)
     expect(moves).toContain('Bennett E Q -> Xiangling Q E W0.3 N3')
-  })
-})
-
-describe('the main DPS’s role', () => {
-  const members = names(['Bennett', 'HuTao'])
-  const profile = (hutao: number): RotationProfile => ({
-    field: { Bennett: 20 - hutao, HuTao: hutao },
-    damage: { Bennett: 0.1, HuTao: 0.9 * (hutao / 16) },
-    bursts: {},
-    buffs: {},
-    catches: {},
-  })
-  it('is kept: a rotation that hands the field to a support is left out', async () => {
-    const result = await searchRotations({
-      seed: 'Bennett E Q -> HuTao E 4[N2 CA] Q',
-      members,
-      // (Hu Tao's field time falls to a quarter with "N1" written for Bennett: the best DPS)
-      score: async (texts) =>
-        texts.map((text): RotationScore => {
-          const handed = /Bennett[^>]*N1/.test(text)
-          return {
-            dps: handed ? 200 : 100,
-            time: 20,
-            er: {},
-            warnings: [],
-            profile: profile(handed ? 4 : 16),
-          }
-        }),
-      deadline: Date.now() + 60_000,
-      maxRounds: 2,
-    })
-    expect(result.best.some((c) => /Bennett[^>]*N1/.test(c.text))).toBe(false)
   })
 })

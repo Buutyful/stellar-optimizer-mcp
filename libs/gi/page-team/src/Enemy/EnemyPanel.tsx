@@ -1,3 +1,4 @@
+import { Fold } from '@genshin-optimizer/common/ui'
 import type {
   StygianBoss,
   StygianDifficultyKey,
@@ -6,6 +7,7 @@ import type {
 import {
   appliedStygianPreset,
   currentStygianSeason,
+  nextStygianSeason,
   stygianBosses,
   stygianDifficulties,
   stygianEnemy,
@@ -20,14 +22,17 @@ import {
   MAX_ENEMY_HP,
   restoreCustomEnemy,
 } from '@genshin-optimizer/gi/db'
+import { htmlLang } from '@genshin-optimizer/gi/i18n'
 import { ElementIcon } from '@genshin-optimizer/gi/svgicons'
 import { giTokens } from '@genshin-optimizer/gi/theme'
 import {
+  betaFightText,
   StygianResSummary,
   stygianBossName,
   stygianBossTitle,
   stygianPhaseName,
 } from '@genshin-optimizer/gi/ui'
+import { useCounted } from '@genshin-optimizer/gi/usage'
 import CheckRoundedIcon from '@mui/icons-material/CheckRounded'
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined'
 import KeyboardArrowDownRoundedIcon from '@mui/icons-material/KeyboardArrowDownRounded'
@@ -38,7 +43,6 @@ import {
   alpha,
   Box,
   ButtonBase,
-  Collapse,
   InputBase,
   Link,
   Tooltip,
@@ -58,6 +62,7 @@ import {
   tokens,
   type,
 } from '../TeamOptimize/ui'
+import { BossPhases } from './BossPhases'
 import { useEnemyTeam, useSetEnemy } from './enemyScope'
 import { GameText } from './GameText'
 import { formatHp, parseHp } from './hp'
@@ -81,6 +86,7 @@ type Mode = 'custom' | 'stygian'
  */
 export function EnemyPanel({ teamId }: { teamId: string }) {
   const { t } = useTranslation('page_team')
+  useCounted('enemy')
   const team = useEnemyTeam(teamId)
   const applied = team && appliedStygianPreset(team)
   const setEnemy = useSetEnemy(teamId)
@@ -102,7 +108,7 @@ export function EnemyPanel({ teamId }: { teamId: string }) {
           { value: 'custom', label: t('enemy.customMode', 'Custom enemy') },
           {
             value: 'stygian',
-            label: t('enemy.stygian', 'Stygian Onslaught boss'),
+            label: t('enemy.stygianBoss', 'Stygian Onslaught boss'),
           },
         ]}
       />
@@ -511,15 +517,22 @@ function StygianCatalogue({ teamId, team }: { teamId: string; team: Team }) {
   const now = stygianBosses.filter(
     (b) => season?.bosses.includes(b.id) && shown(b)
   )
-  const earlier = stygianBosses.filter(
-    (b) => !season?.bosses.includes(b.id) && shown(b)
+  const nextSeason = nextStygianSeason()
+  const next = stygianBosses.filter(
+    (b) =>
+      nextSeason?.bosses.includes(b.id) &&
+      !season?.bosses.includes(b.id) &&
+      shown(b)
   )
-  const until =
-    season &&
-    new Date(`${season.end}T00:00:00`).toLocaleDateString(i18n.language, {
+  const earlier = stygianBosses.filter(
+    (b) => !season?.bosses.includes(b.id) && !next.includes(b) && shown(b)
+  )
+  const dayOf = (date: string) =>
+    new Date(`${date}T00:00:00`).toLocaleDateString(htmlLang(i18n.language), {
       month: 'short',
       day: 'numeric',
     })
+  const until = season && dayOf(season.end)
   return (
     <Box sx={{ display: 'grid', gap: 2, minWidth: 0 }}>
       {/* the difficulty, and a search */}
@@ -588,8 +601,9 @@ function StygianCatalogue({ teamId, team }: { teamId: string; team: Team }) {
         <InfoOutlinedIcon sx={{ fontSize: 16, flexShrink: 0 }} />
         {t(
           'enemy.mechanicsScope',
-          'Time to defeat: the mechanics of Wavebinder, the Moongecko, the Domovoy Sculptor, the Guardian Blade, the Winged Lion and both Secret Source Automatons are modelled, the Emperor’s horns in part; other bosses are their HP ÷ the team’s DPS.'
+          'Time to defeat: the mechanics of Wavebinder, the Moongecko, the Domovoy Sculptor, the Guardian Blade, the Winged Lion, the Chimeric Shellspinner and both Secret Source Automatons are modelled, the Emperor’s horns in part; other bosses are their HP ÷ the team’s DPS.'
         )}
+        {betaFightText && ` ${betaFightText.scope(t)}`}
       </Typography>
       {/* the boss set: its details */}
       {applied && (
@@ -622,6 +636,22 @@ function StygianCatalogue({ teamId, team }: { teamId: string; team: Team }) {
           large
         />
       )}
+      {next.length > 0 && nextSeason && (
+        <BossSection
+          title={t('enemy.nextSeason', {
+            defaultValue: 'Next season · {{season}}',
+            season: t(`stygian:season.${nextSeason.id}`, ''),
+          })}
+          meta={t('enemy.from', {
+            defaultValue: 'from {{date}}',
+            date: dayOf(nextSeason.start),
+          })}
+          bosses={next}
+          selected={applied?.boss.id}
+          difficulty={difficulty}
+          onPick={apply}
+        />
+      )}
       {earlier.length > 0 && (
         <BossSection
           title={t('enemy.earlier', 'Earlier seasons')}
@@ -631,7 +661,7 @@ function StygianCatalogue({ teamId, team }: { teamId: string; team: Team }) {
           onPick={apply}
         />
       )}
-      {!now.length && !earlier.length && (
+      {!now.length && !next.length && !earlier.length && (
         <Typography sx={type.label}>
           {t('enemy.none', 'No boss by that name.')}
         </Typography>
@@ -648,6 +678,15 @@ function StygianCatalogue({ teamId, team }: { teamId: string; team: Team }) {
           color="inherit"
         >
           stygian.moe
+        </Link>
+        {t('enemy.sourcesAnd', ' and ')}
+        <Link
+          href="https://alioth.wiki/en/gi/stygian"
+          target="_blank"
+          rel="noreferrer"
+          color="inherit"
+        >
+          alioth.wiki
         </Link>
         {t('enemy.sourcesChecked', ', checked against the game data.')}
       </Typography>
@@ -846,7 +885,6 @@ function BossDetail({
 }) {
   const { t } = useTranslation(['page_team', 'stygian'])
   const [open, setOpen] = useState(false)
-  const current = boss.phases.find((p) => p.key === phase) ?? boss.phases[0]
   const tags = t(`stygian:tags.${boss.id}`, {
     returnObjects: true,
     defaultValue: {},
@@ -938,38 +976,7 @@ function BossDetail({
         </Box>
       </Box>
 
-      {/* its RES: the phase picked (the one its HP is mostly taken in, first) */}
-      <Box
-        sx={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          columnGap: 1.5,
-          rowGap: 1,
-        }}
-      >
-        {boss.phases.length > 1 && (
-          <Segmented
-            size="small"
-            value={current.key}
-            onChange={onPhase}
-            aria-label={t('enemy.phase', 'Phase')}
-            options={boss.phases.map((p) => ({
-              value: p.key,
-              label: stygianPhaseName(t, p.key),
-            }))}
-          />
-        )}
-        <Typography
-          component="div"
-          sx={{ fontSize: 13.5, ...numSx, display: 'flex', gap: 1 }}
-        >
-          <Box component="span" sx={{ color: 'text.secondary' }}>
-            {t('enemy.res', 'RES')}
-          </Box>
-          <StygianResSummary res={current.res} />
-        </Typography>
-      </Box>
+      <BossPhases boss={boss} phase={phase} onPhase={onPhase} />
 
       {/* the game's own description: its mechanics, then its lore */}
       {(mechanics.length > 0 || lore) && (
@@ -1002,7 +1009,7 @@ function BossDetail({
               count: mechanics.length,
             })}
           </ButtonBase>
-          <Collapse in={open} timeout={180} unmountOnExit>
+          <Fold in={open} unmountOnExit>
             <Box sx={{ display: 'grid', gap: 1.25, mt: 1, maxWidth: 820 }}>
               {mechanics.map((m) => (
                 <Box key={m.name} sx={{ borderLeft: hairline, pl: 1.5 }}>
@@ -1033,7 +1040,7 @@ function BossDetail({
                 </Typography>
               )}
             </Box>
-          </Collapse>
+          </Fold>
         </Box>
       )}
     </Box>

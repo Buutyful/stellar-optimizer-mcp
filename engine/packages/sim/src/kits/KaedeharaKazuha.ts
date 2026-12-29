@@ -1,13 +1,15 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import type { InputPremodKey } from '@genshin-optimizer/gi/wr-types'
-import type { RotationAction } from '../parse'
 import type { HitElement, SimContext } from '../types'
 import { defineKit } from '../types'
 import {
   GCSIM,
   type NormalHit,
   normalString,
+  renewedBuff,
+  rotationBuffsOf,
   templateJump,
+  warnGroundPlunge,
   withHitlag,
 } from './common'
 
@@ -21,7 +23,8 @@ const kazuhaNormals: NormalHit[] = [
   {
     hitmarks: [13],
     hitlag: [6],
-    toNormal: 21,
+    // (gcsim's count sheet; its kit has 21)
+    toNormal: 16,
     toCharged: 21,
     toAbil: 13,
     frames: 21,
@@ -64,8 +67,6 @@ const kazuhaNodes = [['0'], ['1'], ['2', '3'], ['4'], ['5', '5', '5']]
 interface KazuhaState {
   /** The Skill cooldown's key: Kazuha Slash resets it at C1, so a new key is ready at once */
   skillEpoch: number
-  /** The last action of this member (undefined after it swaps out) */
-  last?: RotationAction
   skillAbsorb?: HitElement
   burstAbsorb?: HitElement
   /** The Burst's DoT snapshot (gcsim's qTickSnap, right before the slash) */
@@ -93,24 +94,13 @@ const dotSnapshot = (
     ...snap,
   }))
 
-/** The previous action, if it was this member's own (undefined: a swap or another member's action came between) */
-function ownPrevious(
-  s: { last?: RotationAction },
-  previous: RotationAction | undefined
-): RotationAction | undefined {
-  if (previous === undefined) return undefined
-  // a wait is not a swap: look through it
-  if (previous.kind === 'wait') return s.last
-  return previous === s.last ? previous : undefined
-}
-
 /**
  * C6: an Anemo infusion (normal, charged and plunging attacks) and the EM-based DMG bonus for 5 s
  * from `delay` frames from now, on Kazuha's clock (gcsim: both hitlag-extended)
  */
 function c6Infuse(ctx: SimContext) {
   return (delay: number) => {
-    ctx.infuse('anemo', delay, 5 * 60, 'KaedeharaKazuha')
+    ctx.infuse('anemo', delay, 5 * 60, 'KaedeharaKazuha', 'self')
     ctx.buff(
       'KaedeharaKazuha',
       ['KaedeharaKazuha', 'c6'],
@@ -129,10 +119,16 @@ export const kit = defineKit({
   characterKey: 'KaedeharaKazuha',
   element: 'anemo',
   source: `${GCSIM}/kazuha`,
+  simOnlyBuffs: rotationBuffsOf('KaedeharaKazuha', {
+    swirlpyro: 0,
+    swirlhydro: 0,
+    swirlelectro: 0,
+    swirlcryo: 0,
+    skillAbsorption: 0,
+    burstAbsorption: 0,
+  }),
   init: (): KazuhaState => ({ skillEpoch: 0 }),
   act(ctx, s: KazuhaState, action, previous) {
-    const own = ownPrevious(s, previous)
-    s.last = action
     const c = ctx.constellation('KaedeharaKazuha')
     switch (action.kind) {
       case 'normal':
@@ -286,14 +282,16 @@ export const kit = defineKit({
         // C2: a field tick every 0.5 s from frame 81 (while the field lasts, to frame 608) gives Kazuha
         // and the active character +200 Elemental Mastery for 1 s: the ticks cover 81 to 651, one window
         if (c >= 2) {
-          ctx.buff('KaedeharaKazuha', ['KaedeharaKazuha', 'c2'], 'c2', 81, 570)
-          ctx.buff(
-            'KaedeharaKazuha',
-            ['KaedeharaKazuha', 'c2p'],
-            'c2p',
-            81,
-            570
-          )
+          for (const cond of ['c2', 'c2p'])
+            renewedBuff(
+              ctx,
+              'KaedeharaKazuha',
+              ['KaedeharaKazuha', cond],
+              cond,
+              [81, 591],
+              60,
+              'recipient'
+            )
         }
         // C6: the infusion from the Q's hitmark + 1
         if (c >= 6) c6Infuse(ctx)(83)
@@ -309,9 +307,9 @@ export const kit = defineKit({
         )
       }
       case 'plunge':
-        if (own?.kind === 'skill') {
+        if (previous?.kind === 'skill') {
           // Midare Ranzan after Chihayaburu (frame 36 press, 41 hold): Anemo, no collision
-          const hold = !!own.hold
+          const hold = !!previous.hold
           if (s.skillAbsorb) {
             ctx.hit((hold ? 41 : 36) - 1, {
               path: ['passive1', 'absorb'],
@@ -353,6 +351,7 @@ export const kit = defineKit({
             : { frames: 55, framesInto: { dash: 43, jump: 50, swap: 50 } }
         }
         // no Chihayaburu before it: gcsim's low plunge (no collision)
+        warnGroundPlunge(ctx, 'Kazuha', previous, 'his Skill ("E P")')
         ctx.hit(46, {
           path: ['plunging', 'low'],
           tag: 'plunge',
@@ -387,9 +386,6 @@ export const kit = defineKit({
       : action.kind === 'burst'
         ? 'burst'
         : undefined,
-  onSwapOut(_ctx, s: KazuhaState) {
-    s.last = undefined
-  },
   onHit(ctx, _s, hit) {
     if (hit.characterKey !== 'KaedeharaKazuha' || hit.path[0] !== '_reaction')
       return
@@ -409,6 +405,7 @@ export const kit = defineKit({
         0,
         480,
         {
+          hitlag: 'recipient',
           snapshot: [
             {
               stat: `${element}_dmg_`,

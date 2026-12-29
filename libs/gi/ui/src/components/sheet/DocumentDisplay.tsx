@@ -11,10 +11,8 @@ import type {
   IDocumentHeader,
   IDocumentText,
 } from '@genshin-optimizer/gi/sheets'
-import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown'
-import type { SxProps } from '@mui/material'
-import { Box, Collapse, Divider, Typography } from '@mui/material'
-import { useContext, useState } from 'react'
+import { Box, Divider, Typography } from '@mui/material'
+import { useContext } from 'react'
 import { DataContext } from '../../context'
 import { ConditionalDisplay } from '../conditional/ConditionalDisplay'
 import { FieldsDisplay } from './FieldDisplay'
@@ -24,9 +22,7 @@ export function DocumentDisplay({
   teamBuffOnly,
   hideDesc = false,
   hideHeader = false,
-  disabled = false,
   bgt = 'normal',
-  collapse = false,
   flat = false,
   compact = false,
 }: {
@@ -34,9 +30,7 @@ export function DocumentDisplay({
   teamBuffOnly?: boolean
   hideDesc?: boolean
   hideHeader?: boolean | ((section: DocumentSection) => boolean)
-  disabled?: boolean
   bgt?: CardBackgroundColor
-  collapse?: boolean
   /** sections without their own card or padding, for a parent card that already frames them */
   flat?: boolean
   /** smaller section headers (narrow columns) */
@@ -56,9 +50,7 @@ export function DocumentDisplay({
           key={i}
           hideDesc={hideDesc}
           hideHeader={hideHeader}
-          disabled={disabled}
           bgt={bgt}
-          collapse={collapse}
           flat={flat}
           compact={compact}
         />
@@ -77,18 +69,14 @@ function SectionDisplay({
   section,
   hideDesc = false,
   hideHeader = false,
-  disabled = false,
   bgt = 'normal',
-  collapse = false,
   flat = false,
   compact = false,
 }: {
   section: DocumentSection
   hideDesc?: boolean
   hideHeader?: boolean | ((section: DocumentSection) => boolean)
-  disabled?: boolean
   bgt?: CardBackgroundColor
-  collapse?: boolean
   flat?: boolean
   compact?: boolean
 }) {
@@ -109,18 +97,13 @@ function SectionDisplay({
         conditional={section}
         hideDesc={hideDesc}
         hideHeader={hideHeader}
-        disabled={disabled}
         bgt={bgt}
         flat={flat}
         compact={compact}
       />
     )
   } /* if ("text" in section) */ else {
-    return collapse ? (
-      <TextSectionDisplayCollapse section={section} />
-    ) : (
-      <TextSectionDisplay section={section} />
-    )
+    return <TextSectionDisplay section={section} />
   }
 }
 function FieldsSectionDisplay({
@@ -165,76 +148,15 @@ function FieldsSectionDisplay({
     </>
   )
   return flat ? (
-    <Box>{content}</Box>
+    <Box className="sheet-group">{content}</Box>
   ) : (
     <CardThemed bgt={bgt}>{content}</CardThemed>
   )
 }
 
-function TextSectionDisplay({
-  section,
-  sx,
-}: {
-  section: IDocumentText
-  sx?: SxProps
-}) {
+function TextSectionDisplay({ section }: { section: IDocumentText }) {
   const { data } = useContext(DataContext)
-  return <Box sx={sx}>{evalIfFunc(section.text, data)}</Box>
-}
-function TextSectionDisplayCollapse({
-  section,
-  sx,
-}: {
-  section: IDocumentText
-  sx?: SxProps
-}) {
-  const { data } = useContext(DataContext)
-  const [expanded, setExpanded] = useState(false)
-  const [hover, setHover] = useState(false)
-  return (
-    <Box sx={{ ...sx, position: 'relative' }}>
-      {!expanded && (
-        <Box
-          sx={{
-            pointerEvents: 'none',
-            position: 'absolute',
-            mx: 'auto',
-            width: '100%',
-            display: 'flex',
-            justifyContent: 'center',
-            height: '100%',
-            alignItems: 'flex-end',
-            zIndex: '10',
-            transition: 'transform 0.3s ease',
-            transform: hover ? 'translate(0,-5px)' : undefined,
-          }}
-        >
-          <KeyboardArrowDownIcon />
-        </Box>
-      )}
-      <Collapse
-        onMouseEnter={() => setHover(true)}
-        onMouseLeave={() => setHover(false)}
-        collapsedSize={55}
-        onClick={() => setExpanded((e) => !e)}
-        in={expanded}
-        sx={{
-          cursor: 'pointer',
-          position: 'relative',
-          maskImage: expanded
-            ? undefined
-            : 'linear-gradient(to bottom, black 0%, transparent 100%)',
-          '&:hover': {
-            maskImage: expanded
-              ? undefined
-              : 'linear-gradient(to bottom, black 50%, transparent 100%)',
-          },
-        }}
-      >
-        <div>{evalIfFunc(section.text, data)}</div>
-      </Collapse>
-    </Box>
-  )
+  return <Box className="sheet-text">{evalIfFunc(section.text, data)}</Box>
 }
 
 export function HeaderDisplay({
@@ -264,6 +186,7 @@ export function HeaderDisplay({
   return (
     <>
       <CardHeaderCustom
+        className="sheet-header"
         avatar={icon}
         title={displayTitle}
         action={action}

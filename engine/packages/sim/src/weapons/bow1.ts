@@ -1,7 +1,7 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import { getCharEle, getCharStat } from '@genshin-optimizer/gi/stats'
 import type { SimContext, SimHit } from '../types'
-import type { WeaponModule } from '../weaponEffects'
+import { isBondGain, type WeaponModule } from '../weaponEffects'
 
 /** Intervals [start, end) per source, as windows of how many sources are up (at most `cap`) */
 function countWindows(
@@ -143,13 +143,7 @@ export const bow1: WeaponModule[] = [
         onHit: (_ctx, hit) => {
           const k = hit.characterKey
           if (!holds(k)) return
-          // (markers without a direction count, as before)
-          if (
-            hit.path[0] === '_marker' &&
-            hit.path[1] === 'bondOfLife' &&
-            hit.path[2] !== 'loss'
-          )
-            restart(of(k)[1], hit.t, 25 * 60)
+          if (isBondGain(hit)) restart(of(k)[1], hit.t, 25 * 60)
           else if (hit.path[0] === '_heal') restart(of(k)[2], hit.t, 20 * 60)
         },
         end: (t) => {
@@ -228,7 +222,7 @@ export const bow1: WeaponModule[] = [
     // (15 s, once per 12 s): its hits on the field then deal 80–160% ATK Physical DMG a frame later,
     // once per 2 s, 3 times at most
     weapon: 'EndOfTheLine',
-    custom: ({ wears, ready, onFieldAt }) => {
+    custom: ({ holds, ready, onFieldAt, strike }) => {
       const flowrider = new Map<
         CharacterKey,
         { end: number; procs: number; next: number }
@@ -237,7 +231,7 @@ export const bow1: WeaponModule[] = [
         onAction: (ctx, actor, action) => {
           if (
             action.kind !== 'skill' ||
-            !wears(actor) ||
+            !holds(actor) ||
             onFieldAt(ctx.now) !== actor
           )
             return
@@ -257,7 +251,7 @@ export const bow1: WeaponModule[] = [
             return
           const f = ctx.characterFrame(k)
           if (f >= s.end || f < s.next) return
-          ctx.hit(1, {
+          strike(ctx, 1, {
             characterKey: k,
             path: ['weapon:EndOfTheLine', 'dmg'],
             tag: 'other',

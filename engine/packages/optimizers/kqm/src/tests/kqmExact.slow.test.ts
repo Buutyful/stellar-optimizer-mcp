@@ -78,7 +78,6 @@ function buildMityaTeam() {
       refinement4: 5,
       talents: 10,
       constellations: cons,
-      fullSearch: true,
     },
   }
   const replay = writtenKqmReplay({
@@ -301,8 +300,17 @@ describe('KQM exact substat allocation (Mitya regression)', () => {
         ] as const)
           allMains.push({ sands, goblet, circlet })
 
+    const team = {
+      teamId: ctx.teamId,
+      gender: 'F' as const,
+      settings: {
+        extraConditionals: ctx.extraConditionals,
+        characters: ctx.characters,
+        ...kqmOwnSettings(ctx.teamOpt.kqm),
+      },
+    }
     const makeBuilt = (erReq: number) =>
-      buildKqmProblem(ctx.db, ctx.teamId, 'F', {
+      buildKqmProblem(ctx.db, team, {
         dyn: 'Mitya',
         arts: ctx.dynArts,
         attacks: ctx.attacks,
@@ -314,9 +322,6 @@ describe('KQM exact substat allocation (Mitya regression)', () => {
           },
         },
         weapons: ctx.weapons,
-        extraConditionals: ctx.extraConditionals,
-        characters: ctx.characters,
-        ...kqmOwnSettings(ctx.teamOpt.kqm),
       })!
 
     // Verify 5★ DisenchantmentInDeepShadow across ER=100 & ER=120 and all standards
@@ -380,21 +385,21 @@ describe('KQM exact substat allocation (Mitya regression)', () => {
       }
     }
 
-    // Verify 4★ Instructor with ER=120: exact strictly improves over quick cross-piece refinement
+    // Verify 4★ Instructor with ER=120: the quick search places its rolls as well as the exact one
     const built120 = makeBuilt(120)
     for (const standard of ['casual', 'great', 'top'] as KqmStandard[]) {
       const prob = compile(built120, standard)
       const sets: KqmSets = { Instructor: 4 }
       const quick = searchSet(prob, sets, allMains, mv, undefined, false)!
       const exact = searchSet(prob, sets, allMains, mv, undefined, true)!
-      expect(betterScore(quick.score, exact.score)).toBe(false)
-      expect(exact.score.total).toBeGreaterThan(quick.score.total)
+      expect(quick.score.deficit).toBe(exact.score.deficit)
+      expect(quick.score.total).toBeCloseTo(exact.score.total, 2)
     }
 
     // Verify exact mode bit-for-bit parity between inParts=true and inParts=false
     const spec = { ...built120, standard: 'good' as const }
-    const parts = kqmProblem(spec, true)
-    const whole = kqmProblem(spec, false)
+    const parts = kqmProblem(spec, true, 'javascript')
+    const whole = kqmProblem(spec, false, 'javascript')
     const sets: KqmSets = { DisenchantmentInDeepShadow: 4 }
     expect(searchSet(parts, sets, allMains, mv, undefined, true)).toEqual(
       searchSet(whole, sets, allMains, mv, undefined, true)

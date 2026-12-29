@@ -60,6 +60,11 @@ function pawShield(ctx: SimContext, s: DionaState, cast: number) {
   s.shieldCast = cast
   s.shieldUntil = Math.min(s.shieldUntil, ctx.now + 5 * dur)
   shieldMarker(ctx, 0, s.shieldUntil - ctx.now, 'Icy Paws shield')
+  // A1
+  ctx.stamina.cutCost('Diona', {
+    share: 0.1,
+    frames: s.shieldUntil - ctx.now,
+  })
 }
 
 /** Revelation (Choice Treasures): the reactions that fire 3 Icy Paws */
@@ -146,20 +151,23 @@ export const kit = defineKit({
         }
       }
       case 'skill': {
-        // Icy Paws: 2 paws (tap) or 5 (hold), each landing 10 frames of travel after its release
+        // Icy Paws: 2 paws (tap) or 5 (hold). Hold paws fly from where she lands after leaping
+        // back: they hit 12 frames after the release at 29 (Kolibri's count, hitmark 40-41), not
+        // gcsim's travel + release - 5 = 34, which only fits the tap.
         const hold = !!action.hold
         const cast = ++s.casts
         if (hold) {
           for (let i = 0; i < 5; i++) {
-            ctx.hit(34 + i, {
+            ctx.hit(41 + i, {
               path: ['skill', 'skillDmg'],
               tag: 'skill',
               element: 'cryo',
               applies: true,
               icd: 'skill',
               label: 'Icy Paw',
+              snapshotDelay: 0,
             })
-            ctx.at(34 + i, (c) => pawShield(c, s, cast))
+            ctx.at(41 + i, (c) => pawShield(c, s, cast))
           }
           s.revelationUntil = ctx.characterFrame('Diona') + 1201
           return {
@@ -176,6 +184,7 @@ export const kit = defineKit({
             applies: true,
             icd: 'skill',
             label: 'Icy Paw',
+            snapshotDelay: 0,
           })
           ctx.at(10 + i, (c) => pawShield(c, s, cast))
         }
@@ -195,6 +204,7 @@ export const kit = defineKit({
           applies: true,
           icd: 'burst',
           label: 'Signature Mix',
+          snapshotDelay: 0,
         })
         for (let i = 0; i < 6; i++) {
           ctx.hit(178 + 120 * i, {
@@ -204,6 +214,7 @@ export const kit = defineKit({
             applies: true,
             icd: 'burst',
             label: 'Signature Mix (field)',
+            snapshotDelay: 0,
           })
           // each tick heals the active member, in the field (kqmsim diona/burst.go:64)
           ctx.at(178 + 120 * i, (c) =>
@@ -226,15 +237,19 @@ export const kit = defineKit({
             element: 'cryo',
             label: 'A Lingering Flavor (C1)',
           })
-        // C6: every 0.5 s in the field, the active character gets EM for 2 s (HP above 50% assumed)
+        // C6: every 0.5 s in the field, the active character gets for 2 s +200 EM above 50% HP, or
+        // +30% Incoming Healing at 50% or less, by their HP at the tick (untracked: full)
         if (ctx.constellation('Diona') >= 6)
           for (let t = 30; t <= 750; t += 30)
-            ctx.buff(
-              'Diona',
-              ['Diona', 'Constellation6'],
-              'higher',
-              58 + t,
-              120
+            ctx.at(58 + t, (c) =>
+              c.buff(
+                'Diona',
+                ['Diona', 'Constellation6'],
+                (c.hpRatio(c.onField) ?? 1) > 0.5 ? 'higher' : 'lower',
+                0,
+                120,
+                { hitlag: 'recipient' }
+              )
             )
         return {
           cooldown: { key: 'burst', frames: 1200, delay: 41 },

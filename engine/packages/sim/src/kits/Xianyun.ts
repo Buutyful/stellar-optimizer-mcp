@@ -1,8 +1,31 @@
+import { getCharEle } from '@genshin-optimizer/gi/stats'
+import { betaKits, grandAccordActive, partyHasAccord } from '../enlightened'
 import type { ActionResult, SimContext } from '../types'
 import { defineKit } from '../types'
-import { GCSIM, type NormalHit, normalString, templateJump } from './common'
+import {
+  GCSIM,
+  type NormalHit,
+  normalString,
+  particleMarker,
+  rotationBuffsOf,
+  templateJump,
+  turretReady,
+} from './common'
 
 /* Adapted from gcsim (https://github.com/genshinsim/gcsim, AGPLv3), internal/characters/xianyun, main as of 2026-11-10. */
+/* 7.4 Enlightened kit (game files 7.3.51, no reference sim yet): A4 twice per 0.4 s and its extra
+ * Starwicker hit, C1's extra Storm Pinion, C4's recovered stacks, Accord's +4 s, C6 Accord's DEF
+ * shred, Grand Accord's RES shred. */
+
+/** Accord: Stars Gather at Dusk lasts 4 s longer */
+const ACCORD_EXTRA = 240
+/** Starwicker's Adeptal Assistance stacks */
+const STACKS = 8
+/** Enlightened A4's window for a second trigger, from the first */
+const A4_WINDOW = 24
+/** Its extra Starwicker hit: 0.32 s after the plunge's, or 0.12 s after a later second trigger */
+const EXTRA_AFTER_STRIKE = 19
+const EXTRA_AFTER_TRIGGER = 7
 
 // Normal hits: damage at the hitmark + 10 frames of travel; cancels are from the hitmark
 const xianyunNormals: NormalHit[] = [
@@ -29,6 +52,7 @@ const leapFrames: {
       jump: 41,
       swap: 36,
       plunge: 14,
+      walk: 43,
     },
   },
   {
@@ -41,6 +65,7 @@ const leapFrames: {
       jump: 60,
       swap: 59,
       plunge: 15,
+      walk: 66,
     },
   },
   {
@@ -53,6 +78,7 @@ const leapFrames: {
       jump: 129,
       swap: 126,
       plunge: 18,
+      walk: 125,
     },
   },
 ]
@@ -115,11 +141,19 @@ interface XianyunState {
   airEnd: number
   /** Jumped under the airborne buff: a high plunge can follow */
   airborne: boolean
-  /** Swapped out since the last action */
-  away: boolean
   /** C6: White Clouds at Dawn does not go on cooldown until c6End, for c6Uses more cycles */
   c6End: number
   c6Uses: number
+  /** The current cycle started without its cooldown (C6): its Driftcloud Wave drops no particles */
+  free: boolean
+  /** kqmsim's ICDs (gcsim statuses): a stack's loss, A4 per character, C4's heal */
+  clocks: Map<string, number>
+  /** Enlightened A4: each character's first trigger, and whether the second followed */
+  a4Hits: Map<string, { at: number; second: boolean }>
+  /** The frame of the last plunge's own Starwicker hit */
+  strike: number
+  /** C4 Enlightened: stacks this Starwicker got back from Driftcloud Waves (2 at most) */
+  c4Recovered: number
 }
 
 /** A White Clouds cycle can start without its cooldown (C6 after the burst) */
@@ -128,25 +162,73 @@ const c6Free = (s: XianyunState, now: number) => now < s.c6End && s.c6Uses > 0
 const cycling = (s: XianyunState, now: number) =>
   s.lastE && s.presses > 0 && s.presses < 3 && now < s.cycleEnd
 
-/** Starwicker: a plunge while the airborne buff lasts and stacks are left; 5 frames after its hit */
-function starwicker(ctx: SimContext, s: XianyunState, plungeHit: number) {
-  if (s.stacks <= 0 || ctx.now + plungeHit >= s.airEnd) return
+/** Starwicker spends an Adeptal Assistance stack for a hit `delay` frames from now */
+function starwicker(
+  ctx: SimContext,
+  s: XianyunState,
+  delay: number,
+  label = 'Starwicker'
+) {
   s.stacks--
-  ctx.hit(plungeHit + 5, {
+  ctx.hit(delay, {
     path: ['burst', 'coordinatedDmg'],
     tag: 'burst',
     element: 'anemo',
     applies: true,
     durability: 25,
     icd: 'burst',
-    label: 'Starwicker',
+    label,
   })
+  // Grand Accord: its hits then shred the active member's element's RES by 40% for 4.5 s
+  if (betaKits)
+    ctx.at(delay, (c) => {
+      if (grandAccordActive(c))
+        c.buff(
+          'Xianyun',
+          ['Xianyun', 'grandAccordRes'],
+          getCharEle(c.onField),
+          1,
+          270,
+          { hitlag: 'enemy' }
+        )
+    })
+  if (s.stacks === 0) ctx.state('Xianyun', ['Xianyun', '_airborne'], '')
+}
+
+/**
+ * Enlightened A4: twice per character in the 0.4 s from the first; which trigger this is (0: none).
+ * A hit that follows a plunge (Feathered Fight) can only be the second: the first needs the plunge
+ */
+function a4Trigger(
+  s: XianyunState,
+  member: string,
+  now: number,
+  follows: boolean
+) {
+  const first = s.a4Hits.get(member)
+  if (first && now - first.at < A4_WINDOW) {
+    if (first.second) return 0
+    first.second = true
+    return 2
+  }
+  if (follows) return 0
+  s.a4Hits.set(member, { at: now, second: false })
+  return 1
 }
 
 export const kit = defineKit({
   characterKey: 'Xianyun',
   element: 'anemo',
+  gcsimFields: {
+    'adeptal-assistance': (ctx, s: XianyunState) =>
+      ctx.now < s.airEnd ? s.stacks : 0,
+  },
   source: `${GCSIM}/xianyun`,
+  simOnlyBuffs: rotationBuffsOf(
+    'Xianyun',
+    { a1Stacks: 0, c6SkyladderUses: 6 },
+    { grandAccordRes: 0, c6DefRed: 6 }
+  ),
   init: (): XianyunState => ({
     presses: 0,
     cycleEnd: -1,
@@ -155,9 +237,13 @@ export const kit = defineKit({
     stacks: 0,
     airEnd: -1,
     airborne: false,
-    away: false,
     c6End: -1,
     c6Uses: 0,
+    free: false,
+    clocks: new Map(),
+    a4Hits: new Map(),
+    strike: -1,
+    c4Recovered: 0,
   }),
   // C1: two charges of White Clouds at Dawn
   charges: (cons) => ({ skill: cons >= 1 ? 2 : 1 }),
@@ -194,9 +280,7 @@ export const kit = defineKit({
   },
   act(ctx, s: XianyunState, action, previous) {
     const afterE = s.lastE
-    const swapped = s.away
     s.lastE = false
-    s.away = false
     switch (action.kind) {
       case 'normal':
         return normalString(
@@ -214,8 +298,9 @@ export const kit = defineKit({
           ctx
         )
       case 'charged': {
-        // 14 frames of windup after a normal attack (not after a swap)
-        const windup = previous?.kind === 'normal' && !swapped ? 14 : 0
+        // out of a normal attack it skips 14 frames of windup
+        const windup = previous?.kind === 'normal' ? 14 : 0
+        ctx.frameTrace?.windups.push({ at: 0, frames: -windup })
         ctx.hit(66 - windup, {
           path: ['charged', 'dmg'],
           tag: 'charged',
@@ -244,8 +329,8 @@ export const kit = defineKit({
         let cooldown: ActionResult['cooldown']
         if (!cont) {
           s.presses = 0
-          if (ctx.constellation('Xianyun') >= 6 && c6Free(s, ctx.now))
-            s.c6Uses--
+          s.free = ctx.constellation('Xianyun') >= 6 && c6Free(s, ctx.now)
+          if (s.free) s.c6Uses--
           else cooldown = { key: 'skill', frames: 720 }
           // Skyladder: one hit per enemy per cycle. (gcsim only hits an enemy whose centre is
           // within 1.5 m of her: not the case for its standard target, so it never hits there)
@@ -271,14 +356,18 @@ export const kit = defineKit({
           c2.reduceCooldown('skill', 180, 'Xianyun')
         })
         if (ctx.constellation('Xianyun') >= 2)
-          ctx.buff('Xianyun', ['Xianyun', 'c2AfterSkill'], 'on', 0, 900)
+          ctx.buff('Xianyun', ['Xianyun', 'c2AfterSkill'], 'on', 0, 900, {
+            hitlag: 'recipient',
+          })
         return {
           ...(cooldown ? { cooldown } : {}),
           frames: press.frames,
           framesInto: press.framesInto,
         }
       }
-      case 'burst':
+      case 'burst': {
+        const extra = partyHasAccord(ctx.members) ? ACCORD_EXTRA : 0
+        s.c4Recovered = 0
         ctx.hit(75, {
           path: ['burst', 'instantDmg'],
           tag: 'burst',
@@ -288,16 +377,18 @@ export const kit = defineKit({
           label: 'Stars Gather at Dusk',
         })
         // 8 Adeptal Assistance stacks and the airborne buff, 16 s from the hit at 75 frames
-        // C6: White Clouds at Dawn goes on no cooldown for 16 s (8 cycles at most)
-        if (ctx.constellation('Xianyun') >= 6) {
-          s.c6End = ctx.now + 960
-          s.c6Uses = 8
-        }
+        // C6: White Clouds at Dawn goes on no cooldown for 16 s from it too (8 cycles at most)
         ctx.at(75, (c) => {
-          s.stacks = 8
-          s.airEnd = c.now + 960
+          if (c.constellation('Xianyun') >= 6) {
+            s.c6End = c.now + 960
+            s.c6Uses = 8
+          }
+          s.stacks = STACKS
+          s.airEnd = c.now + 960 + extra
           c.state('Xianyun', ['Xianyun', '_airborne'], 'on')
-          c.at(960, (c2) => c2.state('Xianyun', ['Xianyun', '_airborne'], ''))
+          c.at(960 + extra, (c2) =>
+            c2.state('Xianyun', ['Xianyun', '_airborne'], '')
+          )
         })
         // Register A4 as a simulated conditional; eligible impact hits snapshot it below.
         ctx.buff('Xianyun', ['Xianyun', 'a4HasStacks'], '', 0, 0)
@@ -308,7 +399,7 @@ export const kit = defineKit({
           weight: ctx.members.length,
           label: 'Stars Gather at Dusk (heal)',
         })
-        for (let at = 79; at <= 1039; at += 150)
+        for (let at = 79; at <= 1039 + extra; at += 150)
           ctx.hit(at, {
             path: ['_heal', 'burst', 'deviceHeal'],
             tag: 'other',
@@ -325,8 +416,10 @@ export const kit = defineKit({
             skill: 101,
             dash: 101,
             swap: 99,
+            walk: 101,
           },
         }
+      }
       case 'plunge': {
         if (s.presses > 0 && ctx.now < s.cycleEnd) {
           // Driftcloud Wave: its damage, then an A1 Boost stack for the party (enemy hit, 20 s)
@@ -348,10 +441,49 @@ export const kit = defineKit({
               },
             ],
           })
+          // 5 particles, unless the cycle was free (C6)
+          if (!s.free) particleMarker(ctx, at, 'Driftcloud Wave particles')
+          // C4: a party heal by the leaps used (5 s cooldown)
+          if (
+            ctx.constellation('Xianyun') >= 4 &&
+            turretReady(s.clocks, 'c4', ctx.now + at, 300)
+          )
+            ctx.hit(at, {
+              path: ['_heal', 'constellation4', `heal${s.presses}`],
+              tag: 'other',
+              element: 'anemo',
+              weight: ctx.members.length,
+              label: 'Mystery Millet Gourmet (C4 heal)',
+            })
           // A1: each hit gives the party a Storm Pinion for 20 s (4 at most, each on its own)
           ctx.buff('Xianyun', ['Xianyun', 'a1Stacks'], '1', at + 1, 1200, {
+            hitlag: 'recipient',
             max: 4,
           })
+          const cons = ctx.constellation('Xianyun')
+          // C1 Enlightened: one more Storm Pinion, once per 0.5 s
+          if (
+            betaKits &&
+            cons >= 1 &&
+            turretReady(s.clocks, 'c1', ctx.now + at, 30)
+          )
+            ctx.buff('Xianyun', ['Xianyun', 'a1Stacks'], '1', at + 1, 1200, {
+              hitlag: 'recipient',
+              max: 4,
+            })
+          // C4 Enlightened: Starwicker gets a stack back (2 per Starwicker)
+          if (betaKits && cons >= 4)
+            ctx.at(at, (c) => {
+              if (s.c4Recovered >= 2 || c.now >= s.airEnd) return
+              s.c4Recovered++
+              if (s.stacks++ === 0)
+                c.state('Xianyun', ['Xianyun', '_airborne'], 'on')
+            })
+          // C6 Accord: the opponent's DEF −30% for 16 s, after the hit
+          if (cons >= 6 && partyHasAccord(ctx.members))
+            ctx.buff('Xianyun', ['Xianyun', 'c6DefRed'], 'on', at + 1, 960, {
+              hitlag: 'enemy',
+            })
           s.presses = 0
           s.cycleEnd = -1
           s.pressSrc = -1
@@ -411,27 +543,57 @@ export const kit = defineKit({
         ? 'burst'
         : undefined,
   onSwapOut(_ctx, s: XianyunState) {
-    s.away = true
     s.lastE = false
   },
   onHit(ctx, s: XianyunState, hit) {
-    // Evaluate impact bonuses before consuming a stack, including the eighth impact.
+    // Evaluate impact bonuses before consuming a stack, including the eighth impact. One stack per
+    // plunge (kqmsim's 3-frame loss ICD: Kazuha's A1 hit and his plunge's are one plunge); A4 once
+    // per character every 0.4 s
     if (
-      hit.characterKey === hit.onField &&
-      (hit.tag === 'plunge' || /Low Plunge|High Plunge/.test(hit.label)) &&
-      hit.applies &&
-      (hit.durability ?? 25) > 0 &&
-      s.stacks > 0 &&
-      ctx.now < s.airEnd
-    ) {
-      if (hit.tag === 'plunge')
-        (hit.states ??= []).push({
-          owner: 'Xianyun',
-          path: ['Xianyun', 'a4HasStacks'],
-          value: 'on',
+      hit.characterKey !== hit.onField ||
+      !(hit.tag === 'plunge' || /Low Plunge|High Plunge/.test(hit.label)) ||
+      !hit.applies ||
+      (hit.durability ?? 25) <= 0 ||
+      s.stacks <= 0 ||
+      ctx.now >= s.airEnd
+    )
+      return
+    const a4 = () =>
+      (hit.states ??= []).push({
+        owner: 'Xianyun',
+        path: ['Xianyun', 'a4HasStacks'],
+        value: 'on',
+      })
+    if (betaKits) {
+      // Enlightened A4: twice per 0.4 s; its second spends a stack for another Starwicker hit
+      const follows = hit.path[1] === 'featheredDmg'
+      const n =
+        hit.tag === 'plunge'
+          ? a4Trigger(s, hit.characterKey, ctx.now, follows)
+          : 0
+      if (n) a4()
+      if (!follows && turretReady(s.clocks, 'loss', ctx.now, 3)) {
+        s.strike = ctx.now + 5
+        starwicker(ctx, s, 5)
+      }
+      if (n === 2) {
+        const at = Math.max(
+          s.strike + EXTRA_AFTER_STRIKE,
+          ctx.now + EXTRA_AFTER_TRIGGER
+        )
+        ctx.at(at - ctx.now, (c) => {
+          if (s.stacks > 0 && c.now < s.airEnd)
+            starwicker(c, s, 0, 'Starwicker (A4, 2nd trigger)')
         })
-      starwicker(ctx, s, 0)
-      if (s.stacks === 0) ctx.state('Xianyun', ['Xianyun', '_airborne'], '')
+      }
+    } else {
+      if (!turretReady(s.clocks, 'loss', ctx.now, 3)) return
+      if (
+        hit.tag === 'plunge' &&
+        turretReady(s.clocks, `a4${hit.characterKey}`, ctx.now, 24)
+      )
+        a4()
+      starwicker(ctx, s, 5)
     }
   },
 })

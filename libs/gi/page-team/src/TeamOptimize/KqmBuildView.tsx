@@ -25,6 +25,7 @@ import { useDatabase, useTeam } from '@genshin-optimizer/gi/db-ui'
 import { KQM_FIXED_ROLLS, kqmTier } from '@genshin-optimizer/gi/solver'
 import { getArtSetStat } from '@genshin-optimizer/gi/stats'
 import { StatIcon } from '@genshin-optimizer/gi/svgicons'
+import { giTokens } from '@genshin-optimizer/gi/theme'
 import {
   ArtifactSetName,
   ArtifactSetTooltip,
@@ -33,6 +34,7 @@ import {
   statName,
   WeaponName,
 } from '@genshin-optimizer/gi/ui'
+import { countUse } from '@genshin-optimizer/gi/usage'
 import { getMainStatValue } from '@genshin-optimizer/gi/util'
 import CheckRoundedIcon from '@mui/icons-material/CheckRounded'
 import ScienceIcon from '@mui/icons-material/Science'
@@ -411,6 +413,7 @@ function SaveAsTcButton({
       srcTeamId: teamId,
     })
     if (!id) return
+    countUse('save-build')
     showUndoToast({
       message: t('kqmSave.done', {
         defaultValue: 'Saved as “{{name}}”',
@@ -655,10 +658,13 @@ export function KqmGearIcons({
   characterKey,
   build,
   size = 34,
+  fresh,
 }: {
   characterKey: CharacterKey
   build: Pick<KqmBuild, 'weapon' | 'sets'>
   size?: number
+  /** Outlined: it is new to the member */
+  fresh?: { weapon: boolean; sets: boolean }
 }) {
   const { t } = useTranslation('page_team')
   const weapon = kqmWeaponData(build.weapon, characterKey)
@@ -674,7 +680,11 @@ export function KqmGearIcons({
         {...quickTooltipProps}
       >
         <Box data-weapon={weapon.key}>
-          <WeaponThumb weapon={weapon} highlight={false} size={size} />
+          <WeaponThumb
+            weapon={weapon}
+            highlight={!!fresh?.weapon}
+            size={size}
+          />
         </Box>
       </BootstrapTooltip>
       {sets.map(([setKey, n]) => (
@@ -689,6 +699,10 @@ export function KqmGearIcons({
               flexShrink: 0,
               borderRadius: 1.5,
               overflow: 'hidden',
+              ...(fresh?.sets && {
+                outline: `2px solid ${giTokens.signal}`,
+                outlineOffset: 1,
+              }),
             }}
           >
             <Box

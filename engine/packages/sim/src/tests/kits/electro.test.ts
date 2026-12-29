@@ -7,9 +7,10 @@ import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import { getCharEle } from '@genshin-optimizer/gi/stats'
 import { describe, expect, it } from 'vitest'
 import { kitModels } from '../../kits'
+import { lastRotation } from '../../lastRotation'
 import { parseRotation } from '../../parse'
 import { actionVariants } from '../../parseActions'
-import { lastRotation } from '../../rotationAttacks'
+import { rotationAttacks } from '../../rotationAttacks'
 import { simulateRotation } from '../../simulate'
 import type { KitModel, RotationCalculation, SimHit } from '../../types'
 import { type Cons, play } from '../kit'
@@ -33,20 +34,23 @@ describe('Clorinde kit', () => {
   }
 
   it('runs Night Vigil on her clock: Surging Blade’s hitlag extends it (gcsim’s hitlag status)', () => {
-    // E at 0: 6 + 450 frames, and the shot's Surging Blade pauses her for 4 (at 81): until 460
-    const inVigil = playOnce('Clorinde E N1 W415f E W1')
-    expect(inVigil.actions[2].start).toBe(458)
+    // E at 0: 6 + 450 frames, and the shot's Surging Blade pauses her for 4 (at 81, in the written
+    // wait, which it does not lengthen): until 460
+    const inVigil = playOnce('Clorinde E N1 W420f E W1')
+    expect(inVigil.actions[2].start).toBe(459)
     expect(inVigil.actions[2].variant?.key).toBe('nightVigil')
-    const after = playOnce('Clorinde E N1 W419f E W1')
+    const after = playOnce('Clorinde E N1 W422f E W1')
     expect(after.actions[2].variant?.key).toBeUndefined()
   })
   it('marks Impale the Night’s heal as clearing the whole Bond of Life', () => {
     const sim = playOnce('Clorinde E N3 E W1')
     expect(
       sim.hits
-        .filter((h) => h.label === 'Impale the Night (Bond of Life)')
-        .map((h) => h.path.slice(2))
-    ).toEqual([['loss', 'clear']])
+        .filter(
+          (h) => h.path[1] === 'bondOfLife' && h.bondChange?.kind === 'loss'
+        )
+        .map((h) => [h.path[2], h.bondChange?.after])
+    ).toEqual([['clear', 0]])
   })
 })
 
@@ -405,6 +409,23 @@ describe("Fischl's E[recast]: the Oz out called back, not a new summon", () => {
     expect(sim.notes.join(' ')).toMatch(/no Oz out summons him/)
   })
 
+  it('waits for a new summon at most 2 s away, rather than recall an Oz about to leave', () => {
+    // (the first summon at 0 is ready again at 1518; the Burst's Oz, out for 12 s, is gone by then)
+    const at = (wait: number) =>
+      run(
+        `Fischl E -> Yoimiya W10 -> Fischl Q -> Yoimiya W${wait}f -> Fischl E W1`
+      )
+    const base = at(300).skill!.start - 300
+    const late = at(1518 - 120 - base)
+    expect(late.skill?.start).toBeGreaterThanOrEqual(1518)
+    expect(late.skill?.variant).toBeUndefined()
+    expect(summons(late.sim)).toBe(2)
+    const early = at(1518 - 400 - base)
+    expect(early.skill?.start).toBe(1518 - 400)
+    expect(early.skill?.variant?.key).toBe('recast')
+    expect(summons(early.sim)).toBe(1)
+  })
+
   it('still recalls on its own while the skill is on cooldown (unchanged)', () => {
     const { sim, skill } = run('Fischl E -> Yoimiya N3 -> Fischl E W1')
     expect(skill?.variant?.key).toBe('recast')
@@ -595,6 +616,71 @@ describe('Kujou Sara', () => {
   })
 })
 
+describe('Raiden Shogun', () => {
+  const level9 = { auto: 8, skill: 8, burst: 8 }
+  const resolveAt = (
+    text: string,
+    members: CharacterKey[],
+    cons: Cons = {}
+  ) => {
+    const sim = play(text, members, {
+      cons,
+      talents: Object.fromEntries(members.map((k) => [k, level9])),
+    })
+    const windows = sim.buffWindows.filter(
+      (w) => w.path.join('.') === 'RaidenShogun.burstResolve'
+    )
+    // (two Bursts with the same Resolve are one window)
+    return sim.hits
+      .filter((h) => h.path.join('.') === 'burst.dmg')
+      .filter((h) => h.characterKey === 'RaidenShogun')
+      .map((h) =>
+        Number(windows.find((w) => w.start <= h.t && h.t < w.end)?.value)
+      )
+  }
+
+  it('A1: a teammate’s Skill particles give 2 Resolve, kept to a tenth (Bennett’s Burst 60 × 0.19 = 11.4)', () => {
+    expect(
+      resolveAt('Bennett E Q -> RaidenShogun Q', ['Bennett', 'RaidenShogun'])
+    ).toEqual([13.4])
+  })
+
+  it('A1: a teammate’s turret particles count too (Xiangling’s Burst 80 × 0.19 = 15.2, then Guoba’s first)', () => {
+    expect(
+      resolveAt('Xiangling E Q -> RaidenShogun Q', [
+        'Xiangling',
+        'RaidenShogun',
+      ])
+    ).toEqual([17.2])
+  })
+
+  it('Resolve at each Musou Shinsetsu is within one A1 proc of kqmsim 47a6bc7d6 (Bennett/Xiangling/Sara C6)', () => {
+    const rotation =
+      'Bennett E Q -> Xiangling E Q -> KujouSara E CA Q -> RaidenShogun Q N3C N3C E N3C N3C N3C'
+    const text = ['RaidenShogun E', ...Array(4).fill(rotation)].join(' -> ')
+    const members: CharacterKey[] = [
+      'Bennett',
+      'Xiangling',
+      'KujouSara',
+      'RaidenShogun',
+    ]
+    const at = (raiden: number) =>
+      resolveAt(text, members, {
+        Bennett: 6,
+        Xiangling: 6,
+        KujouSara: 6,
+        RaidenShogun: raiden,
+      })
+    const c0 = at(0)
+    expect(c0).toHaveLength(4)
+    ;[45.8, 53.8, 51.8, 53.8].forEach((kqmsim, i) =>
+      expect(Math.abs(c0[i]! - kqmsim)).toBeLessThanOrEqual(2)
+    )
+    // (C1's ×1.8 and ×1.2 reach the cap from the three Bursts)
+    expect(at(2)).toEqual([60, 60, 60, 60])
+  })
+})
+
 describe('Razor', () => {
   const run = (text: string, hp = 40000, dahliaCons = 6) => {
     const members: CharacterKey[] = ['Razor', 'Dahlia']
@@ -616,39 +702,40 @@ describe('Razor', () => {
 
   it('applies Razor’s burst speed to normals without requiring Dahlia', () => {
     const sim = run('Razor Q N4 N4 W1')
-    expect(sim.actions.filter((a) => a.text === 'N4')[0].frames).toBe(198)
+    expect(sim.actions.filter((a) => a.text === 'N4')[0].frames).toBe(225)
   })
 
   it('uses Dahlia’s normal-state-only speed after the first normal, including inside grouped strings', () => {
     const sim = run('Dahlia Q -> Razor Q N4 N4 W1')
     const actions = sim.actions.filter((a) => a.text === 'N4')
-    // W1 queues at N4's hitmark, before that hit's four-frame pause.
-    expect(actions.map((a) => a.frames)).toEqual([179, 133])
+    // W1 queues at N4's hitmark, before that hit's 13-frame pause.
+    expect(actions.map((a) => a.frames)).toEqual([206, 151])
     const first = actions[0].start
     expect(
       sim.hits
         .filter((h) => h.characterKey === 'Razor' && h.tag === 'normal')
         .slice(0, 4)
         .map((h) => h.t - first)
-    ).toEqual([25, 54, 77, 137])
+    ).toEqual([25, 60, 89, 155])
   })
 
   it('scales Dahlia A4 from evaluated HP and adds C6 separately', () => {
     const text = 'Dahlia Q -> Razor Q N4 N4 W1'
     expect(
       run(text, 20000, 0).actions.filter((a) => a.text === 'N4')[0].frames
-    ).toBe(189)
+    ).toBe(216)
     expect(
       run(text, 20000, 6).actions.filter((a) => a.text === 'N4')[0].frames
-    ).toBe(179)
+    ).toBe(206)
     expect(
       run(text, 80000, 6).actions.filter((a) => a.text === 'N4')[0].frames
-    ).toBe(179)
+    ).toBe(206)
   })
 
   it('expires Dahlia’s speed and Razor’s stance before later unbuffed normals', () => {
     const sim = run('Dahlia Q -> Razor Q W17 N4 N4 W1')
-    expect(sim.actions.filter((a) => a.text === 'N4')[0].frames).toBe(257)
+    // (KQM's counts with hitlag: 54 + 43 + 57 + 129 = 283)
+    expect(sim.actions.filter((a) => a.text === 'N4')[0].frames).toBe(284)
   })
 
   it('keeps the C6 discharge cooldown on Razor’s paused character clock', () => {
@@ -758,7 +845,7 @@ describe('Varesa', () => {
       expect(pinned(kick, 'c4FpApex')).toBe('')
       const plunge = hits.find((h) => h.label === 'Fiery Passion High Plunge')!
       expect(pinned(plunge, 'c4Diligent')).toBe('on')
-      const kablam = hits.find((h) => h.label === 'Volcanic Kablam')!
+      const kablam = hits.find((h) => h.label === 'Volcano Kablam')!
       expect(pinned(kablam, 'c4Diligent')).toBe('')
       expect(pinned(kablam, 'c4FpApex')).toBe('on')
     })
@@ -768,7 +855,7 @@ describe('Varesa', () => {
     const notes = (text: string) => run(text).notes.join(' ')
     it('says nothing when the Q after a Fiery Passion plunge is the Kablam', () => {
       const sim = run('Varesa E CA P E CA P Q')
-      expect(sim.actions.at(-1)?.variant?.label).toBe('Volcanic Kablam')
+      expect(sim.actions.at(-1)?.variant?.label).toBe('Volcano Kablam')
       expect(sim.notes.join(' ')).not.toMatch(/Flying Kick|Rush charge/)
     })
     it('says a Rush after the plunge ended Apex Drive, when the Q is a full Flying Kick', () => {
@@ -927,5 +1014,103 @@ describe('Sethos and the Electro Traveler (kqmsim internal/characters)', () => {
     expect(frames(q, '_marker.flatEnergy.1.active')).toEqual(
       frames(q, 'burst.thunderDmg')
     )
+  })
+})
+
+describe('Keqing', () => {
+  it('the recast slash has 0.09 s of hitlag (kqmsim skill.go, game files): N1 after E E at 84 - 1, a dash at 58 - 1', () => {
+    // (kqmsim's E is at frame 1: E E N1 at 1, 36, 84; E E D N1 at 1, 36, 58, 78)
+    expect(
+      play('Keqing E E N1', ['Keqing']).actions.map((a) => a.start)
+    ).toEqual([0, 35, 83])
+    expect(
+      play('Keqing E E D N1', ['Keqing']).actions.map((a) => a.start)
+    ).toEqual([0, 35, 57, 77])
+  })
+
+  it('C6: a stack lasts 8 s of her clock, which her hitlag stops (kqmsim cons.go NewBaseWithHitlag)', () => {
+    const sim = play('Keqing E N5 N5 N5 N5 N5', ['Keqing'], { cons: 6 })
+    const hitsWith = (stacks: string) =>
+      rotationAttacks(sim)
+        .Keqing!.filter(
+          (a) =>
+            a.path[0] === 'normal' &&
+            a.states?.find((s) => s.path.join('.') === 'Keqing.c6Stack')
+              ?.value === stacks
+        )
+        .reduce((n, a) => n + a.hits, 0)
+    // (the Skill's stack ends at 558, 480 frames of her clock and 3 strings × 26 of hitlag: every
+    // hit of the first three strings, the third's N4 and N5 past 480 too, has both stacks)
+    expect(hitsWith('2')).toBe(18)
+    expect(hitsWith('1')).toBe(11)
+  })
+})
+
+describe('Keqing Enlightened (7.4 beta text)', () => {
+  const starslashes = (sim: ReturnType<typeof play>) =>
+    sim.hits.filter((h) => h.label === 'Sublime Starslash').map((h) => h.t)
+  const at = (sim: ReturnType<typeof play>, path: string) =>
+    sim.hits
+      .filter((h) => h.characterKey === 'Keqing' && h.path.join('.') === path)
+      .map((h) => h.t)
+
+  it('Accord: the Stiletto applies Thunderbrand; Starward Sword’s final strike spends a Sublime Starslash on it (Skill DMG)', () => {
+    const sim = play('Keqing E Q W3', ['Keqing', 'Xianyun'])
+    expect(starslashes(sim)).toEqual(at(sim, 'burst.final'))
+    const hit = sim.hits.find((h) => h.label === 'Sublime Starslash')!
+    expect([hit.tag, hit.element, hit.characterKey]).toEqual([
+      'skill',
+      'electro',
+      'Keqing',
+    ])
+    // no Profound Yin character: no Accord, no Thunderbrand from the Stiletto
+    expect(starslashes(play('Keqing E Q W3', ['Keqing', 'Fischl']))).toEqual([])
+  })
+
+  it('Accord: a Charged Attack dispels Thunderbrand for one Sublime Starslash; C1: +15% Electro DMG 10 s from applying it', () => {
+    const sim = play('Keqing E N1 CA CA W1', ['Keqing', 'Xianyun'], {
+      cons: { Keqing: 1 },
+    })
+    expect(starslashes(sim)).toEqual([at(sim, 'charged.dmg1')[0]])
+    expect(
+      sim.buffWindows
+        .filter((w) => w.path.join('.') === 'Keqing.c1Thunderbrand')
+        .map((w) => [w.start, w.end - w.start])
+    ).toEqual([[25, 600]])
+  })
+
+  it('C2: the first strike spends a Sublime Starslash too, else applies Thunderbrand (no Accord needed)', () => {
+    const withAccord = play('Keqing E Q W3', ['Keqing', 'Xianyun'], {
+      cons: { Keqing: 2 },
+    })
+    expect(starslashes(withAccord)).toEqual([
+      ...at(withAccord, 'burst.initial'),
+      ...at(withAccord, 'burst.final'),
+    ])
+    // alone: the first strike applies it, the final strike (Accord) does nothing with it
+    expect(
+      starslashes(play('Keqing Q W3', ['Keqing', 'Fischl'], { cons: 2 }))
+    ).toEqual([])
+  })
+
+  it('C4: an off-field member’s hit on a Thunderbranded enemy opens the 10 s window', () => {
+    const sim = play(
+      'Fischl E -> Keqing E N3 W1',
+      ['Fischl', 'Keqing', 'Xianyun'],
+      {
+        cons: { Keqing: 4 },
+      }
+    )
+    const windows = sim.buffWindows.filter(
+      (w) => w.path.join('.') === 'Keqing.c4Thunderbrand'
+    )
+    expect(windows.length).toBeGreaterThan(0)
+    const keqingE = sim.actions.find((a) => a.characterKey === 'Keqing')!.start
+    expect(windows[0].start).toBeGreaterThan(keqingE + 25)
+    expect(windows[0].end - windows[0].start).toBe(600)
+    const oz = sim.hits.filter(
+      (h) => h.characterKey === 'Fischl' && h.t === windows[0].start
+    )
+    expect(oz.length).toBeGreaterThan(0)
   })
 })

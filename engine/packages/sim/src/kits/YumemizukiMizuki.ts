@@ -1,56 +1,40 @@
 import type { RotationAction } from '../parse'
 import type { ActionResult, SimContext, SimHit, SimSnapshot } from '../types'
 import { defineKit } from '../types'
-import { flatEnergy, GCSIM, templateJump } from './common'
+import {
+  flatEnergy,
+  GCSIM,
+  type NormalHit,
+  normalString,
+  templateJump,
+} from './common'
 
 /* Adapted from gcsim (https://github.com/genshinsim/gcsim, AGPLv3), internal/characters/mizuki, main as of 2026-11-10. */
 
-/** Normal attacks: the hit is the hitmark + the arrow's 10f travel; the cancels are from the hitmark */
-const TRAVEL = 10
-interface MizukiNormal {
-  hit: number
-  toNormal: number
-  toCharged: number
-  skill: number
-  burst: number
-  dash: number
-  jump: number
-  swap: number
-  /** Default (nothing queued) */
-  frames: number
-}
-const mizukiNormals: MizukiNormal[] = [
+/** Normal attacks: the hits land after the orb's 10 frames of travel; a written wait doesn't */
+const mizukiNormals: NormalHit[] = [
   {
-    hit: 7 + TRAVEL,
+    hitmarks: [17],
     toNormal: 18,
     toCharged: 20,
-    skill: 10,
-    burst: 9,
-    dash: 10,
-    jump: 7,
-    swap: 13,
+    toAbil: 10,
+    into: { burst: 9, jump: 10, swap: 13, wait: 7 },
     frames: 34,
   },
   {
-    hit: 19 + TRAVEL,
+    hitmarks: [29],
     toNormal: 37,
     toCharged: 36,
-    skill: 21,
-    burst: 20,
-    dash: 21,
-    jump: 21,
-    swap: 21,
+    toAbil: 21,
+    into: { burst: 20, wait: 19 },
     frames: 38,
   },
   {
-    hit: 37 + TRAVEL,
+    hitmarks: [47],
     toNormal: 73,
     toCharged: 98,
-    skill: 41,
-    burst: 40,
-    dash: 41,
-    jump: 41,
-    swap: 41,
+    toAbil: 41,
+    into: { burst: 40, wait: 37 },
     frames: 98,
   },
 ]
@@ -60,6 +44,8 @@ const DREAM = 300
 const CLOUD_FIRST = 18
 const CLOUD_INTERVAL = 44
 const CLOUD_TRAVEL = 30
+/** With no enemy in range a cloud is tried again every 0.25 s (game files, gcsim's skip_ticks) */
+const CLOUD_RETRY = 15
 /** A1: a Swirl in Dreamdrifter extends it by 2.5 s (0.3 s ICD, twice per Dreamdrifter) */
 const A1_EXTEND = 150
 const A1_ICD = 18
@@ -67,8 +53,15 @@ const A1_MAX = 2
 /** A4: others' Pyro/Hydro/Electro/Cryo hits give her EM +100 for 4 s (0.3 s ICD) */
 const A4_ICD = 18
 const A4_DURATION = 240
-/** Revelation: a Swirl she triggers on the field enhances her next cloud (2.5 s ICD) */
+/**
+ * Revelation (game files): a Swirl she triggers on the field enhances her next cloud (2.5 s ICD).
+ * It takes effect 0.25 s later, is spent 0.25 s after the cloud hits, and stays 0.7 s past
+ * Dreamdrifter's end for a cloud in the air. The extra attack comes 0.2 s after the cloud.
+ */
 const REVELATION_ICD = 150
+const REVELATION_DELAY = 15
+const REVELATION_LINGER = 42
+const REVELATION_ATTACK = 12
 /** C1: Twenty-Three Nights' Awaiting: 3 s every 3.5 s, from 4f */
 const C1_FIRST = 4
 const C1_INTERVAL = 210
@@ -111,8 +104,8 @@ interface MizukiState {
   a1IcdUntil: number
   /** A4: the ICD of its EM buff (hits by others) */
   a4IcdUntil: number
-  /** Revelation: the next cloud is enhanced, and its ICD */
-  revelation: boolean
+  /** Revelation: from when a cloud that hits is enhanced (undefined: none is), and its ICD */
+  revelation?: number
   revelationIcdUntil: number
   /** C1: the enemy has Twenty-Three Nights' Awaiting (id of the current application) */
   c1Gen: number
@@ -148,8 +141,9 @@ function endDream(c: SimContext, s: MizukiState) {
   if (s.dreamEnd === undefined) return
   s.dreamEnd = undefined
   s.src = -1
-  // Revelation's pending enhancement is lost with the state
-  s.revelation = false
+  c.at(REVELATION_LINGER, (c2) => {
+    if (!dreaming(s, c2.now)) s.revelation = undefined
+  })
   setDream(c, false)
   setC1(c, s, false)
 }
@@ -176,19 +170,17 @@ function setC1(c: SimContext, s: MizukiState, on: boolean) {
 function cloud(c: SimContext, s: MizukiState, src: number) {
   if (s.src !== src || !dreaming(s, c.now)) return
   if (c.now < s.outOfRangeUntil) {
-    // Acquire the target on return. The next cloud's interval starts at this delayed launch.
-    c.at(s.outOfRangeUntil - c.now, (next) => cloud(next, s, src))
+    // (the next cloud's interval starts at the launch it leads to)
+    c.atCharacter('YumemizukiMizuki', CLOUD_RETRY, (c2) => cloud(c2, s, src))
     return
   }
-  // A cloud can gain Revelation in flight from a Swirl caused by Mizuki's Burst.
-  // An enhancement it was launched with is kept if Dreamdrifter ends before impact.
-  const enhancedAtLaunch = s.revelation
-  s.revelation = false
   const statSnapshots = s.cloudSnapshot
   c.at(CLOUD_TRAVEL, (impact) => {
-    const enhancedInFlight = !enhancedAtLaunch && s.src === src && s.revelation
-    if (enhancedInFlight) s.revelation = false
-    const enhanced = enhancedAtLaunch || enhancedInFlight
+    const enhanced = s.revelation !== undefined && impact.now >= s.revelation
+    if (enhanced)
+      impact.at(REVELATION_DELAY, () => {
+        s.revelation = undefined
+      })
     impact.hit(0, {
       path: enhanced ? ['lockedPassive', 'skillContDmg'] : ['skill', 'contDmg'],
       tag: 'skill',
@@ -203,7 +195,8 @@ function cloud(c: SimContext, s: MizukiState, src: number) {
       talent: 'skill',
     })
     if (enhanced && (impact.radiance === 'swirl' || impact.hasStellarSwirl))
-      impact.hit(2, {
+      impact.hit(REVELATION_ATTACK, {
+        follows: impact.now,
         path: ['lockedPassive', 'skillContSsDmg'],
         tag: 'directStellarSwirl',
         element: 'anemo',
@@ -228,7 +221,7 @@ function c1Awaiting(c: SimContext, s: MizukiState, src: number) {
   setC1(c, s, false)
   setC1(c, s, true)
   const gen = s.c1Gen
-  c.at(C1_DURATION, (c2) => {
+  c.atEnemy(C1_DURATION, (c2) => {
     if (s.c1Gen === gen) setC1(c2, s, false)
   })
   c.atCharacter('YumemizukiMizuki', C1_INTERVAL, (c2) => c1Awaiting(c2, s, src))
@@ -244,7 +237,6 @@ export const kit = defineKit({
     a1Left: 0,
     a1IcdUntil: -1,
     a4IcdUntil: -1,
-    revelation: false,
     revelationIcdUntil: -1,
     c1Gen: 0,
     c1On: false,
@@ -307,9 +299,13 @@ export const kit = defineKit({
         s.dreamEnd! += A1_EXTEND
       }
       // Revelation: her Swirl on the field enhances her next cloud
-      if (hit.onField === 'YumemizukiMizuki' && hit.t >= s.revelationIcdUntil) {
+      if (
+        hit.onField === 'YumemizukiMizuki' &&
+        hit.t >= s.revelationIcdUntil &&
+        s.revelation === undefined
+      ) {
         s.revelationIcdUntil = hit.t + REVELATION_ICD
-        s.revelation = true
+        s.revelation = hit.t + REVELATION_DELAY
       }
       return
     }
@@ -376,7 +372,7 @@ export const kit = defineKit({
   onSwapIn(ctx, s: MizukiState) {
     // the swap's own animation is still on when her first action starts (not idle: a CA then
     // has its windup)
-    s.animEnd = ctx.now + 1
+    s.animEnd = ctx.now
     return undefined
   },
 })
@@ -389,45 +385,26 @@ function act(
 ): ActionResult {
   const c = ctx.constellation('YumemizukiMizuki')
   switch (action.kind) {
-    case 'normal': {
-      // the arrow-like orbs are deployable: no hitlag; a written wait starts at the hitmark
-      const n = Math.max(1, action.count ?? 1)
-      const first = ctx.normalSequence(mizukiNormals.length, n)
-      let start = 0
-      const normalStarts: { offset: number; index: number }[] = []
-      for (let step = 0; step < n; step++) {
-        const i = (first + step) % mizukiNormals.length
-        normalStarts.push({ offset: start, index: i })
-        ctx.hit(start + mizukiNormals[i].hit, {
-          path: ['normal', `${i}`],
-          tag: 'normal',
-          element: 'anemo',
-          applies: true,
-          icd: 'normal',
-          label: `N${i + 1}`,
-        })
-        if (step < n - 1) start += mizukiNormals[i].toNormal
-      }
-      const last = mizukiNormals[(first + n - 1) % mizukiNormals.length]
-      return {
-        normalStarts,
-        frames: start + last.frames,
-        framesInto: {
-          normal: start + last.toNormal,
-          charged: start + last.toCharged,
-          skill: start + last.skill,
-          burst: start + last.burst,
-          dash: start + last.dash,
-          jump: start + last.jump,
-          swap: start + last.swap,
-          wait: start + last.hit - TRAVEL,
-        },
-      }
-    }
+    case 'normal':
+      return normalString(
+        mizukiNormals,
+        action.count ?? 1,
+        (i, d) =>
+          ctx.hit(d, {
+            path: ['normal', `${i}`],
+            tag: 'normal',
+            element: 'anemo',
+            applies: true,
+            icd: 'normal',
+            label: `N${i + 1}`,
+          }),
+        ctx
+      )
     case 'charged': {
       // gcsim: the CA's windup (14f) is skipped only when it starts from idle (the previous
       // action's animation, or the swap's, is over)
-      const windup = ctx.now < s.animEnd ? CA_WINDUP : 0
+      const windup = ctx.now - ctx.late <= s.animEnd ? CA_WINDUP : 0
+      ctx.frameTrace?.windups.push({ at: 0, frames: -windup })
       ctx.hit(39 - windup, {
         path: ['charged', 'dmg'],
         tag: 'charged',
@@ -461,7 +438,6 @@ function act(
       s.dreamEnd = ctx.now + DREAM
       s.outOfRangeUntil = -1
       s.a1Left = A1_MAX
-      s.revelation = false
       setDream(ctx, true)
       ctx.at(DREAM, (c2) => dreamTimer(c2, s, src))
       ctx.hit(2, {
@@ -531,6 +507,7 @@ function act(
           skill: 93,
           dash: 91,
           jump: 93,
+          walk: 92,
         },
       }
     }

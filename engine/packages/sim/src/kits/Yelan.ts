@@ -1,16 +1,22 @@
+import { betaKits, partyHasAccord } from '../enlightened'
 import type { SimContext } from '../types'
 import { defineKit } from '../types'
 import {
+  enemyHitlag,
   GCSIM,
   type NormalHit,
-  type NormalWatcher,
-  newNormalWatcher,
   normalString,
   templateJump,
-  watchAction,
 } from './common'
+import {
+  type NormalWatcher,
+  newNormalWatcher,
+  watchAction,
+} from './normalWatcher'
 
 /* Adapted from gcsim (https://github.com/genshinsim/gcsim, AGPLv3), internal/characters/yelan, main as of 2026-11-10. */
+/* 7.4 Enlightened kit (game files 7.3.51, no reference sim yet): Breakthrough back 4 s after use,
+ * the Exquisite Breakthrough Barb, C1 EM, C2 Accord's A4 stacks. */
 
 /** Normal attacks and aimed shots: gcsim's default travel time (frames after the hitmark) */
 const TRAVEL = 10
@@ -52,6 +58,16 @@ const normalNodes = [['0'], ['1'], ['2'], ['3', '3']]
 
 /** Breakthrough's chance from each Lingering Lifeline hit (gcsim's 34%) */
 const BREAKTHROUGH_CHANCE = 0.34
+/** Enlightened: Breakthrough comes back after 4 s without it (not 5 s out of combat) */
+const BREAKTHROUGH_RETURN = 4 * 60
+/** C2 Accord: Breakthrough / Exquisite Breakthrough Barb hits raising A4 (10 at most) */
+const C2_A4_MAX = 10
+const BARB_PATHS = [
+  'charged.barb',
+  'constellation6.barbDmg',
+  'lockedPassive.exquisiteBarb',
+  'constellation2.arrowDmg',
+]
 
 interface YelanState {
   /**
@@ -71,7 +87,25 @@ interface YelanState {
   /** C4: enemies marked while its 25 s status lasts (one per cast: a single target), and its end */
   c4Count: number
   c4Until: number
+  /** Enlightened: Breakthrough is back from this frame */
+  breakthroughAt: number
+  /** C2 Accord: barb hits during the burst (expected, as the barbs are weighted) */
+  c2Barbs: number
 }
+
+/** Breakthrough's chance now (Enlightened: back 4 s after it was used) */
+function breakthroughNow(c: SimContext, s: YelanState) {
+  if (betaKits && c.now >= s.breakthroughAt) s.breakthrough = 1
+  return s.breakthrough
+}
+
+function useBreakthrough(c: SimContext, s: YelanState) {
+  s.breakthrough = 0
+  if (betaKits) s.breakthroughAt = c.now + BREAKTHROUGH_RETURN
+}
+
+/** kqmsim's c2Hitmark */
+const C2_HITMARK = 17
 
 /** An Exquisite Throw wave: three hits (20, 26 and 32 frames in), and C2's extra hit */
 function throwWave(c: SimContext, s: YelanState) {
@@ -90,8 +124,7 @@ function throwWave(c: SimContext, s: YelanState) {
     })
   if (c.constellation('Yelan') >= 2 && c.now >= s.c2Ready) {
     s.c2Ready = c.now + 108
-    // (C2's hit is put at the first throw's frame: gcsim leaves its timing open)
-    c.hit(20, {
+    c.hit(C2_HITMARK, {
       characterKey: 'Yelan',
       path: ['constellation2', 'arrowDmg'],
       tag: 'burst',
@@ -102,6 +135,24 @@ function throwWave(c: SimContext, s: YelanState) {
       snapshotDelay: 0,
       label: 'Exquisite Throw (C2)',
     })
+  }
+  // Accord: with Breakthrough, the wave also fires an Exquisite Breakthrough Barb (Burst DMG, no
+  // ICD) as it does C2's arrow, and uses Breakthrough
+  const p = partyHasAccord(c.members) ? breakthroughNow(c, s) : 0
+  if (p > 0) {
+    c.hit(C2_HITMARK, {
+      characterKey: 'Yelan',
+      path: ['lockedPassive', 'exquisiteBarb'],
+      tag: 'burst',
+      element: 'hydro',
+      applies: true,
+      durability: 25,
+      icd: 'none',
+      weight: p,
+      snapshotDelay: 0,
+      label: 'Exquisite Breakthrough Barb',
+    })
+    useBreakthrough(c, s)
   }
 }
 
@@ -118,24 +169,35 @@ export const kit = defineKit({
     watch: newNormalWatcher(),
     c4Count: 0,
     c4Until: -1,
+    breakthroughAt: Number.POSITIVE_INFINITY,
+    c2Barbs: 0,
   }),
   // C1: Lingering Lifeline gains a second charge
   charges: (cons) => ({ skill: cons >= 1 ? 2 : 1 }),
   // Exquisite Throw: on the active character's normal attacks (gcsim's watcher, kits/common.ts)
-  onPartyAction(ctx, s: YelanState, actor, action, frames, normalStarts) {
+  onPartyAction(
+    ctx,
+    s: YelanState,
+    _actor,
+    action,
+    frames,
+    normalStarts,
+    stateFrames
+  ) {
     watchAction(
       ctx,
       s.watch,
       action,
       frames,
       {
-        delay: ctx.normalAnimationDelay(actor, 'yelan'),
+        delay: 'yelan',
         clock: 'Yelan',
         active: (c) => c.now < s.burstEnd,
         fire: (c) => throwWave(c, s),
         icd: 60,
       },
-      normalStarts
+      normalStarts,
+      stateFrames
     )
   },
   act(ctx, s: YelanState, action, previous) {
@@ -178,7 +240,7 @@ export const kit = defineKit({
       }
       case 'charged': {
         // the Breakthrough Barb (if Breakthrough is up) or the Fully-Charged Aimed Shot
-        const p = s.breakthrough
+        const p = breakthroughNow(ctx, s)
         if (p > 0)
           ctx.hit(32 + TRAVEL, {
             path: ['charged', 'barb'],
@@ -200,7 +262,7 @@ export const kit = defineKit({
             weight: 1 - p,
             label: 'Fully-Charged Aimed Shot',
           })
-        s.breakthrough = 0
+        useBreakthrough(ctx, s)
         // (the action's length, expected over the two)
         const dj = Math.round(p * 32 + (1 - p) * 86)
         return {
@@ -219,9 +281,15 @@ export const kit = defineKit({
         })
         // the hit gives Breakthrough with 34%; during the burst it also throws a wave
         ctx.at(36, (c2) => {
+          s.breakthrough = breakthroughNow(c2, s)
           s.breakthrough += (1 - s.breakthrough) * BREAKTHROUGH_CHANCE
           if (c2.now < s.burstEnd) throwWave(c2, s)
         })
+        // C1 Enlightened: the party's EM +80 for 15 s after the Skill's hit
+        if (betaKits && cons >= 1)
+          ctx.buff('Yelan', ['Yelan', 'c1Em'], 'on', 37, 15 * 60, {
+            hitlag: 'recipient',
+          })
         // C4: the party's Max HP +10% per marked enemy for 25 s (40% max): a single target is
         // marked per cast; the count builds while the status lasts (gcsim resets it at a cast
         // after the status ended)
@@ -230,12 +298,13 @@ export const kit = defineKit({
           ctx.at(35, (c2) => {
             s.c4Count = Math.min(4, s.c4Count + 1)
             s.c4Until = c2.now + 25 * 60
+            // (from the frame after the E's hit: kqmsim fixes its HP at the cast)
             c2.buff(
               'Yelan',
               ['Yelan', 'c4Stacks'],
               `${s.c4Count}`,
-              1,
-              25 * 60 + 1,
+              2,
+              25 * 60,
               {
                 hitlag: 'recipient',
               }
@@ -259,8 +328,11 @@ export const kit = defineKit({
           icd: 'none',
           label: 'Depth-Clarion Dice',
         })
+        enemyHitlag(ctx, 76, 3)
         // 15 s from the hit: Exquisite Throw waves on the active character's normal attacks
         s.burstEnd = ctx.now + 76 + 15 * 60
+        s.c2Barbs = 0
+        if (betaKits) ctx.state('Yelan', ['Yelan', 'c2A4Stacks'], '')
         // A4 (Adapt With Ease): the active character's DMG +1%, then +3.5% every second (the
         // sheet's a4Stacks: 0…14 stacks, one per second) while the burst lasts
         for (let k = 0; k < 15; k++)
@@ -283,5 +355,18 @@ export const kit = defineKit({
       default:
         return { frames: 30 }
     }
+  },
+  onHit(ctx, s: YelanState, hit) {
+    if (
+      hit.characterKey !== 'Yelan' ||
+      ctx.now >= s.burstEnd ||
+      ctx.constellation('Yelan') < 2 ||
+      !partyHasAccord(ctx.members) ||
+      !BARB_PATHS.includes(hit.path.join('.'))
+    )
+      return
+    s.c2Barbs += hit.weight ?? 1
+    const n = Math.min(C2_A4_MAX, Math.round(s.c2Barbs))
+    if (n) ctx.state('Yelan', ['Yelan', 'c2A4Stacks'], `${n}`)
   },
 })

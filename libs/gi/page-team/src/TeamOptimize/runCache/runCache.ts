@@ -43,30 +43,17 @@ async function quietly<T>(work: () => Promise<T>): Promise<T | undefined> {
 }
 
 /**
- * The result a run with this job would find, found before: with the same fingerprint, or for a Quick
- * search the same with a Full one (with the fingerprint it is kept under)
+ * The result a run with this job would find, found before with the same fingerprint (which it is
+ * kept under)
  */
 export async function findCachedRun(
   database: ArtCharDatabase,
   job: TeamOptRunJob,
   version: string
 ): Promise<DoneRunState | undefined> {
-  const keys = [
-    teamOptRunFingerprint(database, job, version),
-    job.teamOpt.fullSearch
-      ? undefined
-      : teamOptRunFingerprint(
-          database,
-          { ...job, teamOpt: { ...job.teamOpt, fullSearch: true } },
-          version
-        ),
-  ]
-  for (const key of keys) {
-    if (!key) continue
-    const entry = await quietly(() => runCacheStore().getRun(key))
-    if (entry) return { ...entry.state, fingerprint: key }
-  }
-  return undefined
+  const key = teamOptRunFingerprint(database, job, version)
+  const entry = key && (await quietly(() => runCacheStore().getRun(key)))
+  return entry ? { ...entry.state, fingerprint: key } : undefined
 }
 
 const dpsOf = ({ result }: DoneRunState) =>

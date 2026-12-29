@@ -7,6 +7,7 @@ import { objPathValue } from '@genshin-optimizer/common/util'
 import {
   calculateEnergyRecharge,
   energyCalcWeapons,
+  resetEnergyCalcMember,
   updateEnergyCalcMember,
 } from '@genshin-optimizer/engine/energy'
 import type {
@@ -40,6 +41,7 @@ import type {
 import type {
   ICachedWeapon,
   TeamOpt,
+  TeamOptEnergyCalculator,
   TeamOptKqm,
 } from '@genshin-optimizer/gi/db'
 import { defaultTeamOptKqm } from '@genshin-optimizer/gi/db'
@@ -69,13 +71,14 @@ import {
   InputAdornment,
   Menu,
   MenuItem,
+  Portal,
   Skeleton,
   Switch,
   TextField,
   Tooltip,
   Typography,
 } from '@mui/material'
-import type { ReactNode } from 'react'
+import type { ReactNode, RefObject } from 'react'
 import {
   Suspense,
   startTransition,
@@ -532,9 +535,10 @@ function useKqmClicks(
     }
   }, [flush])
   const update = useCallback((change: TeamOptUpdate) => {
+    const { attacks, ...settings } = latest.current.kqm ?? defaultTeamOptKqm
     const draft: TeamOpt = {
       ...latest.current,
-      kqm: structuredClone(latest.current.kqm ?? defaultTeamOptKqm),
+      kqm: { ...structuredClone(settings), attacks },
     }
     const next = change(draft) ?? draft
     latest.current = next
@@ -551,9 +555,12 @@ export function KqmWeaponChooser({
   teamOpt: savedTeamOpt,
   setTeamOpt: saveTeamOpt,
   onOpenCalculator,
+  handSetChange,
   onClose,
+  countContainer,
   embedded = false,
 }: {
+  countContainer?: RefObject<HTMLElement>
   embedded?: boolean
   teamId: string
   members: TeamOptMember[]
@@ -561,6 +568,10 @@ export function KqmWeaponChooser({
   teamOpt: TeamOpt
   setTeamOpt: (update: TeamOptUpdate) => void
   onOpenCalculator?: () => void
+  /** Automatic ER: the change that saves what it keeps set by hand, with its calculator at once */
+  handSetChange?: (
+    update: (settings: TeamOptEnergyCalculator) => TeamOptEnergyCalculator
+  ) => TeamOptUpdate
   onClose: () => void
 }) {
   const { t } = useTranslation(['page_team', 'page_weapon', 'weaponNames_gen'])
@@ -645,6 +656,14 @@ export function KqmWeaponChooser({
           if (!estimate.errors.length)
             settings.energyRecharge = estimate.targets
         }),
+      resetMember: handSetChange
+        ? (characterKey, fields) =>
+            setTeamOpt(
+              handSetChange((settings) =>
+                resetEnergyCalcMember(settings, characterKey, fields)
+              )
+            )
+        : undefined,
       onOpenCalculator,
     }
   }, [
@@ -653,6 +672,7 @@ export function KqmWeaponChooser({
     memberKeys,
     setTeamOpt,
     onOpenCalculator,
+    handSetChange,
   ])
   // Typing only updates the field: the list follows the deferred query, in the background
   const query = useDeferredValue(search).trim().toLocaleLowerCase()
@@ -932,6 +952,14 @@ export function KqmWeaponChooser({
   ])
   return (
     <PassiveStoreContext.Provider value={store}>
+      {countContainer && (
+        <Portal container={() => countContainer.current}>
+          {t('teamOpt.kqm.weaponsCount', {
+            defaultValue: '{{count}} weapons',
+            count: all.filter((key) => !excludedKeys.has(key)).length,
+          })}
+        </Portal>
+      )}
       <ChooserFrame
         embedded={embedded}
         title={t('teamOpt.kqm.weaponsTitle', 'KQM weapons')}
@@ -946,7 +974,7 @@ export function KqmWeaponChooser({
             [
               'four',
               t('teamOpt.kqm.allFour', 'All 4★'),
-              // (exactly the 4★: the 5★ and the three 3★ off)
+              // (exactly the 4★: the 5★ and the 3★ off)
               all.filter((k) => rarity(k) !== 4),
             ],
             ['all', t('teamOpt.kqm.allWeapons', 'All weapons'), []],
@@ -1016,8 +1044,10 @@ export function KqmSetChooser({
   teamOpt: savedTeamOpt,
   setTeamOpt: saveTeamOpt,
   onClose,
+  countContainer,
   embedded = false,
 }: {
+  countContainer?: RefObject<HTMLElement>
   embedded?: boolean
   teamId: string
   members: TeamOptMember[]
@@ -1097,6 +1127,14 @@ export function KqmSetChooser({
   )
   return (
     <PassiveStoreContext.Provider value={store}>
+      {countContainer && (
+        <Portal container={() => countContainer.current}>
+          {t('teamOpt.kqm.setsCount', {
+            defaultValue: '{{count}} artifact sets',
+            count: allowedCount,
+          })}
+        </Portal>
+      )}
       <ChooserFrame
         embedded={embedded}
         title={t('teamOpt.kqm.setsTitle', 'KQM artifact sets')}

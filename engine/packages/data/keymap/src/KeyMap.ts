@@ -34,8 +34,8 @@ const baseMap = {
   def_: 'DEF',
   eleMas: 'Elemental Mastery',
   enerRech_: 'Energy Recharge',
-  critRate_: 'Crit Rate',
-  critDMG_: 'Crit DMG',
+  critRate_: 'CRIT Rate',
+  critDMG_: 'CRIT DMG',
   heal_: 'Healing Bonus',
 
   // Misc. Stats
@@ -78,8 +78,10 @@ const baseMap = {
   enemyLevel: 'Enemy Level',
   enemyLevel_multi_: 'Enemy Level RES Multiplier',
   enemyDef_multi_: 'Enemy DEF Multiplier',
+  enemyDmgTaken_multi_: 'Enemy DMG Taken Multiplier',
   enemyDefRed_: 'Enemy DEF Reduction',
   enemyDefIgn_: 'Enemy DEF Ignore',
+  enemyDmgTaken_: 'Enemy DMG Taken',
 
   //infusion
   infusionSelf: 'Elemental Infusion',
@@ -247,10 +249,12 @@ type TransformativeReactionsCritDMGKey =
   `${CrittableTransformativeReactionsKey}_critDMG_`
 crittableTransformativeReactions.forEach((reaction) => {
   statMap[`${reaction}_critRate_`] =
-    `${transformativeReactions[reaction].name} Crit Rate`
+    `${transformativeReactions[reaction].name} CRIT Rate`
   statMap[`${reaction}_critDMG_`] =
-    `${transformativeReactions[reaction].name} Crit DMG`
+    `${transformativeReactions[reaction].name} CRIT DMG`
 })
+type StellarSwirlAnemoCritDMGKey = 'stellarswirlAnemo_critDMG_'
+statMap.stellarswirlAnemo_critDMG_ = 'Stellar Swirl (Anemo) CRIT DMG'
 
 const crystallizeElements = ['cryo', 'hydro', 'pyro', 'electro'] as const
 export type CrystallizeKey =
@@ -286,6 +290,7 @@ export type StatKey =
   | TransformativeReactionsDmgIncKey
   | TransformativeReactionsCritRateKey
   | TransformativeReactionsCritDMGKey
+  | StellarSwirlAnemoCritDMGKey
   | LunarReactionsBaseDmgKey
   | LunarReactionsSpecialDmgKey
   | LunarReactionsReactionDmgIncKey

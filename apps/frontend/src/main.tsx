@@ -1,23 +1,41 @@
 import { stopAppStorage } from '@genshin-optimizer/common/database'
+import { isOnlyAhead } from '@genshin-optimizer/common/react-util'
 import { isDev } from '@genshin-optimizer/common/util'
+import { askForLostTexts, i18n } from '@genshin-optimizer/gi/i18n'
+import { reportProblem } from '@genshin-optimizer/gi/usage'
 import React from 'react'
 import { createRoot } from 'react-dom/client'
 import App, { preloadInitialRoute } from './app/App'
 import NewTab from './app/NewTab'
 import StorageError from './app/StorageError'
 import { openStorage } from './app/storage'
+import { keepTranslatedPageWorking } from './app/translatedPage'
 import { startUpdateCheck } from './app/updateCheck'
+import { startCounting } from './app/usage'
 import './index.css'
 
 // After a redeploy, a cached page may request chunks that no longer exist. Reload once to pick
 // up the new version instead of showing the error screen (Vite's recommended handling).
 window.addEventListener('vite:preloadError', (event) => {
+  // (heard before the error counts are: the page works on, and asks again once it is opened)
+  if (isOnlyAhead(event.payload)) return event.stopImmediatePropagation()
   const key = 'go-preload-reload'
   if (sessionStorage.getItem(key)) return
   sessionStorage.setItem(key, '1')
   event.preventDefault()
   window.location.reload()
 })
+startCounting()
+
+// An iPhone zooms the page in on a field with text below 16px, unless the page names a largest zoom
+// (pinching still goes further there; on Android it would not)
+if (/iPhone|iPod/.test(navigator.userAgent))
+  document
+    .querySelector('meta[name="viewport"]')
+    ?.setAttribute(
+      'content',
+      'width=device-width, initial-scale=1, maximum-scale=1'
+    )
 window.addEventListener('load', () =>
   setTimeout(() => sessionStorage.removeItem('go-preload-reload'), 10000)
 )
@@ -40,14 +58,32 @@ if ('serviceWorker' in navigator && !isDev && location.protocol === 'https:') {
     20_000
   )
 }
+keepTranslatedPageWorking()
+askForLostTexts(i18n)
 if (!isDev) startUpdateCheck()
 preloadInitialRoute()
 let mode: 'main' | 'newtab' = 'main'
 let root = createRoot(document.getElementById('root') as HTMLElement)
 // The data are read before the app starts (the loading screen shows until then): from IndexedDB,
 // moved there from localStorage the first time
-openStorage().then(
+const late = setTimeout(
+  () => reportProblem('start', 'The data did not open in 30 seconds'),
+  30_000
+)
+const failed = (error: unknown) => {
+  reportProblem('storage', error)
+  console.error(error)
+  if (mode !== 'main') return
+  root.render(
+    <React.StrictMode>
+      <StorageError error={error} />
+    </React.StrictMode>
+  )
+}
+// (slow to open: the page says so, and the app still comes once they are open)
+openStorage(failed).then(
   () => {
+    clearTimeout(late)
     if (mode !== 'main') return
     root.render(
       <React.StrictMode>
@@ -56,13 +92,8 @@ openStorage().then(
     )
   },
   (error: unknown) => {
-    console.error(error)
-    if (mode !== 'main') return
-    root.render(
-      <React.StrictMode>
-        <StorageError error={error} />
-      </React.StrictMode>
-    )
+    clearTimeout(late)
+    failed(error)
   }
 )
 
@@ -70,7 +101,7 @@ openStorage().then(
 // longer the latest. It saves what it changed so far and nothing after; out of sight, it reloads
 // once shown again, else it says so. (This build's tabs send their saves: taken in, see
 // useRemoteSaves.)
-function handleStorage(this: Window, event: StorageEvent) {
+function handleStorage(event: StorageEvent) {
   if (event.key !== 'GONewTabDetection') return
   if (event.newValue?.startsWith('sync:')) return
   if (mode === 'newtab') return
@@ -84,7 +115,6 @@ function handleStorage(this: Window, event: StorageEvent) {
     })
     return
   }
-  this.document.title = 'ERROR'
   root.render(
     <React.StrictMode>
       <NewTab />

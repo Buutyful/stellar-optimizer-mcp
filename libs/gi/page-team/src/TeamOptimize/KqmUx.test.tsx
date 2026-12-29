@@ -23,19 +23,35 @@ import {
   within,
 } from '@testing-library/react'
 import { useState } from 'react'
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest'
 import { KqmCompare } from './KqmComparison'
 import { KqmMemberLock } from './KqmMemberLock'
-import { KqmResults, KqmSettings } from './KqmMode'
+import { KqmInterrupted, KqmResults, KqmSettings } from './KqmMode'
 import { useKqmRun } from './useKqmRun'
 
 const mocks = vi.hoisted(() => {
   // the saved last runs (`database.teamKqmResults`), as the browser's storage keeps them
   const saved: {
-    runs: Record<string, any>
-    summaries: Record<string, any>
+    runs: Record<
+      string,
+      {
+        savedAt: number
+        members: string[]
+        run: { type: string; result: unknown; teamOpt: TeamOpt }
+      }
+    >
+    summaries: Record<string, unknown>
   } = { runs: {}, summaries: {} }
   return {
+    i18n: { t: (key: string) => key },
     compare: vi.fn(),
     optimize: vi.fn(),
     saved,
@@ -69,10 +85,12 @@ vi.mock('@genshin-optimizer/gi/db-ui', () => ({
   useDatabase: () => mocks.database,
   useDBMeta: () => ({ gender: 'F' }),
   // (no team: the setup's enemy shows nothing)
-  useTeam: () => undefined,
+  useTeam: (_: string, pick?: (team: undefined) => unknown) =>
+    pick?.(undefined),
 }))
 vi.mock('@genshin-optimizer/gi/db', () => ({
   defaultTeamOptKqm: { refinement4: 5, refinement5: 1 },
+  onFieldByHand: () => undefined,
 }))
 vi.mock('@genshin-optimizer/gi/theme', () => ({
   giCtaSx: {},
@@ -99,10 +117,13 @@ vi.mock('@genshin-optimizer/gi/assets', () => ({
 }))
 vi.mock('@genshin-optimizer/gi/util', () => ({ getMainStatValue: () => 0.466 }))
 vi.mock('@genshin-optimizer/gi/i18n', () => ({
+  useSimText: () => (message: string) => message,
+  simText: (message: string) => message,
   preloadNamespaces: () => {},
   Translate: () => null,
 }))
 vi.mock('@genshin-optimizer/common/ui', () => ({
+  takesFocus: () => !window.matchMedia('(pointer: coarse)').matches,
   ModalWrapper: ({
     open,
     children,
@@ -120,6 +141,8 @@ vi.mock('@genshin-optimizer/common/ui', () => ({
   CardThemed: ({ children }: { children: React.ReactNode }) => (
     <div>{children}</div>
   ),
+  Fold: ({ in: open, children }: { in: boolean; children: React.ReactNode }) =>
+    open ? children : null,
   InfoTooltipInline: () => <span role="img" aria-label="Info" />,
   SolidToggleButtonGroup: (props: object) => <ToggleButtonGroup {...props} />,
   BootstrapTooltip: (props: object) => <Tooltip {...props} />,
@@ -127,6 +150,7 @@ vi.mock('@genshin-optimizer/common/ui', () => ({
 }))
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
+    i18n: mocks.i18n,
     t: (key: string, options?: string | Record<string, unknown>) => {
       let text =
         typeof options === 'string'
@@ -154,10 +178,29 @@ vi.mock('@genshin-optimizer/gi/ui', () => ({
   ArtifactSetTooltip: ({ children }: { children: React.ReactNode }) => (
     <>{children}</>
   ),
+  badgeBaseSx: {},
+  ConsBadge: ({ value }: { value: number }) => <span>C{value}</span>,
+  LevelBadge: () => null,
+  TalentBadge: () => null,
   statName: (key: string) => key,
+  ratingTierName: (_: unknown, tier: string) =>
+    tier.charAt(0).toUpperCase() + tier.slice(1),
+  mainStatCaption: (key: string) =>
+    ({ critRate_: 'CR', critDMG_: 'CD', enerRech_: 'ER', eleMas: 'EM' })[key] ??
+    key,
   quickTooltipProps: {},
+  MoveGrip: () => null,
+  partyMoveSx: {},
+  useMemberDrag: () => ({
+    movable: false,
+    partyProps: {},
+    gripProps: () => ({}),
+    headProps: () => ({}),
+  }),
   weaponSheetNs: (key: string) => `weapon_${key}_gen`,
   runEnemyOf: () => undefined,
+  runEnemyKey: () => '',
+  sameRunEnemy: () => true,
   KQM_FIXED_ROLLS: 2,
   KQM_SUBSTAT_ROLLS: { critRate_: 0.0331, critDMG_: 0.0662, atk_: 0.0496 },
 }))
@@ -173,21 +216,25 @@ vi.mock('@genshin-optimizer/engine/energy', () => ({
       members: Object.fromEntries(keys.map((key) => [key, { fieldTime: 25 }])),
     },
   withRotationEnergy: (settings: object) => settings,
-  // (Automatic ER: the rotation's alone, nothing of the saved members kept)
-  automaticEnergyCalculator: (
-    keys: string[],
-    _saved: object | undefined,
-    rotationTime: number
-  ) => ({
-    rotationTime,
-    members: Object.fromEntries(keys.map((key) => [key, { fieldTime: 25 }])),
-  }),
 }))
 vi.mock('@genshin-optimizer/engine/fight', () => ({
   startsWithoutEnergy: () => false,
+  enemyFreezeImmune: () => false,
 }))
 vi.mock('@genshin-optimizer/engine/optimizers/kqm', () => ({
   kqmTeamOverrides: () => ({}),
+  // (Automatic ER: the rotation's alone, nothing of the saved members kept)
+  kqmAutomaticCalculator: (
+    members: { characterKey: string }[],
+    _teamOpt: object,
+    _energy: object | undefined,
+    rotationTime: number
+  ) => ({
+    rotationTime,
+    members: Object.fromEntries(
+      members.map(({ characterKey }) => [characterKey, { fieldTime: 25 }])
+    ),
+  }),
   kqmConstellation: (key: string) => (key === 'Bennett' ? 6 : 0),
   KQM_TALENT_DEFAULT: 10,
   kqmBuildThreads: () => undefined,
@@ -308,8 +355,9 @@ vi.mock('@genshin-optimizer/engine/optimizers/kqm', () => ({
       }))
     ),
   ],
-  compareTeamKqm: mocks.compare,
+  pickTeamKqm: mocks.compare,
   optimizeTeamKqm: mocks.optimize,
+  runTeamKqm: mocks.optimize,
 }))
 vi.mock('@genshin-optimizer/engine/optimizers/rotation', () => ({
   allRotationEdits: { order: true, visits: true, attacks: true, actions: true },
@@ -318,6 +366,8 @@ vi.mock('@genshin-optimizer/engine/optimizers/rotation', () => ({
 }))
 vi.mock('@genshin-optimizer/engine/optimizers/team', () => ({
   TeamOptCancelled: class extends Error {},
+  createLiveProgress: () => () => 0,
+  hash53: (text: string) => text,
 }))
 vi.mock('@genshin-optimizer/engine/team', () => ({
   getTeamDataWith: () => undefined,
@@ -396,8 +446,23 @@ vi.mock('./TeamOptResults', () => ({
   ),
 }))
 vi.mock('./MemberStatsDialog', () => ({
-  MemberStatsDialog: ({ characterKey }: { characterKey?: string }) =>
-    characterKey ? <div role="dialog">{`Stats of ${characterKey}`}</div> : null,
+  MemberStatsDialog: ({
+    characterKey,
+    members,
+    characterOf,
+  }: {
+    characterKey?: string
+    members: { characterKey: string }[]
+    characterOf: (m?: object) => { level: number; constellation: number }
+  }) => {
+    if (!characterKey) return null
+    const at = characterOf(members.find((m) => m.characterKey === characterKey))
+    return (
+      <div role="dialog">
+        {`Stats of ${characterKey}, Lv. ${at.level} C${at.constellation}`}
+      </div>
+    )
+  },
 }))
 
 const keys = ['KamisatoAyaka', 'Shenhe', 'KaedeharaKazuha', 'Bennett'] as const
@@ -481,6 +546,7 @@ function Setup({
       runBuilds={runBuilds}
       canRun
       onStart={start}
+      onMove={() => true}
       teamId="ui"
       members={members}
       teamData={undefined}
@@ -542,6 +608,14 @@ afterEach(() => {
 })
 
 describe('KQM first-time setup', () => {
+  // (no team, as `useTeam` says)
+  beforeEach(
+    () =>
+      void vi
+        .spyOn(mocks.database.teams, 'get')
+        .mockReturnValue(undefined as never)
+  )
+  afterEach(() => void vi.mocked(mocks.database.teams.get).mockRestore())
   it('starts every ER target at 100%, blocks one typed below it, and runs with the targets typed', () => {
     const start = vi.fn()
     render(<Setup start={start} />, { wrapper: wrap })
@@ -653,6 +727,67 @@ describe('KQM first-time setup', () => {
     const back = generated()
     expect(back.standard).toBeUndefined()
     expect(back.memberStandards).toBeUndefined()
+  })
+  it('makes one member Custom from its row, the others keeping their standards, and takes it back to a preset from its editor (a player request)', async () => {
+    const start = vi.fn()
+    render(<Setup start={start} runBuilds={{ KamisatoAyaka: build }} />, {
+      wrapper: wrap,
+    })
+    const all = () =>
+      screen.getByRole('combobox', {
+        name: 'Every member’s artifacts',
+        hidden: true,
+      })
+    const row = (key: string) =>
+      screen.queryByRole('combobox', { name: `${key} artifacts`, hidden: true })
+    const box = (key: string) =>
+      screen.queryByLabelText(`${key} substat rolls`) as HTMLInputElement | null
+    const choose = async (combo: HTMLElement, option: RegExp) => {
+      fireEvent.mouseDown(combo)
+      fireEvent.click(await screen.findByRole('option', { name: option }))
+    }
+    const generated = () => {
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Generate builds', hidden: true })
+      )
+      return start.mock.lastCall![0].kqm
+    }
+    await choose(all(), /^Great/)
+    await choose(row('KamisatoAyaka')!, /^Custom/)
+    // (only she is typed in, from her build in the last run: the others keep Great)
+    expect(box('KamisatoAyaka')!.value).toBe('40 rolls')
+    for (const key of keys.slice(1)) {
+      expect(box(key)).toBeNull()
+      expect(row(key)!.textContent).toBe('Great')
+    }
+    expect(all().textContent).toBe('Mixed')
+    expect(generated()).toMatchObject({
+      standard: 'great',
+      memberStandards: {
+        KamisatoAyaka: { subs: expect.objectContaining({ critDMG_: 12 }) },
+      },
+    })
+    // (another member's preset changes its row alone)
+    await choose(row('Shenhe')!, /^Top/)
+    expect(box('KamisatoAyaka')!.value).toBe('40 rolls')
+    expect(generated().memberStandards).toMatchObject({ Shenhe: 'top' })
+    // (back to a preset from her editor: her row is a standard again)
+    fireEvent.click(box('KamisatoAyaka')!)
+    const editor = await screen.findByRole('dialog', {
+      name: 'Custom artifacts for KamisatoAyaka',
+    })
+    fireEvent.click(
+      within(editor).getByRole('button', { name: 'Use a preset' })
+    )
+    fireEvent.click(await screen.findByRole('menuitem', { name: /^Great/ }))
+    await waitFor(() => expect(box('KamisatoAyaka')).toBeNull())
+    expect(row('KamisatoAyaka')!.textContent).toBe('Great')
+    expect(generated()).toMatchObject({
+      standard: 'great',
+      memberStandards: { Shenhe: 'top' },
+    })
+    // (hers is Great again: the team's, or her own entry at it while the team is mixed)
+    expect(generated().memberStandards.KamisatoAyaka ?? 'great').toBe('great')
   })
   it('sets a member’s Custom rolls of each substat, checked against what five artifacts hold', async () => {
     const start = vi.fn()
@@ -821,6 +956,8 @@ describe('KQM first-time setup', () => {
         screen.queryByRole('dialog', { name: 'Locks for KamisatoAyaka' })
       ).toBeNull()
     )
+    // (saved in one go, as it closes)
+    expect(seen).toHaveLength(1)
     expect(seen.at(-1)?.kqm?.lockedWeapons).toEqual({
       KamisatoAyaka: [
         { key: 'MistsplitterReforged', refinement: 1 },
@@ -835,7 +972,31 @@ describe('KQM first-time setup', () => {
         'KamisatoAyaka locks: Any'
       )
     )
-    expect(seen.at(-1)?.kqm?.lockedWeapons).toBeUndefined()
+    fireEvent.click(await screen.findByRole('button', { name: 'Done' }))
+    await waitFor(() => expect(seen.at(-1)?.kqm?.lockedWeapons).toBeUndefined())
+  })
+  it.each([
+    ['with a mouse', false],
+    ['not on a phone', true],
+  ])("starts in the locks' search: %s", async (_, phone) => {
+    const { matchMedia } = window
+    window.matchMedia = ((query: string) => ({
+      ...matchMedia(query),
+      matches: phone && query === '(pointer: coarse)',
+    })) as typeof matchMedia
+    try {
+      render(<Locks />, { wrapper: wrap })
+      fireEvent.click(
+        screen.getByRole('button', { name: /^KamisatoAyaka locks: / })
+      )
+      const picker = await screen.findByRole('dialog', {
+        name: 'Locks for KamisatoAyaka',
+      })
+      const search = within(picker).getByRole('textbox')
+      expect(document.activeElement === search).toBe(!phone)
+    } finally {
+      window.matchMedia = matchMedia
+    }
   })
   it('a locked one-copy weapon another member is locked to alone says whose it is, and with none left the member is warned', async () => {
     const start = () => {
@@ -900,17 +1061,27 @@ describe('KQM first-time setup', () => {
       within(picker).getByRole('button', { name: 'Unlock BlizzardStrayer' })
     )
     await waitFor(() =>
-      expect(seen.at(-1)?.kqm?.lockedSets).toEqual({
-        KamisatoAyaka: ['GladiatorsFinale'],
-      })
+      expect(field().getAttribute('aria-label')).toBe(
+        'KamisatoAyaka locks: GladiatorsFinale'
+      )
     )
+    expect(seen).toHaveLength(0)
     fireEvent.click(within(picker).getByRole('option', { name: /^Any set/ }))
     await waitFor(() =>
       expect(field().getAttribute('aria-label')).toBe(
         'KamisatoAyaka locks: Any'
       )
     )
-    expect(seen.at(-1)?.kqm?.lockedSets).toBeUndefined()
+    fireEvent.click(
+      within(picker).getByRole('option', { name: /BlizzardStrayer/ })
+    )
+    fireEvent.click(within(picker).getByRole('button', { name: 'Done' }))
+    await waitFor(() =>
+      expect(seen.at(-1)?.kqm?.lockedSets).toEqual({
+        KamisatoAyaka: ['BlizzardStrayer'],
+      })
+    )
+    expect(seen).toHaveLength(1)
   })
   it('locks from the keyboard: a search, the arrow keys and Enter', async () => {
     render(<Locks />, { wrapper: wrap })
@@ -923,6 +1094,13 @@ describe('KQM first-time setup', () => {
     const dialog = await screen.findByRole('dialog', {
       name: 'Locks for KamisatoAyaka',
     })
+    const weapons = within(dialog).getByRole('tab', { name: /Weapons/ })
+    const artifacts = within(dialog).getByRole('tab', { name: /Artifacts/ })
+    fireEvent.keyDown(weapons, { key: 'ArrowRight' })
+    expect(artifacts.getAttribute('aria-selected')).toBe('true')
+    expect(weapons.tabIndex).toBe(-1)
+    fireEvent.keyDown(artifacts, { key: 'Home' })
+    expect(weapons.tabIndex).toBe(0)
     const search = within(dialog).getByRole('textbox', {
       name: 'Search weapons',
     })
@@ -1200,7 +1378,8 @@ describe('KQM focused results', () => {
       expect(onView).toHaveBeenLastCalledWith(
         expect.objectContaining({
           after: expect.objectContaining({ total: 950 }),
-        })
+        }),
+        false
       )
     )
     expect(
@@ -1210,14 +1389,16 @@ describe('KQM focused results', () => {
     expect(original.hasAttribute('disabled')).toBe(false)
     // another pick meanwhile replaces it (back to the run's: its own figures)
     fireEvent.click(original)
-    await waitFor(() => expect(onView).toHaveBeenLastCalledWith(undefined))
+    await waitFor(() =>
+      expect(onView).toHaveBeenLastCalledWith(undefined, true)
+    )
     finish?.()
     await waitFor(() =>
       expect(
         screen.queryByRole('progressbar', { name: 'Updating rankings' })
       ).toBeNull()
     )
-    expect(onView).toHaveBeenLastCalledWith(undefined)
+    expect(onView).toHaveBeenLastCalledWith(undefined, true)
   })
   it("opens a member's stats window from its tile, as Team optimize's", () => {
     render(
@@ -1235,7 +1416,29 @@ describe('KQM focused results', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
     fireEvent.click(screen.getAllByRole('button', { name: 'View stats' })[0])
     expect(screen.getByRole('dialog').textContent).toBe(
-      'Stats of KamisatoAyaka'
+      'Stats of KamisatoAyaka, Lv. 90 C0'
+    )
+  })
+  it('shows the stats window at the level and constellation the run was made with', () => {
+    const result = sampleResult()
+    render(
+      <KqmResults
+        teamId="ui"
+        runSettings={initial()}
+        members={members}
+        result={{
+          ...result,
+          constellations: { ...result.constellations, KamisatoAyaka: 2 },
+        }}
+        seconds={1}
+        rotationTime={20}
+        onDiscard={vi.fn()}
+      />,
+      { wrapper: wrap }
+    )
+    fireEvent.click(screen.getAllByRole('button', { name: 'View stats' })[0])
+    expect(screen.getByRole('dialog').textContent).toBe(
+      'Stats of KamisatoAyaka, Lv. 90 C2'
     )
   })
   it('replaces four repeated stat cards with compact member selection and one artifact view', () => {
@@ -1279,8 +1482,13 @@ describe('KQM focused results', () => {
       expect(screen.getByText('Preliminary builds')).toBeTruthy()
       expect(screen.getByText('still improving')).toBeTruthy()
       expect(screen.getByText('team DPS so far')).toBeTruthy()
-      // the run's result replaces them: final, for a moment
+      // cancelled, the run leaves them: not final
       view.rerender(<KqmResults {...props} />)
+      expect(screen.queryByText('Preliminary builds')).toBeNull()
+      expect(screen.queryByText('Final builds')).toBeNull()
+      // its result replaces them: final, for a moment
+      view.rerender(<KqmResults {...props} running improving />)
+      view.rerender(<KqmResults {...props} result={{ ...result }} />)
       expect(screen.queryByText('Preliminary builds')).toBeNull()
       expect(screen.getByText('Final builds')).toBeTruthy()
       expect(screen.queryByText('team DPS so far')).toBeNull()
@@ -1346,6 +1554,8 @@ describe('KQM focused results', () => {
     expect(rows[0].getAttribute('aria-pressed')).toBe('true')
     expect(rows[1].textContent).toContain('−10.0%')
     fireEvent.click(rows[1])
+    // (its row at once, before its team is worked out)
+    expect(rows[1].getAttribute('aria-pressed')).toBe('true')
     await waitFor(() =>
       expect(mocks.compare).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -1365,8 +1575,13 @@ describe('KQM focused results', () => {
     expect(
       screen.getByRole('combobox', { name: 'Weapon' }).textContent
     ).toContain('TheBlackSword')
+    // (the charts once the pick has settled)
     expect(
-      screen.getByRole('img', { name: 'By element: Cryo 90%, Physical 10%' })
+      await screen.findByRole(
+        'img',
+        { name: 'By element: Cryo 90%, Physical 10%' },
+        { timeout: 3000 }
+      )
     ).toBeTruthy()
     const physical = screen.getByText('Physical').closest('li')!
     expect(within(physical).getByText('5')).toBeTruthy()
@@ -1520,7 +1735,7 @@ describe('KQM focused results', () => {
     expect(back.result.current.lastResult?.result).toBe(first)
   })
 
-  it('does not bring back a saved result for other members', () => {
+  it('does not show a saved result of other members, and keeps it for their return', () => {
     mocks.saved.runs['ui-other'] = {
       savedAt: 1,
       members: ['Bennett'],
@@ -1528,6 +1743,92 @@ describe('KQM focused results', () => {
     }
     const hook = renderHook(() => useKqmRun('ui-other'))
     expect(hook.result.current.state.type).toBe('idle')
-    expect(mocks.saved.runs['ui-other']).toBeUndefined()
+    expect(mocks.saved.runs['ui-other']).toBeDefined()
+  })
+
+  it('says a run the tab lost to a reload, once, and not one that ended or another tab’s', async () => {
+    // (a reload: the page's memory starts over, the browser's storage stays)
+    const reload = async () => {
+      vi.resetModules()
+      const page = await import('@testing-library/react')
+      const { useKqmRun } = await import('./useKqmRun')
+      return { page, useKqmRun }
+    }
+    mocks.optimize.mockImplementationOnce(() => new Promise(() => undefined))
+    const hook = renderHook(() => useKqmRun('ui-lost'))
+    act(() => {
+      void hook.result.current.run(initial())
+    })
+    await waitFor(() => expect(mocks.optimize).toHaveBeenCalled())
+    // (going on in this page: nothing lost)
+    expect(hook.result.current.interrupted).toBeUndefined()
+
+    const first = await reload()
+    const lost = first.page.renderHook(() => first.useKqmRun('ui-lost'))
+    expect(lost.result.current.state.type).toBe('idle')
+    expect(lost.result.current.interrupted).toBeTypeOf('number')
+    first.page.act(() => lost.result.current.dismissInterrupted())
+    expect(lost.result.current.interrupted).toBeUndefined()
+    // a run that ends says nothing after a reload
+    mocks.optimize.mockResolvedValueOnce(sampleResult())
+    const ended = first.page.renderHook(() => first.useKqmRun('ui-ended'))
+    await first.page.act(async () => {
+      await ended.result.current.run(initial())
+    })
+    first.page.cleanup()
+
+    const second = await reload()
+    expect(
+      second.page.renderHook(() => second.useKqmRun('ui-lost')).result.current
+        .interrupted
+    ).toBeUndefined()
+    expect(
+      second.page.renderHook(() => second.useKqmRun('ui-ended')).result.current
+        .interrupted
+    ).toBeUndefined()
+    second.page.cleanup()
+
+    // another tab's run (it may be going on there): not this tab's to report
+    mocks.optimize.mockImplementationOnce(() => new Promise(() => undefined))
+    const running = second.page.renderHook(() =>
+      second.useKqmRun('ui-elsewhere')
+    )
+    second.page.act(() => {
+      void running.result.current.run(initial())
+    })
+    await waitFor(() => expect(mocks.optimize).toHaveBeenCalledTimes(3))
+    sessionStorage.setItem('kqmTab', 'another-tab')
+    const third = await reload()
+    expect(
+      third.page.renderHook(() => third.useKqmRun('ui-elsewhere')).result
+        .current.interrupted
+    ).toBeUndefined()
+    third.page.cleanup()
+    second.page.cleanup()
+  })
+
+  it('says on the result area that the search did not finish, with the button to run it again', () => {
+    const onClose = vi.fn()
+    const startedAt = new Date(2026, 11, 15, 14, 5).getTime()
+    const time = new Date(startedAt).toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+    })
+    const { rerender } = render(
+      <KqmInterrupted
+        startedAt={startedAt}
+        hasResult={false}
+        onClose={onClose}
+      />
+    )
+    expect(screen.getByRole('alert').textContent).toBe(
+      `The search started at ${time} didn’t finish: the page was reloaded or closed while it ran. Press Generate builds to run it again.`
+    )
+    rerender(
+      <KqmInterrupted startedAt={startedAt} hasResult onClose={onClose} />
+    )
+    expect(screen.getByRole('alert').textContent).toContain('Press Run again')
+    fireEvent.click(screen.getByRole('button', { name: /close/i }))
+    expect(onClose).toHaveBeenCalled()
   })
 })

@@ -123,6 +123,15 @@
       "0": "Diminue la durée d'une expédition de 25 % lorsqu'elle se déroule à Liyue."
     }
   },
+  "lockedPassive": {
+    "name": "Illumination : Déséquilibre",
+    "description": {
+      "0": "Après avoir terminé la <strong>chronique d'illumination « Sonder l'étrange »</strong>, Chongyun obtient une <strong>illumination « Yang radieux »</strong>.",
+      "1": "<br/>",
+      "2": "<tooltip ns=tooltips_gen baseKey18=11420001 values=[]><strong>Accord</strong></tooltip> : Lorsqu'une zone condensée par la compétence élémentaire <strong>Lame de l'esprit : Givre superposé</strong> est active, toucher un ennemi avec une attaque normale ou chargée permet à Chongyun d'invoquer une <strong>lame d'esprit</strong> pour effectuer une attaque coordonnée sur les ennemis proches, infligeant des <cryo>DGT Cryo de zone</cryo> supplémentaires d'une valeur équivalant à 40 % des DGT de l'explosion Cryo de la compétence élémentaire <strong>Lame de l'esprit : Givre superposé</strong>. Cet effet peut être déclenché une fois toutes les 3 s et l'aptitude d'élévation <strong>« Lame du chasseur de glace »</strong> doit être déjà débloquée.",
+      "3": "<tooltip ns=tooltips_gen baseKey18=11420002 values=[]><strong>Grand accord</strong></tooltip> : Les DGT des compétences élémentaires de Chongyun augmentent de 100 %."
+    }
+  },
   "constellation1": {
     "name": "Glace déchaînée",
     "description": {
@@ -161,6 +170,11 @@
     "description": {
       "0": "<strong>Lame de l'esprit : Chute d'étoiles</strong> inflige 15 % de DGT supplémentaires aux ennemis dont les PV sont inférieurs à ceux de Chongyun.",
       "1": "De plus, une lame supplémentaire est générée à l'activation de la compétence."
+    },
+    "upgradedDescription": {
+      "0": "Les DGT de <strong>Lame de l'esprit : Chute d'étoiles</strong> augmentent de 15 % face aux ennemis dont le pourcentage de PV est inférieur à celui de Chongyun.",
+      "1": "De plus, cette capacité invoque une lame d'esprit supplémentaire.",
+      "2": "<tooltip ns=tooltips_gen baseKey18=11420001 values=[]><strong>Accord</strong></tooltip> : Utiliser <strong>Lame de l'esprit : Givre superposé</strong> ou <strong>Lame de l'esprit : Chute d'étoiles</strong> augmente les DGT CRIT de Chongyun de 60 % pendant 12 s."
     }
   }
 }

@@ -1,18 +1,21 @@
 import { allElementWithPhyKeys } from '@genshin-optimizer/gi/consts'
 import { describe, expect, it } from 'vitest'
+import type { StygianPhaseKey } from '../stygianBosses'
 import {
   appliedStygianPreset,
   currentStygianSeason,
+  nextStygianSeason,
   stygianBosses,
   stygianDifficulties,
   stygianEnemy,
   stygianPresetKey,
   stygianSeasons,
 } from '../stygianBosses'
+import { atMainPhase, stygianFightModelled } from '../stygianFights'
 
 describe('Stygian Onslaught presets', () => {
-  it("has every released season's bosses, each with a phase's RES for every element", () => {
-    expect(stygianSeasons.length).toBe(13)
+  it("has every season's bosses, each with a phase's RES for every element", () => {
+    expect(stygianSeasons.length).toBe(15)
     const ids = new Set(stygianSeasons.flatMap((s) => s.bosses))
     expect(stygianBosses.map((b) => b.id).sort()).toEqual([...ids].sort())
     for (const boss of stygianBosses) {
@@ -82,5 +85,58 @@ describe('Stygian Onslaught presets', () => {
       1013061, 1006063, 1008061,
     ])
     expect(currentStygianSeason('2025-06-01')).toBeUndefined()
+  })
+  it('knows the next season before it starts', () => {
+    expect(nextStygianSeason('2026-12-18')?.bosses).toEqual([
+      1014061, 1012063, 1009061,
+    ])
+    expect(currentStygianSeason('2026-12-18')?.id).toBe(5269013)
+    expect(nextStygianSeason('2026-12-23')?.bosses).toEqual([
+      1015061, 1015062, 1011061,
+    ])
+    expect(nextStygianSeason('2027-02-03')).toBeUndefined()
+  })
+  it('shows a season from the day its bosses are in, the season before ending then', () => {
+    // (the game starts Frostblade Clash on 23 Dec: shown from 19 Dec)
+    expect(currentStygianSeason('2026-12-19')?.id).toBe(5269014)
+    expect(nextStygianSeason('2026-12-19')?.id).toBe(5269015)
+    const at = (id: number) => stygianSeasons.find((s) => s.id === id)!
+    expect([at(5269013).end, at(5269014).start, at(5269014).end]).toEqual([
+      '2026-12-19',
+      '2026-12-19',
+      '2027-02-03',
+    ])
+  })
+})
+
+describe('a modelled boss set at another of its phases', () => {
+  const at = (id: number, phase: StygianPhaseKey, level = 110) => ({
+    enemyOverride: {
+      ...stygianEnemy(id, phase, level),
+      enemyDefRed_: 20,
+      enemyDefIgn_: 0,
+    },
+    enemyPreset: stygianPresetKey(id, phase),
+  })
+  const modelled = stygianBosses.filter((b) => stygianFightModelled(b.id))
+
+  it('goes to its main phase, its level and DEF kept', () => {
+    expect(modelled).toHaveLength(11)
+    for (const boss of modelled)
+      for (const { key } of boss.phases)
+        expect(atMainPhase(at(boss.id, key, 105))).toEqual(
+          key === boss.main ? undefined : at(boss.id, boss.main, 105)
+        )
+  })
+  it('stays where only the phase says how long the fight takes', () => {
+    for (const boss of stygianBosses.filter((b) => !modelled.includes(b)))
+      for (const { key } of boss.phases)
+        expect(atMainPhase(at(boss.id, key))).toBeUndefined()
+  })
+  it('leaves an enemy set by hand as it is', () => {
+    const edited = at(1013061, 'shielded')
+    edited.enemyOverride.hydro_enemyRes_ = 129
+    expect(atMainPhase(edited)).toBeUndefined()
+    expect(atMainPhase({ enemyOverride: edited.enemyOverride })).toBeUndefined()
   })
 })

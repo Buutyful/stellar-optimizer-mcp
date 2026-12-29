@@ -1,6 +1,7 @@
 import { notEmpty } from '@genshin-optimizer/common/util'
 import type {
   BonusStats,
+  PlayedPace,
   RunAttackState,
   TeamOptMember,
 } from '@genshin-optimizer/engine/team'
@@ -19,6 +20,8 @@ import type {
   TeamOpt,
 } from '@genshin-optimizer/gi/db'
 import { yieldBetweenSteps } from './pageTurns'
+import { createRunFailures } from './runFailures'
+import { createBestSoFar, createRunProgress, type OnTurn } from './runProgress'
 import { sessionOf } from './session'
 import type {
   TeamOptAlternative,
@@ -32,24 +35,15 @@ import type {
   TeamOptStep,
   TeamOptWarmStart,
 } from './solveTypes'
-import {
-  TeamOptCancelled,
-  TeamOptRequirementsUnmet,
-  TeamOptSetRulesUnmet,
-} from './solveTypes'
+import { TeamOptCancelled } from './solveTypes'
+import { createTeamAuction } from './teamAuction'
+import { checkFreeArtifacts } from './teamFinalCheck'
 import { createTeamRounds } from './teamRounds'
-import { createSetSwapStarts } from './teamSetSwaps'
 import { createTeamSetup } from './teamSetup'
 import { chooseTeamStart } from './teamStarts'
-import type { TeamState } from './teamState'
-import { beatOf, copyState, MIN_GAIN, teamOptPool } from './teamState'
+import type { TeamGearContext, TeamState } from './teamState'
+import { copyState, MIN_GAIN, teamOptPool } from './teamState'
 import { createTeamSteps } from './teamSteps'
-
-/**
- * A member's weapons solved at once, on the GPU: each solve mostly waits (its worker preparing the
- * problem, the browser compiling its shader), so the next ones overlap that instead of queuing
- */
-const PARALLEL_SOLVES = 3
 
 export interface OptimizeTeamRequest {
   database: ArtCharDatabase
@@ -60,8 +54,6 @@ export interface OptimizeTeamRequest {
   onStep?: (step: TeamOptStep) => void | Promise<void>
   isCancelled?: () => boolean
   maxRounds?: number
-  /** Limit concurrent GPU searches for different weapons. */
-  parallelWeaponSolves?: number
   /** Team builds to find (the best, and `builds` − 1 alternatives) */
   builds?: number
   /**
@@ -100,19 +92,36 @@ export interface OptimizeTeamRequest {
   warmStarts?: readonly TeamOptWarmStart[]
   /** Max pairwise piece-exchange passes after member rounds (defaults to 2; 0 skips exchanges) */
   maxExchanges?: number
-  /** The rounds again from set swaps between two members (defaults to a Full search with rounds) */
-  setSwaps?: boolean
   /** Restrict candidate weapon IDs considered per member (current weapon is always allowed) */
   weaponFilter?: Partial<Record<CharacterKey, ReadonlySet<string>>>
-  rotationForWeapons?: (
-    weapons: Partial<Record<CharacterKey, ICachedWeapon>>
+  /**
+   * The rotation played with these weapons, its stats read with `context`'s builds (else the
+   * builds the run starts from). `playKey`: which play that is, without playing it (else one
+   * play per set of weapons).
+   */
+  rotationForWeapons?: ((
+    weapons: Partial<Record<CharacterKey, ICachedWeapon>>,
+    context?: TeamGearContext
   ) =>
     | {
         attacks: TeamOpt['attacks']
         rotationTime?: number
+        pace?: PlayedPace
         fieldTime?: Partial<Record<CharacterKey, number>>
+        /** The plays with random hits it is the average of */
+        samples?: number
       }
-    | undefined
+    | undefined) & {
+    playKey?: (
+      weapons: Partial<Record<CharacterKey, ICachedWeapon>>,
+      context?: TeamGearContext
+    ) => string
+    /** The members' artifact stats this play read, once played */
+    statsRead?: (
+      weapons: Partial<Record<CharacterKey, ICachedWeapon>>,
+      context?: TeamGearContext
+    ) => readonly { member: CharacterKey; stat: string; base?: number }[]
+  }
   rotationKey?: string
 }
 
@@ -120,14 +129,17 @@ export interface OptimizeTeamRequest {
  * Builds for the whole team at once: the rotation's damage (every member's attacks, with every
  * buff the members give each other) is maximized, and no artifact goes to two members.
  *
- * Members are optimized one at a time, the others staying fixed (the biggest damage dealer
- * first), with the team's damage as the target: a support whose set or stats buff the others
+ * Everyone's weapons, sets and pieces are found together first (`createTeamAuction`). With those
+ * weapons, members are then optimized one at a time, the others staying fixed (the biggest damage
+ * dealer first), with the team's damage as the target: a support whose set or stats buff the others
  * picks what helps the team most, not what makes its own hits biggest. Rounds repeat until no
  * member's build changes (or `maxRounds`), as a member's best build depends on the others'.
  *
- * Once the members' own steps settle, exchanges between members are tried too (a member's step
- * does not take what a settled member holds): a member re-optimized with the others' pieces, and
- * two members swapping the pieces of a slot or their weapons, kept when the team gains.
+ * Where nothing found together meets every requirement, the rounds choose the weapons too, from the
+ * builds the run started with. Once the members' own steps settle, exchanges between members are
+ * tried then (a member's step does not take what a settled member holds): a member re-optimized
+ * with the others' pieces, and two members swapping the pieces of a slot or their weapons, kept
+ * when the team gains.
  *
  * An energy weapon (`TeamOpt.weaponEnergy`) lowers the whole team's Energy Recharge requirements:
  * when a member's weapon would change another member's requirement, that member is re-optimized
@@ -139,10 +151,9 @@ export async function optimizeTeam({
   gender,
   teamOpt,
   solve: solveRaw,
-  onStep,
+  onStep: reportStep,
   isCancelled = () => false,
   maxRounds = 4,
-  parallelWeaponSolves = PARALLEL_SOLVES,
   builds = 1,
   attackStates,
   rankingBonusStats,
@@ -156,7 +167,6 @@ export async function optimizeTeam({
   skipProvisional,
   warmStarts,
   maxExchanges = 2,
-  setSwaps = !!teamOpt.fullSearch && maxRounds > 0,
   weaponFilter,
   rotationForWeapons,
   rotationKey,
@@ -187,15 +197,29 @@ export async function optimizeTeam({
     optConfigs,
     order,
     problemIn,
+    settledIn,
     shownIn,
     solve,
     start,
     statFilters,
     state,
     teamLocations,
+    useContext,
     weaponsIn,
     worn,
   } = setup
+  const progressAt = createRunProgress()
+  const bestSoFar = createBestSoFar(setup)
+  const onStep: OnTurn =
+    reportStep &&
+    ((step) => {
+      const best = bestSoFar()
+      return reportStep({
+        ...step,
+        ...progressAt(step),
+        ...(best && { best }),
+      })
+    })
   const steps = createTeamSteps(setup, {
     database,
     gender,
@@ -210,10 +234,8 @@ export async function optimizeTeam({
     ceilingsIn,
     erMayDrop,
     isFull,
-    minimumNotes,
     minimumsIn,
     noteMinimums,
-    outsideSetRules,
     worsened,
   } = steps
   const teamStart =
@@ -230,27 +252,40 @@ export async function optimizeTeam({
     maxExchanges,
     maxRounds,
     onStep,
-    parallelWeaponSolves,
     // (a warm start's builds are settled: nobody takes them provisionally)
     skipProvisional: skipProvisional || teamStart?.kind === 'warm',
     teamOpt,
     weaponFilter,
   })
   const { rerunWithoutProvisional, roundsRun, runRounds } = teamRounds
-  const setSwapStarts = createSetSwapStarts(setup, {
-    assign,
-    isFull,
+  const { stopBefore, stopWithoutResult } = createRunFailures(setup, steps, {
+    database,
     isCancelled,
     maxRounds,
-    onStep,
     teamOpt,
   })
+
+  stopBefore.emptySlots()
 
   // Minimums come first. An Energy Recharge minimum no build can reach, whatever the weapon (every
   // stat at its best in each slot, among every piece the member may use), stops the run before any
   // search, unless the team's energy weapons may lower it (the ER calculator's, or a weapon's Energy
-  // for the member): the run sees those.
+  // for the member): the run sees those. (Without rounds there is no search to stop.)
   const outOfReach: Partial<Record<CharacterKey, TeamOptShortfall[]>> = {}
+  /** Every piece `member` may use, whoever holds it */
+  const poolOf = (member: TeamOptMember) => {
+    const optConfig = optConfigs[member.characterKey]
+    return optConfig
+      ? teamOptPool(
+          allArts,
+          member,
+          optConfig,
+          teamOpt,
+          teamLocations,
+          new Set()
+        )
+      : []
+  }
   // (a member the run gives other gear who holds or may take a weapon that gives its teammates
   // Energy Recharge: their requirements move with that gear)
   const givesTeamEr = order.filter((member) =>
@@ -275,20 +310,14 @@ export async function optimizeTeam({
     const { characterKey } = member
     const optConfig = optConfigs[characterKey]
     if (
+      !maxRounds ||
       !optConfig ||
       erMayDrop(characterKey) ||
       givesTeamEr.some((m) => m.characterKey !== characterKey) ||
       !hasEnergyRequirement(statFilters[characterKey])
     )
       continue
-    const pool = teamOptPool(
-      allArts,
-      member,
-      optConfig,
-      teamOpt,
-      teamLocations,
-      new Set()
-    )
+    const pool = poolOf(member)
     const own = start.weaponIds[characterKey] ?? member.weaponId
     const weapons = teamOpt.optimizeWeapons
       ? teamOptWeaponCandidates(
@@ -314,17 +343,18 @@ export async function optimizeTeam({
     )
     if (missed.length) outOfReach[characterKey] = missed
   }
-  if (Object.keys(outOfReach).length)
-    throw new TeamOptRequirementsUnmet(outOfReach)
+  stopBefore.outOfReach(outOfReach)
+  stopBefore.setRules()
 
-  await runRounds()
   // The provisional takes can leave the team below where it started: a bigger damage dealer's
   // step counts the later members' builds as they were, and those then lose what it took (say
   // its weapon, which another member keeps once settled). The result is never worse than the
   // members' own builds (when those keep every requirement and set rule): run again from them
   // without provisional takes (each step then only adds), else keep them as they are.
+  // (whole teams are compared as their replays score them: each with its own builds' stat-driven
+  // effects, `settledIn`)
   const notBelowStart = () => {
-    const now = evaluateIn(state)
+    const now = settledIn(state)
     return (
       !now ||
       now.total >= before.total - Math.abs(before.total) * MIN_GAIN ||
@@ -351,67 +381,91 @@ export async function optimizeTeam({
           !weaponLeftOut(m, weaponOf(than, m))
       )
       .map((m) => m.characterKey)
+  const restore = (s: TeamState) => {
+    state.builds = copyState(s).builds
+    state.weaponIds = { ...s.weaponIds }
+  }
+  const teamAuction = createTeamAuction(setup, {
+    database,
+    isCancelled,
+    onBest: restore,
+    onStep,
+    teamOpt,
+  })
+  /** Goes back to `s` unless the team is better now (requirements first) */
+  const keepBetter = (s: TeamState) => {
+    const was = settledIn(s)
+    const now = settledIn(state)
+    if (!was || breaksSetRules(state, s)) return
+    if (
+      !now ||
+      worsened(was, now) ||
+      (now.total < was.total && !worsened(now, was))
+    )
+      restore(s)
+  }
+  const found =
+    maxRounds > 0 && !weaponFilter
+      ? await teamAuction(copyState(state))
+      : undefined
+  const unmetThere = found && settledIn(found)?.unmet
+  if (
+    found &&
+    unmetThere &&
+    !order.some(({ characterKey }) => unmetThere[characterKey]?.length)
+  ) {
+    // (what it found is searched in full, one member at a time: its weapons stay)
+    restore(found)
+    useContext(state)
+    await rerunWithoutProvisional({ exchangeLimit: 0, weapons: false })
+    // (each step only adds damage in its round's play, not always in the team's own replay)
+    keepBetter(found)
+  } else {
+    // (nothing that meets every requirement: maybe one member at a time does)
+    restore(start)
+    useContext(state)
+    await runRounds()
+    if (found) keepBetter(found)
+  }
   if (!notBelowStart()) {
     const first = copyState(state)
-    const firstRun = evaluateIn(state)
+    const firstRun = settledIn(state)
     const firstTotal = firstRun?.total ?? Number.NEGATIVE_INFINITY
-    state.builds = copyState(start).builds
-    state.weaponIds = { ...start.weaponIds }
+    restore(start)
     await rerunWithoutProvisional()
-    const again = evaluateIn(state)
+    const again = settledIn(state)
     // (the first run, if the second did no better: requirements first, so not when the second
     // meets one the first missed, whatever its damage)
     if (
       !again ||
       (again.total < firstTotal && !(firstRun && worsened(again, firstRun)))
-    ) {
-      state.builds = first.builds
-      state.weaponIds = first.weaponIds
-    }
-    if (!notBelowStart() && !untickedAgainst(start, state).length) {
-      state.builds = copyState(start).builds
-      state.weaponIds = { ...start.weaponIds }
-    }
-  }
-  // (Full) the rounds again from the best set swaps between two members (teamSetSwaps), the better
-  // team kept (no requirement or set rule it met broken)
-  for (const from of setSwaps ? await setSwapStarts(state, roundsRun()) : []) {
-    const settled = copyState(state)
-    const was = evaluateIn(state)
-    state.builds = from.builds
-    state.weaponIds = from.weaponIds
-    await rerunWithoutProvisional()
-    const now = evaluateIn(state)
-    if (
-      !was ||
-      !now ||
-      !(now.total >= beatOf(was.total)) ||
-      worsened(was, now) ||
-      breaksSetRules(settled, state)
-    ) {
-      state.builds = settled.builds
-      state.weaponIds = settled.weaponIds
-    }
-  }
-  const after = evaluateIn(state)
-  if (!after) return undefined
-  // A member below its minimums is no result: the run stops, saying how far each one is (the most
-  // a build of its pieces reaches, when that falls short too; else what the run left it with)
-  const belowMinimums = order.filter((m) => after.unmet[m.characterKey]?.length)
-  if (belowMinimums.length)
-    throw new TeamOptRequirementsUnmet(
-      Object.fromEntries(
-        belowMinimums.map(({ characterKey }) => [
-          characterKey,
-          (after.shortfalls?.[characterKey] ?? []).map((shortfall) => {
-            const note = minimumNotes
-              .get(characterKey)
-              ?.get(shortfall.path.join('.'))
-            return note && note.value < note.min ? note : shortfall
-          }),
-        ])
-      )
     )
+      restore(first)
+    if (!notBelowStart() && !untickedAgainst(start, state).length)
+      restore(start)
+  }
+  const finalCheckLimited =
+    maxRounds > 0 &&
+    (await checkFreeArtifacts(
+      setup,
+      steps,
+      teamOpt,
+      isCancelled,
+      (index, characterKey) =>
+        onStep?.({
+          round: roundsRun(),
+          maxRounds,
+          step: index + 1,
+          steps: order.length,
+          characterKey,
+          finalCheck: true,
+        })
+    ))
+  const after = settledIn(state)
+  if (!after) return undefined
+  // (what follows, the alternatives and the session's rankings, with the found builds' effects)
+  useContext(state)
+  await stopWithoutResult(state, after)
 
   // The next best team builds: each optimized member's next best builds (the others as they are,
   // their pieces out of reach), by the team's damage. One member changes at a time; one that
@@ -435,7 +489,7 @@ export async function optimizeTeam({
       if (isCancelled()) throw new TeamOptCancelled()
       await onStep?.({
         round: roundsRun(),
-        maxRounds,
+        maxRounds: Math.max(maxRounds, roundsRun()),
         step: i + 1,
         steps: order.length,
         characterKey,
@@ -527,9 +581,6 @@ export async function optimizeTeam({
     state.weaponIds,
     teamOpt
   )
-  // no team build keeps every member's set rules: no result (a partial one would break them)
-  const setRulesUnmet = outsideSetRules(state).map((m) => m.characterKey)
-  if (setRulesUnmet.length) throw new TeamOptSetRulesUnmet(setRulesUnmet)
   const startBreaksSetRules = order
     .filter(({ characterKey }) => isFull(start, characterKey))
     .filter(
@@ -538,17 +589,23 @@ export async function optimizeTeam({
     )
     .map((m) => m.characterKey)
   const startUntickedWeapons = untickedAgainst(start, state)
-  const played = rotationForWeapons?.(weaponsIn(state))
+  const played = rotationForWeapons?.(weaponsIn(state), state)
   const result: TeamOptResult = {
     builds: state.builds,
     weapons: { ...state.weaponIds },
-    before: shownIn(worn, evaluateIn(worn) ?? before),
-    after: shownIn(state, after),
+    before: shownIn(worn, settledIn(worn) ?? before, worn),
+    ...(played && {
+      beforeRotationTime: rotationForWeapons?.(weaponsIn(worn), worn)
+        ?.rotationTime,
+    }),
+    after: shownIn(state, after, state),
     rounds: roundsRun(),
+    ...(finalCheckLimited && { finalCheckLimited }),
     optimized: order.map((m) => m.characterKey),
     ...(played && {
       attacks: played.attacks,
       rotationTime: played.rotationTime,
+      ...(played.pace && { pace: played.pace }),
       ...(played.fieldTime && { fieldTime: played.fieldTime }),
     }),
     energy,
@@ -561,13 +618,16 @@ export async function optimizeTeam({
     ...(attackStates?.length ? { attackStates: [...attackStates] } : {}),
     ...(teamStart ? { start: teamStart } : {}),
   }
+  if (!onSession && (!onResult || skipRankings)) {
+    onResult?.(result)
+    return result
+  }
   const session = sessionOf(
     {
       found: state,
       played,
       database,
       isCancelled,
-      parallelWeaponSolves,
       rotationForWeapons,
       teamOpt,
       solve: solveRaw,
@@ -615,16 +675,19 @@ export async function optimizeTeam({
     if (isCancelled()) break
     const ck = member.characterKey
     const weaponId = state.weaponIds[ck] ?? member.weaponId
-    const sets = options[ck]?.sets
+    const prior = options[ck]
     const ranked = await session.rankings(
       state,
       ck,
       { weaponId },
       isCancelled,
-      sets ? 'weapons' : undefined
+      prior ? 'weapons' : undefined
     )
     if (!ranked || isCancelled()) break
-    if (sets) ranked.sets = sets
+    if (prior) {
+      ranked.sets = prior.sets
+      ranked.sameSets = prior.sameSets
+    }
     options[ck] = ranked
     onOptions?.(ck, ranked)
   }

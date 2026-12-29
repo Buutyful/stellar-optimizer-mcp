@@ -1,7 +1,7 @@
 import type { ArtCharDatabase } from '../ArtCharDatabase'
 import { DataEntry } from '../DataEntry'
 import type { Team } from '../DataManagers/Team'
-import type { TeamOpt } from '../DataManagers/TeamOpt'
+import type { TeamOpt, TeamOptAttack } from '../DataManagers/TeamOpt'
 import { validateTeamOpt } from '../DataManagers/teamOptSchema'
 import { isPackedKqmRun, packKqmRun, unpackKqmRun } from './packKqmRun'
 
@@ -18,6 +18,7 @@ export interface TeamOptSavedRun {
   requirementsKey?: string
   /** The members' levels, talents and switches its damage was found with (page-team `damageInputsKey`) */
   inputsKey?: string
+  gearKey?: string
   /** Written text, opener, timing and frame data used by the run. */
   rotationKey?: string
   /** How long the run took (seconds) */
@@ -42,8 +43,64 @@ export interface TeamOptSavedSensitivity {
   done: boolean
 }
 
-/** A team's saved result in the entry: when, and its sensitivity (the result is under its own key) */
-export type TeamOptRunIndex = Pick<TeamOptSavedRun, 'savedAt' | 'sensitivity'>
+/** A result in brief: its best team build's damage, the rotation's length and its members */
+export interface TeamOptRunSummary {
+  total: number
+  /** Seconds; absent: damage only */
+  rotationTime?: number
+  members: string[]
+}
+
+/** A team's damage with its own builds, what it was worked out from and with */
+export interface TeamCurrentDps extends TeamOptRunSummary {
+  /** A print of the team, its builds and its settings then: another one now, another damage */
+  key?: string
+  /** The bonuses on the enemy's HP, for the share of the fight they are on */
+  states?: NonNullable<TeamOptAttack['states']>
+}
+
+/**
+ * A team's saved result in the entry: when, its sensitivity and its summary (the result is under
+ * its own key)
+ */
+export type TeamOptRunIndex = Pick<
+  TeamOptSavedRun,
+  'savedAt' | 'sensitivity'
+> & {
+  summary?: TeamOptRunSummary
+}
+
+const isFiniteNumber = (v: unknown): v is number =>
+  typeof v === 'number' && Number.isFinite(v)
+
+/** A saved result's summary (undefined: no total to show) */
+export function teamOptRunSummary(
+  run: Pick<TeamOptSavedRun, 'teamOpt' | 'result'>
+): TeamOptRunSummary | undefined {
+  const after = run.result['after']
+  const total = isObject(after) ? after['total'] : undefined
+  if (!isFiniteNumber(total)) return undefined
+  const time = run.result['rotationTime'] ?? run.teamOpt.rotationTime
+  return {
+    total,
+    ...(isFiniteNumber(time) && time > 0 ? { rotationTime: time } : {}),
+    members: Object.keys(run.result.builds),
+  }
+}
+
+const validSummary = (v: unknown): TeamOptRunSummary | undefined =>
+  isObject(v) &&
+  isFiniteNumber(v['total']) &&
+  Array.isArray(v['members']) &&
+  v['members'].every((m) => typeof m === 'string') &&
+  (v['rotationTime'] === undefined || isFiniteNumber(v['rotationTime']))
+    ? (v as unknown as TeamOptRunSummary)
+    : undefined
+
+const validStates = (v: TeamCurrentDps) =>
+  v.states === undefined ||
+  (Array.isArray(v.states) &&
+    v.states.every((s) => isObject(s) && Array.isArray(s['path'])))
 
 /**
  * Per team (id), its last result's index. (One field, replaced whole: `set` merges top-level
@@ -52,11 +109,14 @@ export type TeamOptRunIndex = Pick<TeamOptSavedRun, 'savedAt' | 'sensitivity'>
  */
 export interface ITeamOptResultsEntry {
   runs: Record<string, TeamOptRunIndex>
+  /** Per team (id), its rotation's damage with its own builds */
+  current?: Record<string, TeamCurrentDps>
 }
 
 /** As the browser's storage keeps the entry (older versions kept each result inside it) */
 export interface ITeamOptResultsStored {
   runs: Record<string, TeamOptRunIndex | TeamOptSavedRun>
+  current?: Record<string, TeamCurrentDps>
 }
 
 /** The storage key of a team's packed result */
@@ -115,6 +175,7 @@ function checkedRun(
     roster,
     requirementsKey,
     inputsKey,
+    gearKey,
     rotationKey,
   } = run
   const settings = validateTeamOpt(teamOpt)
@@ -125,6 +186,7 @@ function checkedRun(
     ...(typeof roster === 'string' ? { roster } : {}),
     ...(typeof requirementsKey === 'string' ? { requirementsKey } : {}),
     ...(typeof inputsKey === 'string' ? { inputsKey } : {}),
+    ...(typeof gearKey === 'string' ? { gearKey } : {}),
     ...(typeof rotationKey === 'string' ? { rotationKey } : {}),
     seconds: typeof seconds === 'number' ? seconds : 0,
     teamOpt: settings,
@@ -184,12 +246,24 @@ export class TeamOptResultsEntry extends DataEntry<
       if (!packed) continue
       this.packedRuns.set(teamId, packed)
       const sensitivity = validSensitivities(saved['sensitivity'])
+      const summary = validSummary(saved['summary'])
       runs[teamId] = {
         savedAt: typeof saved['savedAt'] === 'number' ? saved['savedAt'] : 0,
         ...(sensitivity ? { sensitivity } : {}),
+        ...(summary ? { summary } : {}),
       }
     }
-    return { runs }
+    const current = Object.fromEntries(
+      Object.entries(isObject(obj['current']) ? obj['current'] : {}).flatMap(
+        ([teamId, saved]) => {
+          const summary = validSummary(saved)
+          return summary && validStates(summary)
+            ? [[teamId, summary]]
+            : []
+        }
+      )
+    )
+    return { runs, ...(Object.keys(current).length ? { current } : {}) }
   }
   override toCache(stored: ITeamOptResultsStored): ITeamOptResultsEntry {
     // (`validate` has moved the results to their keys: the index alone)
@@ -213,6 +287,19 @@ export class TeamOptResultsEntry extends DataEntry<
   override clear() {
     for (const teamId of [...this.packedRuns.keys()]) this.dropRun(teamId)
     super.clear()
+  }
+  override copyCacheFrom(other: this) {
+    super.copyCacheFrom(other)
+    this.packed = new Map(other.packedRuns)
+  }
+  collectPackedEntries(target: Map<string, string>) {
+    const runs = this.get().runs
+    for (const [teamId, packed] of this.packedRuns)
+      if (teamId in runs) target.set(runStorageKey(teamId), packed)
+  }
+  collectPackedKeys(target: Set<string>) {
+    for (const teamId of this.packedRuns.keys())
+      target.add(runStorageKey(teamId))
   }
   /** A team's saved result (unpacked from its key: a copy of its own), if it still validates */
   getRun(teamId: string): TeamOptSavedRun | undefined {
@@ -282,11 +369,45 @@ export class TeamOptResultsEntry extends DataEntry<
     }
     this.packedRuns.set(teamId, packed)
     const sensitivities = validSensitivities(sensitivity)
+    const summary = teamOptRunSummary(run)
     runs[teamId] = {
       savedAt,
       ...(sensitivities ? { sensitivity: sensitivities } : {}),
+      ...(summary ? { summary } : {}),
     }
     this.writeIndex(runs)
+  }
+  /**
+   * A team's last result in brief (one saved before summaries were kept: worked out from it once,
+   * kept in memory, so reading it writes nothing)
+   */
+  getSummary(teamId: string): TeamOptRunSummary | undefined {
+    const index = this.get().runs[teamId]
+    if (!index) return undefined
+    if (index.summary) return index.summary
+    const key = `${teamId}|${index.savedAt}`
+    if (!this.derived.has(key)) {
+      const run = this.getRun(teamId)
+      this.derived.set(key, run && teamOptRunSummary(run))
+    }
+    return this.derived.get(key)
+  }
+  /** The team's damage with its own builds, as last worked out (`setCurrent`) */
+  getCurrent(teamId: string): TeamCurrentDps | undefined {
+    return this.get().current?.[teamId]
+  }
+  /** Saves (or with `undefined`, forgets) it; one that is the same writes nothing */
+  setCurrent(teamId: string, summary: TeamCurrentDps | undefined) {
+    const saved = this.getCurrent(teamId)
+    if (JSON.stringify(saved) === JSON.stringify(summary)) return
+    const { [teamId]: _, ...others } = this.get().current ?? {}
+    this.write({ current: summary ? { ...others, [teamId]: summary } : others })
+  }
+  /** Summaries worked out from results saved without one (by team and the result's time) */
+  private declare derivedSummaries?: Map<string, TeamOptRunSummary | undefined>
+  private get derived() {
+    this.derivedSummaries ??= new Map()
+    return this.derivedSummaries
   }
   /** A result's packed form under its key; false when the browser's storage is full */
   private writePacked(teamId: string, packed: string) {
@@ -304,8 +425,11 @@ export class TeamOptResultsEntry extends DataEntry<
     this.database.storage.remove(runStorageKey(teamId))
   }
   private writeIndex(runs: ITeamOptResultsEntry['runs']) {
+    this.write({ runs })
+  }
+  private write(value: Partial<ITeamOptResultsEntry>) {
     try {
-      this.set({ runs })
+      this.set(value)
     } catch (e) {
       if (!(e instanceof DOMException)) throw e
     }

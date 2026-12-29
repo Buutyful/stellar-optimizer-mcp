@@ -4,7 +4,6 @@ import {
   canWield,
   isWeaponExcludedFor,
   teamRotationNodes,
-  teamStatFilters,
 } from '@genshin-optimizer/engine/team'
 import type {
   ArtifactSlotKey,
@@ -13,18 +12,20 @@ import type {
 import { allArtifactSlotKeys } from '@genshin-optimizer/gi/consts'
 import type { ICachedArtifact, ICachedWeapon } from '@genshin-optimizer/gi/db'
 import type { DynMinMax } from '@genshin-optimizer/gi/solver'
-import { nodeRangeEvaluator } from '@genshin-optimizer/gi/solver'
+import { computeNodeRange } from '@genshin-optimizer/gi/solver'
 import type { OptNode } from '@genshin-optimizer/gi/wr'
-import { dynRead, precompute } from '@genshin-optimizer/gi/wr'
-import { teamOptArtValues } from './evaluate'
+import { dynRead } from '@genshin-optimizer/gi/wr'
+import { nodesEvaluator, teamOptArtValues } from './evaluate'
 import { yieldBetweenSteps } from './pageTurns'
-import type { PrefilterProblem } from './prefilter'
-import { climbsFrom } from './prefilter'
-import { meetsSetRules } from './setRules'
+import type { OnTurn } from './runProgress'
 import type { OptimizeTeamRequest } from './solve'
-import type { TeamOptEvaluation, TeamOptShortfall } from './solveTypes'
+import type {
+  TeamOptEvaluation,
+  TeamOptSearchEffort,
+  TeamOptShortfall,
+} from './solveTypes'
 import { TeamOptCancelled } from './solveTypes'
-import type { Problem, TeamSetup } from './teamSetup'
+import type { TeamSetup } from './teamSetup'
 import type { TeamState } from './teamState'
 import { beatOf, bySlot, copyState, MIN_GAIN, teamOptPool } from './teamState'
 
@@ -44,7 +45,7 @@ export function createTeamSteps(
     gender: OptimizeTeamRequest['gender']
     isCancelled: NonNullable<OptimizeTeamRequest['isCancelled']>
     maxRounds: NonNullable<OptimizeTeamRequest['maxRounds']>
-    onStep: OptimizeTeamRequest['onStep']
+    onStep: OnTurn
     teamId: OptimizeTeamRequest['teamId']
     teamOpt: OptimizeTeamRequest['teamOpt']
   }
@@ -53,6 +54,7 @@ export function createTeamSteps(
     allArts,
     artsIn,
     bonusStats,
+    ownBonusStats,
     breaksSetRules,
     currentIn,
     evaluateIn,
@@ -60,11 +62,12 @@ export function createTeamSteps(
     keepsSetRules,
     mainStatAssumptionLevel,
     members,
+    minimumsWith,
     optConfigs,
     order,
     problemIn,
     solve,
-    statFilters,
+    requirementsFor,
     teamLocations,
     weaponsIn,
   } = setup
@@ -78,30 +81,38 @@ export function createTeamSteps(
     let ranges = poolRanges.get(arts)
     if (ranges) return ranges
     ranges = {}
+    const slots = new Map<
+      ArtifactSlotKey,
+      {
+        count: number
+        stats: Record<string, { count: number; min: number; max: number }>
+      }
+    >()
+    for (const art of arts) {
+      let slot = slots.get(art.slotKey)
+      if (!slot) slots.set(art.slotKey, (slot = { count: 0, stats: {} }))
+      slot.count++
+      const values = teamOptArtValues(art, mainStatAssumptionLevel)
+      for (const key in values) {
+        const v = values[key]
+        const stat = (slot.stats[key] ??= { count: 0, min: v, max: v })
+        stat.count++
+        if (v < stat.min) stat.min = v
+        if (v > stat.max) stat.max = v
+      }
+    }
     for (const slotKey of allArtifactSlotKeys) {
-      const pieces = arts
-        .filter((art) => art.slotKey === slotKey)
-        .map((art) => teamOptArtValues(art, mainStatAssumptionLevel))
-      for (const key of new Set(pieces.flatMap((v) => Object.keys(v)))) {
-        let min = Number.POSITIVE_INFINITY,
-          max = Number.NEGATIVE_INFINITY
-        for (const values of pieces) {
-          const v = values[key] ?? 0
-          if (v < min) min = v
-          if (v > max) max = v
-        }
+      const slot = slots.get(slotKey)
+      if (!slot) continue
+      for (const [key, { min, max, count }] of Object.entries(slot.stats)) {
         const total = (ranges[key] ??= { min: 0, max: 0 })
-        total.min += min
-        total.max += max
+        total.min += count < slot.count ? Math.min(0, min) : min
+        total.max += count < slot.count ? Math.max(0, max) : max
       }
     }
     poolRanges.set(arts, ranges)
     return ranges
   }
-  const rangeEvaluators = new WeakMap<
-    OptNode,
-    ReturnType<typeof nodeRangeEvaluator>
-  >()
   /**
    * Minimums against the pieces of `arts`: the most each can reach (at most: every stat at its best
    * in each slot at once, as one formula of them), and whether every one can reach what it needs.
@@ -111,13 +122,13 @@ export function createTeamSteps(
     constraints: readonly { value: OptNode; min: number }[],
     arts: readonly ICachedArtifact[]
   ) => {
+    if (!constraints.length) return { most: [], reachable: true }
     const reads = rangeOf(arts)
-    const most = constraints.map(({ value }) => {
-      let evaluate = rangeEvaluators.get(value)
-      if (!evaluate)
-        rangeEvaluators.set(value, (evaluate = nodeRangeEvaluator([value])))
-      return evaluate(reads)[0].max
-    })
+    const ranges = computeNodeRange(
+      constraints.map(({ value }) => value),
+      reads
+    )
+    const most = constraints.map(({ value }) => ranges.get(value)!.max)
     return {
       most,
       reachable: constraints.every(
@@ -125,8 +136,6 @@ export function createTeamSteps(
       ),
     }
   }
-  /** Per member, its minimums at its last step: for each, the weapon that got closest to it */
-  const minimumNotes = new Map<CharacterKey, Map<string, TeamOptShortfall>>()
   /** `notes` with `constraints`' ceilings (`most`) where they come closer to what they need */
   const noteMinimums = (
     notes: Map<string, TeamOptShortfall>,
@@ -156,15 +165,18 @@ export function createTeamSteps(
     weapon?: ICachedWeapon
   ) => {
     const weapons = weaponsIn(s, characterKey, weapon)
+    const known = minimumsWith(s, characterKey, weapons)
+    if (known) return known
     const nodes = teamRotationNodes(database, teamId, gender, {
       dyn: characterKey,
       arts: fixedArtsIn(s, characterKey),
       attacks: {},
       mainStatAssumptionLevel,
-      statFilters: teamStatFilters(statFilters, weapons, teamOpt),
+      statFilters: requirementsFor(weapons).filters,
       weapons,
       onField: teamOpt.onField,
       bonusStats,
+      ownBonusStats,
     })
     return (nodes?.constraints ?? [])
       .filter(
@@ -174,85 +186,6 @@ export function createTeamSteps(
   }
   const isFull = (s: TeamState, characterKey: CharacterKey) =>
     allArtifactSlotKeys.every((slotKey) => s.builds[characterKey]?.[slotKey])
-  /** The member's build in `s`, in slot order */
-  const slotsIn = (s: TeamState, characterKey: CharacterKey) =>
-    allArtifactSlotKeys.map((slotKey) => {
-      const id = s.builds[characterKey]?.[slotKey]
-      return id ? database.arts.get(id) : undefined
-    })
-  const prefilterProblem = (
-    characterKey: CharacterKey,
-    pool: readonly ICachedArtifact[],
-    { objective, constraints }: Problem
-  ): PrefilterProblem => ({
-    arts: pool,
-    objective,
-    constraints,
-    values: (art) => teamOptArtValues(art, mainStatAssumptionLevel),
-    allowed: (build) =>
-      meetsSetRules(build, optConfigs[characterKey]?.artSetExclusion),
-  })
-  /**
-   * The best a climb (`climbsFrom`) reaches from the member's build in `s` and from each of `starts`
-   * (a build in slot order); not `feasible` when none meets the requirements
-   */
-  const climbIn = async (
-    s: TeamState,
-    characterKey: CharacterKey,
-    pool: readonly ICachedArtifact[],
-    problem: Problem,
-    starts: readonly (ICachedArtifact | undefined)[][] = []
-  ) => {
-    const climbed = await climbsFrom(
-      prefilterProblem(characterKey, pool, problem),
-      [slotsIn(s, characterKey), ...starts]
-    )
-    return climbed.reduce((a, b) =>
-      b.feasible && (!a.feasible || b.value > a.value) ? b : a
-    )
-  }
-  /**
-   * What `member` is worth to the team in `s` with `weapon` by a climb from its build, plus what
-   * each of `lowered` (teammates whose Energy Recharge requirement the weapon lowers) gains by a
-   * climb from its own. `Infinity` when a climb meets no requirement: no estimate.
-   */
-  const estimateIn = async (
-    s: TeamState,
-    member: TeamOptMember,
-    weapon: ICachedWeapon,
-    problem: Problem,
-    pool: readonly ICachedArtifact[],
-    lowered: readonly TeamOptMember[],
-    starts: readonly (ICachedArtifact | undefined)[][]
-  ) => {
-    const own = await climbIn(s, member.characterKey, pool, problem, starts)
-    if (!own.feasible) return Number.POSITIVE_INFINITY
-    let estimate = own.value
-    if (!lowered.length) return estimate
-    const next = copyState(s)
-    assign(next, member, undefined, weapon.id)
-    for (const other of lowered) {
-      const ck = other.characterKey
-      const optConfig = optConfigs[ck]
-      const theirs = problemIn(next, ck)
-      if (!optConfig || !theirs) return Number.POSITIVE_INFINITY
-      const taken = new Set(
-        members
-          .filter((m) => m.characterKey !== ck)
-          .flatMap((m) => Object.values(next.builds[m.characterKey] ?? {}))
-          .filter(notEmpty)
-      )
-      const climbed = await climbIn(
-        next,
-        ck,
-        teamOptPool(allArts, other, optConfig, teamOpt, teamLocations, taken),
-        theirs
-      )
-      if (!climbed.feasible) return Number.POSITIVE_INFINITY
-      estimate += Math.max(0, climbed.value - currentIn(next, ck, theirs).value)
-    }
-    return estimate
-  }
   /**
    * Gives `member` a build and/or a weapon in `s`. A piece it takes from another member is
    * swapped, as equipping does: that member gets this one's previous piece of the slot (if it may
@@ -320,7 +253,7 @@ export function createTeamSteps(
     takeable: readonly TeamOptMember[],
     unmetBefore: ReadonlySet<CharacterKey>,
     report: (member: TeamOptMember) => void | Promise<void>,
-    background = false
+    effort: TeamOptSearchEffort = { background: false }
   ) => {
     for (const [j, member] of group.entries()) {
       const { characterKey } = member
@@ -358,7 +291,7 @@ export function createTeamSteps(
       )
       const input = {
         characterKey,
-        background,
+        ...effort,
         arts: teamOptPool(
           allArts,
           member,
@@ -396,25 +329,38 @@ export function createTeamSteps(
   ) => {
     const problem = problemIn(s, characterKey, weapon)
     if (!problem) return undefined
-    const compute = precompute(
+    const valuesOf = nodesEvaluator(
       [problem.objective, ...problem.constraints.map(({ value }) => value)],
-      {},
-      (r) => r.path[1],
-      allArtifactSlotKeys.length
+      mainStatAssumptionLevel
     )
-    return (build: Partial<Record<ArtifactSlotKey, string | undefined>>) => {
-      const [value, ...values] = compute(
+    return (
+      build: Partial<Record<ArtifactSlotKey, string | undefined>>,
+      from?: { values: readonly number[] }
+    ) => {
+      const [value, ...values] = valuesOf(
         allArtifactSlotKeys.map((slotKey) => {
           const id = build[slotKey]
-          const art = id ? database.arts.get(id) : undefined
-          return {
-            values: art ? teamOptArtValues(art, mainStatAssumptionLevel) : {},
-          }
-        }) as never
+          return id ? database.arts.get(id) : undefined
+        })
       )
       return {
         value,
         ok: problem.constraints.every(({ min }, j) => values[j] >= min),
+        /** The requirements' values, in the problem's order */
+        values,
+        /**
+         * Whether it misses one of its own requirements, or leaves a teammate's further from what
+         * it needs than `from` (`worsened`): no play of the build would change that
+         */
+        breaks: problem.constraints.some(({ characterKey: owner, min }, j) => {
+          const rounding = Math.abs(min) * 1e-9
+          if (values[j] >= min - rounding) return false
+          if (owner === characterKey || !from) return true
+          return (
+            from.values[j] >= min ||
+            from.values[j] - values[j] > Math.abs(min) * MIN_GAIN + rounding
+          )
+        }),
       }
     }
   }
@@ -484,11 +430,11 @@ export function createTeamSteps(
       if (isCancelled()) throw new TeamOptCancelled()
       await onStep?.({
         round,
-        maxRounds,
+        maxRounds: Math.max(maxRounds, round),
         step: i + 1,
         steps: order.length,
         characterKey,
-        exchange: true,
+        repair: true,
       })
       if (isCancelled()) throw new TeamOptCancelled()
       const problem = problemIn(s, characterKey)
@@ -571,7 +517,7 @@ export function createTeamSteps(
       if (isCancelled()) throw new TeamOptCancelled()
       await onStep?.({
         round,
-        maxRounds,
+        maxRounds: Math.max(maxRounds, round),
         step: i + 1,
         steps: order.length,
         characterKey,
@@ -617,8 +563,10 @@ export function createTeamSteps(
     for (let pass = 0; pass < 3; pass++) {
       let swapped = false
       const fns = new Map<CharacterKey, ReturnType<typeof compileIn>>()
+      const baselines = new Map<CharacterKey, { value: number; ok: boolean }>()
       // (every member's: a swap changes what the others' builds are worth to the team too)
       const recompile = async () => {
+        baselines.clear()
         for (const m of order) {
           await yieldBetweenSteps()
           fns.set(m.characterKey, compileIn(s, m.characterKey))
@@ -633,7 +581,8 @@ export function createTeamSteps(
         const fn = fns.get(member.characterKey)
         const build = s.builds[member.characterKey]
         if (!fn || !build) return Number.NEGATIVE_INFINITY
-        const now = fn(build)
+        const now = baselines.get(member.characterKey) ?? fn(build)
+        baselines.set(member.characterKey, now)
         const then = fn({ ...build, [slotKey]: id })
         return now.ok && !then.ok
           ? Number.NEGATIVE_INFINITY
@@ -680,7 +629,8 @@ export function createTeamSteps(
             )
               continue
             const buildA = s.builds[a.characterKey] ?? {}
-            const nowA = fns.get(a.characterKey)?.(buildA)
+            const nowA =
+              baselines.get(a.characterKey) ?? fns.get(a.characterKey)?.(buildA)
             await yieldBetweenSteps()
             // (a's problem with b's weapon is the team with both swapped: its damage, b's too)
             const thenA = compileIn(s, a.characterKey, weaponB)?.(buildA)
@@ -703,16 +653,14 @@ export function createTeamSteps(
     assign,
     belowMinimumsIn,
     ceilingsIn,
+    compileIn,
     erMayDrop,
-    estimateIn,
     exchangeIn,
     isFull,
     mayUse,
-    minimumNotes,
     minimumsIn,
     noteMinimums,
     outsideSetRules,
-    prefilterProblem,
     reoptimizeIn,
     repairIn,
     worsened,

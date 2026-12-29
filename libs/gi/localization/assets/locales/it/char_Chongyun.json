@@ -1,0 +1,12 @@
+{
+  "infusion": "Infusione di Cryo per Spada, Claymore e Lancia",
+  "passive2": "DAN da spada evocata",
+  "asc4Cond": "Avversario colpito dalla Lama del cacciatore di brina",
+  "constellation1": "DAN da lama di ghiaccio",
+  "constellation6": "Il nemico ha una percentuale di PS max rimanenti più bassa",
+  "blades": "Lame spirituali evocate",
+  "enlightened": {
+    "bladeDmg": "DAN da Lama spirituale coordinata",
+    "c6AfterCast": "Dopo aver usato <strong>Lama spirituale: Gelo stratificato di Chonghua</strong> o <strong>Lama spirituale: Stella squarcianuvole</strong>"
+  }
+}

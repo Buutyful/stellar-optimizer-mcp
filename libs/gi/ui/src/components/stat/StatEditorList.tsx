@@ -2,6 +2,7 @@ import type { GeneralAutocompleteOption } from '@genshin-optimizer/common/ui'
 import {
   GeneralAutocomplete,
   NumberInputLazy,
+  OptionGroup,
 } from '@genshin-optimizer/common/ui'
 import { getUnitStr } from '@genshin-optimizer/common/util'
 import type { MainStatKey, SubstatKey } from '@genshin-optimizer/gi/consts'
@@ -16,8 +17,6 @@ import {
   ButtonGroup,
   IconButton,
   InputAdornment,
-  List,
-  ListSubheader,
   Popper,
   useMediaQuery,
   useTheme,
@@ -201,17 +200,10 @@ export function StatKeyAutocomplete({
       getOptionDisabled={getOptionDisabled}
       disabled={disabled}
       groupBy={(option) => inputPremodKeyToGroupMap[option.key]}
-      renderGroup={(params) => (
-        <List
-          key={params.key}
-          component={Box}
-          sx={{ paddingTop: 0, marginTop: 0 }}
-        >
-          <ListSubheader key={`${params.group}Header`} sx={{ top: '-1em' }}>
-            <strong>{t(`statGroupKey.${params.group}`)}</strong>
-          </ListSubheader>
-          {params.children}
-        </List>
+      renderGroup={({ key, group, children }) => (
+        <OptionGroup key={key} title={t(`statGroupKey.${group}`)}>
+          {children}
+        </OptionGroup>
       )}
       toImg={(sKey: InputPremodKey) => (
         <StatIcon
@@ -258,6 +250,7 @@ function StatFilterItem({
   getOptionDisabled: (option: StatOption) => boolean
   label?: string
 }) {
+  const { t } = useTranslation('ui')
   const isFloat = statKey ? getUnitStr(statKey) === '%' : false
   const onValueChange = useCallback(
     (value?: number) => statKey && setValue(statKey, value ?? 0),
@@ -302,7 +295,7 @@ function StatFilterItem({
           }}
           disabled={disabled}
           onChange={onValueChange}
-          placeholder="Stat Value"
+          placeholder={t('statValue', 'Stat Value')}
           size="small"
           inputProps={{ sx: { textAlign: 'right' } }}
           InputProps={{
@@ -314,7 +307,10 @@ function StatFilterItem({
               <InputAdornment position="end" sx={{ ml: 0 }}>
                 {statKey ? getUnitStr(statKey) : undefined}{' '}
                 <IconButton
-                  aria-label="Delete Stat Constraint"
+                  aria-label={t(
+                    'deleteStatConstraint',
+                    'Delete Stat Constraint'
+                  )}
                   onClick={onDeleteKey}
                   edge="end"
                 >
@@ -505,6 +501,7 @@ const inputPremodKeyToGroupMap: Record<InputPremodKey, GroupKey> = {
   stellarconduct_reactionDmgInc: 'elem_dmgInc',
   stellarswirl_critRate_: 'reaction_crit',
   stellarswirl_critDMG_: 'reaction_crit',
+  stellarswirlAnemo_critDMG_: 'reaction_crit',
   stellarswirl_dmgInc: 'elem_dmgInc',
   stellarswirl_directDmgInc: 'elem_dmgInc',
   stellarswirl_reactionDmgInc: 'elem_dmgInc',
@@ -522,6 +519,7 @@ const inputPremodKeyToGroupMap: Record<InputPremodKey, GroupKey> = {
   dendro_enemyRes_: 'enemy_debuffs',
   enemyDefRed_: 'enemy_debuffs',
   enemyDefIgn_: 'misc',
+  enemyDmgTaken_: 'enemy_debuffs',
   stamina: 'stamina_buffs',
   staminaDec_: 'stamina_buffs',
   staminaSprintDec_: 'stamina_buffs',

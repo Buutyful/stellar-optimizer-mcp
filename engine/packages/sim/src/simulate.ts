@@ -1,11 +1,15 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import type { InnateAura } from '@genshin-optimizer/gi/db'
+import { isHitlag } from './buffWindows'
 import { createEnergyPlan } from './energyWait'
+import { ENLIGHTENED_CHARACTERS, grandAccordSwitches } from './enlightened'
 import { Health } from './health'
 import { sampleKitMeters } from './kitMeters'
 import { kitModels } from './kits'
+import { hitsWithin } from './lastRotation'
 import type { ParsedRotation } from './parse'
 import { parseRotation } from './parse'
+import type { PlayerSkill } from './playerSkill'
 import { rotationRandom } from './random'
 import type { AuraTrace } from './reactionTables'
 import { createSimCore } from './simCore'
@@ -17,15 +21,17 @@ import type {
   RotationReactions,
   SimulationResult,
 } from './simulationTypes'
+import { particleTravel } from './simulationTypes'
+import { likeliest, type PickOutcome } from './skillResets'
 import type {
   HitElement,
   KitModel,
   RotationCalculation,
   SimCountedBuff,
-  SimGear,
-  SimHit,
+  TalentIndices,
 } from './types'
 import { FPS } from './types'
+import { type TeamGear, WornGear } from './wornGear'
 
 /**
  * The members' own buffs their kits play (a probe: each member's Skill, held Skill, Burst and
@@ -130,18 +136,38 @@ export interface SimulationRequest {
    * other actions are not delayed by it.
    */
   swapFrames?: number
+  /**
+   * How the rotation is played: every input on its earliest frame (Pro, the default), or later at
+   * each input as people play (`playerSkill.ts`)
+   */
+  playerSkill?: PlayerSkill
+  /** `playedOnTime` of this request, when several plays share it */
+  onTime?: () => SimulationResult
   target?: { radius: number; distance: number; maxHp?: number }
   /** The members' artifact sets (pieces), for set effects the simulation plays (Thundering Fury) */
-  gear?: Partial<Record<CharacterKey, SimGear>>
+  gear?: TeamGear | WornGear
   calculate?: RotationCalculation
+  /** Each member's HP at the start, as a share of Max HP (kqmsim's start_hp%; unset: full) */
+  startHp?: Partial<Record<CharacterKey, number>>
+  /**
+   * Each member's talent levels as the formulas count them (`total.<talent>Index`: the level − 1,
+   * constellation and team boosts in): what kits read of them without `calculate`
+   */
+  talents?: Partial<Record<CharacterKey, TalentIndices>>
   random?: () => number
+  /** Each Skill hit's own draw for its Sacrificial weapon; none: open until noticed (`pickReset`) */
   sacrificialRandom?: () => number
+  /** Which way the Sacrificial resets fell, each time the play notices (default: the likeliest) */
+  pickReset?: PickOutcome
   /** Disable Composed for the ER calculation that assumes no resets. */
   sacrificial?: boolean
   /** Debugging: the reaction engine's aura trace (see `AuraTrace`) */
   auraTrace?: (entry: AuraTrace) => void
   /** Record the enemy's auras over time (`SimulationResult.auras`), for a timeline */
   auraTimeline?: boolean
+  recordFrames?: boolean
+  /** Sample display gauges for the rotation timeline. Defaults to true. */
+  recordMeters?: boolean
   /**
    * Player-edited timing: frames until the next action, by the action's position in the written
    * rotation (its actions in order). Hits keep their own timing; everything after shifts.
@@ -195,9 +221,32 @@ export function simulateRotation(request: SimulationRequest): SimulationResult {
   return simulateWith(request, false)
 }
 
+/** The same rotation with each input on its earliest frame, played once and only when asked for */
+export function playedOnTime(request: SimulationRequest) {
+  let result: SimulationResult | undefined
+  return () =>
+    (result ??= simulateRotation({
+      ...request,
+      playerSkill: undefined,
+      keep: 'play',
+      reactions: undefined,
+      random: undefined,
+      sacrificialRandom: undefined,
+      pickReset: undefined,
+      normalStrings: undefined,
+      auraTrace: undefined,
+      auraTimeline: undefined,
+      recordFrames: false,
+      recordMeters: false,
+    }))
+}
+
 /** `simulateRotation`, or the kit buff probe's run (`probing`: its kits' buffs are not probed) */
 function simulateWith(
-  {
+  request: SimulationRequest,
+  probing: boolean
+): SimulationResult {
+  const {
     rotation,
     members,
     constellations,
@@ -208,13 +257,20 @@ function simulateWith(
     kits = kitModels,
     gear = {},
     calculate,
+    startHp,
+    talents,
     swapFrames = 12,
+    playerSkill,
+    onTime = playedOnTime(request),
     target = { radius: 2, distance: 2.4 },
     random = rotationRandom(0),
-    sacrificialRandom = random,
+    sacrificialRandom,
+    pickReset = likeliest,
     sacrificial = true,
     auraTrace,
     auraTimeline,
+    recordFrames = auraTimeline ?? false,
+    recordMeters = true,
     frameOverrides = {},
     frameData = {},
     openerCounted = false,
@@ -227,9 +283,7 @@ function simulateWith(
     energyWaits,
     energySkills,
     energySkips,
-  }: SimulationRequest,
-  probing: boolean
-): SimulationResult {
+  } = request
   // (at least one rotation: none would divide by zero)
   const repeats = Math.max(1, Math.floor(repeatsAsked) || 1)
   // (each of `everyNthBursts`' copies a rotation: where each after the first starts)
@@ -245,6 +299,7 @@ function simulateWith(
     (copies?.length ?? 1) * repeats -
     (openerPlays ? (copies?.length ?? 1) - 1 : 0)
   const lastN = Math.max(1, Math.floor(keepLast) || 2)
+  const worn = WornGear.of(gear)
   const timeline = createSimTimeline({
     auraTimeline,
     auraTrace,
@@ -254,6 +309,8 @@ function simulateWith(
     innateAura,
     kits,
     members,
+    gear: worn,
+    pickReset,
     reactions: reactionsOption,
     rotation,
   })
@@ -268,20 +325,36 @@ function simulateWith(
     resources,
     runUntil,
     states,
+    tried,
     unsupported,
     warnings,
     windows,
   } = timeline
-  const snapshots = createSimSnapshots(timeline, { calculate })
+  const snapshots = createSimSnapshots(timeline, { calculate, talents })
   const { calculateAt } = snapshots
+  const hasShard = (
+    actions: readonly {
+      shard?: unknown
+      otherwise?: readonly { shard?: unknown; otherwise?: unknown[] }[]
+    }[]
+  ): boolean =>
+    actions.some(
+      (a) =>
+        !!a.shard || (!!a.otherwise && hasShard(a.otherwise as typeof actions))
+    )
+  const travel = particleTravel(frameData)
   const core = createSimCore(timeline, snapshots, {
     calculate,
     constellations,
     elements,
-    gear,
+    gear: worn,
     kits,
+    manualShards: [...rotation.steps, ...(rotation.opener ?? [])].some((s) =>
+      hasShard(s.actions)
+    ),
     members,
     normalStrings,
+    particleTravel: travel,
     random,
     sacrificial,
     sacrificialRandom,
@@ -290,6 +363,18 @@ function simulateWith(
   })
   const { ctxAt, gearFx } = core
 
+  // (before the kits start, so they can set what depends on their starting HP; without the team's
+  // stats only Bond of Life is kept, in Max HP units, as kits play by it)
+  live.healthTracked = !!calculate
+  live.health = calculate
+    ? new Health(
+        (member) =>
+          calculateAt(live.healthFrame, member, ['total', 'hp']) ?? Number.NaN,
+        (member) => startHp?.[member]
+      )
+    : new Health(() => 1)
+  for (const member of members) live.health.ratio(member)
+  core.health.showStart()
   for (const member of members) {
     const ctx = ctxAt(0, member)
     if (member.startsWith('Traveler')) {
@@ -309,17 +394,14 @@ function simulateWith(
         'Traveler: story quest bonuses and all elemental resonances are assumed unlocked.'
       )
     }
+    // Enlightenment quest done (as gcsim/kqmsim take quest upgrades): its upgraded kit
+    if (ENLIGHTENED_CHARACTERS.includes(member))
+      ctx.state(member, [member, 'lockEnlightened'], 'on')
     kits[member]?.onStart?.(ctx, states.get(member))
   }
-  if (calculate) {
-    live.health = new Health(
-      (member) =>
-        calculateAt(live.healthFrame, member, ['total', 'hp']) ?? Number.NaN
-    )
-    for (const member of members) live.health.ratio(member)
-  }
-  sampleKitMeters(timeline, core, members, kits)
+  if (recordMeters) sampleKitMeters(timeline, core, members, kits)
   const player = createSimPlay(timeline, core, {
+    recordFrames,
     energy: createEnergyPlan({ energyWaits, energySkills, energySkips }),
     frameData,
     frameOverrides,
@@ -327,18 +409,21 @@ function simulateWith(
     keepLast: lastN,
     kits,
     members,
+    onTime,
     repeats: rotations,
     rotation,
     skipOptionalBursts: (opener) =>
       skipOptionalBursts === true ||
       (skipOptionalBursts === 'opener' && opener),
     swapFrames,
+    playerSkill,
   })
   const {
     actionData,
     actions,
     bounds,
     flat,
+    leftOut,
     nightsoulSpans,
     openerFlat,
     optionalSkills,
@@ -348,9 +433,12 @@ function simulateWith(
     skippedOptionalBursts,
     stalled,
     swaps,
+    unledCharges,
     waits,
   } = player
 
+  /** Where each written rotation of a repeat starts among its actions */
+  const starts = rotation.copies?.map((c) => c.start) ?? [0]
   /** The rotation's repeats from the `first`th (their copies each a rotation, when counted so) */
   const playRepeats = (first: number) => {
     let r = bounds.length
@@ -359,14 +447,18 @@ function simulateWith(
       recordOmittedBursts(
         copies ? (copies[0].omittedOptionalBursts ?? {}) : undefined
       )
-      for (const i of flat.keys()) {
-        const copy = copyAt.get(i)
+      // (a "while" block's next round goes back: a copy starts only once)
+      for (let i = 0, reached = -1; i < flat.length; ) {
+        live.rotation =
+          n * starts.length + starts.filter((start) => start <= i).length - 1
+        const copy = i > reached ? copyAt.get(i) : undefined
+        reached = Math.max(reached, i)
         if (copy !== undefined) {
           bounds.push(live.now)
           recordOmittedBursts(copies?.[copy]?.omittedOptionalBursts ?? {})
           r++
         }
-        play(flat, i, r, false)
+        i = play(flat, i, r, false) ?? i + 1
       }
       r++
     }
@@ -374,11 +466,13 @@ function simulateWith(
   if (openerCounted && openerFlat.length) {
     // the opener as the first rotation, counted: the rotation's copies after it
     bounds.push(live.now)
-    for (const i of openerFlat.keys()) play(openerFlat, i, 0, true)
+    for (let i = 0; i < openerFlat.length; )
+      i = play(openerFlat, i, 0, true) ?? i + 1
     playRepeats(1)
   } else {
     // the opener: once, before the first loop (its effects carry into the loops)
-    for (const i of openerFlat.keys()) play(openerFlat, i, -1, true)
+    for (let i = 0; i < openerFlat.length; )
+      i = play(openerFlat, i, -1, true) ?? i + 1
     playRepeats(0)
   }
   bounds.push(live.now)
@@ -392,7 +486,7 @@ function simulateWith(
   for (const m of members) {
     const kit = kits[m]
     if (!kit?.countedBuffs) continue
-    const { extraHits } = kit.countedBuffs(all, constellations[m] ?? 0)
+    const { extraHits } = kit.countedBuffs(all, constellations[m] ?? 0, members)
     if (extraHits.length) all = [...all, ...extraHits].sort((a, b) => a.t - b.t)
   }
   // the rotations counted: all, the last two (past the start, the steady pace), or the second
@@ -409,18 +503,13 @@ function simulateWith(
               : keptLoop
         ]
   const end = bounds[whole || keep === 'last2' ? rotations : keptLoop + 1]
-  const kept: SimHit[] = []
-  const keptIndex = new Map<number, number>()
-  all.forEach((hit, index) => {
-    if (hit.t < start || hit.t >= end) return
-    keptIndex.set(index, kept.length)
-    kept.push(hit)
-  })
+  const { hits: kept, index: keptIndex } = hitsWithin(all, start, end)
   const countedBuffs: SimCountedBuff[] = []
   for (const m of members) {
     const kit = kits[m]
     if (!kit?.countedBuffs) continue
-    for (const buff of kit.countedBuffs(all, constellations[m] ?? 0).buffs) {
+    for (const buff of kit.countedBuffs(all, constellations[m] ?? 0, members)
+      .buffs) {
       const hits = new Set<number>()
       for (const i of buff.hits) {
         const mapped = keptIndex.get(i)
@@ -450,32 +539,44 @@ function simulateWith(
       : keptLoop
   const keptTo = whole || keep === 'last2' ? rotations : keptLoop + 1
   const keptResources = resources.filter((w) => w.end > start && w.start < end)
+  const keptOut = whole
+    ? leftOut
+    : leftOut.filter((o) => o.rotation >= keptFrom && o.rotation < keptTo)
   return {
     ...(auras && { auras, applications }),
     hits: kept,
+    ...(tried.length && {
+      tried: tried.filter((h) => h.t >= start && h.t < end),
+    }),
     frames: end - start,
     start,
     rotationStarts: bounds.slice(keptFrom, keptTo),
+    ...(travel && { particleTravel: travel }),
     rotationFrames: bounds.slice(1, rotations + 1).map((b, i) => b - bounds[i]),
     buffWindows: windows,
     countedBuffs,
     simOnlyBuffs: [
       ...members.flatMap((m) =>
-        (kits[m]?.simOnlyBuffs?.(constellations[m] ?? 0) ?? []).map((path) => ({
-          owner: m,
-          path,
-        }))
+        (kits[m]?.simOnlyBuffs?.(constellations[m] ?? 0, members) ?? []).map(
+          (path) => ({
+            owner: m,
+            path,
+          })
+        )
       ),
+      ...grandAccordSwitches(members),
       ...(probing
         ? []
         : kitBuffs(members, constellations, elements, kits, innateAura)),
     ],
     nightsoulSpans,
     ...(keptResources.length > 0 && { resources: keptResources }),
-    hitlagEvents: all.filter((h) => h.path.join('.') === '_marker.hitlag'),
+    hitlagEvents: all.filter(isHitlag),
     notes: [...notes],
     warnings,
+    ...(keptOut.length && { leftOut: keptOut }),
     ...(keep === 'play' && failedAt.length && { failedAt }),
+    ...(unledCharges.length && { unledCharges }),
     unsupported,
     actions: actions.filter((a) => a.start >= start && a.start < end),
     waits: waits.filter((a) => a.start >= start && a.start < end),

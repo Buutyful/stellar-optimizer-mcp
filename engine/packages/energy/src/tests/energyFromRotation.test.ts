@@ -188,7 +188,7 @@ describe('energy inputs: Varesa Overload (KQM quick guide)', () => {
     expect(energy.electroInterval!).toBeGreaterThan(6)
     expect(energy.electroInterval!).toBeLessThan(8)
   })
-  it('counts Volcanic Kablams as the sheet’s Kablam option, her 70-cost Burst unused', () => {
+  it('counts Volcano Kablams as the sheet’s Kablam option, her 70-cost Burst unused', () => {
     expect(energy.members.Varesa!.burstEvery).toBe(0)
     expect(energy.members.Varesa!.secondaryUses).toBe(3)
     // (no weapons held: the Favonius triggers filled in count only with one)
@@ -234,6 +234,51 @@ describe('energy inputs: Sandrone', () => {
     expect(energy.members.Sandrone!.flatEnergy).toBeCloseTo(attack, 1)
     expect(attack).toBeGreaterThan(3)
     expect(attack).toBeLessThan(8)
+  })
+  it('a counted first rotation without her Burst does not lower what each later Burst needs (a player report)', () => {
+    const team: CharacterKey[] = ['Odette', 'Alyosha', 'Anastasya', 'Sandrone']
+    const names = team.map((characterKey) => ({
+      characterKey,
+      name: characterKey,
+    }))
+    const rotation = parseRotation(
+      'Odette E E -> Alyosha E Q -> Anastasya E Q -> Sandrone CA E Q CA E CA',
+      names
+    )
+    rotation.opener = parseRotation(
+      'Odette E E -> Alyosha E Q -> Anastasya E Q -> Sandrone CA E CA E CA',
+      names
+    ).steps
+    // (the first N rotations, the opener counted as the first)
+    const firstN = (rotations: number) => {
+      const sim = simulateRotation({
+        rotation,
+        members: team,
+        elements: Object.fromEntries(
+          team.map((m) => [m, getCharEle(m)])
+        ) as never,
+        constellations: {},
+        repeats: rotations,
+        keep: 'all',
+        openerCounted: true,
+      })
+      const energy = energyFromRotation(sim, team, rotations)
+      const settings = withRotationEnergy(
+        defaultEnergyCalculator(team, sim.frames / 60 / rotations),
+        team,
+        energy
+      )
+      return { energy, result: calculateEnergyRecharge(team, settings, {}) }
+    }
+    // (First 4: her Bursts in rotations 2, 3 and 4, one rotation apart; a gauge holds one Burst's
+    // Energy, so the first rotation's pays for her first only: 60 a rotation, not 3 × 60 / 4)
+    const first4 = firstN(4)
+    expect(first4.energy.members.Sandrone!.burstEvery).toBe(1)
+    expect(first4.energy.members.Anastasya!.burstEvery).toBe(1)
+    expect(first4.result.members.Sandrone!.burstSpend).toBe(60)
+    expect(first4.result.targets.Sandrone!).toBeGreaterThan(100)
+    // (First 2: her one Burst has both rotations' Energy)
+    expect(firstN(2).energy.members.Sandrone!.burstEvery).toBe(2)
   })
 })
 
@@ -426,7 +471,7 @@ describe('energy inputs: Danica C1 and C4 (dump ConfigTalent_Danica)', () => {
     // the Royal Aegis from 0, ended at 600 by a 0-frame one, a new one from 900
     hits: [
       aegis(0, 1500),
-      sc(42, 'Danica'), // (her own: no C4 Energy since beta 7.2.54)
+      sc(42, 'Danica'), // (her own on-field hit counts again since beta 7.3.50)
       sc(100, 'Mitya'),
       sc(300, 'Mitya'), // (inside C4's 3.5 s)
       sc(350, 'Odette', 'Mitya'), // (off the field)
@@ -469,16 +514,16 @@ describe('energy inputs: Danica C1 and C4 (dump ConfigTalent_Danica)', () => {
     expect(idle.members.Danica!.favoniusProcs).toBe(0)
     expect(idle.members.Danica!.weaponTriggers).toEqual({})
   })
-  it('C4: 3 to each other member when another Aegis-protected member on the field deals Stellar-Conduct DMG, once per 3.5 s', () => {
+  it('C4: 3 to each other member when the Aegis-protected member on the field deals Stellar-Conduct DMG, once per 3.5 s', () => {
     const c4 = energyFromRotation(sim as never, team, 1, { Danica: 4 })
-    // (procs at 100 and 950)
+    // (procs at 42, 300 and 950)
     for (const k of ['Mitya', 'Odette', 'Anastasya'] as const)
-      expect(c4.members[k]!.flatEnergy).toBe(6)
+      expect(c4.members[k]!.flatEnergy).toBe(9)
     expect(c4.members.Danica!.flatEnergy).toBe(40)
     const c3 = energyFromRotation(sim as never, team, 1, { Danica: 3 })
     expect(c3.members.Mitya!.flatEnergy).toBe(0)
   })
-  it('as the kit plays them: each Entry gives C1, and its own Stellar-Conduct hit under the Aegis no C4', () => {
+  it('as the kit plays them: each Entry gives C1, and its own Stellar-Conduct hit under the Aegis C4', () => {
     const played = simulateRotation({
       rotation: parseRotation(
         'Danica E Q -> Odette E Q -> Mitya hE Q CA -> Tsaritsa hE Q N5 D N5 E E E',
@@ -511,12 +556,12 @@ describe('energy inputs: Danica C1 and C4 (dump ConfigTalent_Danica)', () => {
       at(1).members.Danica!.flatEnergy! -
         (at(0).members.Danica!.flatEnergy ?? 0)
     ).toBeCloseTo((20 * entries) / 2, 2)
-    // (the Aegis lasts from the Entry to her E: only her own Entry hit falls inside it, and since
-    // beta 7.2.54 her own hits give no C4 Energy)
+    // (the Aegis lasts from the Entry to her E: only her own Entry hit falls inside it, which gives
+    // C4 Energy again since beta 7.3.50: 3 per Entry, over the two rotations counted)
     expect(
       (at(4).members.Mitya!.flatEnergy ?? 0) -
         (at(3).members.Mitya!.flatEnergy ?? 0)
-    ).toBeCloseTo(0, 2)
+    ).toBeCloseTo((3 * entries) / 2, 2)
     // (her particles: the Entry's hit drops them, the Anchor Skill 2 s later is inside their 16 s)
     expect(at(6).members.Danica!.skillUses).toBe(1)
   })
@@ -893,7 +938,7 @@ describe('energy inputs: Tartaglia’s stance', () => {
     // (a longer stance, left by the swap: 4 particles)
     const sim = playTeam(
       team,
-      'Bennett E Q -> KaedeharaKazuha E -> Tartaglia Q E N3 N3 N3 N3 N3 N3 N3 -> Xiangling Q E'
+      'Bennett E Q -> KaedeharaKazuha E -> Tartaglia Q E N3 N3 N3 N3 N3 N3 N3 N3 -> Xiangling Q E'
     )
     const slashes = sim.hits
       .filter((h) => h.path.join('.') === 'skill.riptideSlash')
@@ -1221,6 +1266,43 @@ describe('energy inputs: optional and alternative Bursts auto-default to every 2
     }
     const filled = withRotationEnergy(settings, zibaiTeam, energy)
     expect(filled.members.Columbina!.burstEvery).toBe(1)
+  })
+
+  it('measures copy cadence apart from a counted opener and keeps Every 2nd when thinned to 2 of 5 copies', () => {
+    const names = zibaiTeam.map((characterKey) => ({
+      characterKey,
+      name: characterKey,
+    }))
+    const parsed = parseRotation(
+      'Linnea E -> Columbina E Q? -> Illuga Q E -> Zibai E N1 Q N4 E',
+      names
+    )
+    const opener = parseRotation(
+      'Linnea E -> Columbina E -> Illuga E -> Zibai E N1 Q N4 E',
+      names
+    )
+    parsed.opener = opener.steps
+    const nth = everyNthBursts(parsed, { Columbina: 2 }, 5, 1)!
+    const sim = simulateRotation({
+      rotation: nth.rotation,
+      members: zibaiTeam,
+      elements: Object.fromEntries(
+        zibaiTeam.map((m) => [m, getCharEle(m)])
+      ) as never,
+      constellations: {},
+      repeats: 2,
+      keep: 'all',
+      openerCounted: true,
+      countCopies: true,
+    })
+    const energy = energyFromRotation(sim, zibaiTeam, 6, {}, undefined, false, {
+      Columbina: 2,
+    })
+    // 2 Columbina bursts across 6 counted rotations (rotations 3 and 5), Every 2nd in repeats: the
+    // calculator's too, the second has 2 rotations' Energy (not the average 3)
+    expect(energy.members.Columbina!.burstEvery).toBe(2)
+    expect(energy.cadence?.Columbina).toBe(2)
+    expect(energy.cadence?.Illuga).toBe(1)
   })
 })
 

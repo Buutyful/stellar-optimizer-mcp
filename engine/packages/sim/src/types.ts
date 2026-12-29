@@ -5,23 +5,27 @@ import type {
 } from '@genshin-optimizer/gi/consts'
 import type { TeamOptAttack } from '@genshin-optimizer/gi/db'
 import type { InputPremodKey } from '@genshin-optimizer/gi/wr-types'
+import type { DamageOutcome } from './calculation'
+import type { ChargeRule } from './chargedAttacks'
+import type { BondChange, HpChange, PendingHeal } from './healthEvents'
+import type { NormalStateStart } from './normalStates'
 import type { RotationAction } from './parse'
+import type { StaminaContext, StaminaKit } from './stamina'
+import type { InfusionSource } from './weaponInfusion'
+
+export type { DamageOutcome, RotationCalculation } from './calculation'
+export type { BondChange, HpChange, PendingHeal } from './healthEvents'
+export { type NormalStateStart, SPECIAL_NORMAL } from './normalStates'
+export type { SimGear } from './simGear'
 
 /** Frames per second: every time in the simulation is a frame count (as in the game and gcsim) */
 export const FPS = 60
 
-export interface SimGear {
-  sets?: Partial<Record<string, number>>
-  weapon?: string
-  refinement?: number
-  /**
-   * Sets and weapons played as if worn, but only for the effects that open their own buff windows
-   * (the sheets count such a window only when the set's pieces or the weapon are on): what KQM's
-   * search may give the member, so every option is judged with its effects in the rotation.
-   * Effects that change the play itself (cooldowns, attack speed, heals, extra hits) stay on the
-   * gear worn.
-   */
-  candidates?: { sets?: readonly string[]; weapons?: readonly string[] }
+/** A member's talent levels as the formulas index them: the level − 1, boosts in */
+export interface TalentIndices {
+  auto: number
+  skill: number
+  burst: number
 }
 
 /** How the game tags a damage instance (what buffs and mechanics key on) */
@@ -53,12 +57,21 @@ export type HitElement =
 export interface SimHit {
   /** Frame it lands */
   t: number
+  /** When the hit that sets it off landed: it counts in that one's rotation (`hitsWithin`) */
+  follows?: number
   /** Who deals it */
   characterKey: CharacterKey
   /** Its node in the character's sheet (e.g. ['skill', 'stride2Dmg']) */
   path: string[]
   tag: HitTag
   element: HitElement
+  /** The user's own infusion on this Physical hit alone (Pingmo's C6): the party's replace it */
+  infused?: HitElement
+  /**
+   * What a state of its user makes of it as it lands (the game swaps an attack's pattern while the
+   * state is up); no infusion overrides that
+   */
+  convert?: (ctx: SimContext) => Partial<SimHit> | undefined
   /** false: no damage (gcsim's zero-damage hit, for what triggers on a hit): no attack of its own */
   damage?: false
   /** Applies its element (durability > 0): can trigger reactions */
@@ -76,6 +89,11 @@ export interface SimHit {
   icdGroup?: string
   /** How many hits it counts as (expected extra hits: 1.33) */
   weight?: number
+  /**
+   * An extra hit of a weapon or set the member only tries (`SimGear.candidates`): damage for the
+   * builds that have it (its node is no one else's), nothing else sees it (`SimulationResult.tried`)
+   */
+  tried?: true
   /** This instance's pause of the attacker's character-task clock. */
   animationPause?: number
   /**
@@ -84,6 +102,11 @@ export interface SimHit {
    * actor's animation)
    */
   extendsAction?: boolean
+  /**
+   * When its action queued it: a hitlag marker landing in a later action pauses that one, and it
+   * orders a hit and its ICD counter's reset on the same frame
+   */
+  queuedAt?: number
   /** Full target pause, before overlapping pauses on the attacker are deduplicated. */
   enemyAnimationPause?: number
   poiseDamage?: number
@@ -96,6 +119,13 @@ export interface SimHit {
   healing?: { path: string[]; count: number }[]
   /** Explicit recipients for a heal; otherwise active/whole-party defaults apply. */
   healTargets?: CharacterKey[]
+  /**
+   * On a tracked HP marker (`_marker.hpChange.<drain|heal>`, `_marker.healed`): what changed, the
+   * heal's overflow and Bond of Life share included
+   */
+  hpChange?: HpChange
+  /** On a Bond of Life marker (`_marker.bondOfLife.<gain|loss|clear>`): what changed */
+  bondChange?: BondChange
   /** Talent that triggered a reaction marker, for source-specific passives. */
   reactionSource?: { path: string[]; label: string }
   /** A Freeze marker on an enemy that can't be frozen: the reaction, but no Frozen aura */
@@ -242,13 +272,18 @@ export interface SimCountedBuff {
 export interface ActionResult {
   /** Frames until the next action can start (by default; see `framesInto`) */
   frames: number
-  /** Actual starts of the individual normal states in a grouped N string. */
-  normalStarts?: NormalStateStart[]
   /**
-   * Frames until a specific next action can start (cancels); swap = the next action is another
-   * member's
+   * Starts of the string's Normal Attack states, when they aren't evenly spread or some presses are
+   * other attacks (none: no press is a Normal Attack)
    */
-  framesInto?: Partial<Record<RotationAction['kind'] | 'swap', number>>
+  normalStarts?: NormalStateStart[]
+  /** How long its state lasts with nothing after it, if not `frames`: ATK SPD doesn't shorten it */
+  stateFrames?: number
+  /**
+   * Frames until a specific next action can start (cancels); swap = it is another member's, walk =
+   * a written walk ("WK")
+   */
+  framesInto?: Partial<Record<RotationAction['kind'] | 'swap' | 'walk', number>>
   /**
    * A written wait after this action is a walk (Mualani on Sharky in her blessing): it starts at
    * this frame, gcsim's walk cancel, rather than at the earliest cancel (gcsim's wait)
@@ -263,25 +298,37 @@ export interface ActionResult {
    */
   cooldown?: { key: string; frames: number; delay?: number; use?: false }
   /** Channel duration can grow when resource events land during the action (Mitya). */
-  duration?: (next?: RotationAction['kind'] | 'swap') => number
+  duration?: (next?: RotationAction['kind'] | 'swap' | 'walk') => number
   /** A kit-driven swap (Chiori's Tapestry), which bypasses the ordinary swap cooldown. */
   forcedSwap?: CharacterKey
 }
 
 /** The simulation, as a character's kit sees it */
-export interface SimContext {
+export interface SimContext extends StaminaContext {
+  frameTrace?: import('./frameTrace').FrameTrace
+  hitlagEdit?: Record<string, number>
   /** Frame the current action started */
   readonly now: number
-  /** Who is on the field now */
+  /** …this long after it could: pressed late, it goes on from the action before as if in time */
+  readonly late: number
   readonly onField: CharacterKey
   readonly members: readonly CharacterKey[]
   /** Independent draws in [0, 1); injectable for mechanics tests. */
   random(): number
   readonly constellation: (characterKey: CharacterKey) => number
-  /** Number of party members of an element */
   readonly partyCount: (element: HitElement) => number
-  /** Continue the current normal combo, wrapping at its length. Non-normal actions reset it. */
-  normalSequence(length: number, count: number): number
+  /**
+   * Continue the current normal combo, wrapping at its length. Non-normal actions reset it.
+   * `stance`: the combo of a stance that counts its attacks apart from the ordinary ones
+   */
+  normalSequence(length: number, count: number, stance?: boolean): number
+  /**
+   * What is scheduled from here on belongs to a press `delay` frames from now, a later one of a
+   * string: hits are queued then, and hitlag before it moves them all
+   */
+  queueFrom(delay: number): void
+  /** The frame now on a clock that triggered hitlag stops while it holds an action on the field */
+  readonly actionFrame: number
   readonly attackSpeed: number
   /** Normal-only buffs may require an already active normal state. Later steps
    * in one grouped string pass `continuing`, like separate native attacks. */
@@ -293,6 +340,9 @@ export interface SimContext {
   readonly target: { radius: number; distance: number; maxHp?: number }
   /** A swap's frames (gcsim's swap delay) */
   readonly swapFrames: number
+  /** How long the particles a member's hit makes travel, frames */
+  particleDelay(maker: CharacterKey): number
+  resonanceDelay(trigger: CharacterKey): number
   /**
    * The enemy's current absorbable aura, in Pyro > Hydro > Electro > Cryo priority. With `player`
    * (an absorb whose area covers the player, gcsim's AbsorbCheck), each element in turn from the
@@ -310,20 +360,37 @@ export interface SimContext {
   /** Report an explicit resource spend, including one that immediately exits the blessing. */
   consumeNightsoul(amount: number, actor?: CharacterKey): void
   readonly teamNightsoul: number
-  /** Active Geo constructs, rather than just Geo members in the roster. */
   readonly healthTracked: boolean
   readonly damageTracked: boolean
   hpRatio(characterKey: CharacterKey): number | undefined
+  /** Bond of Life as a share of Max HP (0 when HP is not tracked) */
+  bondRatio(characterKey: CharacterKey): number
+  /**
+   * Lowers a member's HP by `fraction` of Max HP (of current HP with `ofCurrent`), only while it is
+   * above `threshold`, never below `floor`: the HP lost
+   */
   drainHp(
     characterKey: CharacterKey,
     fraction: number,
-    threshold?: number
+    threshold?: number,
+    options?: { floor?: number; ofCurrent?: boolean }
   ): number
   healPercent(
     source: CharacterKey,
     fraction: number,
     targets?: readonly CharacterKey[]
   ): void
+  /** Heals a member by an amount (bonuses included): a heal no sheet node gives (Arlecchino's Burst) */
+  healAmount(
+    source: CharacterKey,
+    target: CharacterKey,
+    amount: number,
+    label?: string
+  ): void
+  /** Bond of Life, as shares of the member's Max HP (no-ops when HP is not tracked) */
+  addBond(characterKey: CharacterKey, fraction: number, cap?: number): void
+  consumeBond(characterKey: CharacterKey, fraction: number): void
+  clearBond(characterKey: CharacterKey): void
   calculate(characterKey: CharacterKey, path: string[]): number | undefined
   /** Capture the current conditions for offensive stat snapshots, including event order. */
   snapshot(characterKey?: CharacterKey): SimSnapshot
@@ -338,6 +405,8 @@ export interface SimContext {
   endDewBoost(): void
   /** Bursts every Dendro Core now (Kaveh): each blooms a frame later, owned by its creator */
   ruptureDendroCores(): void
+  /** A Bloom on a Dendro object of a kit's (the Traveler's Lamp), which `owner`'s Hydro set off */
+  bloomObject(owner: CharacterKey): void
   /** Keeps a Polestar Field up for `duration` frames from now, without a Stellar-Conduct (Mitya's Beacons) */
   holdPolestarField(duration: number): void
   /** Converts live Dendro Cores into Seeds of Deceit and suppresses new cores for `duration` frames. */
@@ -347,31 +416,31 @@ export interface SimContext {
   readonly isBurning: boolean
   readonly isFrozen: boolean
   readonly moondrifts: number
+  /** Geo constructs up now, and created so far, replacements included (kqmsim's OnConstructSpawned) */
   readonly constructs: number
-  /** Geo constructs created so far, replacements included (kqmsim's OnConstructSpawned) */
   readonly constructsSpawned: number
   /**
    * A Geo construct appears for `duration` frames (kqmsim's Constructs.New). One of a `kind`
    * replaces the newest standing one of that kind (kqmsim's refresh: Albedo's Solar Isotoma,
    * Ningguang's Jade Screen, Itto's Ushi), unless `replace` is false (Zhongli's steles below his
-   * maximum)
+   * maximum) or `'all'` (his Burst at C2)
    */
   construct(
     duration: number,
-    options?: { kind?: string; replace?: boolean }
+    options?: { kind?: string; replace?: boolean | 'all' }
   ): void
-  /** Moonsign level of the party */
   readonly moonsign: number
   /** The Stellar Radiance currently active on the party (Conduct takes precedence). */
   readonly radiance: 'conduct' | 'swirl' | undefined
   /** Swirl radiance can coexist with Conduct, even when a kit gives Conduct priority. */
   readonly hasStellarSwirl: boolean
-  /** Schedule a hit `delay` frames from now */
+  /** Schedule a hit from now. scheduledTravel describes flight already spent in a task. */
   hit(
     delay: number,
     hit: Omit<SimHit, 't' | 'characterKey' | 'onField'> & {
       characterKey?: CharacterKey
-    }
+    },
+    scheduledTravel?: number
   ): void
   /** Turn a conditional on for `duration` frames from `delay` frames from now */
   buff(
@@ -418,12 +487,14 @@ export interface SimContext {
    * Infuse the on-field Sword, Claymore and Polearm users' Physical normal, charged and plunge hits
    * with `element` for `duration` frames from `delay` (Chongyun's field, Candace's burst, Bennett
    * C6: gcsim's AddWeaponInfuse on the active character). Hits a kit gives an element keep it.
+   * `source`: a member's own infusion gives way to the party's, unless it's `fixed`.
    */
   infuse(
     element: HitElement,
     delay: number,
     duration: number,
-    recipient?: CharacterKey
+    recipient?: CharacterKey,
+    source?: InfusionSource
   ): void
   /**
    * Run `fn` at `delay` frames from now. Same-frame tasks run in the order they were scheduled
@@ -435,6 +506,8 @@ export interface SimContext {
    * back, e.g. Burning ticks, Blood Blossom
    */
   atEnemy(delay: number, fn: (ctx: SimContext) => void): void
+  /** Elapsed frames on the enemy's clock, excluding its hitlag freezes (statuses on it). */
+  enemyFrame(): number
   /** A character's task clock pauses during that character's hitlag. */
   atCharacter(
     characterKey: CharacterKey,
@@ -479,42 +552,11 @@ export interface SimContext {
    * frames from now (Navia's Skill pulls them): picked up then, with their shields; how many
    */
   takeShards(arrive: number): number
-  /** A member's artifact set pieces in the build being simulated (empty when not known) */
-  readonly sets: (characterKey: CharacterKey) => Partial<Record<string, number>>
+  /** Whether a member wears a set's 4 pieces, or a KQM candidate set (for the states of its hits) */
+  opens(characterKey: CharacterKey, set: string): boolean
   /** Note shown with the result (e.g. an assumption) */
   note(text: string): void
   warn(text: string): void
-}
-
-export interface NormalStateStart {
-  offset: number
-  /** Zero-based position in the character's normal string. */
-  index: number
-}
-
-export interface DamageOutcome {
-  damage: number
-  probability: number
-}
-export type RotationCalculation = ((
-  characterKey: CharacterKey,
-  path: string[],
-  states: NonNullable<TeamOptAttack['states']>,
-  onField: CharacterKey
-) => number | undefined) & {
-  damage?: (
-    characterKey: CharacterKey,
-    attack: TeamOptAttack
-  ) => DamageOutcome[] | undefined
-}
-export interface HpChange {
-  kind: 'heal' | 'drain'
-  characterKey: CharacterKey
-  source: CharacterKey
-  amount: number
-  ratio: number
-  overheal: number
-  party: boolean
 }
 
 /**
@@ -534,8 +576,13 @@ export interface ActionVariant {
 export const defineKit = <S>(kit: KitModel<S>) => kit
 
 /** A character's kit: what its actions do, and what it reacts to */
-export interface KitModel<S = unknown> {
+export interface KitModel<S = unknown> extends ChargeRule<S>, StaminaKit<S> {
   characterKey: CharacterKey
+  /** gcsim fields a condition reads ("bolratio", "status.x"), now (method-typed: any kit's state) */
+  gcsimFields?: Record<
+    string,
+    { read(ctx: SimContext, s: S): number | undefined }['read']
+  >
   /**
    * Its held Skill differs from a tap only in a state of its own (Nightsoul's Blessing): played
    * alone, the two look alike (`holdsSkill`)
@@ -557,19 +604,32 @@ export interface KitModel<S = unknown> {
   init?(): S
   onStart?(ctx: SimContext, state: S): void
   onHpChange?(ctx: SimContext, state: S, change: HpChange): void
-  /** Shared sequential recharge queues; single-charge cooldowns remain the default. */
-  charges?(constellation: number): Record<string, number>
+  onBondChange?(ctx: SimContext, state: S, change: BondChange): void
+  /**
+   * A heal about to land on this kit's member: the HP it may restore (Arlecchino's heal immunity: 0;
+   * Clorinde's Night Vigil turns it into Bond of Life and returns 0). Unset: the heal as it is.
+   */
+  onBeforeHeal?(
+    ctx: SimContext,
+    state: S,
+    heal: PendingHeal
+  ): number | undefined
+  /** Shared recharge queues (single charges by default); `members`: party-given charges (Accord) */
+  charges?(
+    constellation: number,
+    members?: readonly CharacterKey[]
+  ): Record<string, number>
   normalAttackSpeed?(
     ctx: SimContext,
     state: S,
     attacker: CharacterKey,
     alreadyNormal: boolean
   ): number
-  normalAnimationDelay?(
-    ctx: SimContext,
-    state: S,
-    kind: 'xingqiu' | 'yelan'
-  ): number | undefined
+  /**
+   * `previous`: what the member is still doing as the action starts, written waits aside. None from
+   * idle: straight after a swap, or once the last animation is over (a wait for Stamina). A plunge
+   * gets the member's last action either way
+   */
   act(
     ctx: SimContext,
     state: S,
@@ -581,6 +641,12 @@ export interface KitModel<S = unknown> {
    * Flins' 'symphony'): it still plays in a rotation copy without the member's full Burst
    */
   shortBurstVariant?: string
+  timingVariant?(
+    ctx: SimContext,
+    state: S,
+    action: RotationAction,
+    previous: RotationAction | undefined
+  ): ActionVariant | undefined
   /**
    * The version an action is in the member's current state, asked just before it is played (no
    * side effects): undefined for the ordinary one
@@ -590,6 +656,8 @@ export interface KitModel<S = unknown> {
     state: S,
     action: RotationAction
   ): ActionVariant | undefined
+  /** Whether its dash now is outside the game's limit of two in a row (an alternate sprint) */
+  freeDash?(ctx: SimContext, state: S): boolean
   /** Next possible frame for a resource-gated action; rechecked as queued events land. */
   actionReadyAt?(ctx: SimContext, state: S, action: RotationAction): number
   /**
@@ -698,7 +766,7 @@ export interface KitModel<S = unknown> {
   /**
    * Called when any member acts, itself included (at the action's start, after its `act`, with
    * how long it lasts before the next action): for mechanics that watch the active character
-   * (Xingqiu's Raincutter on normal attacks: see `watchAction` in kits/common.ts)
+   * (Xingqiu's Raincutter on normal attacks: see `watchAction` in kits/normalWatcher.ts)
    */
   onPartyAction?(
     ctx: SimContext,
@@ -709,14 +777,20 @@ export interface KitModel<S = unknown> {
     normalStarts?: readonly NormalStateStart[],
     stateFrames?: number
   ): void
+  /** The party gains Grand Accord (enlightened.ts) */
+  onGrandAccord?(ctx: SimContext, state: S): void
   /**
    * Its buffs (paths in its sheet) that only its actions turn on: when the rotation never does,
    * they are off for every hit, whatever its loadout's conditionals say
    */
-  simOnlyBuffs?(constellation: number): string[][]
+  simOnlyBuffs?(
+    constellation: number,
+    members: readonly CharacterKey[]
+  ): string[][]
   /** Hits it adds to the counted buffs (Illuga's Songs): run after the timeline */
   countedBuffs?(
     hits: readonly SimHit[],
-    constellation: number
+    constellation: number,
+    members?: readonly CharacterKey[]
   ): { buffs: SimCountedBuff[]; extraHits: SimHit[] }
 }

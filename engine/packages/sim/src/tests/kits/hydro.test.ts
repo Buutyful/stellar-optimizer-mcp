@@ -10,6 +10,7 @@ import { kitModels } from '../../kits'
 import { parseRotation } from '../../parse'
 import { rotationAttacks } from '../../rotationAttacks'
 import { simulateRotation } from '../../simulate'
+import { DEFAULT_SWAP_FRAMES } from '../../timing'
 import type { KitModel } from '../../types'
 import { type Cons, play } from '../kit'
 
@@ -90,7 +91,8 @@ describe('Tartaglia', () => {
 
   describe('Tartaglia kit', () => {
     it('casts his walking Skill after a walk (WK), his standing one after a wait', () => {
-      const walk = playOnce('Tartaglia WK E N1 W1', ['Tartaglia'])
+      const walk = playOnce('Tartaglia WK4f E N1 W1', ['Tartaglia'])
+      const step = playOnce('Tartaglia WK E N1 W1', ['Tartaglia'])
       const wait = playOnce('Tartaglia W1f E N1 W1', ['Tartaglia'])
       const tide = (sim: ReturnType<typeof simulateRotation>) =>
         sim.hits.find((h) => h.label === 'Foul Legacy: Raging Tide')!.t -
@@ -99,12 +101,16 @@ describe('Tartaglia', () => {
       expect([tide(walk), startOf(walk, 'N1') - startOf(walk, 'E')]).toEqual([
         3, 5,
       ])
+      // (his walk takes 4 frames at least before it: 3 more after a 1-frame one)
+      expect([tide(step), startOf(step, 'N1') - startOf(step, 'E')]).toEqual([
+        6, 8,
+      ])
       expect([tide(wait), startOf(wait, 'N1') - startOf(wait, 'E')]).toEqual([
         16, 19,
       ])
     })
     it('leaves the Melee Stance with the walking frames after a walk', () => {
-      const sim = playOnce('Tartaglia E N1 WK E N1 W1', ['Tartaglia'])
+      const sim = playOnce('Tartaglia E N1 WK4f E N1 W1', ['Tartaglia'])
       expect(startOf(sim, 'N1', 1) - startOf(sim, 'E', 1)).toBe(5)
     })
   })
@@ -120,6 +126,63 @@ describe('Tartaglia', () => {
         sim.hits.find((h) => h.label === 'Soumon Swordsmanship (A1)')?.element
       ).toBe('pyro')
     })
+  })
+})
+
+describe('Vodyanitsa frames (gcsim normals, charged attack and Burst)', () => {
+  const hitTimes = (text: string, path: string) =>
+    play(text, ['Vodyanitsa', 'Bennett'])
+      .hits.filter((h) => h.path.join('.') === path)
+      .map((h) => h.t)
+
+  it('plays the normal string with its projectile travel and the restart windup', () => {
+    const n = (i: number) => `normal.${i}`
+    expect(hitTimes('Vodyanitsa N4 W2', n(0))).toEqual([23])
+    expect(hitTimes('Vodyanitsa N4 W2', n(1))).toEqual([43])
+    expect(hitTimes('Vodyanitsa N4 W2', n(2))).toEqual([83])
+    expect(hitTimes('Vodyanitsa N4 W2', n(3))).toEqual([131])
+    // N4 into N1 at 67, with the 9-frame windup of an N1 out of her own attack
+    expect(hitTimes('Vodyanitsa N5 W2', n(0))).toEqual([23, 186])
+  })
+
+  it('times the charged attack by the state it starts from', () => {
+    expect(hitTimes('Vodyanitsa CA W2', 'charged.dmg')).toEqual([62])
+    expect(hitTimes('Vodyanitsa N1 CA W2', 'charged.dmg')).toEqual([73])
+    const sim = play('Vodyanitsa CA -> Bennett N1', ['Vodyanitsa', 'Bennett'])
+    expect(sim.actions.find((a) => a.text === 'N1')?.start).toBe(
+      60 + DEFAULT_SWAP_FRAMES
+    )
+  })
+
+  it('lands the Burst at 95 (the dump: 0.95 of its state) and swaps at 99', () => {
+    const sim = play('Vodyanitsa Q -> Bennett N1', ['Vodyanitsa', 'Bennett'])
+    expect(
+      sim.hits
+        .filter((h) => h.path.join('.') === 'burst.skillDmg')
+        .map((h) => h.t)
+    ).toEqual([95])
+    expect(sim.actions.find((a) => a.text === 'N1')?.start).toBe(
+      99 + DEFAULT_SWAP_FRAMES
+    )
+    // an N1 out of the Burst has a 2-frame windup
+    expect(hitTimes('Vodyanitsa Q N1 W2', 'normal.0')).toEqual([126])
+  })
+
+  it('takes the Skill from gcsim’s count sheet: hit, Horns, ten heals, swap', () => {
+    const sim = play('Vodyanitsa E -> Bennett N1 W18', [
+      'Vodyanitsa',
+      'Bennett',
+    ])
+    const at = (path: string) =>
+      sim.hits.filter((h) => h.path.join('.') === path).map((h) => h.t)
+    expect(at('skill.skillDmg')).toEqual([34])
+    expect(at('skill.hornDmg')).toEqual([224, 400, 576, 752, 928])
+    expect(at('_heal.skill.songHeal')).toEqual(
+      Array.from({ length: 10 }, (_, i) => 139 + 88 * i)
+    )
+    expect(sim.actions.find((a) => a.text === 'N1')?.start).toBe(
+      57 + DEFAULT_SWAP_FRAMES
+    )
   })
 })
 
@@ -215,5 +278,156 @@ describe('Xingqiu', () => {
     expect(
       orbitals(run('Xingqiu Q W20', { radius: 1, distance: 10 }))
     ).toHaveLength(0)
+  })
+})
+
+describe('Yelan', () => {
+  it('C2: the extra arrow lands 17 frames after its wave starts, 3 before the first throw (kqmsim c2Hitmark)', () => {
+    const sim = play('Yelan Q N4 N4 N4', ['Yelan'], { cons: 2 })
+    const throws = sim.hits
+      .filter((h) => h.label === 'Exquisite Throw')
+      .map((h) => h.t)
+    const arrows = sim.hits
+      .filter((h) => h.label === 'Exquisite Throw (C2)')
+      .map((h) => h.t)
+    expect(arrows).toEqual([116, 236, 356, 476])
+    expect(throws).toEqual(expect.arrayContaining([119, 239, 359]))
+  })
+
+  it('C4: an E never counts its own mark: the first none, the second one (kqmsim fixes its HP at the cast)', () => {
+    const sim = play('Yelan E E', ['Yelan'], { cons: 4 })
+    expect(
+      rotationAttacks(sim)
+        .Yelan!.filter((a) => a.path.join('.') === 'skill.dmg')
+        .map(
+          (a) =>
+            a.states?.find((s) => s.path.join('.') === 'Yelan.c4Stacks')
+              ?.value ?? ''
+        )
+    ).toEqual(['', '1'])
+  })
+})
+
+describe('Yelan Enlightened (7.4 beta)', () => {
+  const labels = (sim: ReturnType<typeof play>, ...of: string[]) =>
+    sim.hits.filter((h) => of.includes(h.label)).map((h) => h.label)
+
+  it('gets Breakthrough back 4 s after using it', () => {
+    const sim = play('Yelan CA W1 CA W4 CA W2', ['Yelan'])
+    expect(
+      labels(sim, 'Breakthrough Barb', 'Fully-Charged Aimed Shot')
+    ).toEqual([
+      'Breakthrough Barb',
+      'Fully-Charged Aimed Shot',
+      'Breakthrough Barb',
+    ])
+  })
+
+  it('Accord: an Exquisite Throw wave with Breakthrough fires an Exquisite Breakthrough Barb and uses it', () => {
+    const sim = play('Yelan Q -> Ganyu N1 W1 N1 W2', ['Yelan', 'Ganyu'])
+    const waves = sim.hits
+      .filter((h) => h.label === 'Exquisite Throw')
+      .map((h) => h.t)
+    const barbs = sim.hits.filter(
+      (h) => h.label === 'Exquisite Breakthrough Barb'
+    )
+    expect(waves.length).toBeGreaterThanOrEqual(6)
+    // (3 frames before the wave's first hit, as C2's arrow; no ICD: game files)
+    expect(barbs.map((h) => [h.t, h.weight, h.icd])).toEqual([
+      [waves[0] - 3, 1, 'none'],
+    ])
+    expect(barbs[0].path.join('.')).toBe('lockedPassive.exquisiteBarb')
+    // no Accord without a Radiant Yang character
+    expect(
+      labels(
+        play('Yelan Q -> Xingqiu N1 W2', ['Yelan', 'Xingqiu']),
+        'Exquisite Breakthrough Barb'
+      )
+    ).toEqual([])
+  })
+
+  it('C1: the party gets 80 EM for 15 s once Lingering Lifeline hits', () => {
+    const sim = play('Yelan E W1', ['Yelan'], { cons: 1 })
+    expect(
+      sim.buffWindows
+        .filter((w) => w.path.join('.') === 'Yelan.c1Em')
+        .map((w) => [w.start, w.end])
+    ).toEqual([[37, 37 + 900]])
+  })
+
+  it('C2 Accord: each Exquisite Breakthrough Barb (its extra arrow too) raises A4', () => {
+    const sim = play('Yelan Q -> Ganyu N1 W2', ['Yelan', 'Ganyu'], {
+      cons: { Yelan: 2 },
+    })
+    expect(
+      sim.buffWindows
+        .filter(
+          (w) =>
+            w.path.join('.') === 'Yelan.c2A4Stacks' &&
+            w.value &&
+            w.end > w.start
+        )
+        .map((w) => w.value)
+    ).toEqual(['2'])
+  })
+})
+
+describe('Furina plunges (kqmsim plunge.go)', () => {
+  it("plays Xianyun-assisted high and low plunges with kqmsim's frames and collision", () => {
+    const sim = play(
+      'Xianyun E P Q -> Furina D J HP[collision=0.5] D J LP',
+      ['Xianyun', 'Furina'],
+      { cons: { Furina: 0 } }
+    )
+    const [jump1, jump2] = sim.actions
+      .filter((a) => a.characterKey === 'Furina' && a.text === 'J')
+      .map((a) => a.start)
+    const plunges = sim.hits.filter(
+      (h) => h.characterKey === 'Furina' && h.tag === 'plunge'
+    )
+    // the high plunge leaves the airborne jump at 9 frames (5 for the low one: a sword)
+    expect(plunges.map((h) => [h.label, h.t, h.weight ?? 1])).toEqual([
+      ['Plunge Collision', jump1 + 9 + 40, 0.5],
+      ['High Plunge', jump1 + 9 + 47, 1],
+      ['Low Plunge', jump2 + 5 + 46, 1],
+    ])
+    expect(plunges.map((h) => h.path.join('.'))).toEqual([
+      'plunging.dmg',
+      'plunging.high',
+      'plunging.low',
+    ])
+    expect(plunges.map((h) => [!!h.applies, !!h.blunt])).toEqual([
+      [false, false],
+      [true, true],
+      [true, true],
+    ])
+    // the next dash after the high plunge: at its hitmark
+    const dash2 = sim.actions.filter(
+      (a) => a.characterKey === 'Furina' && a.text === 'D'
+    )[1].start
+    expect(dash2).toBe(jump1 + 9 + 47)
+    expect(sim.notes.join(' ')).not.toContain('not modelled')
+  })
+
+  it('C6: the collision hit is Hydro with C6’s states but no trigger; the impact triggers', () => {
+    const sim = play(
+      'Furina E -> Xianyun E P Q -> Furina D J HP[collision] W3',
+      ['Xianyun', 'Furina'],
+      { cons: { Furina: 6 } }
+    )
+    const furina = sim.hits.filter((h) => h.characterKey === 'Furina')
+    const plunges = furina.filter((h) => h.tag === 'plunge')
+    expect(plunges.map((h) => [h.label, h.element])).toEqual([
+      ['Plunge Collision', 'hydro'],
+      ['High Plunge', 'hydro'],
+    ])
+    for (const h of plunges)
+      expect(
+        h.states?.find((x) => x.path.join('.') === 'Furina.c6')?.value
+      ).toBe('on')
+    // (Ousia: a trigger starts the 4% heal 1 s later; one trigger, the impact's)
+    const heals = furina.filter((h) => h.label === 'Center of Attention (Heal)')
+    expect(heals.length).toBeGreaterThan(0)
+    expect(heals[0].t).toBe(plunges[1].t + 60)
   })
 })

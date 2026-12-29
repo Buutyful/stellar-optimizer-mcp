@@ -4,6 +4,7 @@
  */
 
 import { SandboxStorage } from '@genshin-optimizer/common/database'
+import { characterFormulas } from '@genshin-optimizer/engine/formulas'
 import type {
   KitModel,
   SimHit,
@@ -21,11 +22,26 @@ import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import type { LoadoutDatum, TeamOptAttack } from '@genshin-optimizer/gi/db'
 import { ArtCharDatabase } from '@genshin-optimizer/gi/db'
 import { getCharEle } from '@genshin-optimizer/gi/stats'
-import { uiDataForTeam } from '@genshin-optimizer/gi/uidata'
-import { input } from '@genshin-optimizer/gi/wr'
+import { computeUIData, uiDataForTeam } from '@genshin-optimizer/gi/uidata'
+import type { Data } from '@genshin-optimizer/gi/wr'
+import { constant, input } from '@genshin-optimizer/gi/wr'
 import { describe, expect, it } from 'vitest'
 import { getTeamDataWith } from '../../data'
 import { attackHitData } from '../../teamRotationHits'
+
+describe('Raiden Shogun sheet', () => {
+  it('reads Resolve to a tenth, as the simulation keeps it (the game’s stacks are fractional)', () => {
+    const initial = (state: string) =>
+      computeUIData([
+        {
+          total: { burstIndex: constant(8) },
+          conditional: { RaidenShogun: { burstResolve: constant(state) } },
+        } as unknown as Data,
+      ]).get(characterFormulas.RaidenShogun.resolveInitialBonus_).value
+    expect(initial('45.8') / initial('1')).toBeCloseTo(45.8)
+    expect(initial('60') / initial('1')).toBeCloseTo(60)
+  })
+})
 
 describe('Danica', () => {
   function run(
@@ -47,11 +63,11 @@ describe('Danica', () => {
     })
   }
 
-  it('her third normal hits twice (game data: ×2)', () => {
+  it('her third normal hits twice (game data: ×2), 28 frames apart (live 7.3)', () => {
     const sim = run('Danica N3 W1', ['Danica'])
     const third = sim.hits.filter((h) => h.path.join('.') === 'normal.2')
     expect(third).toHaveLength(2)
-    expect(third[0].t).toBe(third[1].t)
+    expect(third[1].t - third[0].t).toBe(28)
   })
 
   it('uses Anchor normals on-field, builds Excitement, then On-Field Skill E2 enters Battle Maid and skips a stage', () => {
@@ -139,11 +155,11 @@ describe('Danica', () => {
     expect(e.start).toBeGreaterThan(entry.start)
     const windows = (path: string) =>
       sim.buffWindows.filter((w) => w.path.join('.') === `Danica.${path}`)
-    // Royal Guard from the Entry until the E's re-summon (its Anchor lands 50 frames in), then no form
+    // Royal Guard from the Entry until the E's re-summon (its Anchor lands 23 frames in), then no form
     const guard = windows('maidForm').filter((w) => w.value === 'defense')
     expect(guard).toHaveLength(1)
     expect(guard[0].start).toBe(entry.start)
-    expect(guard[0].end).toBe(e.start + 50)
+    expect(guard[0].end).toBe(e.start + 23)
     // the Q after it has no form to light: no Royal Guard ATK at any time
     expect(windows('burstEnhanced').some((w) => w.value === 'on')).toBe(false)
     // the Royal Aegis ends with the form (a 0-frame shield of the same kind)
@@ -152,7 +168,7 @@ describe('Danica', () => {
       .map((h) => [h.t, +h.path[2]])
     expect(shields).toEqual([
       [entry.start, 1500],
-      [e.start + 50, 0],
+      [e.start + 23, 0],
     ])
   })
 
@@ -493,16 +509,26 @@ describe('Danica', () => {
     expect(plain.notes.join(' ')).not.toContain('no entry action')
   })
 
-  it('says why her Anchor ran out when a swap-in finds it gone, once per Anchor', () => {
+  it('says how late a swap-in came for an Anchor that had run out, once', () => {
     const expired = (sim: ReturnType<typeof run>) =>
       sim.notes.filter((n) => n.includes('Storm Anchor ran out'))
+    const late = (note: string) =>
+      Number(note.match(/ran out ([\d.]+) s before her next swap-in/)?.[1])
     // no swap-in while it was out
     const away = run('Danica E -> Bennett E W27 -> Danica N1', [
       'Danica',
       'Bennett',
     ])
     expect(expired(away)).toHaveLength(1)
-    expect(expired(away)[0]).toContain('wasn’t swapped in while it was out')
+    const anchor = away.buffWindows.find(
+      (w) => w.path.join('.') === 'Danica.anchor' && w.value
+    )!
+    const back = away.actions.filter((a) => a.characterKey === 'Danica')[1]
+    expect(late(expired(away)[0])).toBeCloseTo(
+      (back.start - (anchor.start + 1500)) / 60,
+      1
+    )
+    expect(expired(away)[0]).not.toContain('at the swap-in before')
     // a swap-in with Will to Cleanse not full (Bennett's Pyro hits don't fill it), then it ran out
     const short = run(
       'Danica E -> Bennett E -> Danica N1 -> Bennett W25 -> Danica N1',
@@ -510,12 +536,66 @@ describe('Danica', () => {
     )
     expect(expired(short)).toHaveLength(1)
     expect(expired(short)[0]).toContain('Will to Cleanse wasn’t full')
+    // late in every rotation: said once, and a swap-only step doesn't say it again
+    const repeated = run(
+      'Danica E -> Bennett E W27 -> Danica -> Bennett N2',
+      ['Danica', 'Bennett'],
+      {},
+      3
+    )
+    expect(expired(repeated)).toHaveLength(1)
+    expect(repeated.notes.join(' ')).not.toContain('no entry action')
     // refreshed in time: nothing to say
     const kept = run('Danica E -> Odette E E -> Danica N1', [
       'Danica',
       'Odette',
     ])
     expect(expired(kept)).toEqual([])
+  })
+
+  // (live 7.3 recordings: 25.2 s after Will to Protect the Anchor is still out with her Burst in
+  // it, and the 16 s cooldown takes 16.3–16.6 s)
+  it('her Burst’s hits pause her own timers, off the field too: Anchor, Burst state, cooldown', () => {
+    const members: CharacterKey[] = ['Danica', 'Odette']
+    // her next swap-in `after` frames after her first Will to Protect
+    const back = (visit: string, after: number) => {
+      const play = (wait: number) => {
+        const sim = run(
+          `Danica E -> Odette E E -> ${visit} -> Odette E E W${wait}f -> Danica N1`,
+          members
+        )
+        const own = sim.actions.filter((a) => a.characterKey === 'Danica')
+        const entries = own.filter((a) => a.text === 'Entry')
+        const last = sim.actions.findLastIndex(
+          (a) => a.characterKey === 'Odette'
+        )
+        return {
+          sim,
+          entries,
+          at: sim.actions[last + 1].start - entries[0].start,
+        }
+      }
+      const played = play(after - play(0).at)
+      expect(played.at).toBe(after)
+      return played
+    }
+    const plays = (visit: string, after: number) =>
+      back(visit, after).entries.length === 2
+    expect(plays('Danica', 1499)).toBe(true)
+    expect(plays('Danica', 1500)).toBe(false)
+    expect(plays('Danica Q', 1512)).toBe(true)
+    expect(plays('Danica Q', 1519)).toBe(true)
+    expect(plays('Danica Q', 1520)).toBe(false)
+    expect(plays('Danica', 960)).toBe(true)
+    expect(plays('Danica Q', 979)).toBe(false)
+    expect(plays('Danica Q', 980)).toBe(true)
+
+    const { sim } = back('Danica Q', 1600)
+    const burst = sim.actions.find((a) => a.text === 'Q')!
+    const lit = sim.buffWindows.filter(
+      (w) => w.path.join('.') === 'Danica.burstEnhanced' && w.value === 'on'
+    )
+    expect(lit.at(-1)!.end - burst.start).toBe(1220)
   })
 
   // (dump Avatar_Danica_Constellation_2: UNIQUE_Danica_C2_EntryReady from entering combat until
@@ -548,7 +628,7 @@ describe('Danica', () => {
     const entryHits = sim.hits.filter(
       (h) => h.path.join('.') === 'skill.entryDmg'
     )
-    expect(entryHits.map((h) => h.t)).toEqual([entry.start + 42])
+    expect(entryHits.map((h) => h.t)).toEqual([entry.start + 37])
     expect(sim.notes.join(' ')).toContain(
       'her first swap-in of the fight plays Will to Protect'
     )
@@ -587,7 +667,7 @@ describe('Danica', () => {
       expect(ca.variant?.key).toBe('cleansingEdict')
       const [decree, ...more] = decrees(sim)
       expect(more).toEqual([])
-      expect(decree.t).toBe(ca.start + 15 + 33)
+      expect(decree.t).toBe(ca.start + 15 + 44)
       expect(decree.tag).toBe('directStellarConduct')
       // (her own Stellar-Conduct hit in Cleaner takes 2 of the Raise a Chorus stacks it reset)
       expect(
@@ -616,7 +696,7 @@ describe('Danica', () => {
     })
   })
 
-  it('on the field plays as a game recording: E, the Anchor string, five Purges, the Burst', () => {
+  it('on the field plays as live 7.3 recordings: E, the Anchor string, five Purges, the Burst', () => {
     const sim = run(
       'Odette E E -> YaeMiko E E E -> Danica E N4 E N2 E N2 E N1 E N1 E Q W3',
       ['Danica', 'Odette', 'YaeMiko']
@@ -629,24 +709,22 @@ describe('Danica', () => {
       sim.hits
         .filter((h) => h.characterKey === 'Danica' && label.test(h.label ?? ''))
         .map((h) => h.t)
-    const [e, , purge1, , purge2, , purge3, , , , purge5, q] = press
+    const [e, , purge1, , purge2, , purge3, , purge4, , purge5, q] = press
     const anchor = at(/^Anchor N/)
-    // E: the Anchor lands at 50, the first Anchor N1 hit at 65
-    expect(at(/^Anchor Skill$/)[0] - e).toBe(50)
-    expect(anchor[0] - e).toBe(65)
-    // hit to hit: N1→N2 34, N2→N3 46, N3's second +5, N3→N4 25
+    // E: the Anchor lands at 23, the first Anchor N1 hit at 56
+    expect(at(/^Anchor Skill$/)[0] - e).toBe(23)
+    expect(anchor[0] - e).toBe(56)
+    // hit to hit: N1→N2 38, N2→N3 47, N3's second +25, N3→N4 75
     expect(anchor.slice(0, 5).map((t, i) => t - (anchor[i - 1] ?? t))).toEqual([
-      0, 34, 46, 5, 20,
+      0, 38, 47, 25, 50,
     ])
-    // Purge lands at 33; after the 3rd (3 A4 stacks) the next string starts at N4, its hit at 99
     const purges = at(/On-Field Skill E2/)
-    expect(purges).toHaveLength(5)
-    expect(purges[0] - purge1).toBe(33)
-    expect(purges[1] - purge2).toBe(33)
-    expect(anchor.find((t) => t > purges[2])! - purge3).toBe(99)
-    // the Burst usable 59 after the 5th Purge, its hits at +102/112/120/134/169
+    expect(purges).toEqual(
+      [purge1, purge2, purge3, purge4, purge5].map((t) => t + 44)
+    )
+    expect(anchor.find((t) => t > purges[2])! - purges[2]).toBe(60)
     expect(q - purge5).toBe(59)
-    expect(at(/^Burst$/).map((t) => t - q)).toEqual([102, 112, 120, 134, 169])
+    expect(at(/^Burst$/).map((t) => t - q)).toEqual([102, 109, 118, 137, 168])
   })
 })
 
@@ -791,12 +869,12 @@ describe('Mitya', () => {
 
     it('averages seeded samples at C6 only: below it there is nothing to roll and the rotation plays once', () => {
       expect(
-        rotationSamples(['Mitya'], kitModels, undefined, undefined, {
+        rotationSamples(['Mitya'], kitModels, undefined, {
           Mitya: 5,
         })
       ).toBe(1)
       expect(
-        rotationSamples(['Mitya'], kitModels, undefined, undefined, {
+        rotationSamples(['Mitya'], kitModels, undefined, {
           Mitya: 6,
         })
       ).toBe(64)

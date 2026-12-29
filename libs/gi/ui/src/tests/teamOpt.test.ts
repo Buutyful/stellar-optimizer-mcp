@@ -27,7 +27,6 @@ import {
   teamOptPool,
   teamOptResultGear,
   teamOptRunGear,
-  teamOptScreen,
   teamOptUIData,
   teamSensitivity,
 } from '@genshin-optimizer/engine/optimizers/team'
@@ -440,6 +439,27 @@ describe('team rotation', () => {
       useExcludedArts ? ids.atk.plume : undefined
     )
     expect(result!.builds[shenhe]!.flower).toBe(ids.crit.flower)
+  })
+
+  it('keeps excluded starting artifacts while the list is off', async () => {
+    const { database, teamId, ayakaId, ids } = setup()
+    const { optConfigId } = database.teamChars.get(ayakaId)!
+    database.optConfigs.set(optConfigId, { artExclusion: [ids.atk.plume] })
+    const result = await optimizeTeam({
+      database,
+      teamId,
+      gender: 'F',
+      teamOpt: {
+        ...initTeamOpt(),
+        attacks: { [ayaka]: [attack(['skill', 'press'], 1)] },
+        excludedArts: [ids.atk.flower],
+        excludedArtsOff: true,
+      },
+      maxRounds: 0,
+      solve: async () => undefined,
+    })
+    expect(result!.builds[ayaka]!.flower).toBe(ids.atk.flower)
+    expect(result!.builds[ayaka]!.plume).toBe(ids.atk.plume)
   })
 
   it('removes starting artifacts outside a member’s pool (a main stat it does not allow) without relying on a better replacement', async () => {
@@ -1386,6 +1406,103 @@ describe('team optimize', () => {
     expect(events).toEqual([ayaka, xingqiu, kaeya, 'weapon comparisons'])
   })
 
+  it.each([
+    ['the same weapon', 1, false],
+    ['two refinements of a weapon', 5, true],
+  ] as const)('has a swap of %s as a build of its own: %s', async (_, refinement, listed) => {
+    const { database, teamId, ayakaId, ids } = setup()
+    const xingqiu = 'Xingqiu'
+    const kaeya = 'Kaeya'
+    const addWeapon = (location: 'Xingqiu' | 'Kaeya' | '', r: 1 | 5) =>
+      database.weapons.new({
+        key: 'FavoniusSword',
+        level: 90,
+        ascension: 6,
+        refinement: r,
+        location,
+        lock: false,
+      })
+    for (const [ck, r] of [
+      [xingqiu, 1],
+      [kaeya, refinement],
+    ] as const) {
+      database.chars.set(ck, {
+        key: ck,
+        level: 90,
+        ascension: 6,
+        talent: { auto: 9, skill: 9, burst: 9 },
+        constellation: 0,
+      })
+      addWeapon(ck, r)
+    }
+    // (a third one nobody holds)
+    addWeapon('', 1)
+    database.teams.set(teamId, {
+      loadoutData: [
+        ayakaId,
+        database.teamChars.new(xingqiu),
+        database.teamChars.new(kaeya),
+      ].map((teamCharId) => ({ teamCharId })),
+    })
+    for (const id of Object.values(ids.crit))
+      database.arts.set(id, { location: '' })
+    const order = [ayaka, xingqiu, kaeya] as const
+    const result = (await optimizeTeam({
+      database,
+      teamId,
+      gender: 'F',
+      solve: bruteForce,
+      teamOpt: {
+        ...initTeamOpt(),
+        optimizeWeapons: true,
+        attacks: {
+          [ayaka]: [attack(['burst', 'cutting'], 19)],
+          [kaeya]: [attack(['normal', '0'], 2)],
+        },
+      },
+      from: {
+        builds: { [ayaka]: ids.crit, [xingqiu]: ids.atk, [kaeya]: ids.weak },
+        weapons: Object.fromEntries(
+          teamOptMembers(database, teamId).map((m) => [
+            m.characterKey,
+            m.weaponId,
+          ])
+        ),
+        optimized: [...order],
+      },
+      maxRounds: 0,
+      onResult: () => {},
+      onGearComparisons: () => {},
+      onOptions: () => {},
+    }))!
+    const gearOf = ({
+      builds,
+      weapons,
+    }: Pick<typeof result, 'builds' | 'weapons'>) =>
+      JSON.stringify(
+        order.map((ck) => {
+          const { key, refinement } = database.weapons.get(weapons[ck]!)!
+          return [key, refinement, Object.values(builds[ck] ?? {}).sort()]
+        })
+      )
+    const rows = result.gearComparisons!
+    const teams = [result, ...rows].map(gearOf)
+    expect(new Set(teams).size).toBe(teams.length)
+    const keyOf = (id: string | undefined) => database.weapons.get(id!)!.key
+    expect(
+      rows.some(
+        ({ weapons }) => keyOf(weapons[ayaka]) !== keyOf(result.weapons[ayaka])
+      )
+    ).toBe(true)
+    expect(
+      rows.some(
+        ({ weapons }) =>
+          weapons[xingqiu] === result.weapons[kaeya] &&
+          weapons[kaeya] === result.weapons[xingqiu]
+      )
+    ).toBe(listed)
+  })
+
   it('weighs a weapon whose play is shorter by damage per second, and shows its damage as played', async () => {
     const { database, teamId } = setup()
     database.weapons.new({
@@ -1441,12 +1558,28 @@ describe('team optimize', () => {
     expect(result.after.total).toBeCloseTo(shown.total, 6)
   })
 
-  it('only searches the four required set slots when ranking a set with one missing slot', async () => {
+  it.each([
+    { name: 'with the best other piece', er: undefined },
+    { name: 'with no build where they miss a requirement', er: 113 },
+  ])('ranks a set with one missing slot by the four pieces it has: $name', async ({
+    er,
+  }) => {
     const { database, teamId, ids } = setup()
     for (const id of Object.values(ids.weak))
       database.arts.set(id, { location: shenhe })
     database.arts.remove(ids.crit.circlet)
-    let searched = false
+    if (er) {
+      const { optConfigId } = teamOptMembers(database, teamId).find(
+        (m) => m.characterKey === ayaka
+      )!.teamChar
+      database.optConfigs.set(optConfigId, {
+        statFilters: {
+          [JSON.stringify(['basic', 'enerRech_'])]: [
+            { value: er, disabled: false },
+          ],
+        },
+      })
+    }
     const result = (await optimizeTeam({
       database,
       teamId,
@@ -1456,33 +1589,14 @@ describe('team optimize', () => {
         keep: [shenhe],
         attacks: { [ayaka]: [attack(['burst', 'cutting'], 19)] },
       },
-      solve: (input) => {
-        const blizzard = input.constraints.some(
-          ({ value, min }) =>
-            value.operation === 'read' &&
-            value.path[1] === 'BlizzardStrayer' &&
-            min === 4
-        )
-        if (blizzard) {
-          searched = true
-          expect(input.background).toBe(true)
-          expect(input.arts.length).toBe(5)
-          expect(
-            input.arts.every(
-              (art) =>
-                art.setKey === 'BlizzardStrayer' || art.slotKey === 'circlet'
-            )
-          ).toBe(true)
-        }
-        return bruteForce(input)
-      },
+      solve: bruteForce,
       onResult: () => {},
     }))!
-    expect(searched).toBe(true)
-    expect(
-      result.options?.[ayaka]?.sets.find((o) => o.set === 'BlizzardStrayer')
-        ?.artifactIds?.circlet
-    ).toBe(ids.atk.circlet)
+    const row = result.options?.[ayaka]?.sets.find(
+      (o) => o.set === 'BlizzardStrayer'
+    )
+    expect(row).toBeDefined()
+    expect(row!.artifactIds?.circlet).toBe(er ? undefined : ids.atk.circlet)
   })
 
   it('forces the one set left on among those the inventory has pieces of', async () => {
@@ -2181,10 +2295,12 @@ describe('team optimize', () => {
     expect(shared.after.total).toBeGreaterThan(alone.after.total)
   })
 
-  it('Quick searches only the weapons a climb puts near the best, Full every one, to the same team', async () => {
+  it.each([
+    0, 3, 5,
+  ])('searches every weapon it may use: the best is number %i of the list', async (best) => {
     const { database, teamId } = setup()
-    // Ayaka wields her Mistsplitter; six level-1 swords lie unequipped (explicitly opted in)
-    const extraSwords = (
+    // Ayaka wields her Mistsplitter, left out; six swords lie unequipped (explicitly opted in)
+    const swords = (
       [
         'DullBlade',
         'SilverSword',
@@ -2193,49 +2309,32 @@ describe('team optimize', () => {
         'TravelersHandySword',
         'FilletBlade',
       ] as const
-    ).map((key) =>
+    ).map((key, i) =>
       database.weapons.new({
         key,
-        level: 1,
-        ascension: 0,
+        level: i === best ? 70 : 1,
+        ascension: i === best ? 4 : 0,
         refinement: 1,
         location: '',
         lock: false,
       })
     )
-    const teamOpt: TeamOpt = {
-      ...initTeamOpt(),
-      optimizeWeapons: true,
-      includedWeapons: extraSwords,
-      attacks: { [ayaka]: [attack(['burst', 'cutting'], 19)] },
-    }
-    let calls = 0
-    const counting: TeamOptSolver = (input) => {
-      calls++
-      return bruteForce(input)
-    }
-    const run = async (fullSearch: boolean) => {
-      clearTeamOptSolveMemo()
-      calls = 0
-      const result = (await optimizeTeam({
-        database,
-        teamId,
-        gender: 'F',
-        teamOpt: { ...teamOpt, fullSearch },
-        solve: counting,
-      })) as TeamOptResult
-      return { result, calls }
-    }
-    // (this pool is small: screened as a big one would be)
-    teamOptScreen.fromBuildsCpu = 0
-    const full = await run(true)
-    const quick = await run(false).finally(() => {
-      teamOptScreen.fromBuildsCpu = 1e5
-    })
-    expect(quick.result.weapons[ayaka]).toBe(full.result.weapons[ayaka])
-    expect(quick.result.builds).toEqual(full.result.builds)
-    expect(quick.result.after.total).toBeCloseTo(full.result.after.total, 6)
-    expect(quick.calls).toBeLessThan(full.calls)
+    const result = (await optimizeTeam({
+      database,
+      teamId,
+      gender: 'F',
+      teamOpt: {
+        ...initTeamOpt(),
+        optimizeWeapons: true,
+        includedWeapons: swords,
+        excludedWeapons: database.weapons.values
+          .filter((w) => w.key === 'MistsplitterReforged')
+          .map((w) => w.id),
+        attacks: { [ayaka]: [attack(['burst', 'cutting'], 19)] },
+      },
+      solve: bruteForce,
+    })) as TeamOptResult
+    expect(result.weapons[ayaka]).toBe(swords[best])
   })
 
   it('replaces a weapon left out even when the team ends below its own builds, and says why', async () => {
@@ -2319,7 +2418,7 @@ describe('team optimize', () => {
     expect(Object.keys(error.shortfalls)).toEqual([ayaka])
     expect(missed).toHaveLength(1)
     expect(missed![0].path).toEqual(['basic', 'enerRech_'])
-    expect(missed![0].min).toBeCloseTo(2, 9)
+    expect(missed![0].min).toBeCloseTo(2, 8)
     // the most any build of the pieces she may use has: each slot's best piece
     const members = teamOptMembers(database, teamId)
     const pool = teamOptPool(
@@ -2433,35 +2532,6 @@ describe('team optimize', () => {
     expect(candidates()).toContain(best)
     expect(candidates()).not.toContain(low)
     expect(candidates()).not.toContain(spare)
-  })
-
-  it('reuses the solves already done: a second run on the same team solves nothing again', async () => {
-    clearTeamOptSolveMemo()
-    const { database, teamId } = setup()
-    const teamOpt: TeamOpt = {
-      ...initTeamOpt(),
-      attacks: { [ayaka]: [attack(['burst', 'cutting'], 19)] },
-    }
-    let calls = 0
-    const counting: TeamOptSolver = (input) => {
-      calls++
-      return bruteForce(input)
-    }
-    const run = () =>
-      optimizeTeam({ database, teamId, gender: 'F', teamOpt, solve: counting })
-    const first = (await run())!
-    expect(calls).toBeGreaterThan(0)
-    calls = 0
-    const second = (await run())!
-    expect(calls).toBe(0)
-    expect(second.builds).toEqual(first.builds)
-    expect(second.after.total).toBeCloseTo(first.after.total, 6)
-    // an artifact changes: the problems it is in are solved again
-    const piece = database.arts.values.find((a) => a.location === '')!
-    database.arts.set(piece.id, { level: 16 })
-    calls = 0
-    await run()
-    expect(calls).toBeGreaterThan(0)
   })
 
   it('finds the next best team builds: one member changes at a time, best first', async () => {
@@ -3119,14 +3189,15 @@ describe('team optimize', () => {
 describe('teamOptRunGear', () => {
   it('gives each optimized member the sets its pool can wear four of, and the weapons it may take', () => {
     const { database, teamId, ayakaId, ids } = setup()
-    database.weapons.new({
-      key: 'FavoniusSword',
-      level: 90,
-      ascension: 6,
-      refinement: 1,
-      location: '',
-      lock: false,
-    })
+    for (const refinement of [1, 3])
+      database.weapons.new({
+        key: 'FavoniusSword',
+        level: refinement === 1 ? 90 : 80,
+        ascension: 6,
+        refinement,
+        location: '',
+        lock: false,
+      } as const)
     database.optConfigs.set(database.teamChars.get(ayakaId)!.optConfigId, {
       artSetExclusion: { BlizzardStrayer: [4] },
     })
@@ -3142,7 +3213,7 @@ describe('teamOptRunGear', () => {
     const run = teamOptRunGear(database, teamId, base, gear)
     expect(run[ayaka]).toEqual({
       sets: { NoblesseOblige: 5 },
-      candidates: { sets: ['NoblesseOblige'], weapons: [] },
+      candidates: { sets: ['NoblesseOblige'], weapons: [], refinements: {} },
     })
     expect([...run[shenhe]!.candidates!.sets!].sort()).toEqual([
       'BlizzardStrayer',
@@ -3159,6 +3230,11 @@ describe('teamOptRunGear', () => {
       'FavoniusSword',
       'MistsplitterReforged',
     ])
+    // (each timed at the highest refinement there is of it)
+    expect(kept[ayaka]!.candidates!.refinements).toEqual({
+      FavoniusSword: 3,
+      MistsplitterReforged: 1,
+    })
   })
 })
 

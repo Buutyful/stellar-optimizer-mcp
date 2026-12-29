@@ -26,6 +26,7 @@ import {
   TEAM_LINK_PARAM,
   teamLinkBuildTc,
 } from '@genshin-optimizer/gi/ui'
+import { countUse } from '@genshin-optimizer/gi/usage'
 import ArrowForwardRoundedIcon from '@mui/icons-material/ArrowForwardRounded'
 import ChevronRightRoundedIcon from '@mui/icons-material/ChevronRightRounded'
 import ErrorOutlineRoundedIcon from '@mui/icons-material/ErrorOutlineRounded'
@@ -132,13 +133,15 @@ export default function TeamLinkImportPage() {
         if (!id) throw new Error('Team import did not return a team ID')
         completed.add(team)
         ids.push(id)
+        countUse('team-link-add')
       }
       if (abort.signal.aborted) return
       navigate(ids.length === 1 ? `/teams/${ids[0]}/optimize` : '/teams', {
         replace: true,
       })
-    } catch {
+    } catch (e) {
       if (!abort.signal.aborted) {
+        console.error(e)
         setImported(completed)
         setFailed(true)
       }
@@ -360,7 +363,7 @@ function TeamPreview({
       sx={{
         bgcolor: tokens.panel,
         border: hairline,
-        borderRadius: { xs: 2.5, md: 3.5 },
+        borderRadius: tokens.radius.panel,
         minWidth: 0,
         overflow: 'hidden',
         ...appearSx,
@@ -872,11 +875,7 @@ function RotationRows({
           <Typography
             sx={{
               ...type.label,
-              fontSize: 11,
-              fontWeight: 650,
-              letterSpacing: '0.08em',
-              textTransform: 'uppercase',
-              pt: { sm: 0.5 },
+              pt: { sm: 0.25 },
             }}
           >
             {label}
@@ -1294,6 +1293,12 @@ export function problemText(
     case 'boolean':
       return t('teamLink.problem.boolean', {
         defaultValue: '{{at}} expected true or false. Using the default.',
+        ...values,
+      })
+    case 'choice':
+      return t('teamLink.problem.choice', {
+        defaultValue:
+          '{{at}}: “{{value}}” is not one of its choices, {{used}} used.',
         ...values,
       })
     case 'element':

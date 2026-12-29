@@ -1,5 +1,5 @@
 import { allSubstatKeys } from '@genshin-optimizer/gi/consts'
-import { analyzeKqmFormula } from './analyze.js'
+import { analyzeFormula } from './analyze.js'
 import type { CritOptim } from './exactShared.js'
 import {
   bestCritSplit,
@@ -9,12 +9,12 @@ import {
   NEG_INF,
   tightenSimplex,
 } from './exactShared.js'
+import type { Allocation, ScreenedRolls } from './kqmsAllocator.js'
+import { refineScreen, screenRolls } from './kqmsAllocator.js'
 import type { KqmMains, KqmMainValues, KqmRolls, KqmSets } from './pieces.js'
-import { kqmRarity, kqmRollCaps, kqmStatValues } from './pieces.js'
-import type { KqmProblem, KqmScore } from './problem.js'
-import { betterScore, DEFICIT_TOL, scoreAt } from './problem.js'
-import { refineRollVector } from './refineRolls.js'
-import { KQM_SUBSTAT_ROLLS } from './standards.js'
+import { kqmStatValues } from './pieces.js'
+import type { KqmScore } from './problem.js'
+import { betterScore, scoreAt } from './problem.js'
 import { SUBSTAT_INDEX } from './tierPacking.js'
 
 const CR_IDX = SUBSTAT_INDEX.critRate_
@@ -29,37 +29,28 @@ const ER_BIT = 1 << ER_IDX
  * If `cutoff` is supplied and no feasible allocation can beat `cutoff`, returns `undefined`.
  */
 export function solveKqmsExact(
-  problem: KqmProblem,
+  plan: Allocation,
   sets: KqmSets,
-  mains: KqmMains,
   mainValues: KqmMainValues,
-  cutoff?: KqmScore
+  cutoff?: KqmScore,
+  screened?: ScreenedRolls
 ): { rolls: KqmRolls; score: KqmScore; mains: KqmMains } | undefined {
-  const rarity = kqmRarity(sets, mainValues)
-  const budget = rarity.rolls
-  const rollVals = allSubstatKeys.map(
-    (k) => KQM_SUBSTAT_ROLLS[k] * rarity.subScale
-  )
-  const caps = kqmRollCaps(mains)
-  const baseStats = problem.statsOf(
-    kqmStatValues({ sets, mains, rolls: {} }, mainValues)
-  )
-  const dag = problem.dag?.()
-  const analysis = dag ? analyzeKqmFormula(dag, baseStats, rollVals) : undefined
-
-  const allActive = allSubstatKeys.filter(
-    (k) => caps[k] > 0 && problem.scales.has(k)
-  )
-  const mAll = allActive.length
-  const colAll = allActive.map((k) => problem.columnOf(k))
-  const stepAll = allActive.map((k) => rollVals[SUBSTAT_INDEX[k]])
-  const capAll = allActive.map((k) => caps[k])
+  const {
+    problem,
+    mains,
+    budget,
+    rollVals,
+    caps,
+    baseStats,
+    keys: allActive,
+  } = plan
+  const analysis = analyzeFormula(problem, baseStats, rollVals)
 
   const nonMonoMask = analysis
     ? analysis.nonMonoMask
     : (1 << allSubstatKeys.length) - 1
   const crMono = (nonMonoMask & CR_BIT) === 0
-  const outerMono = (nonMonoMask & ~CR_BIT) === 0
+  const cdMono = (nonMonoMask & CD_BIT) === 0
   const erMono = (nonMonoMask & ER_BIT) === 0
   const damageMask = analysis
     ? analysis.damageMask
@@ -103,7 +94,7 @@ export function solveKqmsExact(
 
   const flatDom = analysis?.flatDominatedBy ?? {}
   const useInnerCrit =
-    outerMono &&
+    cdMono &&
     activeSubs.includes(CR_IDX) &&
     activeSubs.includes(CD_IDX) &&
     !(constraintMask & (CR_BIT | CD_BIT))
@@ -130,6 +121,8 @@ export function solveKqmsExact(
     flatIdx: number
     capPct: number
     capTotal: number
+    /** More of it never lowers a score: the most of a range bounds all of it */
+    mono: boolean
   }[] = []
   for (const j of activeSubs) {
     if (consumed.has(j)) continue
@@ -147,7 +140,15 @@ export function solveKqmsExact(
     consumed.add(j)
     const capPct = caps[key]
     const capFlat = flatIdx >= 0 ? caps[allSubstatKeys[flatIdx]] : 0
-    groups.push({ pctIdx: j, flatIdx, capPct, capTotal: capPct + capFlat })
+    const bits = (1 << j) | (flatIdx >= 0 ? 1 << flatIdx : 0)
+    const mono = !(nonMonoMask & bits)
+    groups.push({
+      pctIdx: j,
+      flatIdx,
+      capPct,
+      capTotal: capPct + capFlat,
+      mono,
+    })
   }
 
   const g = groups.length
@@ -175,9 +176,10 @@ export function solveKqmsExact(
     if (cF >= 0) evalStats[cF] = workBase[cF] + rFlat * gSteps[idx][1]
   }
 
-  const canBranchKqms = outerMono && (crMono || useInnerCrit)
+  const allMono = groups.every(({ mono }) => mono)
+  const canBranchKqms = !!critOpt || groups.some(({ mono }) => mono)
 
-  if (cutoff && canBranchKqms) {
+  if (cutoff && canBranchKqms && allMono) {
     for (let i = 0; i < g; i++)
       setGroup(i, Math.min(groups[i].capTotal, targetSum))
     const rootOk = critOpt
@@ -197,51 +199,13 @@ export function solveKqmsExact(
   let incumbent: KqmScore = cutoff ?? NEG_INF
   let hasOwnBest = false
   const bestRolls = new Int32Array(allSubstatKeys.length)
-  if (!cutoff || cutoff.deficit > DEFICIT_TOL || canBranchKqms) {
-    const warmCounts = new Int32Array(mAll)
-    const stats = new Float64Array(baseStats)
-    let warmScore = scoreAt(problem, stats)
-    for (let i = 0; i < budget; i++) {
-      let best = -1
-      let bestS: KqmScore | undefined
-      for (let k = 0; k < mAll; k++) {
-        if (warmCounts[k] >= capAll[k]) continue
-        warmCounts[k]++
-        if (colAll[k] >= 0)
-          stats[colAll[k]] = baseStats[colAll[k]] + warmCounts[k] * stepAll[k]
-        const s = scoreAt(problem, stats)
-        warmCounts[k]--
-        if (colAll[k] >= 0)
-          stats[colAll[k]] = baseStats[colAll[k]] + warmCounts[k] * stepAll[k]
-        if (!bestS || betterScore(s, bestS)) (best = k), (bestS = s)
-      }
-      if (best < 0 || !bestS) break
-      warmCounts[best]++
-      if (colAll[best] >= 0)
-        stats[colAll[best]] =
-          baseStats[colAll[best]] + warmCounts[best] * stepAll[best]
-      warmScore = bestS
-    }
-    const warmTotal = warmCounts.reduce((a, x) => a + x, 0)
-    if (warmTotal === budget && mAll > 1) {
-      warmScore = refineRollVector(
-        problem,
-        baseStats,
-        stats,
-        warmCounts,
-        colAll,
-        stepAll,
-        capAll,
-        () => true,
-        warmScore
-      )
-    }
-    if (!cutoff || betterScore(warmScore, cutoff)) {
-      incumbent = warmScore
-      hasOwnBest = true
-      for (let k = 0; k < mAll; k++)
-        bestRolls[SUBSTAT_INDEX[allActive[k]]] = warmCounts[k]
-    }
+  if (!cutoff) {
+    const warm = screened ?? screenRolls(plan)
+    const warmScore = warm.remaining ? warm.score : refineScreen(warm)
+    incumbent = warmScore
+    hasOwnBest = true
+    for (let k = 0; k < allActive.length; k++)
+      bestRolls[SUBSTAT_INDEX[allActive[k]]] = warm.counts[k]
   }
   const recordSolution = (outerVals: Int32Array, rCr: number, rCd: number) => {
     bestRolls.fill(0)
@@ -303,13 +267,18 @@ export function solveKqmsExact(
       let sumLo = 0
       let widest = -1
       let maxSpan = 0
+      // (those not proven to only help are told apart first: nothing bounds a range of them)
+      let isBound = true
       for (let i = 0; i < g; i++) {
         sumLo += lo[i]
         const span = hi[i] - lo[i]
-        if (span > maxSpan) {
+        if (!span) continue
+        const { mono } = groups[i]
+        if (mono ? isBound && span > maxSpan : isBound || span > maxSpan) {
           maxSpan = span
           widest = i
         }
+        if (!mono) isBound = false
       }
       if (widest === -1) {
         for (let i = 0; i < g; i++) {
@@ -319,19 +288,21 @@ export function solveKqmsExact(
         evalLeaf(sumLo)
         return
       }
-      for (let i = 0; i < g; i++) setGroup(i, hi[i])
-      const ok = critOpt
-        ? critCanBeat(
-            problem,
-            workBase,
-            evalStats,
-            critOpt,
-            targetSum - sumLo,
-            crMono,
-            incumbent
-          )
-        : canBeat(scoreAt(problem, evalStats), incumbent)
-      if (!ok) return
+      if (isBound) {
+        for (let i = 0; i < g; i++) setGroup(i, hi[i])
+        const ok = critOpt
+          ? critCanBeat(
+              problem,
+              workBase,
+              evalStats,
+              critOpt,
+              targetSum - sumLo,
+              crMono,
+              incumbent
+            )
+          : canBeat(scoreAt(problem, evalStats), incumbent)
+        if (!ok) return
+      }
 
       const mid = (lo[widest] + hi[widest]) >> 1
       const lLo = new Int32Array(lo)

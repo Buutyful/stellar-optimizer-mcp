@@ -134,7 +134,6 @@ export const baseTeamOpt: TeamOpt = {
     [ayaka]: [attack(['burst', 'cutting'], 19), attack(['normal', '0'], 30)],
     [shenhe]: [attack(['skill', 'press'], 2)],
   },
-  fullSearch: true,
 }
 
 function evalAt(nodes: OptNode[], arts: ICachedArtifact[]): number[] {

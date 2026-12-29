@@ -41,8 +41,6 @@ The house standard for numbers reported to the user:
      needed.
    - `set_character` returns `owned` and the before/after values: check them.
 4. **Choose the team options** with `team_options`:
-   - `search: "full"` for any number you report. Quick search is for exploring: it can settle on
-     a worse split of sets between members.
    - `optimizeWeapons: true`.
    - `useOtherCharacters: true` when the user says to use everyone's artifacts, or when the set
      a member must wear sits on a character outside the team. Say plainly which pieces were
@@ -56,7 +54,8 @@ The house standard for numbers reported to the user:
 - **Give every run a `label`** that names the scenario, for example
   "T10 Mitya DPS: Furnace Odette". The label shows in `compare_runs` and on the Run history
   page.
-- **Wait times:** Full search took 30–75 s per cold run here; use `waitSeconds: 900`.
+- **Wait times:** a cold run took 30–75 s here (with the Full search of before v2, now the only
+  one); use `waitSeconds: 900`.
   `run_investment` with `budget: 6, top: 3` takes longer; use `waitSeconds: 1200`.
 - **The cache** (`cache` on `run_team_optimize`, README "Team optimize caches its work"):
   - Cached and warm-started numbers count as house-standard numbers. A result with

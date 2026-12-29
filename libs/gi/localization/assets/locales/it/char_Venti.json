@@ -1,0 +1,14 @@
+{
+  "addAimed": "DAN aggiuntivi da ATT mirato",
+  "addFullAimed": "DAN aggiuntivi da ATT mirato a piena carica",
+  "upcurrentDuration": "Durata della corrente ascendente",
+  "regenEner": "Rigenera 15 di energia a Venti alla fine dell'effetto",
+  "c6": "Nemico colpito da <strong>Ode all'Archon di Anemo</strong>",
+  "q": "Rigenera 15 di energia a tutti i personaggi della squadra dell'elemento assorbito.",
+  "c2": {
+    "hit": "Avversario colpito",
+    "launched": "Avversario sollevato in aria"
+  },
+  "lockCond": "Occhio della tempesta attivo e un personaggio attivo vicino innesca una reazione di Turbinio",
+  "stormeye_mult_": "Molt. DAN Occhio della tempesta"
+}

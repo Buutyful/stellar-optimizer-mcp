@@ -599,9 +599,19 @@ describe('mode and stance versions of actions (kits I–Q)', () => {
     {
       member: 'Linnea',
       members: ['Linnea', 'Zibai'],
-      text: 'Linnea E E E E W1',
-      keys: ['skill', 'skill@feed', 'skill@feed', 'skill@feed'],
-      labels: { 'skill@feed': 'Continuous Tapping (feed Lumi)' },
+      text: 'Linnea E E E E E W1',
+      keys: [
+        'skill',
+        'skill@feed',
+        'skill@feed',
+        'skill@crush',
+        'skill@fifthTap',
+      ],
+      labels: {
+        'skill@feed': 'Continuous Tapping (feed Lumi)',
+        'skill@crush': 'Continuous Tapping (Million Ton Crush)',
+        'skill@fifthTap': 'Continuous Tapping (fifth tap)',
+      },
     },
     {
       member: 'Lohen',
@@ -874,15 +884,22 @@ describe('a mode or stance’s version of an action (Raiden to Zhongli)', () => 
     'Valeriy: Direct-Fire Mortar (charged, and a normal right after E)': {
       member: 'Valeriy',
       element: 'electro',
-      text: 'Valeriy C E C E N2',
-      keys: ['charged', 'skill', 'charged@mortar', 'skill', 'normal2@mortar'],
+      text: 'Valeriy N1 C E C E N2',
+      keys: [
+        'normal1',
+        'charged',
+        'skill',
+        'charged@mortar',
+        'skill',
+        'normal2@mortar',
+      ],
       versions: {
         'charged@mortar': ['Direct-Fire Mortar'],
         'normal2@mortar': ['Direct-Fire Mortar'],
       },
       edit: 'charged',
     },
-    'Varesa: Follow-Up Strike, Fiery Passion and the Volcanic Kablam': {
+    'Varesa: Follow-Up Strike, Fiery Passion and the Volcano Kablam': {
       member: 'Varesa',
       element: 'electro',
       text: 'Varesa N1 E N1 Q N1 E C P Q',
@@ -906,7 +923,7 @@ describe('a mode or stance’s version of an action (Raiden to Zhongli)', () => 
           'Fiery Passion',
         ],
         'plunge@fiery': ['Fiery Passion Plunging Attack', 'Fiery Passion'],
-        'burst@apex': ['Volcanic Kablam', 'Apex Drive'],
+        'burst@apex': ['Volcano Kablam', 'Apex Drive'],
       },
       edit: 'normal1',
     },
@@ -931,7 +948,7 @@ describe('a mode or stance’s version of an action (Raiden to Zhongli)', () => 
       },
       edit: 'skill',
     },
-    'Vesna: Windborne Blade Lv. 1–3, and Transpose at C6': {
+    'Vesna: Windborne Sword Lv. 1–3, and Transpose at C6': {
       member: 'Vesna',
       element: 'anemo',
       constellation: 6,
@@ -945,9 +962,9 @@ describe('a mode or stance’s version of an action (Raiden to Zhongli)', () => 
         'normal1@transpose',
       ],
       versions: {
-        'skill@blade1': ['Windborne Blade Lv. 1', 'Armed for Action'],
-        'skill@blade2': ['Windborne Blade Lv. 2', 'Armed for Action'],
-        'skill@blade3': ['Windborne Blade Lv. 3', 'Armed for Action'],
+        'skill@blade1': ['Windborne Sword Lv. 1', 'Armed for Action'],
+        'skill@blade2': ['Windborne Sword Lv. 2', 'Armed for Action'],
+        'skill@blade3': ['Windborne Sword Lv. 3', 'Armed for Action'],
         'normal1@transpose': ['Windborne Sword: Transpose'],
       },
       edit: 'skill',
@@ -1022,8 +1039,8 @@ describe('a mode or stance’s version of an action (Raiden to Zhongli)', () => 
       member: 'Xiao',
       element: 'anemo',
       party: { Xiao: 'anemo', Xianyun: 'anemo' },
-      text: 'Xiao P Q J -> Xianyun Q -> Xiao J P',
-      keys: ['plunge', 'burst', 'jump@bane', 'jump', 'plunge@airborne'],
+      text: 'Xiao J P Q J -> Xianyun Q -> Xiao J P',
+      keys: ['jump', 'plunge', 'burst', 'jump@bane', 'jump', 'plunge@airborne'],
       versions: {
         'jump@bane': ['High Jump', 'Bane of All Evil'],
         'plunge@airborne': ['Low Plunge', 'Adeptal Assistance'],

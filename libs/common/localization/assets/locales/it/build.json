@@ -1,0 +1,68 @@
+{
+  "buildCard": {
+    "source": "Origine: {{name}}"
+  },
+  "buildEqCard": {
+    "copy": {
+      "nameReal": "Duplicato di Equipaggiato",
+      "nameTc": "Build equipaggiata - Copia"
+    }
+  },
+  "buildRealCard": {
+    "copy": {
+      "nameReal": "Duplicato di {{name}}",
+      "nameTc": "{{name}} - Copia"
+    },
+    "edit": {
+      "label": "Nome della build",
+      "desc": "Descrizione della build"
+    }
+  },
+  "buildTcCard": {
+    "copy": {
+      "nameTc": "Duplicato di {{name}}"
+    }
+  },
+  "equipBuildModal": {
+    "label": "Nome della build",
+    "newName": "Duplicato di {{currentName}}",
+    "cancel": "Annulla",
+    "equip": "Equipaggia",
+    "done": "Equipaggiato",
+    "after": "Dopo",
+    "change": "Modifica questa build",
+    "changed": "«{{name}}» modificata",
+    "keepCopy": "Conserva una copia di questa build com'è ora",
+    "now": "Ora",
+    "saveCurrent": "Prima salva come build l'equipaggiamento attuale",
+    "savedOnly": "Cambia solo questa build salvata: nessun pezzo passa da un personaggio all'altro.",
+    "takenFrom": "Prende equipaggiamento da",
+    "takenSwap": "Ricevono i pezzi che vengono sostituiti, o niente se non ce ne sono.",
+    "titleBuild": "Modifica «{{name}}»",
+    "titleCharacter": "Equipaggia su <2></2>"
+  },
+  "compareBtn": {
+    "compare": "Confronta",
+    "equipped": "Equipaggiato",
+    "crrBadge": "Attuale"
+  },
+  "buildDisplay": {
+    "equipped": "Equipaggiato"
+  },
+  "delete": {
+    "asActive": "in uso",
+    "asCompare": "termine di confronto",
+    "asPrevious": "link di ritorno dal theorycraft",
+    "cancel": "Annulla",
+    "confirm": "Elimina",
+    "done": "«{{name}}» eliminata",
+    "doneTeams_one": "{{count}} squadra è tornata a Equipaggiato",
+    "doneTeams_other": "{{count}} squadre sono tornate a Equipaggiato",
+    "doneTeams_many": "{{count}} squadre sono tornate a Equipaggiato",
+    "title": "Eliminare «{{name}}»?",
+    "unused": "Nessuna squadra la usa.",
+    "used_one": "Usata da {{count}} squadra. Tornerà alla build equipaggiata.",
+    "used_other": "Usata da {{count}} squadre. Torneranno alla build equipaggiata.",
+    "used_many": "Usata da {{count}} squadre. Torneranno alla build equipaggiata."
+  }
+}

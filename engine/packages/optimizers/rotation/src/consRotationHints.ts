@@ -19,16 +19,17 @@ import { yieldTask } from '@genshin-optimizer/gi/solver'
 import { getCharEle } from '@genshin-optimizer/gi/stats'
 import type { ConsRotationHint } from './curatedConsHints'
 import { constellationHintOf, isAutoAdaptableHint } from './curatedConsHints'
+import type { RotationScore } from './rotationCandidate'
 import {
   hasBurst,
   memberWords,
   rotationEdits,
   rotationVocabulary,
 } from './rotationEdits'
-import type { RotationScore } from './rotationSearch'
-import { energyFits } from './rotationSearch'
+import type { KitPlayer } from './rotationKit'
 import type { ErPrice } from './rotationSearchEr'
-import { erCostOf } from './rotationSearchEr'
+import { energyFits, erCostOf } from './rotationSearchEr'
+import { shortBurstEdits } from './rotationWovenEdits'
 
 /**
  * Sentinel stored in `ConsRotationTexts[cons]` when the user explicitly pins a constellation to
@@ -315,6 +316,7 @@ export function suggestConstellationRotations(
       repeats: STEADY_REPEATS,
       keep: 'last2',
       swapFrames: simContext.timing?.swapFrames,
+      playerSkill: simContext.timing?.playerSkill,
       frameData: simContext.frameData,
     })
   }
@@ -534,19 +536,27 @@ export async function findBestConstellationRotations({
       return after.length > before.length ? 0 : 3
     return [...after].sort().join(' ') === [...before].sort().join(' ') ? 2 : 1
   }
+  const player: KitPlayer = {
+    characterKey,
+    constellation: targetCons,
+    team: names.map((n) => n.characterKey),
+  }
   // Restrict edits exclusively to `characterKey`'s own step(s)
   const memberOnlySteps = (steps: readonly RotationWordStep[]) => {
-    const edits = rotationEdits(
-      steps,
-      { [characterKey]: fullVocab[characterKey] ?? [] },
-      {
-        order: false,
-        visits: false,
-        attacks: true,
-        actions: true,
-        cadence: false,
-      }
-    )
+    const edits = [
+      ...shortBurstEdits(steps, player),
+      ...rotationEdits(
+        steps,
+        { [characterKey]: fullVocab[characterKey] ?? [] },
+        {
+          order: false,
+          visits: false,
+          attacks: true,
+          actions: true,
+          cadence: false,
+        }
+      ),
+    ]
     // Keep only edits that changed `characterKey`, kept its Burst and left all other members
     // untouched
     return edits.filter((e) => {

@@ -1,6 +1,7 @@
 import type { SimContext } from '../types'
 import { defineKit } from '../types'
 import {
+  airbornePlunge,
   flatEnergy,
   GCSIM,
   type NormalHit,
@@ -133,8 +134,8 @@ interface FurinaState {
   skillEnd: number
   /** The summon the Salon ticks belong to: a new summon ends the old ticks */
   salonSrc: number
-  /** The latest burst animation in the party (its actor and frames), for the Salon's drain */
-  burstAction?: { actor: string; start: number; end: number }
+  /** The latest burst animation in the party (its end: `actionFrame`), for the Salon's drain */
+  burstAction?: { actor: string; end: number }
   /** C6 Center of Attention (10 s from the skill, hitlag-affected; ends after 6 triggers) */
   c6On: boolean
   c6Src: number
@@ -217,8 +218,7 @@ function salonTick(
       if (
         member === c.onField &&
         s.burstAction?.actor === member &&
-        c.now >= s.burstAction.start &&
-        c.now < s.burstAction.end
+        c.actionFrame <= s.burstAction.end
       )
         continue
       c.drainHp(member, m.drain / 100, 0.5)
@@ -235,24 +235,28 @@ function salonTick(
     if (turretReady(s.particles, 'salon', c2.characterFrame('Furina'), 150))
       turretParticles(c2, 0, 1, 'Furina')
     c4Energy(c2, s)
-    c2.hit(0, {
-      path: ['skill', m.node],
-      tag: 'skill',
-      element: 'hydro',
-      applies: true,
-      icd: m.icd,
-      icdGroup: m.icdGroup,
-      label: m.label,
-      states: c.healthTracked
-        ? [
-            {
-              owner: 'Furina',
-              path: ['Furina', 'skillHpConsumeStacks'],
-              value: String(consumed),
-            },
-          ]
-        : undefined,
-    })
+    c2.hit(
+      0,
+      {
+        path: ['skill', m.node],
+        tag: 'skill',
+        element: 'hydro',
+        applies: true,
+        icd: m.icd,
+        icdGroup: m.icdGroup,
+        label: m.label,
+        states: c.healthTracked
+          ? [
+              {
+                owner: 'Furina',
+                path: ['Furina', 'skillHpConsumeStacks'],
+                value: String(consumed),
+              },
+            ]
+          : undefined,
+      },
+      m.travel
+    )
   })
   // the next tick: gcsim's tick n is at src + initial + n·interval (rounded)
   c.at(Math.round(m.initial + (n + 1) * m.mean) - (c.now - src), (c2) =>
@@ -372,10 +376,29 @@ function flipArkhe(c: SimContext, s: FurinaState) {
   }
 }
 
+/** Xianyun-assisted plunges (kqmsim plunge.go); the collision hit lands 6 frames before the low one */
+const PLUNGES = {
+  low: {
+    hitmark: 46,
+    poise: 100,
+    frames: 75,
+    into: { normal: 58, charged: 56, skill: 58, burst: 58, dash: 46, swap: 60 },
+  },
+  high: {
+    hitmark: 47,
+    poise: 150,
+    frames: 76,
+    into: { normal: 59, charged: 55, skill: 59, burst: 59, dash: 47, swap: 63 },
+  },
+} as const
+const PLUNGE_COLLISION = 40
+
 export const kit = defineKit({
   characterKey: 'Furina',
   element: 'hydro',
   source: `${GCSIM}/furina`,
+  chargeFollows: 'nothing',
+  plungeHeights: true,
   init: (): FurinaState => ({
     particles: new Map(),
     fanfare: 0,
@@ -437,11 +460,11 @@ export const kit = defineKit({
     }
     s.waltzEnd = ctx.now + 240
   },
-  onPartyAction(ctx, s: FurinaState, actor, action, frames) {
+  onPartyAction(ctx, s: FurinaState, actor, action, frames, _, stateFrames) {
+    const now = ctx.actionFrame
     if (action.kind === 'burst')
-      s.burstAction = { actor, start: ctx.now, end: ctx.now + frames }
-    else if (s.burstAction && s.burstAction.end > ctx.now)
-      s.burstAction.end = ctx.now
+      s.burstAction = { actor, end: now + (stateFrames ?? frames) }
+    else if (s.burstAction && s.burstAction.end > now) s.burstAction.end = now
   },
   // her hitlag (on the field) extends Fanfare's status
   onHitlag(ctx, s: FurinaState, frames) {
@@ -480,8 +503,9 @@ export const kit = defineKit({
               // Arkhe: the hit starts the thorn (30 frames later), 6 s ICD per arkhe (a
               // hitlag-affected status, active on its expiry frame)
               const idx = s.arkhe === 'ousia' ? 0 : 1
-              if (c2.now < s.arkheIcd[idx]) return
-              s.arkheIcd[idx] = c2.now + 361
+              const own = c2.characterFrame('Furina')
+              if (own < s.arkheIcd[idx]) return
+              s.arkheIcd[idx] = own + 361
               c2.at(30, (c3) =>
                 c3.hit(0, {
                   path: ['normal', 'thornBladeDmg'],
@@ -500,6 +524,7 @@ export const kit = defineKit({
       case 'charged': {
         // the charged attack starts 11 frames early after a normal attack
         const windup = previous?.kind === 'normal' ? 11 : 0
+        ctx.frameTrace?.windups.push({ at: 0, frames: -windup })
         const hitAt = 33 - windup
         ctx.at(hitAt, (c2) => {
           const c6 = c >= 6 && s.c6On
@@ -582,6 +607,7 @@ export const kit = defineKit({
               dash: 18,
               jump: 18,
               swap: 53,
+              walk: 42,
             },
           }
         }
@@ -591,7 +617,14 @@ export const kit = defineKit({
         return {
           cooldown: { key: 'skill', frames: 1200, delay: 10 },
           frames: 57,
-          framesInto: { normal: 56, charged: 56, dash: 15, jump: 18, swap: 56 },
+          framesInto: {
+            normal: 56,
+            charged: 56,
+            dash: 15,
+            jump: 18,
+            swap: 56,
+            walk: 41,
+          },
         }
       }
       case 'burst':
@@ -643,29 +676,48 @@ export const kit = defineKit({
           },
         }
       case 'plunge': {
-        // gcsim's Low Plunge (the rotation's plunge has no high/low choice; collision not used);
-        // C6 is read at the cast
+        // kqmsim's Xianyun-assisted plunges, low and high (a plain P is the low one); after the
+        // airborne jump the high plunge starts later than the low. C6 is read at the cast: its
+        // Hydro and flat DMG on the collision hit too (Pneuma's extra only on the impact, the
+        // formula's), but only the impact counts as a C6 trigger
+        const high = action.height === 'high'
+        const p = PLUNGES[high ? 'high' : 'low']
+        const lead =
+          high &&
+          previous?.kind === 'jump' &&
+          ctx.hasBuff('Xianyun', ['Xianyun', '_airborne'])
+            ? airbornePlunge('sword', 'high') - airbornePlunge('sword', 'low')
+            : 0
         const c6 = c >= 6 && s.c6On
-        ctx.hit(46, {
-          path: ['plunging', 'low'],
+        const states =
+          c >= 6 ? { states: c6States(c6, s.arkhe === 'pneuma') } : {}
+        if (action.collision)
+          ctx.hit(lead + PLUNGE_COLLISION, {
+            path: ['plunging', 'dmg'],
+            tag: 'plunge',
+            element: c6 ? 'hydro' : 'physical',
+            icd: 'none',
+            label: 'Plunge Collision',
+            weight: action.collision,
+            ...states,
+          })
+        ctx.hit(lead + p.hitmark, {
+          path: ['plunging', high ? 'high' : 'low'],
           tag: 'plunge',
           element: c6 ? 'hydro' : 'physical',
           applies: true,
           icd: 'none',
-          label: 'Low Plunge',
-          ...(c >= 6 ? { states: c6States(c6, s.arkhe === 'pneuma') } : {}),
+          blunt: true,
+          poiseDamage: p.poise,
+          label: high ? 'High Plunge' : 'Low Plunge',
+          ...states,
         })
-        if (c6) ctx.at(46, (c2) => c6Trigger(c2, s))
+        if (c6) ctx.at(lead + p.hitmark, (c2) => c6Trigger(c2, s))
         return {
-          frames: 75,
-          framesInto: {
-            normal: 58,
-            charged: 56,
-            skill: 58,
-            burst: 58,
-            dash: 46,
-            swap: 60,
-          },
+          frames: lead + p.frames,
+          framesInto: Object.fromEntries(
+            Object.entries(p.into).map(([k, v]) => [k, lead + v])
+          ),
         }
       }
       case 'dash':

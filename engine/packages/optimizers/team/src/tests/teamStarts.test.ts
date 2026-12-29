@@ -181,7 +181,6 @@ describe('a warm start', () => {
         teamOpt: baseTeamOpt,
         solve: bruteForce,
         skipRankings: true,
-        setSwaps: false,
         ...(warmed && {
           warmStarts: [
             warm({ [ayaka]: pieces[gladiators], [shenhe]: pieces[noblesse] }),
@@ -198,7 +197,11 @@ describe('a warm start', () => {
       members: { [ayaka]: source, [shenhe]: source },
     })
     expect(result.after.total).toBeGreaterThanOrEqual(result.start!.value)
-    expect(result.start!.value).toBeGreaterThan(cold.result.after.total * 1.01)
+    // (the search from the members' own builds gets there too, a warm one begins there)
+    expect(result.start!.value).toBeGreaterThan(result.before.total * 1.01)
+    expect(result.after.total).toBeGreaterThanOrEqual(
+      cold.result.after.total * (1 - 1e-9)
+    )
     expect(result.builds[ayaka]).toEqual(pieces[gladiators])
     // ("before" stays what the members wear)
     expect(result.before.total).toBeCloseTo(cold.result.before.total, 6)

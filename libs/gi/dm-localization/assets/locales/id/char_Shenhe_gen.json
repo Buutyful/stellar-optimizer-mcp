@@ -130,6 +130,13 @@
         "Mode Tekan: Meningkatkan 15% DMG Elemental Skill dan Elemental Burst selama 10 detik.",
         "Mode Tahan: Meningkatkan 15% DMG Normal Attack, Charged Attack, dan Plunging Attack selama 15 detik."
       ]
+    },
+    "upgradedDescription": {
+      "0": "Setelah Shenhe melancarkan <strong>Spring Spirit Summoning</strong>, anggota party di sekitar akan mendapatkan efek berikut:",
+      "1": [
+        "Mode Tekan: Meningkatkan 35% DMG Normal Attack, Charged Attack, Plunging Attack, Elemental Skill, dan Elemental Burst selama 10 detik.",
+        "Mode Tahan: Meningkatkan 35% DMG Normal Attack, Charged Attack, Plunging Attack, Elemental Skill, dan Elemental Burst selama 15 detik."
+      ]
     }
   },
   "passive3": {
@@ -138,16 +145,33 @@
       "0": "Ketika dikirim untuk melakukan ekspedisi di Liyue selama 20 jam, hadiah yang didapatkan akan bertambah 25%."
     }
   },
+  "lockedPassive": {
+    "name": "Enlightenment: Sigilspeaker",
+    "description": {
+      "0": "Setelah menyelesaikan quest <strong>Hikayat Pencerahan: Memilin Tali</strong>, Shenhe akan menjadi Karakter <strong>Tercerahkan: Profound Yin</strong>.",
+      "1": "<br/>",
+      "2": "<tooltip ns=tooltips_gen baseKey18=11420001 values=[]><strong>Accord</strong></tooltip>: Saat Normal Attack, Charged Attack, Plunging Attack, Elemental Skill, atau Elemental Burst Karakter Tercerahkan mengakibatkan <hydro>Hydro DMG</hydro> terhadap musuh, jumlah penggunaan Icy Quill juga akan terkonsumsi untuk meningkatkan DMG serangannya.",
+      "3": "<tooltip ns=tooltips_gen baseKey18=11420002 values=[]><strong>Grand Accord</strong></tooltip>: ATK Shenhe meningkat 50%."
+    }
+  },
   "constellation1": {
     "name": "Clarity of Heart",
     "description": {
       "0": "Jumlah penggunaan <strong>Spring Spirit Summoning</strong> bertambah 1 kali."
+    },
+    "upgradedDescription": {
+      "0": "Jumlah penggunaan Elemental Skill <strong>Spring Spirit Summoning</strong> bertambah 1 kali.",
+      "1": "Selain itu, jumlah pemicu Icy Quill yang diberikan oleh Mode Tekan/Tahan <strong>Spring Spirit Summoning</strong> masing-masing bertambah 2/3 kali."
     }
   },
   "constellation2": {
     "name": "Centered Spirit",
     "description": {
       "0": "Durasi <strong>Divine Maiden's Deliverance</strong> diperpanjang 6 detik. CRIT DMG dari <cryo>Cryo DMG</cryo> untuk Karakter aktif yang berada di dalam area meningkat 15%."
+    },
+    "upgradedDescription": {
+      "0": "Durasi Elemental Burst <strong>Divine Maiden's Deliverance</strong> diperpanjang 6 detik. CRIT DMG dari <cryo>Cryo DMG</cryo> Karakter aktif di dalam area Talisman Spirit meningkat 15%.",
+      "1": "<tooltip ns=tooltips_gen baseKey18=11420001 values=[]><strong>Accord</strong></tooltip>: Talenta Ascension \"Spirit Communion Seal\" diperkuat: Setelah melancarkan Elemental Skill <strong>Spring Spirit Summoning</strong>, DMG Normal Attack, Charged Attack, Plunging Attack, Elemental Skill, dan Elemental Burst seluruh Karakter dalam party di sekitar meningkat 80%. Efek ini berlangsung selama 10/15 detik saat skill ditekan/ditahan."
     }
   },
   "constellation3": {
@@ -165,6 +189,14 @@
         "Saat Shenhe melancarkan <strong>Spring Spirit Summoning</strong>, dia akan mengonsumsi semua lapisan Skyfrost Mantra dan meningkatkan DMG yang diakibatkan oleh Spring Spirit Summoning sebesar 5% untuk setiap lapisan yang dikonsumsi.",
         "Efek ini dapat ditumpuk hingga 50 lapis dan berlangsung selama 60 detik."
       ]
+    },
+    "upgradedDescription": {
+      "0": "Saat Karakter yang berada dalam status <strong>Icy Quill</strong> dari Shenhe sendiri memicu Bonus DMG dari Icy Quill, Shenhe akan mendapatkan 1 lapis Skyfrost Mantra:",
+      "1": [
+        "Saat Shenhe melancarkan Elemental Skill <strong>Spring Spirit Summoning</strong>, dia akan mengonsumsi semua lapisan Skyfrost Mantra dan meningkatkan DMG yang diakibatkan oleh Spring Spirit Summoning kali ini sebesar 5% untuk setiap lapisan yang dikonsumsi.",
+        "Efek ini dapat ditumpuk hingga 50 lapis dan berlangsung selama 60 detik.",
+        "Jika jumlah lapisan Skyfrost Mantra yang dikonsumsi kali ini minimal 10 lapis, CRIT Rate Elemental Skill <strong>Spring Spirit Summoning</strong> kali ini juga meningkat 100%."
+      ]
     }
   },
   "constellation5": {
@@ -178,6 +210,10 @@
     "name": "Mystical Abandon",
     "description": {
       "0": "Saat Karakter memicu efek <strong>Icy Quill</strong> melalui DMG Normal Attack dan Charged Attack, jumlah lapisan Icy Quill tidak akan berkurang."
+    },
+    "upgradedDescription": {
+      "0": "Setelah Elemental Skill <strong>Spring Spirit Summoning</strong> ditekan/ditahan, seluruh Karakter dalam party di sekitar akan memperoleh efek <strong>Formless Grace</strong> selama 10/15 detik: Baik memiliki Icy Quill maupun tidak, Normal Attack dan Charged Attack dapat memicu efek Icy Quill tanpa mengurangi jumlah pemicuan efeknya.",
+      "1": "<tooltip ns=tooltips_gen baseKey18=11420001 values=[]><strong>Accord</strong></tooltip>: Saat memicu efek Icy Quill, CRIT DMG serangan tersebut juga meningkat 80%."
     }
   }
 }

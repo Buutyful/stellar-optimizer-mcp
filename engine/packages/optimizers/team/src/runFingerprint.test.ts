@@ -14,7 +14,12 @@ function setup() {
     loadoutData: [{ teamCharId } as LoadoutDatum],
   })
   const artifactId = database.arts.new(
-    randomizeArtifact({ level: 20, rarity: 5, location: '' })
+    randomizeArtifact({
+      setKey: 'GladiatorsFinale',
+      level: 20,
+      rarity: 5,
+      location: '',
+    })
   )
   const job: TeamOptRunJob = {
     teamId,
@@ -47,7 +52,10 @@ describe('Team optimize run fingerprint', () => {
     expect(print({}, 'v2')).not.toBe(base)
     expect(
       print({
-        teamOpt: { ...job.teamOpt, fullSearch: !job.teamOpt.fullSearch },
+        teamOpt: {
+          ...job.teamOpt,
+          optimizeWeapons: !job.teamOpt.optimizeWeapons,
+        },
       })
     ).not.toBe(base)
     const rotation = {

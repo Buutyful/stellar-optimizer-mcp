@@ -5,20 +5,29 @@ import type {
   ElementWithPhyKey,
 } from '@genshin-optimizer/gi/consts'
 import type { TeamOptAttack } from '@genshin-optimizer/gi/db'
+import { useDBMeta } from '@genshin-optimizer/gi/db-ui'
 import { getCharEle } from '@genshin-optimizer/gi/stats'
 import { ElementIcon } from '@genshin-optimizer/gi/svgicons'
 import type { TeamData } from '@genshin-optimizer/gi/ui'
 import { alpha, Box, Tooltip, Typography } from '@mui/material'
 import type { ReactNode } from 'react'
-import { useId, useMemo, useState } from 'react'
+import { memo, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { attackElement, attackKind } from './attackElement'
+import type { ElementApplied } from './elementApplication'
 import { formatRateFull } from './format'
 import { MemberAvatar } from './MemberAvatar'
 import { ease, reducedMotion } from './motion'
 import { useRotationConditions } from './rotationConditionsStore'
 import type { RotationConditions } from './timelineModel'
-import { hairline, numSx, SubsectionTitle, tokens, type } from './ui'
+import {
+  hairline,
+  memberName,
+  numSx,
+  SubsectionTitle,
+  tokens,
+  type,
+} from './ui'
 
 /** A part of the whole: who or what dealt it, its colour, its damage */
 interface Slice {
@@ -68,7 +77,7 @@ const isVortex = (attack: TeamOptAttack) =>
  * beside it (name, share, damage); hovering a part (in the ring or the list) shows it in the
  * middle.
  */
-export function DamageShare({
+export const DamageShare = memo(function DamageShare({
   members,
   evaluation,
   attacks,
@@ -86,6 +95,7 @@ export function DamageShare({
   conditionsKey?: string
 }) {
   const { t } = useTranslation(['page_team', 'charNames_gen', 'sheet_gen'])
+  const { gender } = useDBMeta()
   const conditions = useRotationConditions(conditionsKey)
   // (the member hovered in the member ring: the conditions show theirs)
   const [member, setMember] = useState<CharacterKey>()
@@ -98,13 +108,13 @@ export function DamageShare({
       used.set(element, n + 1)
       return {
         key: ck,
-        label: t(`charNames_gen:${ck}`, ck),
+        label: memberName(t, ck, gender),
         color: chartColor(element, n),
         value: Math.max(0, evaluation.members?.[ck] ?? 0),
         icon: <MemberAvatar characterKey={ck} size={22} />,
       }
     })
-  }, [members, evaluation, t])
+  }, [members, evaluation, t, gender])
   const byElement = useMemo<Slice[]>(() => {
     // (Stellar and Lunar damage apart from their element's other damage: Cryo and Stellar Cryo)
     const sums = new Map<
@@ -186,7 +196,7 @@ export function DamageShare({
   return (
     <Box
       component="section"
-      aria-label={t('teamOpt.kqm.share', 'Damage share')}
+      aria-label={t('teamOpt.kqm.damageShare', 'Damage share')}
       sx={{
         height: '100%',
         display: 'flex',
@@ -200,7 +210,7 @@ export function DamageShare({
           'How the team’s damage splits: by who deals it, and by the element it deals (a reaction’s damage counts as its element; Stellar and Lunar damage are apart from their element’s other damage, and Stellar Swirl’s vortex detonations apart from both).'
         )}
       >
-        {t('teamOpt.kqm.share', 'Damage share')}
+        {t('teamOpt.kqm.damageShare', 'Damage share')}
       </SubsectionTitle>
       <Box
         sx={{
@@ -237,7 +247,7 @@ export function DamageShare({
       </Box>
     </Box>
   )
-}
+})
 
 /** What the rotation's damage was dealt under (Cryo Resonance, the Polestar Field): a row under the rings, each in a ring's column */
 function Conditions({
@@ -248,12 +258,13 @@ function Conditions({
   /** Hovered in the member ring: the conditions as this member had them */
   member?: CharacterKey
 }) {
-  const { t } = useTranslation(['page_team', 'charNames_gen'])
-  const { cryo, polestar } = conditions
-  if (!cryo && !polestar) return null
+  const { t } = useTranslation(['page_team', 'charNames_gen', 'sheet_gen'])
+  const { gender } = useDBMeta()
+  const { cryo, polestar, application } = conditions
+  if (!cryo && !polestar && !application) return null
   const ownCryo = cryo?.members?.find((m) => m.characterKey === member)
   const ownPolestar = polestar?.members?.find((m) => m.characterKey === member)
-  const who = member && t(`charNames_gen:${member}`, member)
+  const who = member && memberName(t, member, gender)
   const pct = (x: number) => `${Math.round(x * 100)}%`
   // (a member without hits it counts: a dash, the figures in their places)
   const or = (x: number | undefined, show: (x: number) => string) =>
@@ -310,6 +321,12 @@ function Conditions({
   const uptime = t('teamOpt.timeline.uptime', 'uptime')
   const avgStacks = t('teamOpt.timeline.avgStacks', 'avg stacks')
   const byDamage = t('teamOpt.timeline.stacksByDamage', 'by damage')
+  const applied = application
+    ? member
+      ? (application.members.find((m) => m.characterKey === member)?.elements ??
+        [])
+      : application.elements
+    : undefined
   return (
     <Box
       sx={{
@@ -364,7 +381,7 @@ function Conditions({
                       t('teamOpt.timeline.polestarBonus', {
                         defaultValue: '+{{stacks}} from {{name}}',
                         stacks,
-                        name: t(`charNames_gen:${characterKey}`, characterKey),
+                        name: memberName(t, characterKey, gender),
                       })
                     )
                     .join(', '),
@@ -404,6 +421,140 @@ function Conditions({
                 ]),
           ]
         )}
+      {applied && (
+        <Box sx={{ gridColumn: '1 / -1', minWidth: 0 }}>
+          {group(
+            'application',
+            undefined,
+            t('teamOpt.timeline.application', 'Elemental application'),
+            t(
+              'teamOpt.timeline.applicationTip',
+              'Hits that applied their element through their ICD, and how long its aura stays on the enemy.'
+            ),
+            [
+              applied.length ? (
+                <ApplicationTable
+                  key="table"
+                  elements={applied}
+                  name={(element) =>
+                    t(`sheet_gen:element.${element}`, {
+                      defaultValue: element[0].toUpperCase() + element.slice(1),
+                    })
+                  }
+                />
+              ) : (
+                <Typography
+                  key="none"
+                  sx={{ fontSize: 12.5, color: 'text.secondary' }}
+                >
+                  {t('teamOpt.timeline.applicationNone', 'Applies no element')}
+                </Typography>
+              ),
+            ]
+          )}
+        </Box>
+      )}
+    </Box>
+  )
+}
+
+/**
+ * Each element applied, a row: a second, a rotation, its gauge a second (on a wide panel), its
+ * aura's uptime. The headers wrap and the gaps close up on a narrow one, the names in full.
+ */
+function ApplicationTable({
+  elements,
+  name,
+}: {
+  elements: ElementApplied[]
+  name: (element: string) => string
+}) {
+  const { t } = useTranslation('page_team')
+  const withAura = elements.some((e) => e.aura !== undefined)
+  const wide = '@container (min-width: 520px)'
+  const gauge = { display: 'none', [wide]: { display: 'block' } } as const
+  const columns: { label: string; sx?: object }[] = [
+    { label: t('teamOpt.timeline.applicationPerSecond', 'per second') },
+    { label: t('teamOpt.timeline.applicationPerRotation', 'per rotation') },
+    { label: t('teamOpt.timeline.applicationGauge', 'gauge / s'), sx: gauge },
+    ...(withAura
+      ? [{ label: t('teamOpt.timeline.applicationAura', 'aura uptime') }]
+      : []),
+  ]
+  const count = (x: number) => (Number.isInteger(x) ? `${x}` : x.toFixed(1))
+  const caption = {
+    fontSize: 11.5,
+    color: 'text.secondary',
+    lineHeight: 1.3,
+    textAlign: 'right',
+    alignSelf: 'end',
+  } as const
+  const value = { ...type.stat, fontSize: 16, textAlign: 'right' } as const
+  const valueColumn = 'minmax(min-content, max-content)'
+  return (
+    // (its own size, not the page's: Damage share can sit beside another panel)
+    <Box sx={{ containerType: 'inline-size', width: '100%' }}>
+      <Box
+        role="table"
+        sx={{
+          display: 'grid',
+          gridTemplateColumns: `max-content repeat(${columns.length - 1}, ${valueColumn})`,
+          columnGap: 2,
+          rowGap: 0.75,
+          alignItems: 'baseline',
+          [wide]: {
+            gridTemplateColumns: `max-content repeat(${columns.length}, ${valueColumn})`,
+            columnGap: 3.5,
+          },
+        }}
+      >
+        <Box role="row" sx={{ display: 'contents' }}>
+          <Box role="columnheader" />
+          {columns.map((c) => (
+            <Typography
+              key={c.label}
+              role="columnheader"
+              sx={{ ...caption, ...c.sx }}
+            >
+              {c.label}
+            </Typography>
+          ))}
+        </Box>
+        {elements.map((e) => (
+          <Box key={e.element} role="row" sx={{ display: 'contents' }}>
+            <Typography
+              role="rowheader"
+              noWrap
+              sx={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 0.75,
+                fontSize: 13,
+              }}
+            >
+              <ElementIcon
+                ele={e.element}
+                iconProps={{ sx: { fontSize: 15 } }}
+              />
+              {name(e.element)}
+            </Typography>
+            <Typography role="cell" noWrap sx={value}>
+              {e.perSecond.toFixed(2)}
+            </Typography>
+            <Typography role="cell" noWrap sx={value}>
+              {count(Math.round(e.perRotation * 10) / 10)}
+            </Typography>
+            <Typography role="cell" noWrap sx={{ ...value, ...gauge }}>
+              {`${e.unitsPerSecond.toFixed(2)}U`}
+            </Typography>
+            {withAura && (
+              <Typography role="cell" noWrap sx={value}>
+                {e.aura === undefined ? '–' : `${Math.round(e.aura * 100)}%`}
+              </Typography>
+            )}
+          </Box>
+        ))}
+      </Box>
     </Box>
   )
 }

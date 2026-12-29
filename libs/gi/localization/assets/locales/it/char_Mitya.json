@@ -1,0 +1,11 @@
+{
+  "perBeacon": "(per Faro a gradiente)",
+  "gradientAll": "DAN da Detonazione a gradiente (sovraccarico, tutti i fari)",
+  "steadyDetonateAll": "DAN da detonazione del Nucleo stabile (tutti i fari)",
+  "coreCond": "Nucleo di rilevamento in campo",
+  "steady": "Stabile",
+  "overloaded": "Sovraccarico",
+  "beaconsCond": "Fari a gradiente di Mitya",
+  "a4Cond": "Fari a gradiente creati (ultimi 15 s)",
+  "c4Dmg": "DAN da Astroconduzione del Nucleo di rilevamento (ogni 5 Fari a gradiente consumati)"
+}

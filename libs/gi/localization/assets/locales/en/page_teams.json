@@ -13,15 +13,37 @@
   },
   "toolbar": {
     "search": "Search teams",
-    "filtered": "{{count}} of {{total}} teams"
+    "filtered": "{{count}} of {{total}} teams",
+    "group": "Group by on-field DPS",
+    "list": "One team per row"
   },
   "card": {
     "addMember": "Add a member",
+    "rename": "Rename",
     "openMember": "Open {{name}} in {{team}}",
     "level": "Lv. {{level}}",
     "levelLabel": "Level",
     "talents": "Talents",
     "loadout": "Loadout",
-    "build": "Build"
+    "build": "Build",
+    "dps": "{{dps}} DPS",
+    "teamOptDps": "Team optimize’s last result",
+    "kqm": "KQM {{dps}}",
+    "kqmDps": "KQM Theorycrafting’s last run",
+    "currentDps": "Current {{dps}}",
+    "currentDpsTip": "DPS with the builds the team has now",
+    "currentDpsWorking": "Current …",
+    "noRotation": "No rotation",
+    "noRotationTip": "Write its rotation in Team optimize to see its DPS",
+    "cost": "Cost {{cost}}",
+    "costTip": "Limited 5★ copies: 1 for each character or weapon, and 1 more for each constellation or refinement above the first",
+    "move": "Move {{name}}",
+    "moveTip": "Drag to move, or press the arrow keys"
+  },
+  "order": {
+    "moved": "{{name}} is now {{place}} of {{total}}",
+    "noMembers": "No members yet",
+    "groupCount_one": "{{count}} team",
+    "groupCount_other": "{{count}} teams"
   }
 }

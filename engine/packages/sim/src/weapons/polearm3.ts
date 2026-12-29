@@ -1,7 +1,142 @@
+import type { CharacterKey } from '@genshin-optimizer/gi/consts'
+import type { SimHit } from '../types'
 import { healedBy, type WeaponModule } from '../weaponEffects'
+
+const CRIMSON_MOON = ['CrimsonMoonsSemblance', 'bond']
+
+/** A damage hit (not a marker or a reaction's own damage) */
+const isDamage = (hit: SimHit) =>
+  !hit.path[0].startsWith('_') && hit.path[0] !== 'reaction'
+
+/**
+ * 7.4 beta (13518; the game's text, no reference sim): the wielder's Skill or Burst gives its
+ * 'melody' (ATK) for 20 s; any party member's Normal, Charged or Plunging hit, once per 2 s of the
+ * wielder's clock, gives it 2 Energy (marked for the ER calculator) and its 'cadence' (Elemental
+ * DMG) for 4 s. Its sheet passes both to the party when the wielder is from Liyue.
+ */
+function partyAttackCadence(weapon: string): WeaponModule {
+  const cadence = [weapon, 'cadence']
+  return {
+    weapon,
+    timed: [
+      {
+        cond: 'melody',
+        on: [{ kind: 'action', actions: ['skill', 'burst'] }],
+        duration: 1200,
+      },
+    ],
+    custom: ({ members, holds, window, ready }) => {
+      const holders = members.filter(holds)
+      const live = new Map<CharacterKey, number>()
+      return {
+        declare() {
+          for (const k of holders) window(k, cadence, 'on', 0, 0)
+        },
+        onHit(ctx, hit) {
+          if (
+            !isDamage(hit) ||
+            (hit.tag !== 'normal' &&
+              hit.tag !== 'charged' &&
+              hit.tag !== 'plunge')
+          )
+            return
+          for (const k of holders) {
+            if (!ready(`${weapon}.cadence.${k}`, ctx.characterFrame(k), 120))
+              continue
+            const gen = (live.get(k) ?? 0) + 1
+            live.set(k, gen)
+            ctx.state(k, cadence, 'on')
+            ctx.atCharacter(k, 240, (c) => {
+              if (live.get(k) === gen) c.state(k, cadence, '')
+            })
+            ctx.hit(0, {
+              characterKey: k,
+              path: ['_marker', 'weaponEnergy', weapon],
+              tag: 'other',
+              element: 'physical',
+              label: `${weapon} Energy`,
+            })
+          }
+        },
+      }
+    },
+  }
+}
+
+/**
+ * 7.4 beta (13519; the game's text, no reference sim): for 20 s after the wielder creates a shield
+ * (its kit's shield markers, off the field too), DMG for it and the member on the field
+ */
+function shieldContract(weapon: string): WeaponModule {
+  const path = [weapon, 'contract']
+  return {
+    weapon,
+    custom: ({ members, holds, window }) => {
+      const holders = members.filter(holds)
+      return {
+        declare() {
+          for (const k of holders) window(k, path, 'on', 0, 0)
+        },
+        onHit(ctx, hit) {
+          if (
+            hit.path[0] === '_marker' &&
+            hit.path[1] === 'shield' &&
+            holders.includes(hit.characterKey)
+          )
+            ctx.buff(hit.characterKey, path, 'on', 0, 1200)
+        },
+      }
+    },
+  }
+}
+
+/** Beta weapons, one complete entry per line (the released-only build drops these lines) */
+const BETA: Record<string, WeaponModule> = {
+  AdeptalMelody: partyAttackCadence('AdeptalMelody'),
+  GeoContract: shieldContract('GeoContract'),
+}
 
 /** The polearm3 weapons' effects, as kqmsim and the game's text give them */
 export const polearm3: WeaponModule[] = [
+  {
+    // Crimson Moon's Semblance (kqmsim crimsonmoonssemblance.go): a Charged Attack hit of the
+    // wielder on the field gives it a Bond of Life of 25% of its Max HP (the core's), once per 14 s
+    // on its clock; each of its hits gets DMG from its Bond before that hit's own ('1': any Bond,
+    // '2': 30% of Max HP or more)
+    weapon: 'CrimsonMoonsSemblance',
+    custom: ({ members, holds, wears, window }) => {
+      const holders = members.filter(holds)
+      const readyAt = new Map<CharacterKey, number>()
+      return {
+        declare: () => {
+          for (const k of holders) window(k, CRIMSON_MOON, '1', 0, 0)
+        },
+        onHit(ctx, hit) {
+          const k = hit.characterKey
+          if (
+            !holders.includes(k) ||
+            hit.path[0].startsWith('_') ||
+            hit.path[0] === 'reaction'
+          )
+            return
+          const bond = ctx.bondRatio(k)
+          hit.states = [
+            ...(hit.states ?? []),
+            {
+              owner: k,
+              path: CRIMSON_MOON,
+              value: bond >= 0.3 - 1e-9 ? '2' : bond > 1e-9 ? '1' : '',
+            },
+          ]
+          if (hit.tag !== 'charged' || hit.onField !== k || !wears(k)) return
+          const clock = ctx.characterFrame(k)
+          if (clock < (readyAt.get(k) ?? Number.NEGATIVE_INFINITY)) return
+          readyAt.set(k, clock + 840)
+          ctx.addBond(k, 0.25)
+        },
+      }
+    },
+  },
   {
     // Skyward Spine (kqmsim spear/skyward/skyward.go): permanent +12% Normal ATK SPD while worn;
     // on-field Normal/Charged hits have a 50% chance to deal Physical vacuum blade DMG (2s ICD)
@@ -25,7 +160,7 @@ export const polearm3: WeaponModule[] = [
     custom: (api) => ({
       declare() {
         for (const k of api.members)
-          if (api.wears(k))
+          if (api.holds(k))
             api.window(
               k,
               ['SkywardSpine', '_selfAttackSpeed'],
@@ -93,4 +228,5 @@ export const polearm3: WeaponModule[] = [
       }
     },
   },
+  ...Object.values(BETA),
 ]

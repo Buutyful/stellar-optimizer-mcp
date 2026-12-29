@@ -1,14 +1,15 @@
-import { notEmpty } from '@genshin-optimizer/common/util'
 import type {
   CharacterOverride,
   TeamOptMember,
 } from '@genshin-optimizer/engine/team'
 import {
   addBonusStats,
-  teamOptBonusStats,
+  memberCharacter,
+  teamOptExtraBuffs,
   teamOptMembers,
   teamRotationNodes,
   withAttackStates,
+  withErTarget,
 } from '@genshin-optimizer/engine/team'
 import type {
   ArtifactRarity,
@@ -29,6 +30,7 @@ import type {
 import type { RollSize } from '@genshin-optimizer/gi/util'
 import { getSubstatValue } from '@genshin-optimizer/gi/util'
 import { constant, optimize, precompute, sum } from '@genshin-optimizer/gi/wr'
+import { resultArtifacts } from './display'
 import { evaluateTeamRotation, teamOptArtValues } from './evaluate'
 import type { TeamOptResult } from './solveTypes'
 
@@ -47,7 +49,7 @@ export const sensitivitySubstats: readonly SubstatKey[] = [
 ]
 export const sensitivityTalents = ['auto', 'skill', 'burst'] as const
 export type SensitivityTalent = (typeof sensitivityTalents)[number]
-export const sensitivityLevels = [80, 95, 100] as const
+export const sensitivityLevels = [80, 90, 95, 100] as const
 export type SensitivityLevel = (typeof sensitivityLevels)[number]
 /** The highest talent level without constellations */
 export const MAX_TALENT_LEVEL = 10
@@ -86,9 +88,7 @@ export function teamSensitivity(
       .filter((m) => !m.isTc)
       .map((m) => [
         m.characterKey,
-        Object.values(result.builds[m.characterKey] ?? {})
-          .map((id) => (id ? database.arts.get(id) : undefined))
-          .filter(notEmpty),
+        resultArtifacts(database, result.builds[m.characterKey]),
       ])
   ) as Partial<Record<CharacterKey, ICachedArtifact[]>>
   const weapons = Object.fromEntries(
@@ -101,7 +101,7 @@ export function teamSensitivity(
         return weapon ? [[m.characterKey, weapon]] : []
       })
   ) as Partial<Record<CharacterKey, ICachedWeapon>>
-  const bonusStats = teamOptBonusStats(teamOpt, memberKeys)
+  const { bonusStats, ownBonusStats } = teamOptExtraBuffs(teamOpt, memberKeys)
   const common = {
     // (as the result played them: its weapons may play the rotation differently)
     attacks: withAttackStates(
@@ -112,6 +112,7 @@ export function teamSensitivity(
     weapons,
     onField: teamOpt.onField,
     bonusStats,
+    ownBonusStats,
   }
   const evaluate = (
     changes: {
@@ -132,12 +133,41 @@ export function teamSensitivity(
       getSubstatValue(key, rarity, rollSize, false),
     ])
   ) as Record<SubstatKey, number>
-
   return {
     /** The rotation's damage as in the result */
     base,
     members,
     rolls,
+    /** The artifacts each has in the result */
+    arts,
+    /**
+     * The rotation's damage and `member`'s Energy Recharge (%) with other artifacts on it, each
+     * given by its stats (`teamOptArtValues`): five, and a sixth for what is added to them
+     */
+    withArts(member: TeamOptMember) {
+      const { characterKey } = member
+      const nodes = teamRotationNodes(database, teamId, gender, {
+        ...common,
+        dyn: characterKey,
+        arts,
+        statFilters: { [characterKey]: withErTarget({}, 0) },
+      })
+      const er = nodes?.constraints.find((c) => c.characterKey === characterKey)
+      if (!nodes?.terms.length || !er) return undefined
+      const formulas = optimize(
+        [sum(...nodes.terms.map((t) => t.node)), er.value],
+        {},
+        ({ path: [p] }) => p !== 'dyn'
+      )
+      const compute = precompute(formulas, {}, (r) => r.path[1], 6)
+      return (pieces: readonly Record<string, number>[]) => {
+        const own = Array.from({ length: 6 }, (_, i) => ({
+          values: pieces[i] ?? {},
+        }))
+        const [damage, has] = compute(own as never)
+        return { damage, er: has * 100 }
+      }
+    },
     /** The rotation's damage with one more roll of each substat on `member`'s artifacts */
     substats(member: TeamOptMember): Partial<Record<SubstatKey, number>> {
       const { characterKey } = member
@@ -184,28 +214,41 @@ export function teamSensitivity(
         sensitivitySubstats.map((key) => [key, at({ [key]: rolls[key] })])
       )
     },
+    /** The level of `member`'s talent the rows change */
+    talentLevel(
+      member: TeamOptMember,
+      talent: SensitivityTalent
+    ): number | undefined {
+      return memberCharacter(database, member)?.talent[talent]
+    },
     /**
      * The rotation's damage with `member` changed: one more level of a talent (undefined at its
-     * highest, or the highest its ascension allows), or another level
+     * highest, or the highest its ascension allows), the talent one level lower when it is at that
+     * highest (`talentBelow`: what its last level adds; undefined otherwise), or another level
      */
     character(
       member: TeamOptMember,
-      change: { talent: SensitivityTalent } | { level: SensitivityLevel }
+      change:
+        | { talent: SensitivityTalent }
+        | { talentBelow: SensitivityTalent }
+        | { level: SensitivityLevel }
     ): number | undefined {
-      const character = member.isTc
-        ? database.buildTcs.get(member.loadoutDatum.buildTcId)?.character
-        : database.chars.get(member.characterKey)
+      const character = memberCharacter(database, member)
       if (!character) return undefined
-      if ('talent' in change) {
-        const now = character.talent[change.talent]
-        if (
-          now >= Math.min(MAX_TALENT_LEVEL, talentLimits[character.ascension])
+      if ('talent' in change || 'talentBelow' in change) {
+        const talent = 'talent' in change ? change.talent : change.talentBelow
+        const now = character.talent[talent]
+        const highest = Math.min(
+          MAX_TALENT_LEVEL,
+          talentLimits[character.ascension]
         )
+        const to = 'talent' in change ? now + 1 : now - 1
+        if ('talent' in change ? now >= highest : now < highest || to < 1)
           return undefined
         return evaluate({
           characters: {
             [member.characterKey]: {
-              talent: { ...character.talent, [change.talent]: now + 1 },
+              talent: { ...character.talent, [talent]: to },
             },
           },
         })

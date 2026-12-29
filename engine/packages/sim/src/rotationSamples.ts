@@ -1,40 +1,36 @@
 import type { CharacterKey } from '@genshin-optimizer/gi/consts'
 import { kitModels } from './kits'
 import { stratifiedRandoms } from './random'
-import { isSacrificialWeapon } from './sacrificial'
-import { simulateRotation } from './simulate'
+import type { RotationSample, RotationSampleOptions } from './resetWays'
+import { resetWays } from './resetWays'
+import { playedOnTime, simulateRotation } from './simulate'
 import type { SimulationResult } from './simulationTypes'
-import type { KitModel, SimGear } from './types'
+import type { PickOutcome } from './skillResets'
+import type { KitModel } from './types'
+import { WornGear } from './wornGear'
 
+/** The fewest samples of a random kit once a play notices a Sacrificial reset */
+const RESET_SAMPLES = 16
 /**
  * The samples a team's rotation is played with: the most any member's kit needs
  * (`KitModel.sampled`: true is 64, a number its own), at most `requested`. A sample is a whole
  * play of the rotation, so a kit whose randomness is small (Citlali's 30-frame delay) asks for few.
+ * One: nothing random but the Sacrificial resets, if any (`resetWays`).
  */
 export function rotationSamples(
   members: readonly CharacterKey[],
   kits: Partial<Record<CharacterKey, KitModel>> = kitModels,
-  requested?: number,
-  gear?: Partial<Record<CharacterKey, SimGear>>,
+  requested = Number.POSITIVE_INFINITY,
   constellations: Partial<Record<CharacterKey, number>> = {}
 ) {
-  const need = Math.max(
-    members.some((member) => isSacrificialWeapon(gear?.[member]?.weapon))
-      ? 16
-      : 1,
-    ...members.map((m) => {
-      const own = kits[m]?.sampled
-      const sampled =
-        typeof own === 'function' ? own(constellations[m] ?? 0) : own
-      return sampled === true ? 64 : typeof sampled === 'number' ? sampled : 1
-    })
-  )
-  return requested === undefined ? need : Math.max(1, Math.min(requested, need))
+  const needs = members.map((m) => {
+    const own = kits[m]?.sampled
+    const sampled =
+      typeof own === 'function' ? own(constellations[m] ?? 0) : own
+    return sampled === true ? 64 : typeof sampled === 'number' ? sampled : 1
+  })
+  return Math.max(1, Math.min(requested, Math.max(...needs)))
 }
-
-type RotationSampleOptions = Parameters<typeof simulateRotation>[0]
-
-type RotationSample = NonNullable<SimulationResult['samples']>[number]
 
 /** Sample whole timelines so random extra hits retain their own aura and buff history. */
 export function simulateRotationSamples(
@@ -43,13 +39,14 @@ export function simulateRotationSamples(
     options.members,
     options.kits ?? kitModels,
     undefined,
-    options.sacrificial === false ? undefined : options.gear,
     options.constellations
   ),
   seed = 0x4b514d
 ): SimulationResult {
-  const samples = [...rotationSampleRuns(options, count, seed)]
-  return count === 1 ? samples[0].result : summarizeSamples(samples)
+  const runs = rotationSampleRuns(options, count, seed)
+  let run = runs.next()
+  while (!run.done) run = runs.next()
+  return summarizeSamples(run.value)
 }
 
 /** The editor can paint and take new input between whole samples. */
@@ -58,62 +55,95 @@ export async function simulateRotationSamplesAsync(
   count: number,
   isCancelled: () => boolean
 ) {
-  const samples: RotationSample[] = []
   let frame = performance.now()
-  for (const sample of rotationSampleRuns(options, count, 0x4b514d)) {
-    samples.push(sample)
-    if (samples.length < count && performance.now() - frame >= 10) {
+  const runs = rotationSampleRuns(options, count, 0x4b514d)
+  let run = runs.next()
+  while (!run.done) {
+    if (performance.now() - frame >= 10) {
       await new Promise((resolve) => setTimeout(resolve, 0))
       if (isCancelled()) return undefined
       frame = performance.now()
     }
+    run = runs.next()
   }
-  return count === 1 ? samples[0].result : summarizeSamples(samples)
+  return summarizeSamples(run.value)
 }
 
+/** The samples, one more played at each step */
 function* rotationSampleRuns(
-  options: RotationSampleOptions,
+  asked: RotationSampleOptions,
   count: number,
   seed: number
-): Generator<RotationSample> {
+): Generator<undefined, RotationSample[]> {
+  const options = { ...asked, onTime: asked.onTime ?? playedOnTime(asked) }
   if (!Number.isInteger(count) || count < 1 || count > 1024)
     throw new Error('Rotation samples must be an integer between 1 and 1024')
-  if (count === 1) {
-    yield { probability: 1, result: simulateRotation(options) }
-    return
-  }
-  if (options.reactions || options.random || options.sacrificialRandom)
+  const { gear = {}, members, sacrificial, sacrificialRandom } = options
+  const worn = WornGear.of(gear)
+  const resets =
+    sacrificial !== false &&
+    !sacrificialRandom &&
+    !options.pickReset &&
+    members.some((m) => worn.sacrificial(m))
+  if (count === 1)
+    return resets && !options.reactions && !options.random
+      ? yield* resetWays(options)
+      : [{ probability: 1, result: simulateRotation(options) }]
+  if (options.reactions || options.random || sacrificialRandom)
     throw new Error(
       'Sampled rotations require independent reaction and random state'
     )
-  const randoms = stratifiedRandoms(count, seed)
-  // Changing a weapon should not also change the random draws of the member's kit.
-  const sacrificialRolls =
-    options.sacrificial !== false &&
-    options.members.some((m) => isSacrificialWeapon(options.gear?.[m]?.weapon))
-      ? stratifiedRandoms(count, seed ^ 0x6a932e71)
-      : []
-  for (const [i, random] of randoms.entries())
-    yield {
-      probability: 1 / count,
-      result: simulateRotation({
-        ...options,
-        random,
-        sacrificialRandom: sacrificialRolls[i],
-      }),
+  const samples: SimulationResult[] = []
+  let noticed = false
+  // (a reset noticed in the first `count`: as many again, until its chances come out)
+  const batches = resets ? Math.ceil(RESET_SAMPLES / count) : 1
+  const { batch: only, firstOnly } = options
+  for (let batch = 0; batch < batches; batch++) {
+    if (only === undefined ? batch && !noticed : batch !== only) continue
+    const own = seed + batch * 0x1f123bb5
+    const slices = stratifiedRandoms(count, own ^ 0x6a932e71)
+    for (const [i, random] of stratifiedRandoms(count, own).entries()) {
+      if (samples.length) yield
+      const slice = Math.floor(slices[i]() * count)
+      const pick = drawnBy((slice + (batch + 0.5) / batches) / count)
+      const pickReset: PickOutcome = (chances) => {
+        noticed = true
+        return pick(chances)
+      }
+      samples.push(simulateRotation({ ...options, random, pickReset }))
+      if (firstOnly) return [{ probability: 1, result: samples[0] }]
     }
+  }
+  if (noticed) samples[0] = { ...samples[0], resetsCame: true }
+  return samples.map((result) => ({ probability: 1 / samples.length, result }))
+}
+
+/** Every pick of a play from one draw in [0, 1): draws spread evenly take each way by its chance */
+function drawnBy(draw: number): (chances: readonly number[]) => number {
+  return (chances) => {
+    let picked = 0
+    while (picked < chances.length - 1 && draw >= chances[picked])
+      draw -= chances[picked++]
+    draw = Math.min(draw / chances[picked], 1 - Number.EPSILON)
+    return picked
+  }
 }
 
 /** Samples as one result: the first's play, the samples' average time and waits, all their notes */
 export function summarizeSamples(samples: RotationSample[]): SimulationResult {
+  if (samples.length === 1) return samples[0].result
   const unique = (key: 'notes' | 'warnings') => [
     ...new Set(samples.flatMap(({ result }) => result[key])),
   ]
   // (a whole play's failures index one sample's warnings: `keptRotations` cuts each sample)
   const { failedAt: _, ...first } = samples[0].result
+  const unledCharges = samples.flatMap(
+    ({ result }) => result.unledCharges ?? []
+  )
   return {
     ...first,
     samples,
+    ...(unledCharges.length && { unledCharges }),
     frames: samples.reduce(
       (sum, s) => sum + s.probability * s.result.frames,
       0

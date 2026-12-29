@@ -1,7 +1,7 @@
 import { artifactDefIcon, weaponAsset } from '@genshin-optimizer/gi/assets'
 import type { ArtifactSetKey } from '@genshin-optimizer/gi/consts'
 import type { ICachedWeapon } from '@genshin-optimizer/gi/db'
-import { getWeaponStat, weaponHasRefinement } from '@genshin-optimizer/gi/stats'
+import { coreStats, weaponHasRefinement } from '@genshin-optimizer/gi/stats'
 import { giTokens } from '@genshin-optimizer/gi/theme'
 import { alpha, Box } from '@mui/material'
 import type { ReactNode } from 'react'
@@ -60,15 +60,23 @@ export const memberCardSx = (accent: string) =>
       transition: 'none',
       '&:hover': { transform: 'none' },
     },
+    // a 2+2 pair: smaller and overlapping a little, so it fits beside the weapon
+    '& .tm-pair .tm-set': { width: 32, height: 32 },
+    '& .tm-pair > * + *': { ml: '-8px' },
+    '@container (max-width: 114px)': {
+      '& .tm-weapon': { width: 38, height: 38 },
+      '& .tm-gear': { gap: '4px' },
+    },
     // a narrow card (phones): smaller gear so the weapon and a 2+2 pair still fit on one row
     '@container (max-width: 100px)': {
       '& .tm-weapon': { width: 28, height: 28 },
-      '& .tm-set': { width: 22, height: 22 },
-      '& .tm-sets > * + *': { ml: '-10px' },
+      '& .tm-set, & .tm-pair .tm-set': { width: 22, height: 22 },
+      '& .tm-pair > * + *': { ml: '-14px' },
       '& .tm-main': { width: 20, height: 20, fontSize: 13 },
       '& .tm-gear': { gap: '4px' },
       '& .tm-element': { width: 20, height: 20, fontSize: 13, top: 4, left: 4 },
       '& .tm-cons': { fontSize: '0.625rem', lineHeight: '16px', px: 0.5 },
+      '& .tm-name': { fontSize: '0.75rem', mx: '-4px' },
     },
   }) as const
 
@@ -79,7 +87,7 @@ export function WeaponThumb({
 }: {
   weapon: Pick<ICachedWeapon, 'key' | 'ascension' | 'refinement'>
 }) {
-  const rarity = getWeaponStat(weapon.key)?.rarity ?? 1
+  const rarity = coreStats.weapon.data[weapon.key]?.rarity ?? 1
   return (
     <Box
       className="tm-weapon"

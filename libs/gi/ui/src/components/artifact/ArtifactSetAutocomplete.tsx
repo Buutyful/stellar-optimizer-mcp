@@ -2,7 +2,7 @@ import type { GeneralAutocompleteProps } from '@genshin-optimizer/common/ui'
 import {
   GeneralAutocomplete,
   ImgIcon,
-  StarsDisplay,
+  OptionGroup,
 } from '@genshin-optimizer/common/ui'
 import { artifactDefIcon } from '@genshin-optimizer/gi/assets'
 import type {
@@ -10,11 +10,10 @@ import type {
   ArtifactSetKey,
 } from '@genshin-optimizer/gi/consts'
 import { setKeysByRarities } from '@genshin-optimizer/gi/util'
-import type { AutocompleteRenderGroupParams } from '@mui/material'
-import { Box, List, ListSubheader } from '@mui/material'
 import { useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { sortByRarityAndName } from './artifactSortByRarityAndName'
+import { SetPickerPaper } from './ArtifactSetOrderToggle'
+import { sortSetsBy, useArtifactSetOrder } from './artifactSortByRarityAndName'
 
 export function ArtifactSetAutocomplete({
   artSetKey,
@@ -30,6 +29,7 @@ export function ArtifactSetAutocomplete({
 >) {
   const { t } = useTranslation(['artifact', 'artifactNames_gen'])
   label = label ? label : t('artifact:autocompleteLabels.set')
+  const order = useArtifactSetOrder()
 
   const options = useMemo(
     () =>
@@ -41,8 +41,8 @@ export function ArtifactSetAutocomplete({
             grouper: +rarity as ArtifactRarity,
           }))
         )
-        .sort(sortByRarityAndName),
-    [t]
+        .sort(sortSetsBy(order)),
+    [t, order]
   )
 
   const toImg = useCallback(
@@ -61,18 +61,13 @@ export function ArtifactSetAutocomplete({
       onChange={onChange}
       toImg={toImg}
       label={label}
+      PaperComponent={SetPickerPaper}
       groupBy={(option) => option.grouper?.toString() ?? ''}
-      renderGroup={(params: AutocompleteRenderGroupParams) =>
-        params.group && (
-          <List key={params.group} component={Box}>
-            <ListSubheader key={`${params.group}Header`} sx={{ top: '-1em' }}>
-              {params.group}{' '}
-              <StarsDisplay stars={+params.group as ArtifactRarity} inline />
-            </ListSubheader>
-            {params.children}
-          </List>
-        )
-      }
+      renderGroup={({ key, group, children }) => (
+        <OptionGroup key={key} title={`${group}★`}>
+          {children}
+        </OptionGroup>
+      )}
       {...props}
     />
   )

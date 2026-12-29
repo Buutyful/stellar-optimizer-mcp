@@ -9,7 +9,8 @@ and rules: [engine/AGENTS.md](../engine/AGENTS.md).
 ```
 apps/frontend      the site
   libs/gi/page-*   one library per route, loaded when the route opens
-    libs/gi/ui, sheets, db-ui, theme, i18n, assets, svgicons, char-cards, art-scanner, upopt
+    libs/gi/ui, sheets, db-ui, theme, i18n, assets, svgicons, char-cards, art-scanner, upopt,
+            usage
       libs/common/*   generic React and UI code (no game knowledge)
       engine/         the calculation engine (`@genshin-optimizer/engine/*`, and the older
                       `gi/consts`, `gi/db`, `gi/wr`… aliases of its packages)
@@ -56,6 +57,7 @@ A library uses only libraries below it. Nothing imports a page (the app loads th
 | `libs/gi/svgicons` | Game icons |
 | `libs/gi/art-scanner` | Reads artifacts from screenshots |
 | `libs/gi/upopt` | Artifact upgrade optimizer (the odds of what an upgrade rolls) |
+| `libs/gi/usage` | Counts what a visit uses (pages, parts, runs, languages: only the names in `names.json`) and sends its errors, to `tools/usage-worker` |
 
 ## Datamine (build time)
 
@@ -90,12 +92,16 @@ A library uses only libraries below it. Nothing imports a page (the app loads th
 | `tools/agent-mcp` | MCP server: an AI agent drives the open site through its agent bridge (`apps/frontend` AgentBridge, commands in `libs/gi/page-team/src/agent`); setup in its README |
 | `tools/enka-worker` | Cloudflare worker: the Enka.Network import proxy |
 | `tools/feedback-worker` | Cloudflare worker: the feedback button's store |
+| `tools/gcsim-worker` | Cloudflare worker: the Import from gcsim share-link proxy |
+| `tools/usage-worker` | Cloudflare worker: the usage counts' and errors' store, and what reads it for the viewer and the terminal (`viewer/`) |
 | `tools/enka` | Generates the Enka id tables |
 | `tools/dump-import` | Imports a game data dump, deploy script for the beta site |
 | `tools/stygian` | Generates the Stygian Onslaught boss presets |
 | `tools/seo-builds` | Generates the SEO build pages' scenarios |
-| `tools/site` | Release, leak scan, SEO publish, feedback viewer |
+| `tools/site` | Release, leak scan, SEO publish, source maps, and the owner's viewer of feedback, errors and usage (`feedback-viewer.mjs`; its pages, plain modules without a build, are in `viewer/pages/`) |
 | `tools/scripts` | Node version check, publish, benchmarks |
+| `tools/report` | Renders the Run history's HTML sheets (`libs/gi/page-team/src/runs/report`) to files |
+| `tools/standard-account` | Generates the account of standard artifacts that team tests run on |
 
 ## Elsewhere
 
