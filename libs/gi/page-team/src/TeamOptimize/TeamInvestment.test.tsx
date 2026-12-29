@@ -395,7 +395,11 @@ describe('TeamInvestment panel', () => {
     expect(await screen.findByText('Best path by pull count')).toBeTruthy()
     expect(screen.getByText('Evaluated 10 of 10 allocations')).toBeTruthy()
     expect(calls.mock.calls.length).toBeGreaterThan(before)
-    expect(calls.mock.calls.length).toBe(14)
+    // (each of the two runs also works out the starting team, for its Energy Recharge)
+    const raised = calls.mock.calls.filter(
+      ([job]) => Object.keys({ ...job.cons, ...job.signatures }).length
+    )
+    expect(raised).toHaveLength(14)
     expect(screen.getByText('Per-member upgrade value')).toBeTruthy()
     expect(screen.getAllByText(/\+38(\.0)?%/).length).toBeGreaterThan(0)
 
@@ -549,9 +553,6 @@ describe('TeamInvestment panel', () => {
   })
 
   it('works out the copies picked in Try copies on this result, with no comparison run', async () => {
-    const { evaluateInventoryInvestment } = await import('./consInvestment')
-    const evaluated = vi.mocked(evaluateInventoryInvestment)
-    evaluated.mockClear()
     const members = [
       makeMember('Furina'),
       makeMember('Yelan'),
@@ -588,12 +589,12 @@ describe('TeamInvestment panel', () => {
       expect(screen.getByText('138,000 DPS')).toBeTruthy()
     })
     expect(screen.getByText(/^\+2 pulls/)).toBeTruthy()
-    expect(evaluated).toHaveBeenCalledWith(
+    expect(calls).toHaveBeenCalledWith(
       expect.objectContaining({ cons: { Furina: 2 } })
     )
     // (steps in a row are worked out once, at the last one)
     expect(
-      evaluated.mock.calls.filter(([job]) => job.cons.Furina === 1)
+      calls.mock.calls.filter(([job]) => job.cons.Furina === 1)
     ).toHaveLength(0)
 
     fireEvent.click(
@@ -604,7 +605,7 @@ describe('TeamInvestment panel', () => {
     await waitFor(() => {
       expect(screen.getByText('160,080 DPS')).toBeTruthy()
     })
-    expect(evaluated).toHaveBeenCalledWith(
+    expect(calls).toHaveBeenCalledWith(
       expect.objectContaining({
         cons: { Furina: 2 },
         signatures: { Yelan: 1 },

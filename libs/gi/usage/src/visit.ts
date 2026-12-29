@@ -281,9 +281,8 @@ function resume() {
   // (on screen, but this page is no reload: the copy a duplicated tab gets of another's visit)
   if (!kept || (kept.isShown && !isReload()) || now - kept.at > VISIT_ENDS)
     return begin(referrer())
-  const { version, build } = options!
   open = {
-    visit: { ...kept.visit, version, build },
+    visit: kept.visit,
     began: kept.began,
     wasShown: kept.wasShown,
     problems: kept.problems,
@@ -293,9 +292,22 @@ function resume() {
   toldSeconds = kept.visit.seconds
   lastTold = now
   show()
-  if (!kept.isShown || !kept.page || now - kept.at > DIED_WITHIN) return
+  if (hasDied(kept)) {
+    tellDeath(kept)
+    // (at once: the page that died may have been an older version than this one)
+    tell()
+  }
+  const { version, build } = options!
+  Object.assign(open.visit, { version, build })
+}
+
+function hasDied({ isShown, page, at, running, age }: Kept) {
+  if (!isShown || !page || Date.now() - at > DIED_WITHIN) return false
   // (a page's first seconds: some browsers reload it then without a word)
-  if (!kept.running.length && !(kept.age >= BEAT)) return
+  return running.length > 0 || age >= BEAT
+}
+
+function tellDeath(kept: Kept) {
   if (kept.running.length) options!.onDied?.(kept.running)
   countProblem(
     {

@@ -24,6 +24,7 @@ import {
   heldWeapons,
   likelyRotations,
   loopKey,
+  loopSeconds,
   mainMember,
   plainOpener,
   planKey,
@@ -162,6 +163,8 @@ export interface RotationSearchRun {
   /** The rotation written, and its first rotation (an empty one: none) */
   written?: { text: string; opener: OpenerPlay }
   only?: RotationEditKinds
+  /** The longest a rotation may be (s), unless only yours is changed; none: any length */
+  longest?: number
   /** How the tab's fight begins, and how long it lasts (s) */
   start: FightStart
   fightSeconds: number
@@ -297,6 +300,8 @@ class RotationSearch {
   private readonly behind = new Map<string, FoundRotation>()
   /** …and yours as it is written */
   private mine?: Built
+  /** The one the first builds are for, where it is longer than any may be */
+  private tooLong?: Built
   /** What those tried are changes of: yours, or with `only` what its first builds are for */
   private written?: WrittenRotation
   /** The loops there is nothing more to find out about, and the plans that have builds */
@@ -451,13 +456,24 @@ class RotationSearch {
       ].reduce<Built | undefined>(
         (a, b) => (a && b.worth <= a.worth ? a : b),
         undefined
-      ) ?? mine!
+      ) ??
+      mine ??
+      this.tooLong!
     )
   }
 
-  /** Whether others are measured by it: not where it is yours and its Bursts can't be ready */
+  /**
+   * Whether others are measured by it: not where it is longer than they may be, or yours and its
+   * Bursts can't be ready
+   */
   private counts({ row }: Built) {
     return !!yoursToBeat(row, !!this.args.only)
+  }
+
+  /** Whether a play is longer than a rotation may be */
+  private isLong(play: RotationScore) {
+    const { only, longest = Number.POSITIVE_INFINITY } = this.args
+    return !only && loopSeconds(play) > longest
   }
 
   /** What another has to be worth to be the best */
@@ -689,17 +705,20 @@ class RotationSearch {
     })
     const isYours = text === this.own?.text
     this.builtFor = base.worth
+    base.row.isLong = this.isLong(base.row.play)
     if (isYours) {
       base.row.short = this.shortOf(source, base.row.play.er)
       this.mine = base
-    } else this.built.set(this.loopOf(text), base)
+    } else if (base.row.isLong) this.tooLong = base
+    else this.built.set(this.loopOf(text), base)
     if (isYours || this.args.only) this.written = { text, ...own }
     // (others may need as much Energy as yours, unless nobody can play that)
-    if (this.written && !this.counts(base))
+    const { short } = base.row
+    if (this.written && short && !this.args.only)
       this.written.score = {
         ...own.score,
         er: Object.fromEntries(
-          Object.entries(own.score.er).filter(([k]) => !(k in base.row.short!))
+          Object.entries(own.score.er).filter(([k]) => !(k in short))
         ),
       }
     this.done.add(this.loopOf(text))
@@ -767,7 +786,7 @@ class RotationSearch {
       goesOn,
     }: { more?: string[]; fromKits?: boolean; goesOn?: boolean }
   ): Climb {
-    const { names, main, only, thread, onTried } = this.args
+    const { names, main, only, longest, thread, onTried } = this.args
     const { setup, funded } = base.source
     let stopped = false
     let count = 0
@@ -798,6 +817,7 @@ class RotationSearch {
         base: reference.score,
         written: this.written,
         only,
+        longest,
         prices: this.reach.priced(prices),
         funded,
         fixedCadence: handSetCadence(setup),
@@ -1088,7 +1108,9 @@ class RotationSearch {
     const most = this.most()
     const least = hoped > most ? most : hoped * (1 - LUCKY)
     if (
+      !at ||
       !own ||
+      this.isLong(at.play) ||
       this.isKnown(climb, own) ||
       this.expected(climb, text, own.estimate) <= least
     ) {
@@ -1279,6 +1301,7 @@ class RotationSearch {
       run,
     })
     player?.release()
+    if (this.isLong(own.row.play)) return undefined
     own.isUnfinished = !!quick.found
     if (!own.isUnfinished) this.builtFor = own.worth
     const loop = this.loopOf(text)

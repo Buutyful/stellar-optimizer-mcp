@@ -42,7 +42,7 @@ import { createTeamRounds } from './teamRounds'
 import { createTeamSetup } from './teamSetup'
 import { chooseTeamStart } from './teamStarts'
 import type { TeamGearContext, TeamState } from './teamState'
-import { copyState, MIN_GAIN, teamOptPool } from './teamState'
+import { copyState, MIN_GAIN } from './teamState'
 import { createTeamSteps } from './teamSteps'
 
 export interface OptimizeTeamRequest {
@@ -186,7 +186,6 @@ export async function optimizeTeam({
   })
   if (!setup) return undefined
   const {
-    allArts,
     artsIn,
     before,
     breaksSetRules,
@@ -196,6 +195,7 @@ export async function optimizeTeam({
     members,
     optConfigs,
     order,
+    poolOf,
     problemIn,
     settledIn,
     shownIn,
@@ -272,20 +272,6 @@ export async function optimizeTeam({
   // search, unless the team's energy weapons may lower it (the ER calculator's, or a weapon's Energy
   // for the member): the run sees those. (Without rounds there is no search to stop.)
   const outOfReach: Partial<Record<CharacterKey, TeamOptShortfall[]>> = {}
-  /** Every piece `member` may use, whoever holds it */
-  const poolOf = (member: TeamOptMember) => {
-    const optConfig = optConfigs[member.characterKey]
-    return optConfig
-      ? teamOptPool(
-          allArts,
-          member,
-          optConfig,
-          teamOpt,
-          teamLocations,
-          new Set()
-        )
-      : []
-  }
   // (a member the run gives other gear who holds or may take a weapon that gives its teammates
   // Energy Recharge: their requirements move with that gear)
   const givesTeamEr = order.filter((member) =>
@@ -449,7 +435,6 @@ export async function optimizeTeam({
     (await checkFreeArtifacts(
       setup,
       steps,
-      teamOpt,
       isCancelled,
       (index, characterKey) =>
         onStep?.({
@@ -506,14 +491,7 @@ export async function optimizeTeam({
       )
       const result = await solve({
         characterKey,
-        arts: teamOptPool(
-          allArts,
-          member,
-          optConfig,
-          teamOpt,
-          teamLocations,
-          taken
-        ),
+        arts: poolOf(member, taken),
         objective: problem.objective,
         constraints: problem.constraints,
         exclusion: optConfig.artSetExclusion,

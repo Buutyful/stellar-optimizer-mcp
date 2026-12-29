@@ -235,6 +235,9 @@ describe('left out', () => {
     const extension = 'chrome-extension://abc/inject.js'
     uncaught({ error: errorAt('boom', extension), message: 'boom' })
     uncaught({ message: 'Uncaught boom', filename: extension, lineno: 1 })
+    const wrapped = errorAt('Failed to fetch', 'moz-extension://abc/fetch.js')
+    wrapped.stack += `\n    at check (${own}:6:22914)`
+    rejected(wrapped)
     uncaught({ message: 'Script error.' })
     uncaught({ message: 'ResizeObserver loop completed with undelivered' })
     rejected(new DOMException('The user aborted a request.', 'AbortError'))
@@ -244,6 +247,12 @@ describe('left out', () => {
       new DOMException(
         'The user denied permission to access the database.',
         'UnknownError'
+      )
+    )
+    console.error(
+      new DOMException(
+        'IDBFactory.open() called in an invalid security context',
+        'SecurityError'
       )
     )
     expect(await told()).toEqual([])

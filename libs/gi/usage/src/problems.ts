@@ -13,10 +13,10 @@ const counted = new WeakMap<Error, string>()
 /**
  * Nothing to fix: cancelled on purpose, a layout the browser finishes later, another site's script, one
  * that Chrome puts into its pages on an iPhone, a browser without IndexedDB (an iPhone in Lockdown
- * Mode) or that denies it: the data go elsewhere then
+ * Mode) or that denies it (Safari with cookies blocked too): the data go elsewhere then
  */
 const HARMLESS =
-  /^AbortError|ResizeObserver loop|^Script error\.?$|__gCrWeb|^Error: IndexedDB is not available|^UnknownError: The user denied permission/
+  /^AbortError|ResizeObserver loop|^Script error\.?$|__gCrWeb|^Error: IndexedDB is not available|^UnknownError: The user denied permission|^SecurityError: IDBFactory\.open\(\) called in an invalid security context/
 const NOT_LOADED =
   /dynamically imported module|Importing a module script failed|Unable to preload CSS/
 const MAX_FRAMES = 40
@@ -97,9 +97,17 @@ const placesOf = (stack?: string) =>
     .join('\n')
     .slice(0, MAX_STACK) || undefined
 
-/** All of it in other scripts than the site's: an extension's, or one the browser put in */
-const isForeign = (stack?: string) =>
-  !!stack?.includes('://') && !stack.includes(location.origin)
+/**
+ * Thrown by an extension (also one that took the place of the page's `fetch`: the site's own lines
+ * follow then), or all of it in scripts the browser put in
+ */
+const isForeign = (stack = '') => {
+  const thrownIn = /[\w-]+:\/\//.exec(stack)?.[0]
+  return (
+    !!thrownIn &&
+    (thrownIn.endsWith('-extension://') || !stack.includes(location.origin))
+  )
+}
 
 /**
  * Counts every error from here on, and the ones since the page began (`early`): uncaught ones,

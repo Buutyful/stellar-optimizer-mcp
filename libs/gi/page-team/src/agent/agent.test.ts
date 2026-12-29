@@ -121,7 +121,7 @@ describe('a Team optimize result for the agent', () => {
       heldBy: 'inventory',
     })
     expect(summary.team).toMatchObject({ damage: 2500, dps: 250 })
-    expect(summary.search).toBe('quick')
+    expect(summary.search).toBe('full')
   })
 
   it('full detail adds every piece with its substats and holder', () => {

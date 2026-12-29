@@ -1640,6 +1640,63 @@ describe('what a search tells as it goes', () => {
   })
 })
 
+describe('how long a rotation may be', () => {
+  /** Played twice in a row a loop deals 5% more, as from the fight's start */
+  const score: ScoreOf = ({ text }) => {
+    const rounds = roundsOf(text)
+    return scoreOf(dealt(text) * (rounds > 1 ? 1.05 : 1), { time: 18 * rounds })
+  }
+  const timesOf = (rows: readonly FoundRotation[]) => [
+    ...new Set(rows.map((r) => r.time)),
+  ]
+  const twice = `${written} E Q -> ${written.split(' -> ').slice(1).join(' -> ')}`
+
+  it('any without a limit; with one none is longer, on the way too', async () => {
+    const any = await search({ score })
+    expect(Math.max(...timesOf(any.outcome.found))).toBeGreaterThan(25)
+    const { outcome, views, asked } = await search({ score, longest: 25 })
+    expect(outcome.found.length).toBeGreaterThan(1)
+    expect(timesOf(outcome.found)).toEqual([18])
+    expect(timesOf(views.flatMap((v) => v.found))).toEqual([18])
+    // (none gets builds for nothing, but for the first one: nothing was played yet)
+    expect(asked.slice(1).filter(({ text }) => roundsOf(text) > 1)).toEqual([])
+  })
+
+  it('one written that is longer is shown, but is not to beat', async () => {
+    expect(score({ text: twice })!.time).toBe(36)
+    const { outcome } = await search({
+      score,
+      longest: 25,
+      from: { text: twice },
+    })
+    const { found, yours } = outcome
+    expect(yours).toMatchObject({ text: twice, time: 36, isLong: true })
+    expect(yoursToBeat(yours, false)).toBeUndefined()
+    expect(found.length).toBeGreaterThan(1)
+    expect(timesOf(found)).toEqual([18])
+    // (it begins with its laps)
+    expect(found[0].dps).toBeGreaterThan(dealt(written) * 1.1)
+  })
+
+  it('has no say where only the one written is changed', async () => {
+    const { outcome } = await search({
+      score,
+      longest: 25,
+      from: { text: twice },
+      only: nothingBut({ attacks: true }),
+    })
+    expect(outcome.yours!.isLong).toBeFalsy()
+    expect(timesOf(outcome.found)).toEqual([36])
+  })
+
+  it('nothing is listed where all are longer', async () => {
+    const { outcome, error } = await search({ score, longest: 10, seconds: 10 })
+    expect(error).toBeUndefined()
+    expect(outcome.found).toEqual([])
+    expect(outcome.yours).toBeUndefined()
+  })
+})
+
 describe('against the tab’s enemy', () => {
   it('the faster clear is the better rotation, whatever its DPS', async () => {
     /** Each word of Neuvillette's past six adds DPS, and more to the enemy's shield */

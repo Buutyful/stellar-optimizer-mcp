@@ -370,7 +370,7 @@ export async function fastSearch(
   if (!first) return undefined
   if (!first.ranked.length) {
     if (first.close) offer(first.close, undefined)
-    return answer(false, !!searched.areSums)
+    return answer(false, !!searched.areSums?.())
   }
   let ranked: RankedPlan[] = first.ranked
   lookAt(ranked[0].plan, average)

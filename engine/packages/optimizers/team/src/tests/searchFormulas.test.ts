@@ -5,6 +5,7 @@ import {
   teamRotationNodes,
 } from '@genshin-optimizer/engine/team'
 import type { ICachedArtifact } from '@genshin-optimizer/gi/db'
+import type { OptNode } from '@genshin-optimizer/gi/wr'
 import {
   constant,
   dynRead,
@@ -43,48 +44,90 @@ const valuesWith = (
   return [...valuesAt(stats)]
 }
 
-describe("a member's formulas out of the whole team's", () => {
-  const eachWeapon = variable.flatMap((key) =>
-    database.weapons.values
-      .filter((weapon) => canWield(key, weapon))
-      .map((weapon) => ({
-        ...Object.fromEntries(
-          variable.map((other) => [
-            other,
-            pick(database.weapons.values.filter((w) => canWield(other, w))),
-          ])
-        ),
-        [key]: weapon,
-      }))
-  )
-  const ofPlays = createPlayFormulas({
-    database,
-    teamId,
-    gender: 'F',
-    members: teamOptMembers(database, teamId),
-    settings: { mainStatAssumptionLevel: 0 },
-    weapons: Object.fromEntries(
-      variable.map((key) => [
-        key,
-        database.weapons.values.filter((weapon) => canWield(key, weapon)),
-      ])
-    ),
-    mainStatAssumptionLevel: 0,
+const eachWeapon = variable.flatMap((key) =>
+  database.weapons.values
+    .filter((weapon) => canWield(key, weapon))
+    .map((weapon) => ({
+      ...Object.fromEntries(
+        variable.map((other) => [
+          other,
+          pick(database.weapons.values.filter((w) => canWield(other, w))),
+        ])
+      ),
+      [key]: weapon,
+    }))
+)
+const ofPlays = createPlayFormulas({
+  database,
+  teamId,
+  gender: 'F',
+  members: teamOptMembers(database, teamId),
+  settings: { mainStatAssumptionLevel: 0 },
+  weapons: Object.fromEntries(
+    variable.map((key) => [
+      key,
+      database.weapons.values.filter((weapon) => canWield(key, weapon)),
+    ])
+  ),
+  mainStatAssumptionLevel: 0,
+})
+const teamWith = (weapons: (typeof eachWeapon)[number]): TeamFormulas =>
+  ofPlays({
+    attacks: played.forWeapons!(weapons)!.attacks,
+    weapons,
+    statFilters: settings.statFilters,
+    scale,
+  })!
+
+describe("a member's own problem", () => {
+  it('has the same formulas from its play as from its nodes', () => {
+    let requirements = 0
+    for (const weapons of eachWeapon) {
+      const team = teamWith(weapons)
+      const arts = builds()
+      for (const key of variable) {
+        const problem = team.problem(arts, key)
+        const own = formulasOf(problem)
+        const { objective } = problem
+        const read = formulasOf({ ...problem, objective: { ...objective } })
+        expect(own.fixed).toBe(read.fixed)
+        requirements += own.mins.length
+        for (let i = 0; i < 3; i++) {
+          const mine = build()
+          expect(valuesWith(own, mine)).toEqual(valuesWith(read, mine))
+        }
+      }
+    }
+    expect(requirements).toBeGreaterThan(0)
   })
 
+  it('has those of the requirements asked for, whatever was asked for before', () => {
+    const [er, em] = [dynRead('enerRech_'), dynRead('eleMas')]
+    const objective = prod(er, em)
+    const valuesFor = (...values: OptNode[]) => {
+      const { columnOf, valuesAt } = formulasOf({
+        objective,
+        constraints: values.map((value) => ({ value, min: 1 })),
+      })
+      const stats = new Float64Array(2)
+      stats[columnOf('enerRech_')] = 2
+      stats[columnOf('eleMas')] = 5
+      return [...valuesAt(stats)]
+    }
+    for (let round = 0; round < 2; round++) {
+      expect(valuesFor(er)).toEqual([10, 2])
+      expect(valuesFor(em)).toEqual([10, 5])
+      expect(valuesFor(er, em)).toEqual([10, 2, 5])
+      expect(valuesFor()).toEqual([10])
+    }
+  })
+})
+
+describe("a member's formulas out of the whole team's", () => {
   it.each<{ name: string; teams: () => TeamFormulas[] }>([
     {
       name: 'from one calculation for all weapons',
-      teams: () =>
-        eachWeapon.map(
-          (weapons) =>
-            ofPlays({
-              attacks: played.forWeapons!(weapons)!.attacks,
-              weapons,
-              statFilters: settings.statFilters,
-              scale,
-            })!
-        ),
+      teams: () => eachWeapon.map(teamWith),
     },
     {
       name: 'from the team calculated once',
@@ -107,6 +150,7 @@ describe("a member's formulas out of the whole team's", () => {
     const formulasFor = createMemberFormulas()
     let requirements = 0
     let still = 0
+    let less = 0
     for (const team of teams()) {
       const arts = builds()
       for (const key of variable) {
@@ -114,9 +158,12 @@ describe("a member's formulas out of the whole team's", () => {
         const others = teamStats({ ...arts, [key]: [] }, 0)
         const found = formulasFor(team.whole(), key, others)
         expect(found.mins).toEqual(own.mins)
-        near(found.fixed, own.fixed)
+        // (its own problem can show more of it: a teammate's build without a stat leaves a product
+        // fewer factors)
+        expect(found.fixed).toBeLessThanOrEqual(own.fixed * (1 + 1e-9))
+        if (found.fixed < own.fixed * (1 - 1e-9)) less++
         requirements += own.mins.length
-        if (own.fixed > 0) still++
+        if (found.fixed > 0) still++
         for (let i = 0; i < 3; i++) {
           const mine = build()
           const wanted = valuesWith(own, mine)
@@ -127,7 +174,7 @@ describe("a member's formulas out of the whole team's", () => {
       }
     }
     expect(requirements).toBeGreaterThan(0)
-    expect(still).toBeGreaterThan(0)
+    expect(still).toBeGreaterThan(less)
   })
 })
 
@@ -196,6 +243,6 @@ describe('requirements that are sums', () => {
       objective: prod(er, em),
       constraints: values.map((value) => ({ value, min: 1 })),
     })
-    expect(formulas.areSums).toBe(areSums)
+    expect(formulas.areSums!()).toBe(areSums)
   })
 })

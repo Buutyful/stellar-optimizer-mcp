@@ -44,7 +44,7 @@ export {
   isAutoAdaptableHint,
 } from './curatedConsHints'
 export type { RotationCandidate, RotationScore } from './rotationCandidate'
-export { samePlay } from './rotationCandidate'
+export { loopSeconds, samePlay } from './rotationCandidate'
 export type { ClimbThread } from './rotationClimbHost'
 export { climbThread, likelyRotations } from './rotationClimbHost'
 export type { RotationChange } from './rotationDiversity'

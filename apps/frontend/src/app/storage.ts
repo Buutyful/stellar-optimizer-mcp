@@ -52,6 +52,10 @@ export function keepLocal(key: string) {
   )
 }
 
+/** Runs' results: the app opens without one that can't be read */
+export const isSpare = (key: string) =>
+  key.startsWith('teamOptRun_') || key.startsWith('teamKqmRun_')
+
 /** Opens the app's data (moving them out of localStorage the first time) */
 export function openStorage(onSlow: (error: Error) => void) {
   return openAppStorage({
@@ -60,5 +64,6 @@ export function openStorage(onSlow: (error: Error) => void) {
     newTabKey: 'GONewTabDetection',
     build: currentBuild,
     onSlow,
+    isSpare,
   })
 }
