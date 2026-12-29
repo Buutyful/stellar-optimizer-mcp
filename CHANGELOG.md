@@ -4,6 +4,19 @@ Every release of [Stellar Optimizer](https://gi-beta73.github.io/). The app show
 (home page, and the version in the footer). Generated from
 `libs/gi/ui/src/changelog/changelog.json` by `tools/site/release.mjs`: edit that file, not this one.
 
+## [v2.0.21](https://github.com/s-naveen/stellar-optimizer/releases/tag/v2.0.21) (2026-12-29)
+
+### Improved
+
+- **Top builds.** Ranking your team's weapons and artifact sets takes about a tenth less time again, with the same builds found, and saving a large result needs much less memory.
+- **gcsim export.** Whoever wears Archaic Petra now picks up Crystallize shards in the exported config too, so the set works in gcsim as it does here.
+
+### Fixed
+
+- **Opening your data.** The site opens again when the browser cannot read one large saved entry for a moment, instead of saying that your data could not be opened.
+- **Team variants.** Deleting a team now also ends the search for its rotation.
+- **Constellation rotations.** Each row now fits the screen on phones.
+
 ## [v2.0.20](https://github.com/s-naveen/stellar-optimizer/releases/tag/v2.0.20) (2026-12-29)
 
 ### Fixed
